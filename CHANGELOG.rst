@@ -22,6 +22,435 @@ linked release histories provide the underlying contribution records.
 
    <!--scriv-insert-here-->
 
+.. _changelog-0.27.1:
+
+0.27.1 — 2026-12-DD
+===================
+
+Added
+-----
+
+- ``DEMO_MODE=true`` runs an install for testing and demos. New shares and
+  receipts are purged every 20 minutes by default (``DEMO_PURGE_INTERVAL``)
+  and no form offers a longer lifetime, billing is off, and mail goes only to
+  recipient domains listed in ``MAIL_ALLOWED_DOMAINS``. Every process logs a
+  warning at boot, and the Colonel overview and ``bin/ots demo status``
+  report an overdue purge. See ``docs/operations/demo-mode.md``. (!5177,
+  !5214, !5221)
+- ``OAUTH_PASETO_CLIENT_IDS`` gives the OAuth clients it lists PASETO access
+  tokens. Other clients keep JWT access tokens, and OpenID Connect ID tokens
+  remain JWTs. (!5181)
+- Custom domain owners can label the Incoming Secrets memo, show senders an
+  example and require a reference such as a ticket number. The memo stays
+  optional by default. (!5182)
+- ``bin/ots customers expire-unverified`` runs the expiry of unverified
+  accounts once, for an install without a ``bin/ots scheduler`` process. It
+  lists what is due; ``--confirm`` removes it. From cron, export
+  ``AUTHENTICATION_MODE``. (!5236)
+- ``bin/ots customers prune-unverified-accounts`` (full auth mode) lists the
+  accounts 0.27.0 left without a customer record, and deletes them with
+  ``--confirm`` so that their addresses can sign up again. (!5236)
+- ``bin/ots domains inspect-vhost EVENT_ID`` checks an Approximated host after
+  a domain verification lost its lock, also when the local domain was removed.
+  It changes nothing at the provider. (#4974)
+- ``bin/ots domains doctor`` reports ``removal_unfinished`` for a custom
+  domain whose removal stopped halfway, with the command that finishes it.
+  (!5219)
+- Domain verification says whether the result was saved (``persisted``) and
+  whether the certificate check was left out, and until when
+  (``tls_probe_skipped``, ``tls_probe_retry_at``). ``bin/ots domains remove``
+  says when the virtual host stays for another record of the same name
+  (``vhost_kept``). (!5229)
+- With the receipt page off (``UI_CAPABILITIES_RECEIPT=false``), a generated
+  password is shown once below the form, with a copy button. Before, its
+  creator never saw it. ``GENERATED_VALUE_DISPLAY_TTL`` applies, and a password
+  with a passphrase is not shown. (!5250)
+
+Changed
+-------
+
+- **Back up the auth database and stop every 0.27.0 web process before
+  upgrading in full auth mode.** Pending accounts now choose their password
+  when they verify their email. Migration 016 deletes the password hashes of
+  accounts still pending when the first 0.27.1 process boots: web server,
+  scheduler, worker or ``bin/ots`` command. This can't be undone. (!5188)
+- **Set** ``SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=true`` **before upgrading to
+  keep the 0.27.0 tenant SSO rule.** In 0.27.0 a new tenant SSO account needed
+  an address in a domain the organization had proven. That is now opt-in, for
+  the install or for one domain ("Require proven email domains",
+  ``require_verified_email_domain``). With both off, a tenant's identity
+  provider can create an account for any address the domain's allowlist
+  admits, including one the organization does not control; those outside its
+  proven domains are logged as ``omniauth_tenant_email_domain_unverified``
+  with ``outcome: allowed``. ``bin/ots sso audit-email-domains DOMAIN`` prints
+  the rule in effect. See ``docs/authentication/per-domain-sso.md``. (#4734,
+  !5225)
+- **Check** ``HOST`` **as well as** ``DEFAULT_DOMAIN`` **before upgrading from
+  0.26 with custom domains on.** Since 0.27.0 the app refuses to start when
+  either is not a usable host. 0.26 skipped an unusable ``HOST``, such as
+  ``app:3000``, ``ots.lan:3000`` or ``localhost.localdomain:3000``, beside a
+  good ``DEFAULT_DOMAIN``. The boot error names the setting. See ADR-054.
+  (!5216)
+- **Run a scheduler, or a cron job, to expire unverified accounts.** A
+  scheduled job (``jobs.unverified_expiry``: hourly, up to 100 accounts per
+  run) replaces the 0.27.0 key TTL. It needs ``bin/ots scheduler`` with
+  ``AUTHENTICATION_MODE`` set; otherwise run ``bin/ots customers
+  expire-unverified --confirm`` from cron. With neither, unverified accounts
+  are kept. Accounts created on 0.27.0 keep their remaining time. (!5196,
+  !5236)
+- **Clean up sign-ups that expired on 0.27.0.** The job does not find an
+  account whose customer record expired before the scheduler's first run. With
+  the default period there is none if you upgrade and start the scheduler
+  within seven days of deploying 0.27.0. Otherwise, in full auth mode, run
+  ``bin/ots customers prune-unverified-accounts`` once, as a dry run first.
+  ``bin/ots organizations doctor --all`` lists the leftover default
+  workspaces, which this release does not remove; a new account with the same
+  address gets no default workspace while one exists. (!5196, !5236)
+- **Rotate pending invitations once 0.27.1 serves every request.**
+  ``bin/ots migrations rotate-pending-invitations --run`` replaces the links
+  of pending invitations and emails new ones. After a failure it prints the
+  failed ids; rerun only those with ``--only ID[,ID]``, since a full run mails
+  every pending invitation again. Invitations are now resent and revoked by
+  membership ID, and API responses no longer include invitation tokens.
+  (!5188, !5203)
+- With OAuth clients in use, ``/auth/userinfo`` answers 401 to a JWT access
+  token issued by 0.27.0, which has no ``grant_id``. This ends within an hour
+  of the upgrade. (!5181)
+- In full auth mode, a verification link older than its deadline (see
+  Security) stops working after the upgrade, and the page offers a resend. A
+  resend replaces the previous link once the new email is queued or sent, and
+  does not extend the account's lifetime. (!5228)
+- **Update log alerts on verification mail.** In full auth mode,
+  ``verify_account_key_expired`` is now ``verify_account_key_refused``, and a
+  resend without the job queue that fails logs
+  ``verify_account_resend_delivery_failed`` (logger ``Auth``). In simple mode,
+  a failed email is logged by the job worker or as ``Fallback email delivery
+  failed`` (logger ``Jobs``), and ``[signup] Verification email failed``
+  appears only when the email could not be handed over. (!5228)
+- In simple auth mode, verification emails go through the job queue, so an
+  install with ``JOBS_ENABLED=true`` needs its job worker running for them.
+  (!5228)
+- **Review scripts that read these exit statuses.** ``bin/ots domains
+  verify``, also with ``--all``, exits 1 when a check raised an error; an
+  unverified domain still exits 0. ``bin/ots domains backfill-ascii-index``
+  stops with status 1 while the index is under its former key, and
+  ``bin/ots domains doctor --repair`` exits 2 while it reports that key or
+  could not check for it. (!5200, !5210)
+- List options given more than once add up: ``--only`` of
+  ``rotate-pending-invitations``, ``bin/ots worker --queues``, and
+  ``--entitlements`` and ``--marketing-features`` of ``bin/ots billing
+  products``. A script that repeats one to override an earlier value now gets
+  both. (!5227)
+- The admin API call that sets a domain's validation strategy requires the
+  ``strategy`` parameter. Leaving it out used to clear the strategy; a null or
+  blank value still does. (!5200)
+- Admin pages (``/colonel``) answer 403 for a colonel account without mailbox
+  proof, as the admin API already did, and its menu hides the Admin and
+  Preview plan mode items. The answer names the fix, ``bin/ots customers
+  verify EMAIL``. Accounts created before 0.27 often need it. (!5160, !5201,
+  !5224)
+- A verified sender address stays verified and in use while its domain is
+  rechecked, and is demoted only when a DNS record is missing or wrong or the
+  provider says so. API clients should wait for ``dns_check_completed_at`` and
+  ``provider_check_completed_at``, not for the status to change.
+  ``last_check_inconclusive`` reports a recheck that got no answer. (!5230)
+- Incoming Secrets on a custom domain answers a memo over 50 characters with a
+  validation error instead of shortening it. (!5182)
+- Verification emails in all languages ask recipients to confirm their address
+  and tell anyone who didn't sign up that no action is needed. (!5172, #4975)
+- API answers carry a ``reason`` for a verification key that matches no
+  pending account (``invalid_verify_account_key``) and for a locked-out
+  authenticator code (``otp_locked_out``). The colonel API answer to verifying
+  a customer adds ``details.no_sign_in_method``. (!5194, !5201, !5203)
+- The Incoming Secrets confirmation on the main site says "Secret submitted",
+  as custom domains do, not that the message was delivered. The new text is in
+  English until translated. (!5202)
+- With "Stay on page" turned on, Generate Password on the homepage opens the
+  receipt, where the password is shown. (!5204)
+- The domain verification page checks less often the longer setup stays
+  pending: from every 10 seconds down to once a minute. (!5217)
+- Secret links load less JavaScript before the reveal button appears. (#4288)
+
+Fixed
+-----
+
+*Accounts and sign-in*
+
+- An account that is never verified is removed whole when its period
+  (``AUTH_UNVERIFIED_ACCOUNT_TTL``) ends: the customer record, default
+  workspace, email index entries and, in full auth mode, the SQL account row
+  and verification key. 0.27.0 removed only the customer record, so the
+  address could not sign up again without an error. (!5196, !5236)
+- A sign-up whose customer record could not be written is undone and answered
+  with "Unable to create account". It used to look successful. (!5228)
+- In simple auth mode, ``POST /api/account/resend-verification-email`` sends
+  the email. It answered ``{"sent": true}`` and sent nothing. (!5228)
+- An SSO sign-in that verifies an account also marks the customer record as
+  verified, so its owner gets reveal notices and expiration warnings. This
+  gives no admin role. Customers verified this way before the upgrade stay
+  unverified until an operator confirms the address and runs ``bin/ots
+  customers verify EMAIL``. (!5241)
+- ``bin/ots customers verify`` and the admin console say when the verified
+  account has no sign-in method the install accepts. The admin API names it in
+  ``missing_sign_in_method``. (!5203, !5228)
+- In full auth mode, un-verifying an account works when only its auth account
+  was verified, and un-verifying it or changing its address cancels the
+  sign-up deadline, so an account in use is not removed. (!5236)
+- An invitation revoked, accepted or declined while it is being resent or
+  rotated stays that way, and nobody is mailed. An older link opens nothing.
+  (!5203, !5236)
+- UserInfo checks the OAuth grant and scopes that issued each bearer token.
+  (!5181)
+- A verification email held back by ``AUTH_VERIFICATION_EMAIL_WINDOW`` is no
+  longer logged as a mail configuration failure. (!5196)
+- The verification page offers a new link or sign-in when the link is invalid
+  or used, shows which password rule failed, has a show/hide toggle and sends
+  one request on a double click. The sign-up form says when the browser lacks
+  the passkey support an install needs. (!5194)
+- A quoted or empty passkey verification setting no longer makes the browser
+  reject the authentication settings. (!5203)
+- The two-factor page keeps an accepted factor when the session check fails,
+  tells a lockout from a wrong code, and suggests a recovery code only when
+  one is left. The code boxes accept browser autofill, arrow keys and typing
+  over a digit, and start empty after a rejected code. (!5092, !5201, !5224)
+- When linking an SSO sign-in to an account, a wrong password ends the request
+  and says how to start over, and only a rejected password marks the password
+  field. A connection error offers "Try again". (!5083, !5201)
+- A sign-in notice or error no longer returns with Back or Forward, and an
+  unknown ``auth_error`` name shows the generic error. (!5096, !5201)
+
+*Custom domains and certificates*
+
+- ``bin/ots domains info`` and ``bin/ots domains verify`` show a current
+  certificate issuance failure with its reason. (#4969)
+- With Caddy on-demand TLS, verifying a domain whose first certificate failed
+  leaves out the TLS handshake for 12 minutes after the last failure, since
+  each one starts an ACME order that counts toward the CA's limit. The DNS
+  checks still run. ``bin/ots domains verify --probe-tls`` runs the handshake
+  anyway. (#4969, !5200, !5229)
+- Certificate failure counts leave out CertMagic's retries against the Let's
+  Encrypt staging CA. (#4969)
+- The ACME permission endpoint logs each refused name with its reason, with a
+  limit on lines per minute. (#4969)
+- When two checks of a domain overlap, the latest TXT lookup decides whether
+  ownership is verified, and a check no longer undoes an operator's override
+  or a newer result. A check that could not save its result no longer reports
+  the domain as verified. (!5193, !5229, !5235)
+- Removing a custom domain no longer deletes one given to another organization
+  while the removal was stalled, nor a virtual host another record of the same
+  name uses. A domain whose removal has started cannot be transferred or
+  adopted. (!5219, !5229)
+- A failed domain transfer restores the original organization's listing.
+  Transfers write only the new owner, so they no longer undo a verification
+  result. (#4974, !5210)
+- Brand, image and per-domain settings requests that finish after the domain
+  was removed or moved write nothing, and saving brand settings no longer
+  replaces a verification result. (#4974, !5210)
+- Custom domain records with a blank, over-long or missing name can be removed
+  and transferred. A datastore error is reported as such, not as a missing
+  domain. (!5193)
+- ``bin/ots domains verify --all --json`` prints JSON when no domain matches,
+  and no longer lists skipped domains under ``ssl_failed``.
+  ``vhost_check_skipped`` marks a check that did not read the virtual host.
+  (!5193, !5200)
+- ``bin/ots domains resolve-collisions --apply`` skips a group with an
+  unfinished removal, and ``bin/ots domains doctor --repair`` no longer stops
+  with an error when a domain moves during the run. (!5219, !5235)
+- The domain verification page shows its first automatic check inline and no
+  longer shows an old result or notice beside a new one. (!5217)
+- A custom domain whose brand description is blank shows its domain name on
+  the sign-in page. (!5220)
+
+*Admin console*
+
+- Changing a domain's verification status, repairing, transferring, removing
+  it or setting its strategy asks the operator to type the domain name. Some
+  forms asked for the public ID, or for nothing. The override form closes when
+  the domain is read again and writes only the flags it names. (!5200, !5217,
+  !5223, !5233, !5234, !5235)
+- The certificate step follows the last stored certificate result, and
+  verifying a domain without an organization says that it was not checked.
+  (!5200, !5229)
+- Drawers close with Escape or an outside click after a step-up password, and
+  focus returns to the button that opened a dialog. (!5234)
+- In 29 languages, three domain prompts and the SSO link page's
+  wrong-password message gave wrong instructions. They show in English until
+  translated again. (!5239)
+- ``bin/ots organizations doctor --repair`` replaces an anonymous owner with
+  another member recorded as owner, or names the command to run. (!5196)
+
+*Mail*
+
+- SMTP on port 465 works without ``SMTP_SSL``. Before, ``SMTP_TLS=true`` tried
+  STARTTLS there and every send timed out. A server that offers STARTTLS on
+  port 465 now needs ``SMTP_SSL=false``. (#4977)
+- Test emails and ``bin/ots email send`` no longer report a message as sent
+  when delivery is off, the recipient is suppressed or the transport only
+  writes to the log. One sent through the queue is reported as queued. (!5221,
+  !5227)
+- A sender DNS lookup that gets no answer, including SERVFAIL and REFUSED, is
+  tried again and reported as a timeout, not as a missing record. A provider
+  error, or an Amazon SES temporary failure, no longer demotes a verified
+  sender. (!5211, !5218, !5230)
+- Sender checks end when they are interrupted, over the hourly limit or
+  rejected by the queue, instead of staying pending. Results of an earlier
+  check, address or organization no longer count, and a SendGrid domain that
+  SendGrid calls invalid no longer passes. (!5211, !5218, !5230)
+- Email rejected after repeated unfinished deliveries stays in the email
+  dead-letter queue, counted as ``lease_refused``, until an operator replays
+  or discards it. (!5211)
+
+*Secrets, receipts and Incoming Secrets*
+
+- A secret is created once: a second click or shortcut is ignored while the
+  request runs and until the receipt opens. Cmd/Ctrl+Enter works in the
+  passphrase box and no longer fires from elsewhere on the page. (!5099,
+  !5108, !5111, !5114, !5204)
+- Leaving the page while a secret is created no longer pulls you back, and a
+  message says that it was created. A failed request returns the focus.
+  (!5204, !5224, !5233)
+- With the receipt page off (``UI_CAPABILITIES_RECEIPT=false``), the creator
+  stays on the page and finds the link in the recent secrets list. Before, the
+  form went to a "not found" page. (!5234)
+- Switching to Generate Password keeps a Create Link draft and says why the
+  button is off. A homepage that offers only Create Link shows one button.
+  (!5107, !5204)
+- Receipt and burn pages offer "Try again" when they fail to load, never show
+  the previous receipt, and report a burn that fails after you leave. (!5102,
+  !5195, !5220, #4285)
+- Recent secrets lists keep their rows and newer results through a slow or
+  unreadable refresh, are requested once, and leave out links and buttons that
+  cannot work. (!5087, !5089, !5195, !5207)
+- With "Stay on page" on, a guest's recent secrets count down and lose Copy and
+  Open when the link expires. (!5258)
+- Signed-in lists show expired links as expired without Copy or Open, and show
+  when a secret was revealed, burned or expired. (!5264, !5265)
+- An open receipt checks the outcome when its countdown ends, and an expired
+  one loses its share link, Copy link and Burn. A generated value already on
+  screen stays. (#3829)
+- A pasted secret over the size limit stays whole in the editor with the limit
+  shown, so it can be shortened before sending. This covers Incoming Secrets
+  too. (#3632)
+- Memo edits save once, show the new text while saving and keep it after a
+  failure. (!5097, !5199)
+- Copy buttons confirm only a copy that succeeded, and the manual copy
+  instructions scroll into view on short screens. (!5101, !5199, !5246)
+- Incoming Secrets asks for plain text when a memo contains HTML, reads
+  ``"memo": null`` on a custom domain as no memo, and picks up changed memo
+  settings. Its form says that the secret was submitted when the confirmation
+  page does not open, so it is not sent twice. (!5202, !5224, !5233, !5234)
+
+*Interface and accessibility*
+
+- Receipt times and Help follow the selected language, and the short passphrase
+  error is translated into French. (!5261, !5262)
+- Profile shows the saved default workspace while a change is pending or after
+  a failed save, and its controls fit narrow screens. (!5252)
+- Copying the organization ID no longer saves the settings form. (!5250)
+- Fields of the secret form point screen readers to their own error message,
+  and signed-in receipt lists are no longer described as created in the current
+  session. (!5263, #4564)
+- Creation forms, recent secrets, long hostnames, the scope selector, the
+  language menu, Privacy Options and lock explanations fit narrow and short
+  screens. (!5082, !5088, !5100, !5115, !5117, !5125, !5132, !5199)
+- The language menu and the creation menu work with the keyboard and close on
+  an outside click or Escape. Closing a menu or dialog returns focus to its
+  button. (!5109, !5119, !5122, !5127, !5204, !5220)
+- Screen readers get correct names and roles for menus, dialogs, sections,
+  copy buttons and the memo field, and hear changes to a list without its
+  whole contents. (!5088, !5113, !5116, !5130, !5199, !5202, !5204, !5220,
+  !5238)
+- Custom domains show the same branded receipt however it is opened, keep a
+  named home link when a logo fails to load, hide account links when
+  navigation is off, and no longer start with an empty band. (!5084, !5090,
+  !5098, !5220)
+- Logo upload instructions recommend PNG or JPG and no longer mention SVG.
+  Footer version links name the product. (!5103, !5104, !5220, !5238)
+
+*Operations*
+
+- The optional feedback cleanup migration removes feedback only from the
+  configured Valkey database and counts messages once. (!5186, !5189)
+- A placeholder Stripe API key (``nostripekey``, ``CHANGEME``) is treated as
+  no key everywhere and is no longer sent to Stripe. (!5216)
+- A release tag with any suffix, such as ``v1.2.3-beta1``, moves the ``next``
+  image tag and not ``latest``. (!5215)
+- The README quick start and the compose files install v0.27.1. In v0.27.0
+  they still installed v0.26.14, which ignores ``SMTP_SSL``.
+
+Security
+--------
+
+- Viewing the app as a customer from the admin console no longer returns the
+  customer's API key, secret links or newly generated secret values. Affects
+  v0.26.11 and later. (!5207)
+- Passphrase attempts on a secret are counted before the passphrase is
+  checked, so simultaneous guesses cannot exceed the limit. (!5208)
+- In full auth mode, a verification link works for
+  ``AUTH_UNVERIFIED_ACCOUNT_TTL`` after it was sent, or seven days when that
+  is ``0``, and not after the account's unverified period ends. On an install
+  without a scheduler, verify or remove an account past its period with
+  ``bin/ots customers``. (!5203, !5228)
+- A verification link no longer verifies an account that has no customer
+  record, such as those 0.27.0 left behind. "Resend verification email" gives
+  the account a new record and a link that works. (!5228)
+- When an emailed link or an SSO sign-in verifies an account, an API key it
+  already had stops working, with the bearer tokens made from it. After an SSO
+  sign-in, so does its password, and its other sessions end. This applies
+  after the upgrade to every account still unverified. The owner makes a new
+  key in the account settings and can reset the password; verification by an
+  operator keeps both. (!5228)
+- An SSO sign-in verifies an unverified account only when the provider sends
+  that account's own address and does not say it is unverified
+  (``email_verified: false``, an empty GitLab ``confirmed_at``, Entra ID
+  ``xms_edov: false``). Otherwise it is refused, and an operator verifies the
+  account with ``bin/ots customers verify``. The same applies to accounts with
+  a ``verification_hold``. Verified accounts are not affected. (!5228)
+- Requests for a new verification email are limited to 10 an hour per client
+  IP and 30 per address (``VERIFICATION_RESEND_RATE_LIMIT_*``). Behind a
+  reverse proxy, set ``TRUSTED_PROXY_ENABLED=true``; without it, all visitors
+  share one allowance. (!5228)
+- In simple auth mode a sign-up no longer waits for the mail server, which
+  told whether an address was registered. (!5228)
+- With custom domains on and a local or special-use ``HOST`` or
+  ``DEFAULT_DOMAIN``, a request whose ``X-Forwarded-Host`` was refused is no
+  longer served as the canonical host. (!5216)
+- An open domain verification page no longer keeps an idle session alive.
+  (!5217)
+- The verification key is removed from the address bar and browser history
+  once the page has read it. (!5194, !5201)
+- Updated ``jwt`` to 3.3.2 (GHSA-gp6v-qjfx-hrxc), ``omniauth`` to 2.4.3
+  (GHSA-hrv3-7rwv-g99h), ``psych`` to 5.5.5 (GHSA-cc8r-2g8f-7gh9,
+  GHSA-g66p-mmhj-j648, GHSA-jq8v-72r3-49jr), and ``crass``, ``oj`` and
+  ``sanitize`` to patched versions. (!5175, !5178, !5179, !5244)
+
+Documentation
+-------------
+
+- The v2 and v3 OpenAPI descriptions for password generation show that ``{}``
+  and ``"secret": null`` request the defaults, and give v3 lifetimes in whole
+  seconds. (!5085, !5224)
+- The 0.27.0 notes on ``AUTH_UNVERIFIED_ACCOUNT_TTL`` say that the SQL account
+  row and the email index entry have to be cleaned up together. (#4970)
+- The invitation documents name the ``:id`` management routes. The colonel
+  admin guide says that un-verifying an account does not keep a person out,
+  and that suspending it does. (!5203, !5228)
+
+AI Assistance
+-------------
+
+- Claude and Codex helped implement, test and review much of this release.
+  Claude assisted with account verification and expiry, invitations, SSO
+  sign-in rules, custom domain checks and removal, sender checks, the admin
+  console, demo mode follow-ups, the impersonation and passphrase fixes, and
+  the secret, receipt and Incoming Secrets pages, and prepared these notes.
+  Codex assisted with demo mode, OAuth access tokens, Incoming Secrets memos,
+  virtual host inspection, the feedback migration, the verification email
+  translations in 29 languages, dependency updates and the December interface
+  fixes. The contributing commits record the details.
+
+`Contribution records <https://gitlab.com/onetimesecret/onetimesecret/-/compare/v0.27.0...v0.27.1>`__.
+
 .. _changelog-0.27.0:
 
 0.27.0 — 2026-12-18
