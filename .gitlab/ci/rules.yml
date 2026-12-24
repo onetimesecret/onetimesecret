@@ -613,9 +613,10 @@
     - !reference [.rules, not-nightly]
     - when: on_success
   # Three of those jobs read one part of the tree. Outside merge requests
-  # they run as unscheduled does: every push, tag, web and API pipeline, so
-  # a new advisory still fails bundler-audit on develop and main. In a merge
-  # request pipeline they run when their list or the `ci` list changes.
+  # they run as unscheduled does: every push, tag, web and API pipeline. In a
+  # merge request pipeline they run when their list or the `ci` list changes.
+  # bundler-audit also runs in the nightly pipeline, and does not always
+  # fail the pipeline it is in (lint-gems below).
   lint-shell:
     - !reference [.rules, not-weekly]
     - !reference [.rules, not-nightly]
@@ -628,12 +629,31 @@
     - if: '$CI_PIPELINE_SOURCE != "merge_request_event"'
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, logship]
+  # A gem advisory appears when it is published, not when somebody changes
+  # the repository. A failed audit therefore stops the pipelines that can act
+  # on it, and is a warning in the others:
+  #
+  #   - fails: a merge request that changes the gems, a push to main, a
+  #     release tag, and the nightly pipeline, whose failure is the notice of
+  #     a new advisory. It repeats every night until the gem is updated.
+  #   - warns: any other pipeline on develop, and a merge request that
+  #     changes the pipeline's configuration and no gem.
+  #
+  # Before 2026-12-23 it failed all of them: 37 of the 42 push pipelines
+  # that failed on develop since 2026-12-14 had a failed audit, and 36 of
+  # them nothing else.
+  #
+  # GitLab takes the first entry that matches, so the nightly comes before
+  # develop, which it runs on, and the gems before the pipeline.
   lint-gems:
     - !reference [.rules, not-weekly]
-    - !reference [.rules, not-nightly]
+    - if: '$PIPELINE_SCHEDULE == "nightly"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+      allow_failure: true
     - if: '$CI_PIPELINE_SOURCE != "merge_request_event"'
-    - changes: !reference [.changes, ci]
     - changes: !reference [.changes, gems]
+    - changes: !reference [.changes, ci]
+      allow_failure: true
   # The push of a release tag: v<major>.<minor>.<patch>, with or without a
   # suffix. For the job that creates the tag's GitLab release. Only in this
   # project: the release names this project's images, and GitHub's page
