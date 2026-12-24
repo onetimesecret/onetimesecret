@@ -21,6 +21,7 @@
   const required = ref(false);
   const maxTtl = ref<number | ''>('');
   const saving = ref(false);
+  defineExpose({ saving });
   const error = ref('');
   const success = ref('');
 

@@ -501,6 +501,10 @@
     if (organization.value) resetForm(organization.value);
   };
 
+  // A tab switch must not unmount Sharing before it reports the saved policy.
+  const sharingForm = ref<InstanceType<typeof SharingPolicyForm> | null>(null);
+  const mountSharing = computed(() => activeTab.value === 'sharing' || sharingForm.value?.saving);
+
   const handleSharingSaved = (updated: Organization) => {
     if (!stillViewing(updated.extid)) return;
 
@@ -1514,8 +1518,10 @@
 
         <!-- Sharing Tab — the card is the tabpanel -->
         <SharingPolicyForm
-          v-if="activeTab === 'sharing' && showSharingTab && organization?.sharing_policy"
+          v-if="mountSharing && showSharingTab && organization?.sharing_policy"
+          v-show="activeTab === 'sharing'"
           id="org-panel-sharing"
+          ref="sharingForm"
           :key="organization.extid"
           role="tabpanel"
           aria-labelledby="org-tab-sharing"

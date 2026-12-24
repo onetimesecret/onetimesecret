@@ -1097,6 +1097,32 @@ describe('OrganizationSettings', () => {
       expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe(org.display_name);
     });
 
+    it('shows the confirmed policy after returning to Settings during a Sharing save', async () => {
+      const org = signInAs('owner');
+      mockRouteParams.tab = 'sharing';
+      await mountComponent();
+      const policy = { ...initial, max_ttl: 86400 };
+      let finish!: () => void;
+      mockUpdateSharingPolicy.mockReturnValueOnce(
+        new Promise(resolve => { finish = () => resolve({ ...org, sharing_policy: policy }); })
+      );
+      const form = wrapper.getComponent({ name: 'SharingPolicyForm' });
+      await form.get('input[type="number"]').setValue('86400');
+      await form.get('form').trigger('submit');
+      await switchToSettingsTab(wrapper);
+      expect(wrapper.get('#org-panel-sharing').isVisible()).toBe(false);
+      await wrapper.get('#display-name').setValue('New draft');
+      finish();
+      await flushPromises();
+
+      expect(wrapper.find('#org-panel-sharing').exists()).toBe(false);
+      expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe('New draft');
+      await wrapper.get('#org-tab-sharing').trigger('click');
+      const panel = wrapper.get('#org-panel-sharing');
+      expect(panel.get<HTMLInputElement>('input[type="number"]').element.value).toBe('86400');
+      expect(panel.get('button').attributes('disabled')).toBeDefined();
+    });
+
     it('lets the owner save all controls for the displayed organization', async () => {
       const org = signInAs('owner');
       mockUpdateSharingPolicy.mockImplementation(async (_extid, value) => ({ ...org, sharing_policy: value }));
