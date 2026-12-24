@@ -78,7 +78,37 @@ module Core
         build_prod_assets(nonce, entry, view)
       end
 
+      # Generates only the stylesheet links, for a server-rendered page that
+      # loads no script and whose policy is `default-src 'self'` (the auth app's
+      # views). Such a page has no nonce, and works without styles, so a missing
+      # build gives no tags instead of the script that vite_assets emits.
+      #
+      # @param development [Boolean] Whether to use the Vite dev server
+      # @return [String] HTML link tags, or an empty string
+      def vite_stylesheets(development: false)
+        files = development ? ['assets/style.css'] : stylesheet_files(vite_manifest, 'main.ts')
+        files.map { |file| %(<link rel="stylesheet" href="/dist/#{file}">) }.join("\n")
+      end
+
       private
+
+      # @return [Hash, nil] Vite manifest data, or nil when there is no build
+      def vite_manifest
+        return @manifest_cache if @manifest_cache
+
+        path            = File.join(PUBLIC_DIR, 'dist', '.vite', 'manifest.json')
+        @manifest_cache = Familia::JsonSerializer.parse(File.read(path)) if File.exist?(path)
+      end
+
+      # @param manifest [Hash, nil] Vite manifest data
+      # @param entry [String] Vite manifest entry key
+      # @return [Array<String>] CSS file paths of the entry and the shared stylesheet
+      def stylesheet_files(manifest, entry)
+        return [] unless manifest
+
+        # style.css may not exist as its own key
+        [*Array(manifest.dig(entry, 'css')), manifest.dig('style.css', 'file')].compact.uniq
+      end
 
       # Builds development mode asset tags (Vite dev server)
       #
@@ -100,21 +130,18 @@ module Core
       # @param view [String, nil] Optional manifest key of the initial view
       # @return [String] HTML tags for production assets
       def build_prod_assets(nonce, entry, view)
-        manifest_path = File.join(PUBLIC_DIR, 'dist', '.vite', 'manifest.json')
+        manifest = vite_manifest
 
-        unless File.exist?(manifest_path)
+        unless manifest
           app_logger.error 'Vite manifest not found - frontend assets unavailable',
             {
-              manifest_path: manifest_path,
+              manifest_path: File.join(PUBLIC_DIR, 'dist', '.vite', 'manifest.json'),
               instruction: 'Run `pnpm run build` to generate assets',
             }
           return error_script(nonce, 'Vite manifest.json not found. Run `pnpm run build`')
         end
 
-        @manifest_cache ||= Familia::JsonSerializer.parse(File.read(manifest_path))
-        manifest          = @manifest_cache
-        entry_data        = manifest[entry]
-        style_entry       = manifest['style.css'] # may not exist
+        entry_data = manifest[entry]
 
         return error_script(nonce, "Entry '#{entry}' not found in Vite manifest") unless entry_data
 
@@ -123,7 +150,7 @@ module Core
 
         # Discover the render-blocking stylesheet before the module requests
         # compete for the first connections on a cold load.
-        [*Array(entry_data['css']), style_entry&.dig('file')].compact.uniq.each do |css_file|
+        stylesheet_files(manifest, entry).each do |css_file|
           assets << build_css_tag(css_file, nonce)
         end
 
