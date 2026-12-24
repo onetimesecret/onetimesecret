@@ -1,6 +1,7 @@
 // src/tests/apps/workspace/account/OrganizationSettings.spec.ts
 
 import OrganizationSettings from '@/apps/workspace/account/settings/OrganizationSettings.vue';
+import { captureConsole } from '@/tests/utils/appLogs';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +24,7 @@ const mockRoute = {
   params: mockRouteParams,
   query: {},
 };
+const mockBeforeLeave = vi.hoisted(() => vi.fn<(guard: () => boolean) => void>());
 const mockRouter = {
   push: vi.fn(),
   replace: vi.fn(),
@@ -31,6 +33,8 @@ const mockRouter = {
 vi.mock('vue-router', () => ({
   useRoute: () => mockRoute,
   useRouter: () => mockRouter,
+  onBeforeRouteLeave: mockBeforeLeave,
+  onBeforeRouteUpdate: vi.fn(),
   RouterLink: {
     name: 'RouterLink',
     template: '<a :href="to"><slot /></a>',
@@ -206,9 +210,12 @@ vi.mock('@/shared/stores/organizationStore', () => ({
   }),
 }));
 
+const mockMembers: { extid: string; is_current_user: boolean }[] = [];
+const mockRemoveMember = vi.fn();
 vi.mock('@/shared/stores/membersStore', () => ({
   useMembersStore: () => ({
-    members: [],
+    members: mockMembers,
+    removeMember: mockRemoveMember,
     memberCount: 0,
     loading: false,
     isInitialized: false,
@@ -260,6 +267,7 @@ describe('OrganizationSettings', () => {
     mockFetchOrganization.mockResolvedValue(mockOrganization);
     mockUpdateOrganization.mockResolvedValue(mockOrganization);
     mockDeleteOrganization.mockResolvedValue(undefined);
+    mockMembers.length = 0;
     mockFetchInvitations.mockResolvedValue([]);
     mockGetPermissions.mockResolvedValue({ data: { organizations: [permissionRecord(true)] } });
     mockEntitlements.value = ['manage_members'];
@@ -305,6 +313,7 @@ describe('OrganizationSettings', () => {
         provide: { api: { get: mockGetPermissions } },
         stubs: {
           RouterLink: routerLinkStub,
+          ConfirmDialog: true,
         },
       },
     });
@@ -344,6 +353,93 @@ describe('OrganizationSettings', () => {
    * Helper to find the Edit link for billing email (navigates to billing overview)
    */
   const findEditLink = (w: VueWrapper) => w.find('[data-testid="org-billing-email-edit-link"]');
+
+  describe('unsaved organization name', () => {
+    const canLeave = () => mockBeforeLeave.mock.calls[0]?.[0]() ?? true;
+    const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+    beforeEach(() => {
+      mockRouteParams.tab = 'settings';
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('keeps the edit across tabs and asks before discarding it, even from another tab', async () => {
+      await mountComponent();
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      expect(canLeave()).toBe(true);
+      expect(confirm).not.toHaveBeenCalled();
+
+      await wrapper.get('#display-name').setValue('Renamed');
+      mockRouteParams.tab = 'domains';
+      await flushPromises();
+      expect(canLeave()).toBe(false);
+      expect(confirm).toHaveBeenCalledOnce();
+
+      mockRouteParams.tab = 'settings';
+      await flushPromises();
+      expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe('Renamed');
+      confirm.mockReturnValue(true);
+      expect(canLeave()).toBe(true);
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(mockUpdateOrganization).not.toHaveBeenCalled();
+    });
+
+    it('guards reload only until the edit is cancelled', async () => {
+      await mountComponent();
+      expect(canReload()).toBe(true);
+      await wrapper.get('#display-name').setValue('Renamed');
+      expect(canReload()).toBe(false);
+      const cancel = wrapper.findAll('#org-panel-general form button')
+        .find(button => button.text() === 'web.COMMON.word_cancel')!;
+      await cancel.trigger('click');
+      expect(canReload()).toBe(true);
+    });
+
+    it.each(['delete', 'leave'])('allows the dashboard redirect after a confirmed %s', async action => {
+      mockFetchOrganization.mockResolvedValue({
+        ...mockOrganization,
+        is_default: false,
+        current_user_role: action === 'delete' ? 'owner' : 'admin',
+      });
+      mockMembers.push({ extid: 'member-1', is_current_user: true });
+      await mountComponent();
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await wrapper.get('#display-name').setValue('Renamed');
+      await wrapper.get(`[data-testid="org-${action}-button"]`).trigger('click');
+      expect(canReload()).toBe(false);
+      wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm');
+      await flushPromises();
+
+      expect(action === 'delete' ? mockDeleteOrganization : mockRemoveMember).toHaveBeenCalledOnce();
+      expect(mockRouter.push).toHaveBeenCalledWith('/dashboard');
+      expect(canLeave()).toBe(true);
+      expect(canReload()).toBe(true);
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('keeps the guard after a failed save and clears it after a successful retry', async () => {
+      await mountComponent();
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const errors = captureConsole('error');
+      const failure = new Error('Save failed');
+      mockUpdateOrganization.mockRejectedValueOnce(failure);
+      await wrapper.get('#display-name').setValue('Renamed');
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+      expect(errors).toHaveBeenCalledWith('[OrganizationSettings] Error updating organization:', failure);
+      expect(canLeave()).toBe(false);
+
+      mockFetchOrganization.mockResolvedValueOnce({ ...mockOrganization, display_name: 'Renamed' });
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+      expect(canLeave()).toBe(true);
+      expect(canReload()).toBe(true);
+      expect(confirm).toHaveBeenCalledOnce();
+    });
+  });
 
   describe('invitation permissions', () => {
     const pending = {

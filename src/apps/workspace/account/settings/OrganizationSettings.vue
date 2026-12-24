@@ -22,6 +22,8 @@
   import { useContactUrl } from '@/shared/composables/useFooterConfig';
   import { useOrgPermissions } from '@/shared/composables/useOrgPermissions';
   import { useOrganizationPermissionLookup, useResourcePermissions } from '@/shared/composables/useResourcePermissions';
+  import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
+  import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useMembersStore } from '@/shared/stores/membersStore';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
@@ -423,6 +425,7 @@
 
     try {
       await organizationStore.deleteOrganization(orgId.value);
+      handleCancel();
       router.push('/dashboard');
     } catch (err) {
       const classified = classifyError(err);
@@ -440,6 +443,7 @@
 
     try {
       await membersStore.removeMember(orgId.value, member.extid);
+      handleCancel();
       router.push('/dashboard');
     } catch (err) {
       const classified = classifyError(err);
@@ -485,6 +489,10 @@
       formData.value.contact_email !== (organization.value.contact_email || '')
     );
   });
+
+  // Tab changes keep this form mounted. Only prompt when navigation would discard it.
+  useUnsavedRouteGuard(isDirty, 'web.domains.unsaved_changes_confirmation');
+  useUnsavedInputGuard(isDirty);
 
   // Clear success banner when user starts editing again
   watch(
