@@ -12,6 +12,15 @@
 import { describe, expect, it } from 'vitest';
 import { secretOptionsSchema } from '@/schemas/contracts/bootstrap';
 
+it('keeps the configured byte limit without requiring it on older pages', () => {
+  const content = { maximum_length: 25000 };
+  expect(secretOptionsSchema.parse({ content }).content).toEqual(content);
+  expect(secretOptionsSchema.parse({}).content).toBeUndefined();
+  const partial = secretOptionsSchema.parse({ default_ttl: 900, content: {} });
+  expect(partial.default_ttl).toBe(900);
+  expect(partial.content).toBeUndefined();
+});
+
 describe('bootstrap secretOptionsSchema — ttl_options bounds', () => {
   it('accepts entries between 30 and 365 days (#4008)', () => {
     const ninetyDays = 90 * 86400;

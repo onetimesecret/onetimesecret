@@ -471,6 +471,9 @@ export const secretOptionsSchema = z.object({
     })
     .optional(),
   passphrase: passphraseSchema.optional(),
+  // UTF-8 byte limit for creation. An absent or malformed hint must not
+  // discard the other secret options on the page.
+  content: z.object({ maximum_length: z.number().int().positive() }).optional().catch(undefined),
   password_generation: passwordGenerationSchema.optional(),
 });
 

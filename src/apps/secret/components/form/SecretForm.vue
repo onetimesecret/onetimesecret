@@ -199,16 +199,19 @@
       if (hasContent.value) return;
       return submit('generate');
     }
+    if (secretContentInput.value?.overLimit) return;
     return submit('conceal');
   };
-  const secretContentInput = ref<{ clearTextarea: () => void; focus: () => void } | null>(null);
+  const secretContentInput = ref<InstanceType<typeof SecretContentInputArea> | null>(null);
   // The action the submit button runs. This form owns it: the fields shown
   // depend on it. SplitButton displays it and reports a choice from its menu.
   const selectedAction = ref<'create-link' | 'generate-password'>('create-link');
   // Create Link needs content. Generate does not run over a typed draft,
   // which it would replace (see handleSubmit).
   const submitDisabled = computed(() =>
-    selectedAction.value === 'create-link' ? !hasContent.value : hasContent.value
+    selectedAction.value === 'create-link'
+      ? !hasContent.value || secretContentInput.value?.overLimit
+      : hasContent.value
   );
 
   // Platform detection for keyboard hint (desktop only)
@@ -318,6 +321,7 @@
               v-model:content="form.secret"
               :disabled="isSubmitting"
               :max-height="400"
+              :max-length="secretOptions?.content?.maximum_length"
               :corner-class="cornerClass"
               :display-type="form.display_type"
               @update:content="(content) => operations.updateField('secret', content)" />

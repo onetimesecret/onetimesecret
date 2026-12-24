@@ -61,6 +61,22 @@ async function openForm(
   };
 }
 
+it('keeps oversized incoming text editable and uses the incoming byte limit', async () => {
+  const { wrapper, submit, api } = await openForm(IncomingForm, { secret_max_length: 6 });
+  const textarea = wrapper.get<HTMLTextAreaElement>('textarea');
+  await textarea.setValue('é🍎!');
+  expect(textarea.element.value).toBe('é🍎!');
+  expect(textarea.attributes('aria-invalid')).toBe('true');
+  expect(submit.element.disabled).toBe(true);
+  await wrapper.get('form').trigger('submit');
+  await flushPromises();
+  expect(api.history.post).toHaveLength(0);
+
+  await textarea.setValue('é🍎');
+  expect(textarea.attributes('aria-invalid')).toBeUndefined();
+  expect(submit.element.disabled).toBe(false);
+});
+
 describe('Incoming memo', () => {
   it.each([
     { name: 'direct form', page: IncomingForm },
