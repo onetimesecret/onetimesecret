@@ -165,6 +165,7 @@
           {{ t('web.secrets.secret_value_not_available') }}
         </div>
         <p
+          v-if="!copyFailed"
           :id="instructionsId"
           class="sr-only">
           {{ t('web.COMMON.press_copy_button_below') }}

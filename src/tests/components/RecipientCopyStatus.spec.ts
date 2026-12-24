@@ -134,21 +134,30 @@ describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
   });
 
   it.each(['plain', 'markdown'])(
-    'describes %s content with the manual instructions until a retry succeeds',
+    'updates the %s description after a denied copy and a successful retry',
     async (kind) => {
       const errors = captureConsole('error');
       const markdownMode = kind === 'markdown';
       const { page, click } = display(undefined, markdownMode);
       const text = '[data-testid="secret-content"]';
       const content = page.get(markdownMode ? '[data-testid="secret-content-markdown"]' : text);
-      const initial = content.attributes('aria-describedby');
+      const prompt = 'web.COMMON.press_copy_button_below';
+      const description = (element: Element) =>
+        document.getElementById(element.getAttribute('aria-describedby') ?? '');
+      const expectDefault = (element: Element) => {
+        if (layout === 'canonical') {
+          expect(description(element)?.textContent?.trim()).toBe(prompt);
+        } else {
+          expect(element.hasAttribute('aria-describedby')).toBe(false);
+        }
+      };
+      expectDefault(content.element);
       writeText.mockRejectedValueOnce(new Error('Denied'));
       await click();
       expect(errors).toHaveBeenCalledOnce();
 
       const status = page.get('button[aria-busy] + [role="status"]');
-      const description = (element: Element) =>
-        document.getElementById(element.getAttribute('aria-describedby') ?? '');
+      expect(page.text()).not.toContain(prompt);
       expect(status.text()).toContain(markdownMode ? 'web.secrets.copy_markdown_manually' : failed);
       expect(description(content.element)).toBe(status.element);
       if (markdownMode) {
@@ -158,7 +167,7 @@ describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
 
       await click();
       expect(status.text()).toBe(copied);
-      expect(page.get(text).attributes('aria-describedby')).toBe(initial);
+      expectDefault(page.get(text).element);
     }
   );
 
