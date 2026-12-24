@@ -88,13 +88,7 @@ module Auth::Config::Features
         end
       end
 
-      # ─── Page layout ───────────────────────────────────────────────────
-      # /authorize is the one Rodauth route here that renders HTML (the consent
-      # form and its error page). The rest of the auth app answers in JSON, so
-      # without this Roda looks for views/layout.erb in the working directory
-      # and the request fails with a 500.
       auth.title_instance_variable :@page_title
-      auth.template_opts(layout: { path: File.expand_path('../../views/layout.erb', __dir__) })
 
       # ─── Lifetimes ──────────────────────────────────────────────────────
       # `oauth_grant_expires_in` is the AUTH CODE TTL, not the access token
@@ -118,6 +112,24 @@ module Auth::Config::Features
       # requests it). The seeded SP's per-application `scopes` column must list
       # it too — see seed_dev_oauth_client.rb.
       auth.oauth_application_scopes %w[openid profile email offline_access]
+
+      auth.auth_class_eval do
+        # With no scope parameter Rodauth offers all the client's scopes.
+        # Continuing access must be requested explicitly, even with prompt=consent.
+        define_method(:authorize_scopes) do
+          scopes || (super() - %w[offline_access])
+        end
+
+        # The gem excludes offline_access from its client scope check. Verify
+        # it against the registration on both the form GET and consent POST.
+        define_method(:check_valid_scopes?) do |requested = scopes|
+          return false unless super(requested)
+          return true unless requested.include?('offline_access')
+
+          oauth_application[oauth_applications_scopes_column].split(oauth_scope_separator).include?('offline_access')
+        end
+        private :check_valid_scopes?
+      end
 
       # ─── PKCE enforcement ──────────────────────────────────────────────
       # :oauth_pkce (enabled above) makes PKCE *available* but not *mandatory*:
