@@ -1,6 +1,7 @@
 <!-- src/apps/secret/components/branded/SecretConfirmationForm.vue -->
 
 <script setup lang="ts">
+  import { useRevealPassphraseFocus } from '@/apps/secret/composables/useRevealPassphraseFocus';
   import { brandSettingsSchema } from '@/schemas/shapes/v3/custom-domain';
   import type { Secret, SecretDetails } from '@/schemas/shapes/v3/secret';
   import { useProductIdentity } from '@/shared/stores/identityStore';
@@ -27,8 +28,8 @@
   const { t } = i18n;
 
   const emit = defineEmits(['user-confirmed']);
-  // const useSecret = useSecret();
   const passphrase = ref('');
+  const { passphraseInput, revealError } = useRevealPassphraseFocus(() => props.error);
 
   const submitForm = async () => {
     emit('user-confirmed', passphrase.value);
@@ -81,7 +82,9 @@
         <!-- prettier-ignore-attribute class -->
         <div
           v-if="error"
-          class="mb-4 rounded-md bg-red-50 p-4 text-sm
+          ref="revealError"
+          id="passphrase-error"
+          class="mb-4 scroll-my-2 rounded-md bg-red-50 p-4 text-sm
             text-red-700 dark:bg-red-900/50 dark:text-red-200"
           role="alert">
           {{ error }}
@@ -97,18 +100,21 @@
             {{ t('web.COMMON.enter_passphrase_here') }}
           </label>
           <input
+            ref="passphraseInput"
             v-model="passphrase"
             :id="'passphrase-' + secretIdentifier"
             type="password"
             name="passphrase"
             :class="[
               cornerClass,
-              'w-full border border-gray-300 px-4 py-2 focus:ring-2 focus:ring-offset-2 focus:outline-none dark:border-gray-600 dark:bg-gray-700 dark:text-white',
+              'w-full scroll-my-2 border border-gray-300 px-4 py-2 focus:ring-2 focus:ring-offset-2 focus:outline-none dark:border-gray-600 dark:bg-gray-700 dark:text-white',
             ]"
             autocomplete="current-password"
             :aria-label="t('web.COMMON.enter_passphrase_here')"
             :placeholder="t('web.COMMON.enter_passphrase_here')"
-            aria-required="true" />
+            aria-required="true"
+            :aria-invalid="error ? 'true' : undefined"
+            :aria-errormessage="error ? 'passphrase-error' : undefined" />
         </div>
 
         <!-- Submit Button -->

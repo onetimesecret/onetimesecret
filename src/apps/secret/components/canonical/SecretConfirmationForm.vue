@@ -4,6 +4,7 @@
   import { useI18n } from 'vue-i18n';
   import NeedHelpModal from '@/shared/components/modals/NeedHelpModal.vue';
   import SecretRecipientHelpContent from '@/apps/secret/components/SecretRecipientHelpContent.vue';
+  import { useRevealPassphraseFocus } from '@/apps/secret/composables/useRevealPassphraseFocus';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import type { Secret, SecretDetails } from '@/schemas/shapes/v3/secret';
   import { ref, computed } from 'vue';
@@ -24,12 +25,11 @@
   const { t } = useI18n();
 
   const passphrase = ref('');
+  const { passphraseInput, revealError } = useRevealPassphraseFocus(() => props.error);
 
   // Generate unique IDs for ARIA attributes based on secretIdentifier
   const formHeadingId = computed(() => `form-heading-${props.secretIdentifier}`);
   const passphraseInputId = computed(() => `passphrase-${props.secretIdentifier}`);
-  const passphraseHeadingId = computed(() => `passphrase-heading-${props.secretIdentifier}`);
-  const passphraseDescriptionId = computed(() => `passphrase-description-${props.secretIdentifier}`);
 
   // Determine the primary status message based on record state
   const statusMessage = computed(() => {
@@ -88,8 +88,7 @@
     <form
       @submit.prevent="submitForm"
       class="space-y-6"
-      :aria-labelledby="record?.has_passphrase ? passphraseHeadingId : undefined"
-      :aria-describedby="record?.has_passphrase ? passphraseDescriptionId : undefined"
+      :aria-labelledby="record?.has_passphrase ? formHeadingId : undefined"
       data-testid="secret-confirmation-form">
       <!-- Hidden username field for accessibility/password managers -->
       <input
@@ -112,11 +111,12 @@
           </label>
           <!-- prettier-ignore-attribute class -->
           <input
+            ref="passphraseInput"
             v-model="passphrase"
             :id="passphraseInputId"
             type="password"
             name="passphrase"
-            class="w-full rounded-md border border-gray-300 px-3 py-2
+            class="w-full scroll-my-2 rounded-md border border-gray-300 px-3 py-2
               focus:outline-none focus:ring-2 focus:ring-brand-500
               dark:border-gray-600 dark:bg-gray-700 dark:text-white"
             autocomplete="current-password"
@@ -124,13 +124,13 @@
             aria-required="true"
             :aria-invalid="error ? 'true' : undefined"
             :aria-errormessage="error ? 'passphrase-error' : undefined"
-            :aria-describedby="passphraseDescriptionId"
             data-testid="secret-reveal-passphrase-input" />
         </div>
         <p
           v-if="error"
+          ref="revealError"
           id="passphrase-error"
-          class="mt-1 text-sm text-red-600 dark:text-red-400"
+          class="mt-1 scroll-my-2 text-sm text-red-600 dark:text-red-400"
           role="alert"
           data-testid="secret-reveal-error">
           {{ String(error) }}
