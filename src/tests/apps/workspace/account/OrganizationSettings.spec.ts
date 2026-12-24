@@ -23,7 +23,13 @@ const mockRoute = {
   path: '/org/on1abc123',
   params: mockRouteParams,
   query: {},
+  hash: '',
 };
+const tabNavigation = (tab: string) => ({
+  params: { extid: 'on1abc123', orgid: 'on1abc123', tab },
+  query: mockRoute.query,
+  hash: mockRoute.hash,
+});
 const mockBeforeLeave = vi.hoisted(() => vi.fn<(guard: () => boolean) => void>());
 const mockRouter = {
   push: vi.fn(),
@@ -275,6 +281,8 @@ describe('OrganizationSettings', () => {
     mockCanCreateDomain.value = true;
     mockOrgsSsoEnabled.value = false;
     mockOrgsAuditLogsEnabled.value = true;
+    mockRoute.query = {};
+    mockRoute.hash = '';
     delete mockRouteParams.tab;
     mockRouteParams.extid = 'on1abc123';
   });
@@ -367,12 +375,16 @@ describe('OrganizationSettings', () => {
     });
 
     it('keeps the edit across tabs and asks before discarding it, even from another tab', async () => {
+      mockRoute.query = { source: 'email' };
+      mockRoute.hash = '#display-name';
       await mountComponent();
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       expect(canLeave()).toBe(true);
       expect(confirm).not.toHaveBeenCalled();
 
       await wrapper.get('#display-name').setValue('Renamed');
+      await wrapper.get('#org-tab-domains').trigger('click');
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('domains'));
       mockRouteParams.tab = 'domains';
       await flushPromises();
       expect(canLeave()).toBe(false);
@@ -967,9 +979,7 @@ describe('OrganizationSettings', () => {
       await wrapper.get('#org-tab-sharing').trigger('click');
       await flushPromises();
       expect(wrapper.get('#org-tab-sharing').attributes('aria-selected')).toBe('true');
-      expect(mockRouter.replace).toHaveBeenLastCalledWith({
-        params: { extid: 'on1abc123', orgid: 'on1abc123', tab: 'sharing' },
-      });
+      expect(mockRouter.replace).toHaveBeenLastCalledWith(tabNavigation('sharing'));
       const panel = wrapper.get('[data-testid="org-section-sharing"]');
       expect(panel.attributes()).toMatchObject({
         id: 'org-panel-sharing', role: 'tabpanel', 'aria-labelledby': 'org-tab-sharing', tabindex: '0',
@@ -984,6 +994,28 @@ describe('OrganizationSettings', () => {
       expect(wrapper.get('#org-tab-sharing').attributes('aria-selected')).toBe('true');
       expect(wrapper.findComponent({ name: 'SharingPolicyForm' }).exists()).toBe(true);
       expect(mockRouter.replace).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])('refreshes the name after saving Sharing unless edited (edited=%s)', async edited => {
+      const org = signInAs('owner');
+      mockRouteParams.tab = 'settings';
+      await mountComponent();
+      if (edited) await wrapper.get('#display-name').setValue('My edit');
+
+      await wrapper.get('#org-tab-sharing').trigger('click');
+      wrapper.getComponent({ name: 'SharingPolicyForm' }).vm.$emit('saved', {
+        ...org,
+        display_name: 'Renamed elsewhere',
+        description: 'Updated elsewhere',
+      });
+      await switchToSettingsTab(wrapper);
+      const field = wrapper.get<HTMLInputElement>('#display-name');
+      expect(field.element.value).toBe(edited ? 'My edit' : 'Renamed elsewhere');
+      expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(!edited);
+
+      // Reverting a local edit to the latest name leaves no stale hidden fields.
+      await field.setValue('Renamed elsewhere');
+      expect(wrapper.get('#org-panel-general button[type="submit"]').attributes('disabled')).toBeDefined();
     });
 
     it('lets the owner save all controls for the displayed organization', async () => {
@@ -1032,9 +1064,7 @@ describe('OrganizationSettings', () => {
       signInAs('admin');
       mockRouteParams.tab = 'sharing';
       wrapper = await mountComponent();
-      expect(mockRouter.replace).toHaveBeenCalledWith({
-        params: { extid: 'on1abc123', orgid: 'on1abc123', tab: 'domains' },
-      });
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('domains'));
       expect(wrapper.get('#org-tab-domains').attributes('aria-selected')).toBe('true');
       expect(wrapper.findComponent({ name: 'SharingPolicyForm' }).exists()).toBe(false);
     });
@@ -1065,9 +1095,7 @@ describe('OrganizationSettings', () => {
 
     it('sends an admin to Domains when the route names the Sharing tab before the page has loaded', async () => {
       await followSharingLinkWhileLoading('admin');
-      expect(mockRouter.replace).toHaveBeenCalledWith({
-        params: { extid: 'on1abc123', orgid: 'on1abc123', tab: 'domains' },
-      });
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('domains'));
       expect(wrapper.get('#org-tab-domains').attributes('aria-selected')).toBe('true');
       expect(wrapper.findComponent({ name: 'SharingPolicyForm' }).exists()).toBe(false);
     });
@@ -1087,9 +1115,7 @@ describe('OrganizationSettings', () => {
       wrapper = await mountComponent();
       mockRouteParams.tab = 'sharing';
       await flushPromises();
-      expect(mockRouter.replace).toHaveBeenCalledWith({
-        params: { extid: 'on1abc123', orgid: 'on1abc123', tab: 'domains' },
-      });
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('domains'));
       expect(wrapper.get('#org-tab-domains').attributes('aria-selected')).toBe('true');
     });
 
@@ -1114,9 +1140,7 @@ describe('OrganizationSettings', () => {
       await nextTick();
       finishReload();
       await flushPromises();
-      expect(mockRouter.replace).toHaveBeenCalledWith({
-        params: { extid: 'on1abc123', orgid: 'on1abc123', tab: 'domains' },
-      });
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('domains'));
       expect(wrapper.get('#org-tab-domains').attributes('aria-selected')).toBe('true');
       expect(wrapper.findComponent({ name: 'SharingPolicyForm' }).exists()).toBe(false);
     });
@@ -1611,10 +1635,6 @@ describe('OrganizationSettings', () => {
       await flushPromises();
       await nextTick();
     };
-
-    const tabNavigation = (tab: string) => ({
-      params: { extid: 'on1abc123', orgid: 'on1abc123', tab },
-    });
 
     it('navigates a clicked tab with router.replace, changing only :tab', async () => {
       wrapper = await mountComponent();
