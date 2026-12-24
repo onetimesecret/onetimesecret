@@ -148,18 +148,33 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
       expect(grants.get(:scopes).split).to match_array(%w[openid email offline_access])
     end
 
-    it 'rechecks the client registration when the person submits the form' do
-      action, fields = open_consent_form(select: %w[openid email offline_access])
-      client         = auth_db[:oauth_applications].where(client_id: client_id)
-      original       = client.get(:scopes)
+    def without_registered_offline_access
+      client   = auth_db[:oauth_applications].where(client_id: client_id)
+      original = client.get(:scopes)
       client.update(scopes: 'openid email')
-
-      response = submit(action, fields)
-      expect(response.status).to eq(302)
-      expect(URI.decode_www_form(URI(response.headers['Location']).query).to_h).to include('error' => 'invalid_scope')
-      expect(grants.count).to eq(0)
+      yield
     ensure
       client.update(scopes: original) if original
+    end
+
+    def expect_invalid_scope
+      expect(last_response.status).to eq(302)
+      expect(last_response.headers['Location']).to start_with("#{redirect_uri}?")
+      query = URI.decode_www_form(URI(last_response.headers['Location']).query).to_h
+      expect(query).to include('error' => 'invalid_scope', 'state' => 'teststate')
+      expect(grants.count).to eq(0)
+    end
+
+    it 'refuses an unregistered offline scope before showing the form' do
+      use_browser_headers
+      without_registered_offline_access { get '/auth/authorize', authorize_params }
+      expect_invalid_scope
+    end
+
+    it 'rechecks the client registration when the person submits the form' do
+      action, fields = open_consent_form(select: %w[openid email offline_access])
+      without_registered_offline_access { submit(action, fields) }
+      expect_invalid_scope
     end
 
     it 'refuses consent when no permissions are selected' do
