@@ -151,6 +151,26 @@
   // the focus ring. Translated messages can wrap onto several lines.
   const alerts = ref<InstanceType<typeof BasicFormAlerts> | null>(null);
   const { height: alertHeight } = useElementSize(alerts);
+  const secretForm = ref<HTMLFormElement | null>(null);
+
+  // Showing or clearing an error can move the focused control off screen
+  // without a focus change. Leave the page still if the ring already fits.
+  watch(
+    alertHeight,
+    () => {
+      const control = document.activeElement;
+      if (!(control instanceof HTMLElement) || !secretForm.value?.contains(control)) return;
+
+      const { top, bottom } = control.getBoundingClientRect();
+      const ring = 8;
+      // The form's scroll margin includes the sticky banner and its offset.
+      const clearance = parseFloat(getComputedStyle(control).scrollMarginTop);
+      if (top < Math.max(ring, clearance) || bottom > window.innerHeight - ring) {
+        control.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
+    },
+    { flush: 'post' }
+  );
 
   const formErrors = computed(() =>
     Array.from(validation.errors, ([field, message]) => ({ id: errorId(field), message }))
@@ -285,7 +305,7 @@
       data-testid="secret-form-alerts" />
 
     <form
-      ref="form1"
+      ref="secretForm"
       @submit.prevent="handleSubmit"
       :aria-busy="isSubmitting"
       :style="alertHeight ? { '--alert-clearance': `calc(${alertHeight}px + 1.5rem)` } : undefined"
