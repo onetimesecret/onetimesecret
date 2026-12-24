@@ -84,6 +84,35 @@ describe('receipt timeline times', () => {
     }
   });
 
+  it('updates the Arabic unit in Help as the remaining minutes change', async () => {
+    vi.useFakeTimers();
+    const created = new Date('2026-03-02T00:00:00Z');
+    vi.setSystemTime(created);
+    const i18n = createRealI18n({ en: messages('en'), ar: messages('ar') });
+    const wrapper = mount(ReceiptFAQ, {
+      props: {
+        record: { ...mockReceiptRecord, created, expiration_in_seconds: 1800 },
+        details: { ...mockReceiptDetails, show_secret: true },
+      },
+      global: {
+        plugins: [i18n, createTestingPinia({ createSpy: vi.fn })],
+        stubs: { RouterLink: true },
+      },
+    });
+
+    try {
+      expect(wrapper.text()).toContain('Expires in 30 minutes');
+      wrapper.vm.$i18n.locale = 'ar';
+      await wrapper.vm.$nextTick();
+      expect(wrapper.text()).toContain('ينتهي خلال 30 دقيقة');
+      vi.setSystemTime(created.getTime() + 20 * 60_000);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(wrapper.text()).toContain('ينتهي خلال 10 دقائق');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it.each([true, false])(
     'localizes Help for an older receipt (show_secret=%s)',
     async (showSecret) => {

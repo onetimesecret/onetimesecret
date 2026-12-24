@@ -179,6 +179,29 @@ describe('sharing controls in the creation form', () => {
     expect(toggle.attributes('aria-label')).toBe('web.LABELS.hide_passphrase');
   });
 
+  it('pairs Arabic expiry labels with their exact lifetimes', async () => {
+    const i18n = createI18n({
+      legacy: false,
+      locale: 'ar',
+      missingWarn: false,
+      messages: { ar: JSON.parse(readFileSync('generated/locales/ar.json', 'utf-8')) },
+    });
+    const { bootstrap, render } = setup(organization('org'), i18n);
+    bootstrap.$patch({
+      secret_options: { default_ttl: 1800, ttl_options: [300, 1800, 14400, 43200] },
+    });
+    render();
+    await flushPromises();
+
+    const options = wrapper.get(ttl).findAll('option:enabled');
+    expect(options.map((option) => [option.attributes('value'), option.text()])).toEqual([
+      ['300', 'ينتهي خلال 5 دقائق'],
+      ['1800', 'ينتهي خلال 30 دقيقة'],
+      ['14400', 'ينتهي خلال 4 ساعات'],
+      ['43200', 'ينتهي خلال 12 ساعة'],
+    ]);
+  });
+
   it.each([true, false])('replaces an edited host policy and keeps domain passphrase=%s', async required => {
     const { bootstrap, organizations, render } = setup(organization('host', {
       ...unrestricted, max_ttl: 90, passphrase_required: true, recipient_email_mode: 'disabled',

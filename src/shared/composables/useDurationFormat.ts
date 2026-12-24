@@ -12,6 +12,8 @@ export interface DurationPart {
 
 const DAY = 86400;
 
+let arabicPlurals: Intl.PluralRules | undefined;
+
 const SUB_DAY_UNITS: ReadonlyArray<[DurationUnit, number]> = [
   ['hour', 3600],
   ['minute', 60],
@@ -61,11 +63,22 @@ export function joinDurationParts(parts: string[], locale: string | undefined): 
 export function useDurationFormat() {
   const { t, locale } = useI18n();
 
-  const formatPart = (count: number, unit: DurationUnit): string =>
-    t('web.UNITS.ttl.duration', {
+  const formatPart = (count: number, unit: DurationUnit): string => {
+    let choice = count;
+    if (unref(locale) === 'ar') {
+      // The two Arabic unit forms are singular and plural. Counts like 12
+      // and 30 take the singular noun, while 3–10 take the plural.
+      arabicPlurals ??= new Intl.PluralRules('ar');
+      const category = arabicPlurals.select(count);
+      if (category === 'many' || category === 'other' || category === 'zero') {
+        choice = 1;
+      }
+    }
+    return t('web.UNITS.ttl.duration', {
       count,
-      unit: t(`web.UNITS.ttl.time.${unit}`, count),
+      unit: t(`web.UNITS.ttl.time.${unit}`, choice),
     });
+  };
 
   const formatDuration = (seconds: number): string => {
     const parts = durationParts(seconds);
