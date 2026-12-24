@@ -77,7 +77,9 @@
     if (retrying.value) return;
     retrying.value = true;
     try {
-      await fetch();
+      // The panel already reports failure. A late toast could otherwise
+      // ask for another retry after a background read restored the list.
+      await fetch({ silent: true });
     } finally {
       retrying.value = false;
     }
