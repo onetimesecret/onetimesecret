@@ -6,6 +6,7 @@ import AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setupTestPinia } from '../setup';
+import { captureConsole } from '../utils/appLogs';
 
 // Branded-ID helper: OrganizationMember.extid is the lenientExtIdSchema output
 // type, not a plain string — parsing through the real schema (rather than
@@ -104,6 +105,101 @@ describe('membersStore', () => {
 
       await fetchPromise;
       expect(store.loading).toBe(false);
+    });
+
+    it('clears the old list during a switch and keeps a failed read retryable', async () => {
+      axiosMock.onGet('/api/organizations/first/members').reply(200, {
+        records: mockMembers,
+        count: 3,
+      });
+      const next = '/api/organizations/second/members';
+      axiosMock.onGet(next).replyOnce(503);
+      axiosMock.onGet(next).reply(200, { records: [mockMembers[0]], count: 1 });
+      await store.fetchMembers('first');
+
+      const switching = store.fetchMembers('second');
+      expect(store.memberCount).toBe(0);
+      expect(store.isInitialized).toBe(false);
+      expect(store.loading).toBe(true);
+      await expect(switching).rejects.toThrow();
+      expect(store.members).toEqual([]);
+      expect(store.loadFailed).toBe(true);
+
+      await store.fetchMembers('second');
+      expect(store.currentOrgExtid).toBe('second');
+      expect(store.loadFailed).toBe(false);
+      expect(store.isInitialized).toBe(true);
+      expect(store.memberCount).toBe(1);
+    });
+
+    it('distinguishes an invalid member response from an empty list', async () => {
+      const errors = captureConsole('error');
+      axiosMock.onGet().replyOnce(200, {});
+      await expect(store.fetchMembers('first')).resolves.toEqual([]);
+      expect(errors).toHaveBeenCalled();
+      expect(store.loadFailed).toBe(true);
+      expect(store.isInitialized).toBe(false);
+
+      axiosMock.onGet().reply(200, { records: [], count: 0 });
+      await store.fetchMembers('first');
+      expect(store.loadFailed).toBe(false);
+      expect(store.isInitialized).toBe(true);
+      expect(store.members).toEqual([]);
+    });
+
+    it('does not finish the new request when the previous one is cancelled', async () => {
+      let finish!: () => void;
+      axiosMock.onGet('/api/organizations/first/members').reply(200, {
+        records: mockMembers,
+        count: 3,
+      });
+      axiosMock.onGet('/api/organizations/second/members').reply(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve([200, { records: [], count: 0 }]);
+          })
+      );
+      const first = store.fetchMembers('first');
+      const second = store.fetchMembers('second');
+      await first;
+      expect(store.loading).toBe(true);
+      expect(store.loadFailed).toBe(false);
+      expect(store.members).toEqual([]);
+      finish();
+      await second;
+      expect(store.loading).toBe(false);
+      expect(store.currentOrgExtid).toBe('second');
+    });
+
+    it.each(['role', 'remove'])('ignores a late %s result from a previous list', async (action) => {
+      const member = mockMembers[1];
+      axiosMock.onGet().reply(200, { records: [member], count: 1 });
+      await store.fetchMembers('first');
+
+      let finish!: () => void;
+      const request = action === 'role' ? axiosMock.onPatch() : axiosMock.onDelete();
+      const body =
+        action === 'role'
+          ? { record: { ...member, role: 'member' } }
+          : { deleted: true, member_extid: member.extid };
+      request.reply(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve([200, body]);
+          })
+      );
+
+      const pending =
+        action === 'role'
+          ? store.updateMemberRole('first', member.extid, { role: 'member' })
+          : store.removeMember('first', member.extid);
+      await store.fetchMembers('second');
+      finish();
+      await pending;
+      expect(store.members).toEqual([
+        expect.objectContaining({ extid: member.extid, role: 'admin' }),
+      ]);
+      expect(store.currentOrgExtid).toBe('second');
     });
 
     it('should handle network errors', async () => {

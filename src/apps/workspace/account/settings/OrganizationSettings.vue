@@ -22,6 +22,7 @@
   import { useContactUrl } from '@/shared/composables/useFooterConfig';
   import { useOrgPermissions } from '@/shared/composables/useOrgPermissions';
   import { useOrganizationPermissionLookup, useResourcePermissions } from '@/shared/composables/useResourcePermissions';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
   import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -423,7 +424,11 @@
   const hasActiveSubscription = computed(() => organization.value?.active_subscription === true);
   const deleteBlocked = computed(() => hasDomains.value || hasActiveSubscription.value);
 
-  const currentUserMember = computed(() => membersStore.members.find((m) => m.is_current_user));
+  const membersMatch = computed(() => membersStore.currentOrgExtid === orgId.value);
+  const membersReady = computed(() => membersMatch.value && membersStore.isInitialized);
+  const currentUserMember = computed(() =>
+    membersReady.value ? membersStore.members.find((m) => m.is_current_user) : undefined
+  );
 
   const {
     isRevealed: isDeleteRevealed,
@@ -616,9 +621,18 @@
   const loadMembers = async () => {
     try {
       await membersStore.fetchMembers(orgId.value);
-    } catch (err) {
-      console.error('[OrganizationSettings] Error loading members:', err);
+    } catch {
+      // The store exposes the failure to the Members panel. Invitations load separately.
     }
+  };
+
+  const membersHeading = ref<HTMLElement | null>(null);
+  const membersRetry = ref<HTMLButtonElement | null>(null);
+  const focusMembers = useRestoreFocus(() => membersRetry.value ?? membersHeading.value);
+  const retryMembers = async () => {
+    if (membersStore.loading || !canUseOrgSettings.value) return;
+    await loadMembers();
+    await focusMembers();
   };
 
   const loadBilling = async () => {
@@ -921,7 +935,8 @@
     if (newTab === 'members') {
       // Load members and invitations when switching to members tab
       const requests = [refreshInvitations()];
-      const needsMembers = !membersStore.isInitialized || membersStore.currentOrgExtid !== orgId.value;
+      const needsMembers =
+        !membersMatch.value || (!membersStore.isInitialized && !membersStore.loading);
       if (canUseOrgSettings.value && needsMembers) requests.push(loadMembers());
       await Promise.all(requests);
     } else if (newTab === 'domains') {
@@ -1543,11 +1558,14 @@
           <div class="border-b border-gray-200 px-6 py-4 dark:border-gray-700">
             <div class="flex items-center justify-between">
               <div>
-                <h3 class="text-base font-semibold text-gray-900 dark:text-white">
+                <h3
+                  ref="membersHeading"
+                  tabindex="-1"
+                  class="text-base font-semibold text-gray-900 dark:text-white">
                   {{ t('web.organizations.tabs.members') }}
                 </h3>
                 <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                  <template v-if="canUseOrgSettings">
+                  <template v-if="canUseOrgSettings && membersReady">
                     {{ membersStore.memberCount }}
                     {{
                       membersStore.memberCount === 1
@@ -1675,7 +1693,25 @@
               </form>
             </div>
 
-            <div v-if="canUseOrgSettings && membersStore.members.length > 0">
+            <div
+              v-if="canUseOrgSettings && membersMatch && membersStore.loadFailed"
+              class="space-y-3 p-6 text-center">
+              <p
+                role="alert"
+                aria-labelledby="org-tab-members"
+                class="text-sm text-gray-700 dark:text-gray-200">
+                {{ t('web.dashboard.fetch_error_description') }}
+              </p>
+              <button
+                ref="membersRetry"
+                type="button"
+                class="btn-secondary"
+                @click="retryMembers">
+                {{ t('web.organizations.audit.retry') }}
+              </button>
+            </div>
+
+            <div v-else-if="canUseOrgSettings && membersReady && membersStore.members.length > 0">
               <MembersTable
                 :members="membersStore.members"
                 :org-extid="orgId"
@@ -1687,7 +1723,7 @@
             </div>
 
             <div
-              v-else-if="canUseOrgSettings && !membersStore.loading"
+              v-else-if="canUseOrgSettings && membersReady"
               class="py-8 text-center">
               <OIcon
                 collection="heroicons"

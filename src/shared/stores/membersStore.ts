@@ -30,7 +30,8 @@ export const useMembersStore = defineStore('members', () => {
   const currentOrgExtid = ref<string | null>(null);
   const _initialized = ref(false);
   const loading = ref(false);
-  const abortController = ref<AbortController | null>(null);
+  const loadFailed = ref(false);
+  let abortController: AbortController | null = null;
 
   // Getters
   const memberCount = computed(() => members.value.length);
@@ -58,9 +59,10 @@ export const useMembersStore = defineStore('members', () => {
    * Abort ongoing requests
    */
   function abort() {
-    if (abortController.value) {
-      abortController.value.abort();
-      abortController.value = null;
+    if (abortController) {
+      abortController.abort();
+      abortController = null;
+      loading.value = false;
     }
   }
 
@@ -68,29 +70,35 @@ export const useMembersStore = defineStore('members', () => {
    * Fetch all members for an organization
    */
   async function fetchMembers(orgExtid: string): Promise<OrganizationMember[]> {
-    abort();
-    abortController.value = new AbortController();
+    // Drop the previous rows and their actions before the new request can fail.
+    $reset();
+    abortController = new AbortController();
+    const { signal } = abortController;
+    currentOrgExtid.value = orgExtid;
     loading.value = true;
 
     try {
-      const response = await $api.get(`/api/organizations/${orgExtid}/members`, {
-        signal: abortController.value.signal,
-      });
+      const response = await $api.get(`/api/organizations/${orgExtid}/members`, { signal });
+      if (signal.aborted) return [];
 
       const result = gracefulParse(membersResponseSchema, response.data, 'MembersResponse');
       if (!result.ok) {
-        members.value = [];
-        currentOrgExtid.value = orgExtid;
-        _initialized.value = true;
+        loadFailed.value = true;
         return [];
       }
-      members.value = result.data.records;
-      currentOrgExtid.value = orgExtid;
-      _initialized.value = true;
 
+      members.value = result.data.records;
+      _initialized.value = true;
       return members.value;
+    } catch (error) {
+      if (signal.aborted) return [];
+      loadFailed.value = true;
+      throw error;
     } finally {
-      loading.value = false;
+      if (!signal.aborted) {
+        abortController = null;
+        loading.value = false;
+      }
     }
   }
 
@@ -102,6 +110,7 @@ export const useMembersStore = defineStore('members', () => {
     memberExtid: string,
     payload: UpdateMemberRolePayload
   ): Promise<OrganizationMember> {
+    const roster = members.value;
     loading.value = true;
 
     try {
@@ -120,15 +129,15 @@ export const useMembersStore = defineStore('members', () => {
         throw new Error('Unable to update member role. Please try again.');
       }
 
-      // Update in members array
-      const index = members.value.findIndex((m) => m.extid === memberExtid);
-      if (index !== -1) {
-        members.value[index] = memberResult.data.record;
+      // A later fetch replaces the array, even if both workspaces share a member.
+      const index = roster.findIndex((m) => m.extid === memberExtid);
+      if (index !== -1 && members.value === roster) {
+        roster[index] = memberResult.data.record;
       }
 
       return memberResult.data.record;
     } finally {
-      loading.value = false;
+      if (members.value === roster) loading.value = false;
     }
   }
 
@@ -136,6 +145,7 @@ export const useMembersStore = defineStore('members', () => {
    * Remove a member from the organization
    */
   async function removeMember(orgExtid: string, memberExtid: string): Promise<void> {
+    const roster = members.value;
     loading.value = true;
 
     try {
@@ -148,10 +158,10 @@ export const useMembersStore = defineStore('members', () => {
         throw new Error('Unable to remove member. Please try again.');
       }
 
-      // Remove from members array
-      members.value = members.value.filter((m) => m.extid !== memberExtid);
+      const index = roster.findIndex((m) => m.extid === memberExtid);
+      if (index !== -1 && members.value === roster) roster.splice(index, 1);
     } finally {
-      loading.value = false;
+      if (members.value === roster) loading.value = false;
     }
   }
 
@@ -162,6 +172,7 @@ export const useMembersStore = defineStore('members', () => {
     abort();
     members.value = [];
     currentOrgExtid.value = null;
+    loadFailed.value = false;
     _initialized.value = false;
     loading.value = false;
   }
@@ -170,6 +181,7 @@ export const useMembersStore = defineStore('members', () => {
     // State
     members,
     currentOrgExtid,
+    loadFailed,
     loading,
     _initialized,
 
