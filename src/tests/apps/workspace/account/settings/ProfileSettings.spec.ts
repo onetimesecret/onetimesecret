@@ -400,13 +400,15 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
   it('follows a refreshed default if the user left the submitted choice alone', async () => {
     const refreshed = org('c');
     await mountWith([org('a', { is_current_user_default: true }), org('b'), refreshed]);
-    organizationStore.setDefaultOrganization.mockImplementationOnce(async (chosen: Organization) => {
-      // The store moves the flag locally before refetching the list.
-      moveDefaultTo(chosen);
-      await nextTick();
-      moveDefaultTo(refreshed);
-      return { organization_id: chosen.objid, previous_default_organization_id: 'a' };
-    });
+    organizationStore.setDefaultOrganization.mockImplementationOnce(
+      async (chosen: Organization) => {
+        // The store moves the flag locally before refetching the list.
+        moveDefaultTo(chosen);
+        await nextTick();
+        moveDefaultTo(refreshed);
+        return { organization_id: chosen.objid, previous_default_organization_id: 'a' };
+      }
+    );
 
     await choose('b');
     await save();
