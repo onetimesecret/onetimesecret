@@ -76,5 +76,5 @@ export function useDurationFormat() {
     );
   };
 
-  return { formatDuration };
+  return { formatDuration, formatDurationPart: formatPart };
 }

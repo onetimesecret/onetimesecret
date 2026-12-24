@@ -237,6 +237,52 @@ describe('SecretLinksTableRowConsole share link (M10)', () => {
     expect(writeText).toHaveBeenCalledWith('https://onetimesecret.com/secret/secret-extid-1');
   });
 
+  it('translates the expiry and age of an existing guest row when the language changes', async () => {
+    const messages = (locale: string) =>
+      JSON.parse(readFileSync(resolve('generated/locales', `${locale}.json`), 'utf8'));
+    const i18n = createRealI18n({ en: messages('en'), fr_FR: messages('fr_FR') });
+    const record = createRecord({ ttl: 604800, createdAt: new Date(Date.now() - 120_000) });
+    const wrapper = mountRow(record, SecretLinksTableRowConsole, undefined, i18n);
+
+    try {
+      expect(wrapper.text()).toContain('Expires in 7 days');
+      expect(wrapper.text()).toContain('2 minutes ago');
+      wrapper.vm.$i18n.locale = 'fr_FR';
+      await wrapper.vm.$nextTick();
+      expect(wrapper.text()).toContain('Expire dans 7 jours');
+      expect(wrapper.text()).toContain('il y a 2 minutes');
+      await wrapper.setProps({ record: { ...record, ttl: 3600 } });
+      expect(wrapper.text()).toContain('Expire dans 1 heure');
+      await wrapper.setProps({ record: { ...record, ttl: 60 } });
+      expect(wrapper.text()).toContain('Expire dans 1 minute');
+      await wrapper.setProps({ record: { ...record, ttl: 2 } });
+      expect(wrapper.text()).toContain('Expire dans 2 secondes');
+      wrapper.vm.$i18n.locale = 'en';
+      await wrapper.setProps({ record: { ...record, ttl: 60 } });
+      expect(wrapper.text()).toContain('Expires in 1 minute');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('labels the original duration on a six-day-old API receipt as its lifespan', async () => {
+    const messages = (locale: string) =>
+      JSON.parse(readFileSync(resolve('generated/locales', `${locale}.json`), 'utf8'));
+    const createdAt = new Date(Date.now() - 6 * 86400_000);
+    const record = createRecord({ source: 'api', ttl: 604800, createdAt });
+    const i18n = createRealI18n({ en: messages('en'), fr_FR: messages('fr_FR') });
+    const wrapper = mountRow(record, SecretLinksTableRowConsole, undefined, i18n);
+    try {
+      expect(wrapper.text()).toContain('Lifespan: 7 days');
+      expect(wrapper.text()).not.toContain('Expires in 7 days');
+      wrapper.vm.$i18n.locale = 'fr_FR';
+      await wrapper.vm.$nextTick();
+      expect(wrapper.text()).toContain('Durée de vie: 7 jours');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it('replaces the last seconds and both share actions with the guest expiry time', async () => {
     const record = createRecord({ ttl: 1 });
     const english = JSON.parse(
