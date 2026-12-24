@@ -40,7 +40,7 @@ test('a refused invitation can be corrected and retried by keyboard on a short s
       const payload = route.request().postDataJSON();
       attempts.push({ email: payload.email, role: payload.role });
       if (attempts.length === 1) {
-        return route.fulfill({ status: 422, json: { message: 'Check the address.' } });
+        return route.fulfill({ status: 422, json: { error: 'Check the address.' } });
       }
 
       const now = Math.floor(Date.now() / 1000);
@@ -69,7 +69,7 @@ test('a refused invitation can be corrected and retried by keyboard on a short s
     await send.press('Enter');
     await expect(page.locator('#invite-error')).toHaveRole('alert');
     await expect(send).toBeEnabled();
-    await expect(email).toHaveAccessibleDescription(/\S/);
+    await expect(email).toHaveAccessibleDescription(/Check the address\./);
     await expect(email).toBeFocused();
     await expect(email).toBeInViewport({ ratio: 1 });
     await expect(email).toHaveValue('first@example.test');
@@ -103,10 +103,10 @@ test('a late invitation error keeps a newly focused role selector visible', asyn
       if (route.request().method() !== 'POST') return route.continue();
       // Move away from Send before the server answers.
       await role.focus();
-      return route.fulfill({ status: 422, json: { message: 'Check the address.' } });
+      return route.fulfill({ status: 422, json: { error: 'Check the address.' } });
     });
     await page.getByRole('button', { name: /send invit/i }).press('Enter');
-    await expect(page.locator('#invite-error')).toBeVisible();
+    await expect(page.locator('#invite-error')).toContainText('Check the address.');
     await expect(role).toBeFocused();
     await expect(role).toBeInViewport({ ratio: 1 });
   } finally {
