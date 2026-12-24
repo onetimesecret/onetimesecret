@@ -142,8 +142,10 @@ module Onetime
             Release 0.27.0 and earlier stored the password at sign-up, and kept
             it when something other than the emailed link opened the account.
             Someone who signed up with another person's address could then sign
-            in to the account that person uses. Since 0.27.1 the password is
-            removed at that moment, but accounts opened earlier keep theirs.
+            in to the account that person uses. Since 0.27.1 an SSO sign-in or
+            an operator who opens the account removes that password, and the API
+            no longer returns invitation tokens. Accounts opened earlier keep
+            the password they have.
 
             This command lists the verified accounts that have a password and
             that

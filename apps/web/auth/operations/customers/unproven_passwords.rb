@@ -20,10 +20,11 @@ module Auth
       # Release 0.27.0 and earlier stored the password at sign-up and kept it
       # when something other than the emailed link opened the account. Whoever
       # signed up with another person's address could then still sign in after
-      # the owner had started to use the account. Since 0.27.1 these openings
-      # remove the password (DiscardUnprovenPassword), but an account that was
-      # open already keeps the one it has, and ClearPendingPasswords leaves it
-      # alone too.
+      # the owner had started to use the account. Since 0.27.1 an SSO sign-in or
+      # an operator who opens the account removes it (DiscardUnprovenPassword),
+      # and the API no longer returns invitation tokens. An account that was
+      # open already keeps the password it has, and ClearPendingPasswords leaves
+      # it alone too.
       #
       # ## Which accounts
       #
@@ -31,8 +32,8 @@ module Auth
       # these (:reasons):
       #
       #   :sso       an SSO identity
-      #   :invite    a sign-up with an invitation, which was open at once. The
-      #              invitation token was also known to whoever sent it
+      #   :invite    a sign-up with an invitation, which is open at once.
+      #              0.27.0 also returned the token to whoever sent it
       #   :operator  a verification key. Only a sign-up makes one, and every
       #              opening except that by an operator deletes it
       #
