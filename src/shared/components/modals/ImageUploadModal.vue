@@ -203,7 +203,7 @@
   };
 
   const confirm = async () => {
-    if (!canConfirm.value || isSaving.value) return;
+    if (!props.isOpen || !canConfirm.value || isSaving.value) return;
     isSaving.value = true;
     errorMessage.value = null;
     try {
@@ -211,18 +211,15 @@
         ? await props.onRemove?.()
         : await props.onSave(pendingFile.value as File);
       if (ok) {
+        // The focused button is still present during leave. Unlock on reopen.
         emit('close');
-      } else {
-        // Wrapped handlers toast the specific error and resolve falsy; keep the
-        // dialog open (staged file intact) and explain why it didn't close.
-        errorMessage.value = t('web.branding.image_upload_failed');
+        return;
       }
     } catch {
-      // A caller whose handler rejects instead of resolving falsy.
-      errorMessage.value = t('web.branding.image_upload_failed');
-    } finally {
-      isSaving.value = false;
+      // A rejected handler gets the same retry path as a falsy result.
     }
+    isSaving.value = false;
+    errorMessage.value = t('web.branding.image_upload_failed');
   };
 
   const confirmLabel = computed(() => (pendingRemoval.value ? props.removeLabel : props.saveLabel));

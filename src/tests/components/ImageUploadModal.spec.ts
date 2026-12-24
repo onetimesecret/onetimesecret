@@ -131,6 +131,30 @@ describe('ImageUploadModal', () => {
     expect(wrapper.emitted('close')).toBeTruthy();
   });
 
+  it.each(['upload', 'removal'])('ignores another %s confirmation during exit', async (action) => {
+    const { wrapper, onSave, onRemove } = mountModal({ currentImage: validLogo });
+    const removing = action === 'removal';
+    if (removing) {
+      await buttonByText(wrapper, 'Remove logo')!.trigger('click');
+    } else {
+      await pick(wrapper, new File(['abc'], 'logo.png', { type: 'image/png' }));
+    }
+    const confirm = buttonByText(wrapper, removing ? 'Remove logo' : 'Save logo')!;
+    await confirm.trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('close')).toHaveLength(1);
+
+    // The real dialog remains interactive during its leave transition.
+    await confirm.trigger('click');
+    await flushPromises();
+    expect(removing ? onRemove : onSave).toHaveBeenCalledOnce();
+    expect(wrapper.emitted('close')).toHaveLength(1);
+
+    await wrapper.setProps({ isOpen: false });
+    await wrapper.setProps({ isOpen: true });
+    expect(wrapper.get('input').attributes('disabled')).toBeUndefined();
+  });
+
   it('keeps the dialog open with the file staged when the commit fails', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined); // wrapped-handler failure signal
     const { wrapper } = mountModal({ onSave });

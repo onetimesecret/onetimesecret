@@ -18,19 +18,20 @@ test('a keyboard user can correct a refused logo upload on a short screen', asyn
     );
     const path = `/api/domains/${domain.extid}`;
     const png =
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
     const gif = 'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
     const original = { filename: 'original.png', content_type: 'image/png', encoded: png };
     const corrected = { filename: 'corrected.gif', content_type: 'image/gif', encoded: gif };
 
     // Use a real workspace with a simulated domain. No domain writes leave the browser.
-    let uploads = 0;
+    const uploads: (string | undefined)[] = [];
     await page.route(/\/api\/domains\b/, (route) => {
       const request = route.request();
       const pathname = new URL(request.url()).pathname;
       if (pathname === `${path}/logo` && request.method() === 'POST') {
-        uploads++;
-        if (uploads === 1) {
+        const body = request.postDataBuffer()?.toString('latin1');
+        uploads.push(body?.match(/filename="([^"]+)"/)?.[1]);
+        if (uploads.length === 1) {
           return route.fulfill({ status: 422, json: { error: 'Choose another image.' } });
         }
         return route.fulfill({ json: { record: corrected } });
@@ -70,6 +71,7 @@ test('a keyboard user can correct a refused logo upload on a short screen', asyn
         `data:${image.content_type};base64,${image.encoded}`
       );
       await expect(save).toBeEnabled();
+      await expect(dialog.locator('img')).toHaveJSProperty('naturalWidth', 1);
       await page.keyboard.press('Tab'); // Undo
       await page.keyboard.press('Tab');
       await expect(save).toBeFocused();
@@ -92,7 +94,7 @@ test('a keyboard user can correct a refused logo upload on a short screen', asyn
       await expect(logo).toHaveAttribute('src', `data:image/gif;base64,${gif}`);
     }
     await expect(replace).toBeFocused();
-    expect(uploads).toBe(2);
+    expect(uploads).toEqual(['first.png', corrected.filename]);
   } finally {
     await closeContexts(opened);
   }
