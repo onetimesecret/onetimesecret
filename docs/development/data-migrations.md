@@ -480,8 +480,8 @@ issuer sentinel. Parameterized, operator-run repairs of auth data do
 not belong in this directory; they are `Auth::Operations` classes with a
 `bin/ots` command in front, as `sso backfill-issuer`,
 `customers role reconcile`, `customers normalize-emails`,
-`customers prune-closed-accounts`, `customers prune-unverified-accounts` and
-`customers finish-closures` are. See the
+`customers prune-closed-accounts`, `customers prune-unverified-accounts`,
+`customers clear-pending-passwords` and `customers finish-closures` are. See the
 [auth migration guide](../../apps/web/auth/migrations/README.md).
 
 ### Mixed-case SSO account emails (`bin/ots customers normalize-emails`)
@@ -608,6 +608,54 @@ The default workspace of such an account is not touched.
 `bin/ots organizations doctor --all` lists it, and while it exists a new
 account with the same address gets no default workspace. Run the command once
 after upgrading from 0.27.0; re-running reports nothing to prune.
+
+### Passwords of pending sign-ups (`bin/ots customers clear-pending-passwords`)
+
+Full auth mode only. Release 0.27.0 stored the password at sign-up. Since
+0.27.1 the owner chooses it with the emailed link. The password of a sign-up
+that is still pending is replaced at that moment, or removed when the link is
+redeemed with a passkey or when an SSO sign-in or an operator verifies the
+account. Until then it stays in the auth database, also after an upgrade. This
+command deletes the passwords of all pending sign-ups, through
+`Auth::Operations::Customers::ClearPendingPasswords`.
+
+```bash
+bin/ots customers clear-pending-passwords              # dry run: one line per account
+bin/ots customers clear-pending-passwords --json       # {dry_run, results}
+bin/ots customers clear-pending-passwords --confirm    # delete; cannot be undone
+```
+
+Running it is optional, because these passwords do not work after the account is
+verified either. Run it after the last 0.27.0 process has stopped, since one that
+still runs stores a password for each new sign-up.
+
+A pending sign-up is an account with status 1 (Unverified) and a row in
+`account_verification_keys`. Only a sign-up makes that row, and redeeming the
+emailed link deletes it. These accounts therefore keep their password, here and
+when an operator verifies them:
+
+- one that is verified already;
+- one made by `bin/ots customers create --no-verified`, which signs in with the
+  password the operator chose;
+- one an operator un-verified after its owner had verified it;
+- one that signed up in simple auth mode, whose password is on the customer
+  record and works after an operator verifies the account, as it does in simple
+  mode.
+
+A verification by an operator leaves the row in place. If that account becomes
+unverified again, because an operator un-verifies it or changes its email
+address, it counts as pending again. A password its owner has chosen since is
+then deleted by this command or by the next verification by an operator, and the
+owner needs the password reset, which passkey-only and SSO-only installs do not
+serve. `bin/ots customers verify` says when it removed a password, and the audit
+event has `sign_up_password_removed`.
+
+Each account is locked and read again before its password is deleted, so the
+site can stay in use during the run. Each deletion is logged, so a run that
+stops part way leaves a record.
+
+Migration 016 deleted the hashes of all unverified accounts in the 0.27.1
+release candidates and is now empty.
 
 ### Interrupted closures (`bin/ots customers finish-closures`)
 

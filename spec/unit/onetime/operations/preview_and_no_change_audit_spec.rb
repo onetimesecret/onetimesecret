@@ -305,7 +305,8 @@ RSpec.describe 'preview and no-change auditing' do
 
       before do
         allow(Auth::Operations::SetCustomerVerification).to receive(:new)
-          .and_return(double('SetCustomerVerification', call: :no_change, federation_claimed?: false))
+          .and_return(double('SetCustomerVerification',
+            call: :no_change, federation_claimed?: false, sign_up_password_removed?: false))
       end
 
       it 'records the attempt even though one emitter serves both paths' do

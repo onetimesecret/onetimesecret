@@ -5,6 +5,7 @@
 require 'onetime/jobs/publisher'
 require 'onetime/operations/sessions/revoke_all_for_customer_except_current'
 require 'auth/operations/discard_unproven_api_key'
+require 'auth/operations/discard_unproven_password'
 
 module Auth
   module Operations
@@ -16,10 +17,10 @@ module Auth
     # unverified one (config/features/omniauth.rb), or links a new account to
     # an unverified customer record (config/hooks/omniauth.rb). Whoever chose
     # the password did so without proving the address, and nothing on the
-    # account says who that was, so the password goes. The owner can choose a
-    # new one through the password reset, which is mailed to the address. The
-    # API key and the email change go for the same reason
-    # (DiscardUnprovenApiKey, which the emailed link calls as well).
+    # account says who that was, so the password goes
+    # (DiscardUnprovenPassword). The API key and the email change go for the
+    # same reason (DiscardUnprovenApiKey). The emailed link calls these two as
+    # well, the first only when it is redeemed with a passkey.
     #
     # NOT removed: passkeys, authenticator and SMS codes, recovery codes, other
     # linked identities and OAuth grants. Each needs a signed-in session of an
@@ -33,8 +34,8 @@ module Auth
     # created by a release before the field, or its customer record was lost
     # and made again.
     #
-    # Not called for a verification by an operator: an account an operator
-    # created with a password signs in with it afterwards.
+    # Not called for a verification by an operator, which removes the password
+    # of a pending sign-up only (SetCustomerVerification).
     #
     # Call it inside the transaction that verifies the account. Everything up
     # to the end of the sessions raises on failure, so the verification rolls
@@ -58,8 +59,7 @@ module Auth
       end
 
       def call
-        @db[:account_password_hashes].where(id: @account[:id]).delete
-        clear_customer_passwords
+        DiscardUnprovenPassword.call(db: @db, account: @account, customer: @customer)
         DiscardUnprovenApiKey.call(customer: @customer, email: @account[:email], db: @db)
         end_other_sessions
 
@@ -70,20 +70,6 @@ module Auth
       end
 
       private
-
-      # The login route accepts the passphrase of the customer it finds by
-      # address when the accounts row has no hash
-      # (MigratePasswordFromRedis#find_customer), so that record is cleared as
-      # well, should it differ from the linked one.
-      def clear_customer_passwords
-        by_email = Onetime::Customer.find_by_email(@account[:email])
-        [@customer, by_email].compact.uniq(&:objid).each do |customer|
-          customer.remove_field(:passphrase)
-          customer.remove_field(:passphrase_encryption)
-          customer.passphrase            = nil
-          customer.passphrase_encryption = nil
-        end
-      end
 
       # The rows are deleted by account id and not through Rodauth, whose
       # helpers act on the account of the browser session. That can be another

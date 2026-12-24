@@ -69,11 +69,14 @@ Added
 Changed
 -------
 
-- **Back up the auth database and stop every 0.27.0 web process before
-  upgrading in full auth mode.** Pending accounts now choose their password
-  when they verify their email. Migration 016 deletes the password hashes of
-  accounts still pending when the first 0.27.1 process boots: web server,
-  scheduler, worker or ``bin/ots`` command. This can't be undone. (!5188)
+- **Pending accounts now choose their password when they verify their email**
+  (full auth mode). A password stored by a 0.27.0 sign-up is replaced then, or
+  removed when a passkey, an SSO sign-in or an operator verifies the account.
+  After an operator verifies it, the owner chooses one through the password
+  reset, which passkey-only and SSO-only installs do not serve. Upgrading keeps
+  the stored passwords. To delete those of all sign-ups still pending, stop the
+  last 0.27.0 process and run ``bin/ots customers clear-pending-passwords``, as
+  a dry run first. That can't be undone. (!5188, !5302)
 - **Set** ``SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=true`` **before upgrading to
   keep the 0.27.0 tenant SSO rule.** In 0.27.0 a new tenant SSO account needed
   an address in a domain the organization had proven. That is now opt-in, for

@@ -34,7 +34,7 @@ RSpec.describe ColonelAPI::Logic::Colonel::UnverifyUser do
 
   let(:op) do
     instance_double(Auth::Operations::Customers::SetVerification,
-      call: :success, federation_claimed?: false, no_sign_in_method?: false,
+      call: :success, federation_claimed?: false, sign_up_password_removed?: false, no_sign_in_method?: false,
       missing_sign_in_method: nil)
   end
 
@@ -106,6 +106,13 @@ RSpec.describe ColonelAPI::Logic::Colonel::UnverifyUser do
       allow(op).to receive_messages(no_sign_in_method?: true, missing_sign_in_method: :webauthn)
 
       expect(verify_details).to include(changed: true, no_sign_in_method: true, missing_sign_in_method: 'webauthn')
+    end
+
+    it 'sets sign_up_password_removed when the op reports it' do
+      expect(verify_details).to include(sign_up_password_removed: false)
+
+      allow(op).to receive(:sign_up_password_removed?).and_return(true)
+      expect(verify_details).to include(sign_up_password_removed: true)
     end
 
     it 'leaves it false otherwise' do
