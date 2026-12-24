@@ -28,7 +28,7 @@ module Onetime
       option :json,
         type: :boolean,
         default: false,
-        desc: 'JSON output: {accounts, left_out} and nothing else'
+        desc: 'JSON output: {accounts, left_out, without_customer}'
 
       option :help,
         type: :boolean,
@@ -39,6 +39,7 @@ module Onetime
       REASONS = {
         invite: 'signed up with an invitation',
         operator: 'verified by an operator before the owner used the emailed link',
+        other: 'opened without the emailed link, the log does not show how',
       }.freeze
 
       def call(json: false, help: false, **)
@@ -49,7 +50,7 @@ module Onetime
         result = run_operation(json)
 
         if json
-          puts JSON.pretty_generate(accounts: result.accounts, left_out: result.left_out)
+          puts JSON.pretty_generate(result.to_h)
         else
           print_report(result)
         end
@@ -82,6 +83,7 @@ module Onetime
         end
 
         print_left_out(result.left_out)
+        print_without_customer(result.without_customer)
       end
 
       def print_account(entry)
@@ -126,6 +128,15 @@ module Onetime
         puts "  #{left_out[:emailed_link]} opened the account with the emailed link"
       end
 
+      def print_without_customer(count)
+        return if count.zero?
+
+        puts
+        puts "Not checked in full: #{count} verified account(s) have no customer record, so an"
+        puts 'invitation or a password from simple auth mode cannot be seen. If you did not'
+        puts 'expect that, check that this command reads the right Redis database.'
+      end
+
       def time(value)
         value&.strftime('%Y-%m-%d %H:%M UTC') || 'unknown'
       end
@@ -151,8 +162,9 @@ module Onetime
             that
 
               - have an SSO identity,
-              - signed up with an invitation, or
-              - were verified by an operator before the owner used the link.
+              - signed up with an invitation,
+              - were verified by an operator before the owner used the link, or
+              - have their sign-up in the audit log, but not the emailed link.
 
             It is read-only. It does not delete a password, and has no option
             that does. The owner replaces a password through the password reset.
@@ -162,22 +174,28 @@ module Onetime
               one and used SSO later is listed as well.
             - Invitation sign-ups made after the upgrade are listed too. Compare
               the creation date with the date of the upgrade.
+            - Where sign-ups need no verification (AUTH_VERIFY_ACCOUNT_ENABLED
+              is false), each one in the audit log is listed: no address was
+              proven.
             - A changed password stays on the list: the change asks for the
               earlier password, which the person who signed up knows.
             - Accounts are left out, and counted, when the audit log shows a
               completed password reset or that the emailed link opened them. If
               the log was trimmed, or does not reach back to the sign-up, they
               are listed.
+            - Verified accounts without a customer record are counted when
+              nothing else lists them, because they cannot be checked in full.
 
           Not found by this command:
             - An owner who followed the emailed link of a sign-up that was not
               theirs. 0.27.0 kept the password then too, and such an account
               looks like any other.
             - An invitation sign-up whose customer record was lost and made
-              again.
+              again, or a sign-up without verification, when the audit log does
+              not reach back to it.
 
           Options:
-            --json                  JSON output: {accounts, left_out}
+            --json                  JSON output: {accounts, left_out, without_customer}
             --help, -h              Show this help message
 
           Exit codes:

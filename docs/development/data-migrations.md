@@ -669,7 +669,7 @@ verified. This report lists them, through
 
 ```bash
 bin/ots customers unproven-passwords           # the accounts, with the reason for each
-bin/ots customers unproven-passwords --json    # {accounts, left_out}
+bin/ots customers unproven-passwords --json    # {accounts, left_out, without_customer}
 ```
 
 An account is listed when it is verified, has a password, and has one of these:
@@ -677,7 +677,10 @@ An account is listed when it is verified, has a password, and has one of these:
 - an SSO identity;
 - a sign-up with an invitation, on the customer record;
 - a row in `account_verification_keys`, which a verification by an operator
-  leaves in place.
+  leaves in place;
+- none of these, but `Account created` in the audit log without
+  `Account verified`. This finds sign-ups on an install without verification,
+  and accounts whose SSO identity was removed.
 
 It is left out, and counted, when the audit log has `Password reset completed`
 or `Account verified`. Only a row that is there counts, because the audit log
@@ -689,6 +692,11 @@ The list does not show who chose a password. An owner who signed up with one and
 used SSO later is listed as well, and so is each invitation sign-up made after
 the upgrade. An owner who followed the emailed link of a sign-up that was not
 theirs is not found: that account looks like any other.
+
+A verified account without a customer record cannot be checked for an invitation
+or for a password from simple auth mode. When nothing else lists it, it is
+counted. If you did not expect that, check that the command reads the right
+Redis database.
 
 ### Interrupted closures (`bin/ots customers finish-closures`)
 

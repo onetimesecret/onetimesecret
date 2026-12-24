@@ -34,8 +34,12 @@ RSpec.describe 'customers unproven-passwords', type: :cli do
     }
   end
 
-  def build_result(*rows, password_reset: 0, emailed_link: 0)
-    operation::Result.new(accounts: rows, left_out: { password_reset: password_reset, emailed_link: emailed_link })
+  def build_result(*rows, password_reset: 0, emailed_link: 0, without_customer: 0)
+    operation::Result.new(
+      accounts: rows,
+      left_out: { password_reset: password_reset, emailed_link: emailed_link },
+      without_customer: without_customer,
+    )
   end
 
   def run_command(*)
@@ -54,7 +58,7 @@ RSpec.describe 'customers unproven-passwords', type: :cli do
     expect(output[:stdout]).to include('has an SSO identity (oidc, github)', 'verified: not recorded')
     expect(output[:stdout]).to include('password: first stored 2026-10-01 09:31 UTC')
     expect(output[:stdout]).to include('1 account(s) to review', 'does not show who chose a password')
-    expect(output[:stdout]).not_to include('audit log', 'Not listed')
+    expect(output[:stdout]).not_to include('audit log', 'Not listed', 'Not checked')
     expect(last_exit_code).to eq(0)
   end
 
@@ -95,9 +99,18 @@ RSpec.describe 'customers unproven-passwords', type: :cli do
 
     document = JSON.parse(run_command('--json')[:stdout])
 
-    expect(document.keys).to eq(%w[accounts left_out])
+    expect(document.keys).to eq(%w[accounts left_out without_customer])
     expect(document['accounts'].first).to include('account_id' => 41, 'reasons' => ['sso'], 'sign_up_logged' => true)
     expect(document['left_out']).to eq('password_reset' => 0, 'emailed_link' => 7)
+  end
+
+  it 'has words for every reason and warns about accounts without a customer record', :aggregate_failures do
+    allow(op).to receive(:call).and_return(build_result(row(reasons: [:other], providers: []), without_customer: 9))
+
+    output = run_command[:stdout]
+
+    expect(output).to include('why:      opened without the emailed link, the log does not show how')
+    expect(output).to include('Not checked in full: 9 verified account(s) have no customer record', 'right Redis database')
   end
 
   it 'explains in its help what the list cannot tell', :aggregate_failures do

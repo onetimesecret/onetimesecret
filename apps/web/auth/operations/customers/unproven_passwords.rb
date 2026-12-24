@@ -36,6 +36,11 @@ module Auth
       #              0.27.0 also returned the token to whoever sent it
       #   :operator  a verification key. Only a sign-up makes one, and every
       #              opening except that by an operator deletes it
+      #   :other     none of these, but the audit log has the sign-up and not
+      #              the emailed link. An install that asks for no verification
+      #              opens accounts so, and an SSO identity can be gone again.
+      #              The log is trimmed from its old end, so it does not lose
+      #              the link and keep the sign-up
       #
       # Left out, and counted (:left_out), are those whose audit log has one of
       # these:
@@ -48,6 +53,11 @@ module Auth
       # has nothing from simple auth mode, so an account without rows is listed.
       # "Password changed" is no proof: it asks for the current password, which
       # the person who signed up knows. It is reported as :password_changed_at.
+      #
+      # An account without a customer record cannot be checked for an invitation
+      # or for a password from simple auth mode. If nothing else lists it, it is
+      # counted (:without_customer), so that a run against the wrong Redis
+      # database does not look like a clean one.
       #
       # ## What it cannot tell
       #
@@ -79,7 +89,9 @@ module Auth
         #     change can be missing from it.
         # @!attribute left_out [r]
         #   @return [Hash{Symbol => Integer}] :password_reset, :emailed_link
-        Result = Data.define(:accounts, :left_out)
+        # @!attribute without_customer [r]
+        #   @return [Integer] not listed, without proof, and without a record
+        Result = Data.define(:accounts, :left_out, :without_customer)
 
         # @param db [Sequel::Database, nil] defaults to Auth::Database.connection
         def initialize(db: nil)
@@ -90,30 +102,28 @@ module Auth
         # @return [Result]
         # @raise [Sequel::Error, Redis::BaseError] a store did not answer
         def call
-          accounts = []
-          left_out = { password_reset: 0, emailed_link: 0 }
+          accounts         = []
+          left_out         = { password_reset: 0, emailed_link: 0 }
+          without_customer = 0
 
           verified_accounts.each_slice(BATCH) do |rows|
-            candidates = candidates_in(rows)
-            events     = audit_events(candidates.map { |entry| entry[:account_id] })
+            each_account(rows) do |entry, proof, customer|
+              listed = entry[:reasons].any? && entry[:password_in]
 
-            candidates.each do |entry|
-              seen  = events.fetch(entry[:account_id], {})
-              proof = proof_in(seen)
-              if proof
+              if listed && proof
                 left_out[proof] += 1
-                next
+              elsif listed
+                accounts << entry
+              elsif proof.nil? && customer.nil?
+                without_customer += 1
               end
-
-              accounts << entry.merge(
-                password_changed_at: time(seen[PASSWORD_CHANGE]),
-                sign_up_logged: seen.key?(SIGN_UP),
-              )
             end
           end
 
-          Auth::Logging.log_operation(:unproven_passwords, found: accounts.size, **left_out)
-          Result.new(accounts: accounts, left_out: left_out)
+          Auth::Logging.log_operation(
+            :unproven_passwords, found: accounts.size, **left_out, without_customer: without_customer
+          )
+          Result.new(accounts: accounts, left_out: left_out, without_customer: without_customer)
         end
 
         private
@@ -126,24 +136,28 @@ module Auth
             .all
         end
 
-        def candidates_in(rows)
+        # Reads what a batch needs in one query per table, and yields for each
+        # account its entry, the proof in the log and its customer record.
+        def each_account(rows)
           ids       = rows.map { |row| row[:id] }
           stored    = @db[:account_password_hashes].where(id: ids).select_hash(:id, :created_at)
           keys      = @db[:account_verification_keys].where(id: ids).select_map(:id)
           providers = @db[:account_identities].where(account_id: ids).order(:id).select_hash_groups(:account_id, :provider)
+          events    = audit_events(ids)
           customers = customers_of(rows)
 
-          rows.filter_map do |row|
+          rows.each do |row|
             id                 = row[:id]
             linked, by_address = customers[id]
+            seen               = events.fetch(id, {})
+            proof              = proof_in(seen)
             reasons            = []
             reasons << :sso if providers.key?(id)
             reasons << :invite if invited?(linked)
             reasons << :operator if keys.include?(id)
-            password_in        = password_store(stored.key?(id), by_address)
-            next if reasons.empty? || password_in.nil?
+            reasons << :other if reasons.empty? && proof.nil? && seen.key?(SIGN_UP)
 
-            {
+            entry = {
               account_id: id,
               extid: row[:external_id],
               email: OT::Utils.obscure_email(row[:email]),
@@ -151,9 +165,12 @@ module Auth
               reasons: reasons,
               providers: providers.fetch(id, []).uniq,
               verified_by: linked&.verified_by.to_s.then { |tag| tag unless tag.empty? },
-              password_in: password_in,
+              password_in: password_store(stored.key?(id), by_address),
               password_stored_at: time(stored[id]),
+              password_changed_at: time(seen[PASSWORD_CHANGE]),
+              sign_up_logged: seen.key?(SIGN_UP),
             }
+            yield entry, proof, linked
           end
         end
 
@@ -182,8 +199,6 @@ module Auth
         # @return [Hash{Integer => Hash{String => Time}}] the last time of each
         #   message, by account
         def audit_events(ids)
-          return {} if ids.empty?
-
           @db[:account_authentication_audit_logs]
             .where(account_id: ids, message: [SIGN_UP, EMAILED_LINK, PASSWORD_RESET, PASSWORD_CHANGE])
             .order(:at)

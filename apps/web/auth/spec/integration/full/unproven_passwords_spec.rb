@@ -97,6 +97,11 @@ RSpec.describe 'Listing passwords that may not be from the owner', type: :integr
       expect(listed(id)).to include(reasons: [:operator])
     end
 
+    # An install without verification, or an SSO identity that was removed.
+    it 'lists one whose log has the sign-up and not the link' do
+      expect(listed(insert_account('other'))).to include(reasons: [:other], providers: [])
+    end
+
     it 'gives every reason that applies' do
       customer = create_customer('several', verified: true, verified_by: 'invite_token')
       id       = insert_account('several', extid: customer.extid)
@@ -173,7 +178,7 @@ RSpec.describe 'Listing passwords that may not be from the owner', type: :integr
   end
 
   it 'leaves out accounts that match nothing, have no password or are not open', :aggregate_failures do
-    plain    = insert_account('plain')
+    plain    = insert_account('plain', log: ['Account created', 'Account verified'])
     without  = insert_account('without', password: false)
     pending  = insert_account('pending', status_id: AuthTestConstants::STATUS_UNVERIFIED)
     closed   = insert_account('closed', status_id: AuthTestConstants::STATUS_CLOSED)
@@ -182,6 +187,22 @@ RSpec.describe 'Listing passwords that may not be from the owner', type: :integr
     result = operation.new.call
 
     expect([plain, without, pending, closed].map { |id| listed(id, result) }).to all(be_nil)
+  end
+
+  # A run against the wrong Redis database must not look like a clean one.
+  it 'counts an account that cannot be checked for want of a customer record', :aggregate_failures do
+    before = operation.new.call.without_customer
+    lost   = insert_account('lost', log: [])
+    linked = insert_account('linked', log: [], extid: create_customer('linked').extid)
+    # Listed or proven all the same.
+    sso    = insert_account('lostsso', log: []).tap { |id| connect_sso(id) }
+    proven = insert_account('lostproven', log: ['Account created', 'Account verified'])
+
+    result = operation.new.call
+
+    expect(result.without_customer).to eq(before + 1)
+    expect([lost, linked, proven].map { |id| listed(id, result) }).to all(be_nil)
+    expect(listed(sso, result)).to include(reasons: [:sso])
   end
 
   # Records are read in batches, by position. A missing record must not shift
