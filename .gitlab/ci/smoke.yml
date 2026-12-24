@@ -19,8 +19,9 @@
 # change to another part of the pipeline offers none of them, as a change to
 # another workflow selects none on GitHub. The train runs none of them: a
 # manual job would hold it up, and the nightly pipeline runs them all after
-# the merge. app-boot-pinned and docker-run-readme test published images and
-# are never offered in a merge request, as on GitHub. Tag and other manual
+# the merge. app-boot-pinned and docker-run-readme check published images
+# only on main in the nightly and weekly sets. Other branches test the
+# source build. Tag and other manual
 # pipelines run none of them: what a workflow_dispatch of one workflow is on
 # GitHub is here a manual run of the whole weekly set (the `schedule` input).
 #
@@ -75,24 +76,12 @@
     - apt-get update -qq
     - apt-get install -y -qq redis-server
 
-# docker compose up, simple stack (GitHub: compose-smoke). The documented
-# quick starts checked with Docker mocked, `config -q` over every documented
-# combination of compose files, then the simple stack from the published
-# image its compose file pins, and proof-of-life with the first-account step.
-#
-# Exit code 110: in a merge request pipeline, when the pinned image is not
-# published, the bring-up is skipped (a release merge request raises the pin
-# before the tag exists). The job then shows a warning instead of a pass,
-# where GitHub writes a notice to the run summary. In the nightly and weekly
-# pipelines an unpublished pin fails the job (tools/ci/compose-smoke.sh).
-# The merge request rules are manual and allow every failure (Dec 15 2026),
-# and a rule's allow_failure replaces the job's, so the job-level allowance
-# for 110 no longer decides anything. It stays as the contract
-# tools/ci/compose-smoke.sh names.
+# Exercise the simple quick start with the same source build as the full
+# stack. Only main checks the published default. A release branch can name
+# the next version before the tag pipeline publishes it.
 compose-smoke:
   extends: .smoke-docker
-  tags: [$RUNNER_LIGHT_DOCKER]
-  timeout: 20m
+  timeout: 45m
   rules:
     - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
@@ -104,8 +93,6 @@ compose-smoke:
       changes: !reference [.changes, compose-smoke]
       when: manual
       allow_failure: true
-  allow_failure:
-    exit_codes: [110]
   script:
     # setfacl, which GitHub's runner image has: the quick start check runs
     # its default-ACL case only when it finds it.
@@ -140,30 +127,25 @@ full-stack-smoke:
   script:
     - bin/ci compose-smoke full
 
-# The app service of the full stack from the published image the compose
-# file pins (GitHub: app-boot-pinned). full-stack-smoke builds from source,
-# so it cannot see a published release that the compose file's volumes or
-# boot migrations no longer fit. The nightly and weekly pipelines only: a
-# release merge request may pin a tag that is not published yet.
+# Check the full stack's default image against its volumes and migrations.
+# GitHub also runs the published quick starts after stable image publication
+# and weekly on main (.github/workflows/compose-smoke.yml).
 app-boot-pinned:
   extends: .smoke-docker
   tags: [$RUNNER_LIGHT_DOCKER]
   timeout: 25m
   rules:
-    - !reference [.rules, weekly]
+    - !reference [.rules, published-images]
   script:
     - bin/ci compose-smoke pinned
 
-# The `docker run` quick start with the image tag README.md names (GitHub:
-# docker-run-readme): the check that the documentation points at a tag that
-# exists and boots. The nightly and weekly pipelines only, for the same
-# reason as app-boot-pinned.
+# Exercise the exact docker run command documented for the release.
 docker-run-readme:
   extends: .smoke-docker
   tags: [$RUNNER_LIGHT_DOCKER]
   timeout: 20m
   rules:
-    - !reference [.rules, weekly]
+    - !reference [.rules, published-images]
   script:
     - bin/ci compose-smoke docker-run
 

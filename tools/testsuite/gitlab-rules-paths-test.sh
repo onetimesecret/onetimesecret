@@ -541,7 +541,7 @@ done
     '$PIPELINE_SCHEDULE == "nightly"' "$(gitlab_block .rules nightly-only)"
 }
 while read -r name; do
-  case "$name" in not-weekly | not-nightly | not-draft | full-suite | nightly-only | weekly) continue ;; esac
+  case "$name" in not-weekly | not-nightly | not-draft | full-suite | nightly-only | weekly | published-images) continue ;; esac
   assert_eq "rule set ${name} starts with not-weekly" \
     "!reference [.rules, not-weekly]" "$(gitlab_block .rules "$name" | head -n 1)"
 done <<< "$sets"
@@ -572,7 +572,7 @@ while read -r name; do
 done <<< "$sets"
 # One condition each: a second entry would widen or narrow every job that
 # uses the set.
-for name in not-weekly not-nightly nightly-only weekly; do
+for name in not-weekly not-nightly nightly-only weekly published-images; do
   assert_eq "rule set ${name} has one entry" 1 "$(count "$(gitlab_block .rules "$name")")"
 done
 entries="$(job_rule_entries)"

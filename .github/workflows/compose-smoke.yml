@@ -2,9 +2,10 @@
 # Compose / docker smoke (install-onboarding testing-strategy §2a)
 # ==============================================================================
 # The #1 self-host funnel: the documented `docker compose up` and `docker run`
-# quick starts. Two jobs:
+# quick starts. The release workflow calls the three published-image jobs
+# after a stable image push. The weekly schedule runs on main.
 #
-#   compose-smoke      (PR on docker/** changes + weekly cron): lint every
+#   compose-smoke      (PR on docker/** changes, release and weekly): lint every
 #                      documented compose combo with `config -q`, then bring up
 #                      the simple stack with `--wait` (the app healthcheck is the
 #                      readiness assertion) and run the shared proof-of-life.
@@ -20,17 +21,17 @@
 #                      Caddy. Source-built so it guards the repo's Dockerfile
 #                      and compose wiring together (and the /app/data named-
 #                      volume ownership contract), not last release's image.
-#   app-boot-pinned    (weekly cron + manual): boot the app from the full
+#   app-boot-pinned    (release + weekly cron + manual): boot the app from the full
 #                      compose config with NO OTS_IMAGE_TAG override, so it
 #                      pulls the PUBLISHED pinned image the default names and
 #                      boots it against the current compose file. full-stack-
 #                      smoke builds from source and so can't see when a pinned
 #                      release predates the compose file's runtime contract
 #                      (#3892 — v0.25.11 + the /app/data named volume = root-
-#                      owned mount, sqlite boot migration can't write). Cron/
-#                      manual, not PR: a release PR may bump the pin to a tag
+#                      owned mount, sqlite boot migration can't write).
+#                      A release PR may bump the pin to a tag
 #                      not published yet (bin/lint version-pins covers PR drift).
-#   docker-run-readme  (weekly cron + manual): the README `docker run` quick
+#   docker-run-readme  (release + weekly cron + manual): the README `docker run` quick
 #                      start, verbatim, against the exact published tag the
 #                      README shows — the only thing that catches "the docs
 #                      point at a broken/missing tag".
@@ -67,6 +68,7 @@ on:
     # Weekly: catches published-image / registry / tag rot with no commit.
     - cron: '41 6 * * 1'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -79,6 +81,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Check the documented Docker quick starts and key reuse
         run: bin/testsuite-installer check-compose-quick-start
@@ -134,12 +138,21 @@ jobs:
         id: pin
         env:
           EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.workflow_run.head_branch }}
         run: |
           tag="$(grep -oE 'OTS_IMAGE_TAG:-v[0-9]+\.[0-9]+\.[0-9]+' \
             docker/compose/docker-compose.simple.yml | head -n1 | cut -d- -f2)"
           if [[ -z "$tag" ]]; then
             echo "::error::no \${OTS_IMAGE_TAG:-vX.Y.Z} default found in docker/compose/docker-compose.simple.yml"
             exit 1
+          fi
+          # An older published image could otherwise pass a new release.
+          if [[ "$EVENT_NAME" == workflow_run ]]; then
+            bin/lint version-pins
+            if [[ "$tag" != "$RELEASE_TAG" ]]; then
+              echo "::error::Expected the published tag $RELEASE_TAG, found $tag"
+              exit 1
+            fi
           fi
           image="onetimesecret/onetimesecret:${tag}"
           if out="$(docker manifest inspect "$image" 2>&1 >/dev/null)"; then
@@ -190,6 +203,7 @@ jobs:
 
   full-stack-smoke:
     name: docker compose up (full, source-built)
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -306,14 +320,15 @@ jobs:
   app-boot-pinned:
     name: docker compose up (app boot, pinned image)
     # Pulls the PUBLISHED image the compose default names; on a release PR that
-    # bumps the pin, that tag may not exist yet — so cron/manual only, like
-    # docker-run-readme. bin/lint version-pins is the PR-time drift guard.
+    # bumps the pin, that tag may not exist yet.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       # Shared with full-stack-smoke — same $GITHUB_ENV + .env seeding, incl.
       # the full-mode AUTH_SECRET / ACCOUNT_ID_SECRET. See the script header.
@@ -354,13 +369,15 @@ jobs:
   docker-run-readme:
     name: docker run (README verbatim)
     # Heavy (pulls the full published image); it guards the published quick
-    # start against tag/registry rot, not per-PR compose wiring — so cron only.
+    # start against tag and registry rot after publication.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       # Read the exact image tag the README documents so this test can never
       # drift from the docs (the whole point — testing the documented path).
@@ -401,6 +418,13 @@ jobs:
             -e AUTH_REQUIRED=false \
             -e SSL=false \
             "$OTS_IMAGE"
+
+      # Docker can accept connections and reset them while the app starts.
+      - name: Wait for the app to answer before checking the quick start
+        run: |
+          curl --silent --show-error --fail --output /dev/null \
+            --retry 60 --retry-delay 1 --retry-all-errors --retry-max-time 90 \
+            --max-time 5 http://127.0.0.1:3000/api/v2/status
 
       - name: Proof of life
         run: bin/testsuite-installer proof-of-life http://127.0.0.1:3000

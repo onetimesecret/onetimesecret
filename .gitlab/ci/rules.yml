@@ -705,6 +705,9 @@
   # otherwise blocks it.
   weekly:
     - if: '$PIPELINE_SCHEDULE =~ /^(nightly|weekly)$/'
+  # Only main documents a release we expect to be available already.
+  published-images:
+    - if: '$CI_COMMIT_BRANCH == "main" && $PIPELINE_SCHEDULE =~ /^(nightly|weekly)$/'
   # The TypeScript checks: GitHub's `typescript` filter, or a change to the
   # pipeline.
   typescript-checks:
