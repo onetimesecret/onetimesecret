@@ -357,10 +357,13 @@ Fixed
   while a secret is typed and in its plain text and Markdown source. (!5274)
 - Memo edits save once, show the new text while saving and keep it after a
   failure. A reference such as ``<CASE-246>``, which would be removed on
-  saving, stays in the editor with a note on how to correct it. (!5097, !5199,
-  !5279)
+  saving, stays in the editor with a note on how to correct it. When the reply
+  to a save does not confirm the new text, Enter tries again. (!5097, !5199,
+  !5279, !5286)
 - Copy buttons confirm only a copy that succeeded, and the manual copy
-  instructions scroll into view on short screens. (!5101, !5199, !5246)
+  instructions scroll into view on short screens. Screen readers find those
+  instructions again on return to a revealed secret. (!5101, !5199, !5246,
+  !5284)
 - Incoming Secrets asks for plain text when a memo contains HTML, reads
   ``"memo": null`` on a custom domain as no memo, and picks up changed memo
   settings. Its form says that the secret was submitted when the confirmation
@@ -369,9 +372,11 @@ Fixed
 *Interface and accessibility*
 
 - Receipt times and Help follow the selected language, and the short passphrase
-  error is translated into French. (!5261, !5262)
+  error is translated into French. Arabic uses the correct unit forms for 30
+  minutes and 12 hours. (!5261, !5262, !5282)
 - Profile shows the saved default workspace while a change is pending or after
-  a failed save, and its controls fit narrow screens. (!5252)
+  a failed save, and keeps a workspace selected during a save. Its controls
+  fit narrow screens. (!5252, !5285)
 - Copying the organization ID no longer saves the settings form. (!5250)
 - Workspace settings ask before leaving with an unsaved organization name.
   (#4465)
