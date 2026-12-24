@@ -149,7 +149,45 @@ module V3
 
         SCHEMAS = { response: 'receiptList' }.freeze
 
-        # include ::V3::Logic::Base
+        private
+
+        # A burn or reveal can finish between the list read and the key
+        # check. Re-read only the affected receipts before inferring expiry.
+        def serialize_receipts(receipts)
+          missing = missing_secret_receipt_ids(receipts)
+          return super if missing.empty?
+
+          current = Onetime::Receipt.load_multi(missing.to_a).compact.to_h { |r| [r.identifier, r] }
+          receipts.filter_map do |receipt|
+            next safe_dump_for(receipt) unless missing.include?(receipt.identifier)
+
+            latest = current[receipt.identifier]
+            next unless latest
+
+            record = safe_dump_for(latest)
+            if latest.live?
+              record.merge!(state: 'expired', is_expired: true, is_destroyed: true, secret_identifier: nil)
+            end
+            record
+          end
+        end
+
+        # Match the detail page's missing-secret check in one batch without
+        # loading secret values or writing transitions from a list read.
+        def missing_secret_receipt_ids(receipts)
+          due = receipts.select { |receipt| check_expiry?(receipt) }
+          return Set.new if due.empty?
+
+          present = Onetime::Secret.dbclient.pipelined do |pipe|
+            due.each { |receipt| pipe.exists?(Onetime::Secret.dbkey(receipt.secret_identifier)) }
+          end
+          due.zip(present).filter_map { |receipt, exists| receipt.identifier unless exists }.to_set
+        end
+
+        def check_expiry?(receipt)
+          receipt.live? && receipt.created.to_f.positive? && receipt.secret_ttl.to_i.positive? &&
+            receipt.secret_expiration <= now.to_i && !receipt.secret_identifier.to_s.empty?
+        end
       end
 
       # Burn a secret

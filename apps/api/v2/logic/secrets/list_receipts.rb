@@ -135,7 +135,7 @@ module V2::Logic
 
         # Every non-personal scope withholds capability tokens from non-owners.
         receipt_objects = Onetime::Receipt.load_multi(query_results).compact
-        @records        = receipt_objects.map { |receipt| safe_dump_for(receipt) }
+        @records        = serialize_receipts(receipt_objects)
 
         @has_items              = records.any?
         records.sort! { |a, b| b[:updated] <=> a[:updated] }
@@ -164,6 +164,10 @@ module V2::Logic
       end
 
       private
+
+      def serialize_receipts(receipts)
+        receipts.map { |receipt| safe_dump_for(receipt) }
+      end
 
       # Withhold capabilities from receipts the caller does not own. Shortids
       # preserve the required identifier/key shape without granting access.
