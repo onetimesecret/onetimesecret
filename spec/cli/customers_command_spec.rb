@@ -149,7 +149,7 @@ RSpec.describe 'Customers Command', type: :cli do
       allow(Onetime::Customer).to receive(:load_by_extid_or_email)
         .and_return(target_customer)
       allow(Auth::Operations::SetCustomerVerification).to receive(:new)
-        .with(customer: target_customer, verified: true, verified_by: 'cli_provision', db: nil)
+        .with(customer: target_customer, verified: true, verified_by: 'cli_provision', db: nil, discard_sign_up_password: true)
         .and_return(verification_op)
       allow(verification_op).to receive(:call).and_return(:success)
 
@@ -394,7 +394,7 @@ RSpec.describe 'Customers Command', type: :cli do
       allow(Onetime::Customer).to receive(:load_by_extid_or_email)
         .and_return(target_customer)
       allow(Auth::Operations::SetCustomerVerification).to receive(:new)
-        .with(customer: target_customer, verified: false, verified_by: nil, db: nil)
+        .with(customer: target_customer, verified: false, verified_by: nil, db: nil, discard_sign_up_password: false)
         .and_return(verification_op)
       allow(verification_op).to receive(:call).and_return(:success)
 
@@ -485,7 +485,7 @@ RSpec.describe 'Customers Command', type: :cli do
     it 'verifies a customer addressed by objid' do
       allow(Onetime::Customer).to receive(:load).with(objid).and_return(target_customer)
       allow(Auth::Operations::SetCustomerVerification).to receive(:new)
-        .with(customer: target_customer, verified: true, verified_by: 'cli_provision', db: nil)
+        .with(customer: target_customer, verified: true, verified_by: 'cli_provision', db: nil, discard_sign_up_password: true)
         .and_return(verification_op)
       allow(verification_op).to receive(:call).and_return(:success)
 
