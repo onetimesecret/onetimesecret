@@ -224,8 +224,8 @@ vi.mock('@/shared/stores/membersStore', () => ({
     removeMember: mockRemoveMember,
     memberCount: 0,
     loading: false,
-    isInitialized: false,
-    currentOrgExtid: null,
+    isInitialized: true,
+    currentOrgExtid: mockRouteParams.extid,
     fetchMembers: vi.fn().mockResolvedValue([]),
   }),
 }));
