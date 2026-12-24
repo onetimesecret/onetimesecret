@@ -69,3 +69,37 @@ for (const from of ['button', 'name field']) {
     }
   });
 }
+
+test('Escape after a refused creation returns focus to Create Workspace', async ({ browser }) => {
+  const opened: BrowserContext[] = [];
+  try {
+    const { page } = await signUpAndSignIn(browser, opened, 'workspace-dismiss');
+    await page.setViewportSize({ width: 320, height: 480 });
+    await page.goto('/orgs');
+    const create = page.getByRole('button', { name: 'Create Workspace' });
+    await create.press('Enter');
+    const dialog = page.getByRole('dialog');
+    const name = dialog.getByRole('textbox');
+    await expect(name).toBeFocused();
+    await page.keyboard.type('Support');
+    const message = 'Please choose a different workspace name.';
+    await page.route('**/api/organizations', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 422, json: { error: message } })
+        : route.continue()
+    );
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByText(message)).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(create).toBeFocused();
+    await expect(create).toBeInViewport();
+    await page.keyboard.press('Enter');
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('');
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+  } finally {
+    await closeContexts(opened);
+  }
+});

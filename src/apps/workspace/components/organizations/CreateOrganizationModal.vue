@@ -21,6 +21,7 @@ withDefaults(defineProps<{
 
 const emit = defineEmits<{
   (e: 'close'): void;
+  (e: 'afterLeave'): void;
   // IMPORTANT: Emit extid (not id) for URL navigation
   (e: 'created', orgExtid: string): void;
 }>();
@@ -108,7 +109,8 @@ const handleSubmit = async () => {
 <template>
   <TransitionRoot
     as="template"
-    :show="open">
+    :show="open"
+    @after-leave="emit('afterLeave')">
     <Dialog
       class="relative z-50"
       @close="closeModal">
