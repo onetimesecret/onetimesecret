@@ -1,5 +1,0 @@
-Fixed
------
-
-- Pressing Ctrl+Enter or Command+Enter in a receipt memo saves the edit
-  without submitting a separate secret draft. (!5099)
