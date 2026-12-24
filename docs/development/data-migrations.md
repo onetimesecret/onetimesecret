@@ -480,8 +480,8 @@ issuer sentinel. Parameterized, operator-run repairs of auth data do
 not belong in this directory; they are `Auth::Operations` classes with a
 `bin/ots` command in front, as `sso backfill-issuer`,
 `customers role reconcile`, `customers normalize-emails`,
-`customers prune-closed-accounts`, `customers prune-unverified-accounts` and
-`customers finish-closures` are. See the
+`customers prune-closed-accounts`, `customers prune-unverified-accounts`,
+`customers clear-pending-passwords` and `customers finish-closures` are. See the
 [auth migration guide](../../apps/web/auth/migrations/README.md).
 
 ### Mixed-case SSO account emails (`bin/ots customers normalize-emails`)
@@ -608,6 +608,37 @@ The default workspace of such an account is not touched.
 `bin/ots organizations doctor --all` lists it, and while it exists a new
 account with the same address gets no default workspace. Run the command once
 after upgrading from 0.27.0; re-running reports nothing to prune.
+
+### Passwords of unverified accounts (`bin/ots customers clear-pending-passwords`)
+
+Full auth mode only. Release 0.27.0 stored the password at sign-up. Since
+0.27.1 the owner chooses it with the emailed link. An earlier password is
+replaced at that moment, or removed when the link is redeemed with a passkey
+or an SSO sign-in verifies the account. Upgrading leaves the hashes of accounts
+that are still unverified in place. This command deletes them, through
+`Auth::Operations::Customers::ClearPendingPasswords`.
+
+```bash
+bin/ots customers clear-pending-passwords              # dry run: one line per account
+bin/ots customers clear-pending-passwords --json       # {dry_run, results}
+bin/ots customers clear-pending-passwords --confirm    # delete; cannot be undone
+```
+
+Running it is optional. It matters when an operator verifies such an account
+(`bin/ots customers verify` or the admin page): that keeps the password stored
+at sign-up, chosen by someone who had not proven the address. Run the command
+after the last 0.27.0 process has stopped, since one that still runs stores a
+password for each new sign-up.
+
+Every account with status 1 (Unverified) is selected, so also one an operator
+un-verified. After it is verified again its owner needs the password reset. The
+password on the customer record is not touched: an account made by `bin/ots
+customers create --no-verified` signs in with it once it is verified. Each
+account is locked and its status read again before its hash is deleted, so the
+site can stay in use during the run.
+
+Migration 016 did this in the 0.27.1 release candidates and is now empty.
+Databases that ran it have no such hashes from before that upgrade.
 
 ### Interrupted closures (`bin/ots customers finish-closures`)
 

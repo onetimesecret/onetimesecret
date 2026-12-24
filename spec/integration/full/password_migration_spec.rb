@@ -367,13 +367,14 @@ RSpec.describe 'Password Migration from Redis to Rodauth', type: :integration do
     end
   end
 
-  # Migration 016 deletes the SQL password hash of every Unverified account,
-  # and `bin/ots customers create --no-verified` creates such an account. The
+  # `bin/ots customers clear-pending-passwords` deletes the SQL password hash
+  # of every Unverified account, and `bin/ots customers create --no-verified` creates such an account. The
   # command also stores the same password on the customer record, so the
   # login-time migration above restores the hash once the account is open.
-  describe 'account created unverified by the CLI, after migration 016' do
+  describe 'account created unverified by the CLI, after its pending password was cleared' do
     require 'onetime/cli'
     require 'auth/operations/customers/set_verification'
+    require 'auth/operations/customers/clear_pending_passwords'
 
     it 'signs in with the operator-set password once an operator verifies it' do
       command = Onetime::CLI::CustomersCreateCommand.new
@@ -384,9 +385,7 @@ RSpec.describe 'Password Migration from Redis to Rodauth', type: :integration do
       expect(auth_db[:accounts].where(id: @test_account_id).get(:status_id)).to eq(1)
       expect(password_hash_exists?(@test_account_id)).to be true
 
-      # The statement migration 016 runs.
-      pending_ids = auth_db[:accounts].where(status_id: 1, id: @test_account_id).select(:id)
-      auth_db[:account_password_hashes].where(id: pending_ids).delete
+      Auth::Operations::Customers::ClearPendingPasswords.new(dry_run: false).call
       expect(password_hash_exists?(@test_account_id)).to be false
 
       Auth::Operations::Customers::SetVerification.new(

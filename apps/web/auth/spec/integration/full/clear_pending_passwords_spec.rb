@@ -1,0 +1,107 @@
+# apps/web/auth/spec/integration/full/clear_pending_passwords_spec.rb
+#
+# frozen_string_literal: true
+
+# =============================================================================
+# TEST TYPE: Integration (full mode)
+# =============================================================================
+#
+# Release 0.27.0 stored the password at sign-up, before the address was
+# proven. Auth::Operations::Customers::ClearPendingPasswords removes the hashes
+# of accounts that are still unverified, when an operator asks for it. It must
+# leave every other account's password alone, including that of a person who
+# verifies while it runs. Real migrated schema.
+#
+# integration/full/password_migration_spec.rb has the sign-in of an account
+# made by the CLI afterwards.
+#
+# RUN:
+#   tests/lanes/run full-sqlite \
+#     --only apps/web/auth/spec/integration/full/clear_pending_passwords_spec.rb
+# =============================================================================
+
+require_relative '../../spec_helper'
+
+RSpec.describe 'Clearing the passwords of unverified accounts', type: :integration do
+  before(:all) do
+    boot_onetime_app
+    # Lazily required by the CLI, not autoloaded; needs the app booted.
+    require 'auth/operations/customers/clear_pending_passwords'
+  end
+
+  let(:db) { Auth::Database.connection }
+  let(:run) { SecureRandom.hex(6) }
+  let(:operation) { Auth::Operations::Customers::ClearPendingPasswords }
+
+  def insert_account(label, status_id: AuthTestConstants::STATUS_UNVERIFIED, password: true)
+    db[:accounts].insert(
+      email: "#{label}-#{run}@clear.example.com", external_id: "ur#{label}#{run}", status_id: status_id,
+    ).tap do |id|
+      db[:account_password_hashes].insert(id: id, password_hash: "hash-#{label}") if password
+    end
+  end
+
+  def password_hash(id)
+    db[:account_password_hashes].where(id: id).get(:password_hash)
+  end
+
+  def entry_for(result, id)
+    result.results.find { |entry| entry[:account_id] == id }
+  end
+
+  it 'lists the accounts and writes nothing by default', :aggregate_failures do
+    id = insert_account('pending')
+
+    result = operation.new.call
+
+    expect(result.dry_run).to be(true)
+    expect(entry_for(result, id)).to include(
+      extid: "urpending#{run}", email: OT::Utils.obscure_email("pending-#{run}@clear.example.com"), status: :due,
+    )
+    expect(password_hash(id)).to eq('hash-pending')
+  end
+
+  it 'removes the hashes of unverified accounts only', :aggregate_failures do
+    pending_id  = insert_account('pending')
+    verified_id = insert_account('verified', status_id: AuthTestConstants::STATUS_VERIFIED)
+    closed_id   = insert_account('closed', status_id: AuthTestConstants::STATUS_CLOSED)
+    without_id  = insert_account('without', password: false)
+
+    result = operation.new(dry_run: false).call
+
+    expect(entry_for(result, pending_id)).to include(status: :cleared)
+    expect(password_hash(pending_id)).to be_nil
+    expect(password_hash(verified_id)).to eq('hash-verified')
+    expect(password_hash(closed_id)).to eq('hash-closed')
+    expect([verified_id, closed_id, without_id].map { |id| entry_for(result, id) }).to all(be_nil)
+    # The account itself stays, and can still be verified.
+    expect(db[:accounts].where(id: pending_id).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+
+    again = operation.new(dry_run: false).call
+    expect(entry_for(again, pending_id)).to be_nil
+  end
+
+  # The list is made first. What happens between the list and an account's own
+  # transaction is played in the reader of the list.
+  it 'keeps the password of a person who verifies after the list was made', :aggregate_failures do
+    verifying_id = insert_account('verifying')
+    gone_id      = insert_account('gone')
+    cleared_id   = insert_account('cleared')
+    op           = operation.new(dry_run: false)
+    allow(op).to receive(:pending).and_wrap_original do |original|
+      original.call.tap do
+        db[:accounts].where(id: verifying_id).update(status_id: AuthTestConstants::STATUS_VERIFIED)
+        db[:account_password_hashes].where(id: verifying_id).update(password_hash: 'chosen-by-owner')
+        db[:account_password_hashes].where(id: [gone_id, cleared_id]).delete
+        db[:accounts].where(id: gone_id).delete
+      end
+    end
+
+    result = op.call
+
+    expect(entry_for(result, verifying_id)).to include(status: :kept, reason: :not_unverified)
+    expect(password_hash(verifying_id)).to eq('chosen-by-owner')
+    expect(entry_for(result, gone_id)).to include(status: :kept, reason: :gone)
+    expect(entry_for(result, cleared_id)).to include(status: :kept, reason: :no_password)
+  end
+end

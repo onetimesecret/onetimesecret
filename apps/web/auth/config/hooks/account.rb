@@ -699,14 +699,21 @@ module Auth::Config::Hooks
           # (review finding G26-C4), and an email change requested before is
           # cancelled. Outside safe_execute for the same reason: when one of
           # them cannot be removed, the account stays unverified and the link
-          # keeps working. The password is not touched: the owner has
-          # just chosen it. Before the customer record is stamped below, so
+          # keeps working. Before the customer record is stamped below, so
           # that the stamp loads and saves a record without the key.
+          unproven_customer = Auth::Config::Hooks::Account.resolve_customer(account)
           Auth::Operations::DiscardUnprovenApiKey.call(
-            customer: Auth::Config::Hooks::Account.resolve_customer(account),
+            customer: unproven_customer,
             email: account[:email],
             db: db,
           )
+
+          # So does a password from before. Verifying with a password has
+          # replaced it by now, with the one the owner has just chosen.
+          # Verifying with a passkey sets none, so the old one is removed here.
+          unless verify_account_set_password?
+            Auth::Operations::DiscardUnprovenPassword.call(db: db, account: account, customer: unproven_customer)
+          end
 
           Auth::Logging.log_auth_event(
             :account_verified,
