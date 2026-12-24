@@ -15,7 +15,7 @@
   } from '@/shared/utils/domainVerifyNotice';
   import { CustomDomainProxy, type CustomDomainResponse } from '@/schemas/api/v3/responses/domains';
   import { type CustomDomain } from '@/schemas/shapes/v3/custom-domain';
-  import { computed, ref, useId, watch } from 'vue';
+  import { computed, nextTick, ref, useId, watch } from 'vue';
 
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
   import DetailField from '@/shared/components/ui/DetailField.vue';
@@ -153,20 +153,22 @@
     isChecking.value ? t('web.COMMON.processing') : t('web.domains.verify_domain')
   );
 
-  // Clearing the prior response can move the busy button under the sticky
-  // header. Adding the new response can push it behind mobile navigation.
-  // Only follow the action while the user is still focused here.
-  watch(
-    [isLoading, notice, error],
-    () => {
-      const button = verifyButton.value;
-      if (!button || button !== document.activeElement) return;
-      // If a long response cannot fit with the action, keep focus visible.
-      feedback.value?.scrollIntoView({ block: 'nearest' });
-      button.scrollIntoView({ block: 'nearest' });
-    },
-    { flush: 'post' }
-  );
+  // Only follow a manual check. A passive poll can clear the notice while
+  // someone reads the DNS steps with focus still on Verify Domain.
+  const keepCheckVisible = () => {
+    const button = verifyButton.value;
+    if (!button || button !== document.activeElement) return;
+    // If a long response cannot fit with the action, keep focus visible.
+    feedback.value?.scrollIntoView({ block: 'nearest' });
+    button.scrollIntoView({ block: 'nearest' });
+  };
+
+  const startCooldown = () => {
+    buttonDisabledDelay.value = true;
+    setTimeout(() => {
+      buttonDisabledDelay.value = false;
+    }, 3000);
+  };
 
   const verify = async () => {
     // Native disabled would drop keyboard focus during a manual check.
@@ -180,16 +182,16 @@
     noticeDomain = undefined;
 
     try {
-      const result = await verifyDomain(props.domain.extid);
+      const pending = verifyDomain(props.domain.extid);
+      // Clearing the old response can move the busy button under the header.
+      void nextTick(keepCheckVisible);
+      const result = await pending;
       if (result) {
         showOutcome(result);
         emit('domainVerify', result);
-
-        buttonDisabledDelay.value = true;
-        setTimeout(() => {
-          buttonDisabledDelay.value = false;
-        }, 3000);
+        startCooldown();
       }
+      await nextTick(keepCheckVisible);
     } catch (err) {
       console.error('Verification failed:', err);
     }

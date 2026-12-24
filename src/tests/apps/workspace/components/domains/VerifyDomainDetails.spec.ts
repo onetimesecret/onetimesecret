@@ -590,18 +590,30 @@ describe('VerifyDomainDetails', () => {
       return wrapper;
     };
 
-    it('clears the alert once a later check shows the domain verified', async () => {
+    it('clears the alert without scrolling back to the focused button on a passive check', async () => {
       const wrapper = await failedCheck();
+      const button = wrapper.get<HTMLButtonElement>(
+        '[data-testid="verify-domain-details-button"]'
+      ).element;
+      button.scrollIntoView = vi.fn();
+      document.body.appendChild(wrapper.element);
+      try {
+        // PageDown leaves focus on Verify Domain while the reader moves on.
+        button.focus();
+        expect(document.activeElement).toBe(button);
+        await wrapper.setProps({
+          domain: createDomain({
+            verified: true,
+            resolving: true,
+            vhost: { last_monitored_unix: laterCheck, has_ssl: true, status: 'ACTIVE_SSL' },
+          }),
+        } as never);
 
-      await wrapper.setProps({
-        domain: createDomain({
-          verified: true,
-          resolving: true,
-          vhost: { last_monitored_unix: laterCheck, has_ssl: true, status: 'ACTIVE_SSL' },
-        }),
-      } as never);
-
-      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+        expect(button.scrollIntoView).not.toHaveBeenCalled();
+      } finally {
+        wrapper.unmount();
+      }
     });
 
     it('clears the alert when ownership passes and the status probe keeps the old timestamp', async () => {
