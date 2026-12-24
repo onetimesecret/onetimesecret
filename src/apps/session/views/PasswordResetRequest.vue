@@ -1,10 +1,10 @@
 <!-- src/apps/session/views/PasswordResetRequest.vue -->
 
 <script setup lang="ts">
-  import { useI18n } from 'vue-i18n';
 import AuthView from '@/apps/session/components/AuthView.vue';
 import { useAuth } from '@/shared/composables/useAuth';
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 export interface Props {
   enabled?: boolean;
@@ -19,9 +19,11 @@ const { t } = useI18n();
 const { requestPasswordReset, isLoading, error, clearErrors } = useAuth();
 
 const email = ref('');
+const emailInput = ref<HTMLInputElement | null>(null);
 const successMessage = ref('');
 
 const handleSubmit = async () => {
+  const submittedFrom = document.activeElement;
   clearErrors();
   successMessage.value = '';
 
@@ -29,6 +31,13 @@ const handleSubmit = async () => {
   if (success) {
     successMessage.value = t('web.auth.passwordReset.emailSent');
     email.value = ''; // Clear the form
+  } else {
+    await nextTick(); // Wait for the email field to be enabled again.
+    // A fast response can leave focus on the submit button in WebKit.
+    const active = document.activeElement;
+    if (active === document.body || active === submittedFrom) {
+      emailInput.value?.focus();
+    }
   }
 };
 </script>
@@ -58,6 +67,7 @@ const handleSubmit = async () => {
       <!-- Error message -->
       <div
         v-if="error"
+        id="password-reset-error"
         class="mb-4 rounded-md bg-red-50 p-4 dark:bg-red-900/20"
         role="alert"
         data-testid="password-reset-error">
@@ -77,9 +87,11 @@ const handleSubmit = async () => {
             {{ t('web.COMMON.email_address') }}
           </label>
           <input
+            ref="emailInput"
             type="email"
             name="email"
             id="custidField"
+            :aria-describedby="error ? 'password-reset-error' : undefined"
             required
             :disabled="isLoading"
             class="focus:shadow-outline w-full appearance-none rounded border px-3 py-2 leading-tight text-gray-700 shadow focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-700 dark:text-gray-300"
