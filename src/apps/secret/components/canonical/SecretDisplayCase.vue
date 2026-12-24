@@ -140,6 +140,7 @@
               border border-gray-300 bg-gray-100 px-3 py-2 font-mono text-base leading-[1.2] tracking-wider
               focus:outline-none focus:ring-2 focus:ring-brand-500
               dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+            dir="auto"
             readonly
             :rows="details?.display_lines ?? 4"
             :value="record?.secret_value"

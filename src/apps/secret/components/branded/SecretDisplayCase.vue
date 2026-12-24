@@ -126,6 +126,7 @@
           <textarea
             :id="'secret-content-' + record?.identifier"
             class="block size-full min-h-32 resize-none border-none bg-transparent font-mono text-base focus:ring-2 focus:ring-brand-500 focus:outline-none sm:min-h-36 dark:text-white"
+            dir="auto"
             readonly
             :rows="details?.display_lines ?? 4"
             :value="record?.secret_value"

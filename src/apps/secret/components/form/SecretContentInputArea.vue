@@ -70,6 +70,7 @@
       <textarea
         ref="textareaRef"
         v-model="content"
+        dir="auto"
         :disabled="disabled"
         :aria-invalid="size.overLimit || undefined"
         :aria-describedby="size.overLimit ? counterId : undefined"

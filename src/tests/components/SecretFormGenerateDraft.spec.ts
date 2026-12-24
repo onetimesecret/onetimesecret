@@ -82,6 +82,11 @@ describe.each(forms)('%s Generate draft guard', (_name, component, props) => {
     return { wrapper, chooseAction };
   }
 
+  it('lets the draft text set the reading direction', () => {
+    const { wrapper } = mountForm();
+    expect(wrapper.get('textarea').attributes('dir')).toBe('auto');
+  });
+
   it('keeps a typed draft while switching modes and blocks direct Generate submit', async () => {
     const { wrapper, chooseAction } = mountForm();
     const textarea = wrapper.get<HTMLTextAreaElement>('textarea');
