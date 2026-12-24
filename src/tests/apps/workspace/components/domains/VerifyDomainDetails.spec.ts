@@ -590,18 +590,30 @@ describe('VerifyDomainDetails', () => {
       return wrapper;
     };
 
-    it('clears the alert once a later check shows the domain verified', async () => {
+    it('clears the alert without scrolling back to the focused button on a passive check', async () => {
       const wrapper = await failedCheck();
+      const button = wrapper.get<HTMLButtonElement>(
+        '[data-testid="verify-domain-details-button"]'
+      ).element;
+      button.scrollIntoView = vi.fn();
+      document.body.appendChild(wrapper.element);
+      try {
+        // PageDown leaves focus on Verify Domain while the reader moves on.
+        button.focus();
+        expect(document.activeElement).toBe(button);
+        await wrapper.setProps({
+          domain: createDomain({
+            verified: true,
+            resolving: true,
+            vhost: { last_monitored_unix: laterCheck, has_ssl: true, status: 'ACTIVE_SSL' },
+          }),
+        } as never);
 
-      await wrapper.setProps({
-        domain: createDomain({
-          verified: true,
-          resolving: true,
-          vhost: { last_monitored_unix: laterCheck, has_ssl: true, status: 'ACTIVE_SSL' },
-        }),
-      } as never);
-
-      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+        expect(button.scrollIntoView).not.toHaveBeenCalled();
+      } finally {
+        wrapper.unmount();
+      }
     });
 
     it('clears the alert when ownership passes and the status probe keeps the old timestamp', async () => {
@@ -972,13 +984,45 @@ describe('VerifyDomainDetails', () => {
       expect(button.find('.o-icon').exists()).toBe(true);
     });
 
-    it('is disabled, busy and relabelled while the check runs', async () => {
+    it('keeps the manual action focusable without accepting another check while busy', async () => {
+      const wrapper = mountComponent();
+      const button = wrapper.get('[data-testid="verify-domain-details-button"]');
       mockIsLoading.value = true;
-      const button = mountComponent().find('[data-testid="verify-domain-details-button"]');
+      await wrapper.vm.$nextTick();
 
-      expect(button.attributes('disabled')).toBeDefined();
+      expect(button.attributes('disabled')).toBeUndefined();
       expect(button.attributes('aria-busy')).toBe('true');
       expect(button.text()).toBe('web.COMMON.processing');
+      expect(button.attributes('aria-disabled')).toBe('true');
+      await button.trigger('click');
+      expect(mockVerifyDomain).not.toHaveBeenCalled();
+    });
+
+    it('a failed attempt cannot shorten the cooldown of a successful retry', async () => {
+      vi.useFakeTimers();
+      try {
+        mockVerifyDomain.mockResolvedValueOnce(undefined).mockResolvedValueOnce({
+          record: createDomain(),
+          details: { dns_outcome: 'failed' },
+        });
+        const wrapper = mountComponent();
+        const button = wrapper.get('[data-testid="verify-domain-details-button"]');
+
+        await button.trigger('click');
+        await vi.advanceTimersByTimeAsync(1000);
+        await button.trigger('click');
+        await vi.advanceTimersByTimeAsync(2000);
+        await button.trigger('click');
+        expect(mockVerifyDomain).toHaveBeenCalledTimes(2);
+        expect(button.attributes('aria-disabled')).toBe('true');
+        expect(wrapper.get('[data-testid="verify-outcome-alert"]').text()).toContain('record_not_found');
+
+        await vi.advanceTimersByTimeAsync(1000);
+        await button.trigger('click');
+        expect(mockVerifyDomain).toHaveBeenCalledTimes(3);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('every record row keeps a labelled copy button', () => {

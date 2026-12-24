@@ -15,7 +15,7 @@
   } from '@/shared/utils/domainVerifyNotice';
   import { CustomDomainProxy, type CustomDomainResponse } from '@/schemas/api/v3/responses/domains';
   import { type CustomDomain } from '@/schemas/shapes/v3/custom-domain';
-  import { computed, ref, watch } from 'vue';
+  import { computed, nextTick, ref, useId, watch } from 'vue';
 
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
   import DetailField from '@/shared/components/ui/DetailField.vue';
@@ -143,6 +143,9 @@
   const success = computed(() =>
     notice.value?.severity === 'success' ? t(notice.value.messageKey) : undefined
   );
+  const feedbackId = useId();
+  const feedback = ref<HTMLElement | null>(null);
+  const verifyButton = ref<HTMLButtonElement | null>(null);
   const buttonDisabledDelay = ref(false);
   const isChecking = computed(() => isLoading.value || props.checkInProgress);
   const isButtonDisabled = computed(() => isChecking.value || buttonDisabledDelay.value);
@@ -150,7 +153,27 @@
     isChecking.value ? t('web.COMMON.processing') : t('web.domains.verify_domain')
   );
 
+  // Only follow a manual check. A passive poll can clear the notice while
+  // someone reads the DNS steps with focus still on Verify Domain.
+  const keepCheckVisible = () => {
+    const button = verifyButton.value;
+    if (!button || button !== document.activeElement) return;
+    // If a long response cannot fit with the action, keep focus visible.
+    feedback.value?.scrollIntoView({ block: 'nearest' });
+    button.scrollIntoView({ block: 'nearest' });
+  };
+
+  const startCooldown = () => {
+    buttonDisabledDelay.value = true;
+    setTimeout(() => {
+      buttonDisabledDelay.value = false;
+    }, 3000);
+  };
+
   const verify = async () => {
+    // Native disabled would drop keyboard focus during a manual check.
+    // aria-disabled keeps it in place, so guard activation here as well.
+    if (isButtonDisabled.value) return;
     loggingService.info('Refreshing DNS verification details...');
 
     // The outcome on screen belongs to the check before this one. A check
@@ -159,17 +182,16 @@
     noticeDomain = undefined;
 
     try {
-      const result = await verifyDomain(props.domain.extid);
+      const pending = verifyDomain(props.domain.extid);
+      // Clearing the old response can move the busy button under the header.
+      void nextTick(keepCheckVisible);
+      const result = await pending;
       if (result) {
         showOutcome(result);
         emit('domainVerify', result);
-
-        buttonDisabledDelay.value = true;
+        startCooldown();
       }
-
-      setTimeout(() => {
-        buttonDisabledDelay.value = false;
-      }, 3000);
+      await nextTick(keepCheckVisible);
     } catch (err) {
       console.error('Verification failed:', err);
     }
@@ -185,40 +207,57 @@
       {{ t('web.domains.verify_dns_instructions') }}
     </p>
 
-    <BasicFormAlerts
-      :success="success"
-      :errors="error ? [error.message] : []" />
-
     <div
-      v-if="outcomeAlert"
-      role="status"
-      data-testid="verify-outcome-alert"
-      :data-severity="outcomeAlert.severity"
-      class="mb-4 flex rounded-md p-4"
-      :class="
-        outcomeAlert.severity === 'warning'
-          ? 'bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-100'
-          : 'bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-200'
-      ">
-      <OIcon
-        collection="mdi"
-        :name="outcomeAlert.severity === 'warning' ? 'alert-circle-outline' : 'information-outline'"
-        class="mt-0.5 mr-3 size-5 shrink-0"
-        aria-hidden="true" />
-      <p class="text-sm">
-        {{ t(outcomeAlert.messageKey, outcomeAlert.params ?? {}) }}
-      </p>
+      v-if="error || notice"
+      :id="feedbackId"
+      ref="feedback"
+      class="scroll-mt-[calc(var(--stale-session-notice-height,0px)+7rem)]">
+      <BasicFormAlerts
+        :success="success"
+        :errors="error ? [error.message] : []" />
+
+      <div
+        v-if="outcomeAlert"
+        role="status"
+        data-testid="verify-outcome-alert"
+        :data-severity="outcomeAlert.severity"
+        class="mb-4 flex rounded-md p-4"
+        :class="
+          outcomeAlert.severity === 'warning'
+            ? 'bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-100'
+            : 'bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-200'
+        ">
+        <OIcon
+          collection="mdi"
+          :name="outcomeAlert.severity === 'warning' ? 'alert-circle-outline' : 'information-outline'"
+          class="mt-0.5 mr-3 size-5 shrink-0"
+          aria-hidden="true" />
+        <p class="text-sm">
+          {{ t(outcomeAlert.messageKey, outcomeAlert.params ?? {}) }}
+        </p>
+      </div>
     </div>
 
     <div class="mb-4 flex justify-end">
+      <!-- prettier-ignore-attribute class -->
       <button
         v-if="withVerifyCTA"
+        ref="verifyButton"
         type="button"
         data-testid="verify-domain-details-button"
         :aria-busy="isChecking"
         @click="verify"
-        :disabled="isButtonDisabled"
-        class="flex items-center gap-2 rounded-lg bg-brand-500 px-6 py-3 text-lg font-semibold text-white transition duration-100 ease-in-out hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-gray-400">
+        :disabled="checkInProgress"
+        :aria-disabled="isButtonDisabled"
+        :aria-describedby="error || notice ? feedbackId : undefined"
+        class="flex scroll-mt-[calc(var(--stale-session-notice-height,0px)+9rem)]
+          scroll-mb-[calc(var(--workspace-mobile-nav-height,3.5625rem)+0.5rem)]
+          items-center gap-2 rounded-lg bg-brand-500 px-6 py-3
+          text-lg font-semibold text-white transition duration-100 ease-in-out
+          hover:bg-brand-600 focus-visible:outline-2 focus-visible:outline-offset-2
+          focus-visible:outline-brand-600 aria-disabled:cursor-not-allowed
+          aria-disabled:bg-gray-400
+          md:scroll-mb-[calc(var(--workspace-footer-height,6rem)+0.5rem)]">
         <span>{{ buttonText }}</span>
         <OIcon
           collection="mdi"
