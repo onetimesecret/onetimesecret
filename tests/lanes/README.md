@@ -499,11 +499,13 @@ lane=unit overlays=none db=19374 workers=2 worker_dbs=19374,19375 redis=... key=
 Each worker gets a valkey index of its own, next to the lane's: worker 1 is
 the lane's own index and worker `k` is the `(k-1)`th after it, wrapping inside
 `1..65535` (the formula is in "Per-worktree datastore isolation" below;
-`--print-key` prints the list as `worker_dbs`). The PG database and the
-RabbitMQ vhost stay one per lane, which is why `--workers` above 1 is refused
-for a lane whose `AUTH_DATABASE_URL` is the test Postgres, and for `smoke`
-(one `pnpm` command). `--only` and `--console` are one process and ignore the
-count.
+`--print-key` prints the list as `worker_dbs`). In a lane whose
+`AUTH_DATABASE_URL` is the test Postgres, each worker also gets the auth
+database of its index, which the runner creates before the tasks start. The
+RabbitMQ vhost stays one per lane. `--workers` above 1 is refused for `smoke`
+(one `pnpm` command). A lane whose task does not split (`full-pg` and
+`migrations-pg` among them) accepts the count and still runs one process.
+`--only` and `--console` are one process and ignore the count.
 
 The per-worker environment is handed out by `tests/lanes/support/worker-env
 <k|auto> <command>`: it derives the worker's index and URLs from the lane's,
@@ -532,22 +534,22 @@ duration exceeds its wall clock.
 | `full-mfa`           | valkey, rabbitmq           | `spec:integration:full:mfa`                                   | 1       | ruby-integration-auth — SQLite MFA row           |
 | `full-saml-platform` | valkey, rabbitmq           | `spec:integration:full:saml_platform`                         | 1       | ruby-integration-auth — SQLite platform SAML row |
 | `full-webauthn-verify` | valkey, rabbitmq         | `spec:integration:full:webauthn_verify`                       | 1       | ruby-integration-auth — SQLite passkey signup row |
-| `full-pg`            | valkey, rabbitmq, postgres | `spec:integration:full:postgres`                              | 1 (PG)  | ruby-integration-full — PG row                   |
-| `full-pg-agnostic`   | valkey, rabbitmq, postgres | `spec:integration:full:agnostic_on_pg`                        | 1 (PG)  | ruby-integration-auth — PG agnostic row          |
+| `full-pg`            | valkey, rabbitmq, postgres | `spec:integration:full:postgres`                              | 1       | ruby-integration-full — PG row                   |
+| `full-pg-agnostic`   | valkey, rabbitmq, postgres | `spec:integration:full:agnostic_on_pg`                        | 4       | ruby-integration-auth — PG agnostic row          |
 | `disabled`           | valkey, rabbitmq           | `spec:integration:disabled`                                   | 1       | ruby-integration-disabled (T3)                   |
 | `strategies`         | valkey, rabbitmq           | `spec:integration:strategies`                                 | 1       | ruby-integration-strategies (T3)                 |
 | `api`                | valkey, rabbitmq           | `spec:api`                                                    | 4       | blocking step, T3 simple job                     |
 | `smoke`              | valkey, rabbitmq           | `pnpm test:smoke`                                             | 1 (refused above) | smoke-test (T3); GitLab: smoke-lane    |
 | `migrations-sqlite`  | valkey, rabbitmq           | `spec:integration:migrations:sqlite`                          | 1       | migration-tests.yml — SQLite job                 |
-| `migrations-pg`      | valkey, rabbitmq, postgres | `spec:integration:migrations:postgres` plus dual-URL check    | 1 (PG)  | migration-tests.yml — PostgreSQL job             |
+| `migrations-pg`      | valkey, rabbitmq, postgres | `spec:integration:migrations:postgres` plus dual-URL check    | 1       | migration-tests.yml — PostgreSQL job             |
 | `harness`            | valkey, rabbitmq           | `spec:lanes` (`spec/unit/lanes`, the runner's own specs)      | 1       | ruby-unit (T2), second step                      |
 | `selftest`           | none                       | boundary fixture                                              | 1       | none — driven by `spec/unit/lanes/`              |
 
 Start every service named for a lane. This includes RabbitMQ for `api`,
 `browser` and `smoke`, whose lane environment still declares its endpoint.
 `selftest` is the only service-free exception. The Workers column is the
-lane's `LANES_WORKERS` default (`--workers` overrides it; PG lanes and
-`smoke` refuse more than one).
+lane's `LANES_WORKERS` default (`--workers` overrides it; `smoke` refuses
+more than one).
 
 `strategies` shares `full-sqlite`'s environment but is its own lane
 because the isolation *is* the point: run in the `full-sqlite` process,
@@ -646,9 +648,10 @@ checkouts while sharing the local test service instances:
   run ends. A run whose range overlaps a live run's indexes, or another
   lane's own index, is refused like any other collision (exit 69, naming
   the index), not rearranged.
-- PostgreSQL uses the corresponding `onetime_auth_test_w<index>` database
-  (one per lane: workers share it, which is why Postgres-backed lanes refuse
-  `--workers` above 1).
+- PostgreSQL uses the corresponding `onetime_auth_test_w<index>` database,
+  one per worker: worker `k` uses the database of its own index. In CI
+  (index 0) worker 1 uses `onetime_auth_test` and the workers after it
+  `onetime_auth_test_w1` and up.
 - RabbitMQ uses the corresponding `w<index>` vhost, one per lane (workers
   share it: the live-AMQP specs that use production queue names sit in one
   file, so one worker). Before a test run, the runner recreates and grants
