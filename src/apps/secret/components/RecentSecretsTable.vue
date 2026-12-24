@@ -6,8 +6,9 @@
   import { useBackgroundRefresh } from '@/shared/composables/useBackgroundRefresh';
   import { useListCountAnnouncement } from '@/shared/composables/useListCountAnnouncement';
   import { useRecentSecrets } from '@/shared/composables/useRecentSecrets';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { receiptPageEnabled } from '@/shared/utils/receiptPage';
-  import { ref, onMounted, computed } from 'vue';
+  import { ref, onMounted, computed, watch } from 'vue';
 
   export interface Props {
     /** Whether to show the workspace mode toggle checkbox. Default true. */
@@ -25,6 +26,7 @@
   const {
     records,
     hasRecords,
+    listLoadFailed,
     workspaceMode,
     toggleWorkspaceMode,
     fetch,
@@ -65,6 +67,33 @@
     () => records.value.length,
     () => initialLoadDone.value
   );
+
+  const showRetry = computed(
+    () =>
+      isAuthenticated.value && initialLoadDone.value && !hasRecords.value && listLoadFailed.value
+  );
+  const retrying = ref(false);
+  const retry = async () => {
+    if (retrying.value) return;
+    retrying.value = true;
+    try {
+      // The panel already reports failure. A late toast could otherwise
+      // ask for another retry after a background read restored the list.
+      await fetch({ silent: true });
+    } finally {
+      retrying.value = false;
+    }
+  };
+
+  // A successful retry or a background read can remove the focused button.
+  const retryButton = ref<HTMLButtonElement | null>(null);
+  const heading = ref<HTMLElement | null>(null);
+  const focusHeading = useRestoreFocus(heading);
+  watch(showRetry, async (visible) => {
+    if (visible || !retryButton.value?.matches(':focus')) return;
+    await focusHeading();
+    if (heading.value?.matches(':focus')) heading.value.scrollIntoView({ block: 'center' });
+  });
 
   // Background refresh: every 5 minutes while the tab is visible, and when the
   // tab becomes visible again (throttled against rapid tab switching).
@@ -112,6 +141,8 @@
       <div>
         <h2
           id="recent-secrets-heading"
+          ref="heading"
+          tabindex="-1"
           class="text-lg font-medium text-gray-600 dark:text-gray-300">
           {{ t('web.LABELS.receipts') }}
         </h2>
@@ -184,7 +215,32 @@
     </p>
 
     <div :id="tableId">
+      <p
+        v-if="isAuthenticated && !initialLoadDone && !hasRecords"
+        role="status"
+        class="py-6 text-center text-sm text-gray-600 dark:text-gray-300">
+        {{ t('web.COMMON.loading') }}
+      </p>
+      <div
+        v-else-if="showRetry"
+        class="space-y-3 rounded-lg border border-gray-200 p-4 text-center dark:border-gray-700">
+        <p
+          role="status"
+          class="text-sm text-gray-700 dark:text-gray-200">
+          {{ retrying ? t('web.COMMON.loading') : t('web.dashboard.fetch_error_description') }}
+        </p>
+        <button
+          ref="retryButton"
+          type="button"
+          class="btn-secondary"
+          data-testid="receipt-list-retry"
+          :aria-disabled="retrying"
+          @click="retry">
+          {{ t('web.secrets.receipt_load_retry') }}
+        </button>
+      </div>
       <SecretLinksTable
+        v-else
         :records="records"
         :aria-labelledby="'recent-secrets-heading'"
         @update:memo="handleUpdateMemo" />

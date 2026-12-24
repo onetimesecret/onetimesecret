@@ -38,6 +38,16 @@ import { createTestI18n, setupTestPinia } from '../../../setup';
 
 const RECENT = '/api/v3/receipt/recent';
 const BOOTSTRAP_KEY = '__BOOTSTRAP_ME__';
+const emptyList = {
+  records: [],
+  count: 0,
+  details: {
+    ...mockReceiptRecent.details,
+    has_items: false,
+    pending_receipts: [],
+    revealed_receipts: [],
+  },
+};
 
 describe('dashboard receipt refreshes', () => {
   let api: AxiosInstance;
@@ -115,7 +125,7 @@ describe('dashboard receipt refreshes', () => {
     // (src/api/index.ts), and it is what writes the header.
     interceptorId = api.interceptors.request.use(requestInterceptor);
 
-    axiosMock.onGet(RECENT).reply(200, { records: [], details: {}, count: 0 });
+    axiosMock.onGet(RECENT).reply(200, emptyList);
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 
     vi.useFakeTimers(); // before the stores: authStore.init() schedules its interval
@@ -277,6 +287,127 @@ describe('dashboard receipt refreshes', () => {
 
       expect(declarations()).toEqual([undefined]);
     });
+  });
+
+  describe('dashboard receipt list recovery', () => {
+    const retry = () => wrapper!.find('[data-testid="receipt-list-retry"]');
+    const table = () => wrapper!.findComponent(SecretLinksTable);
+
+    it('waits for confirmation before showing an empty list', async () => {
+      let finish!: () => void;
+      const pending = new Promise<[number, object]>((resolve) => {
+        finish = () => resolve([200, emptyList]);
+      });
+      axiosMock.onGet(RECENT).reply(() => pending);
+      await mountWorkspace('/dashboard');
+      expect(table().exists()).toBe(false);
+
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(table().props('records')).toEqual([]);
+      expect(declarations()).toEqual([undefined]);
+    });
+
+    it('offers one active retry after an unreadable response and accepts a valid empty list', async () => {
+      captureConsole('error');
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(200, { records: [{ invalid: true }] });
+      axiosMock.onGet(RECENT).reply(200, emptyList);
+      await mountWorkspace('/dashboard');
+      expect(table().exists()).toBe(false);
+
+      const button = retry();
+      await Promise.all([button.trigger('click'), button.trigger('click')]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, undefined]);
+      expect(table().props('records')).toEqual([]);
+    });
+
+    it('keeps the retry through a failed passive refresh and clears it on recovery', async () => {
+      captureAppLogs();
+      captureConsole('error');
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(503, {});
+      axiosMock.onGet(RECENT).replyOnce(200, { records: [{ invalid: true }] });
+      axiosMock.onGet(RECENT).reply(200, { ...mockReceiptRecent, count: 1 });
+      await mountWorkspace('/dashboard');
+      expect(retry().exists()).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      expect(retry().exists()).toBe(true);
+      expect(table().exists()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      expect(table().props('records')).toHaveLength(1);
+      expect(retry().exists()).toBe(false);
+      expect(declarations()).toEqual([undefined, 'passive', 'passive']);
+    });
+
+    it('keeps retry when an older empty read arrives after a failed post-creation read', async () => {
+      captureAppLogs();
+      let release!: () => void;
+      const pending = new Promise<[number, object]>((resolve) => {
+        release = () => resolve([200, emptyList]);
+      });
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(200, emptyList);
+      axiosMock.onGet(RECENT).replyOnce(() => pending);
+      axiosMock.onGet(RECENT).replyOnce(503, {});
+      axiosMock.onGet(RECENT).reply(200, { ...mockReceiptRecent, count: 1 });
+      await mountWorkspace('/dashboard');
+
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      await wrapper!.getComponent(RecentSecretsTable).vm.fetch();
+      expect(retry().exists()).toBe(true);
+
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(retry().exists()).toBe(true);
+      await retry().trigger('click');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(table().props('records')).toHaveLength(1);
+      expect(declarations()).toEqual([undefined, 'passive', undefined, undefined]);
+    });
+
+    it('does not report a late retry failure after the list has recovered', async () => {
+      captureAppLogs();
+      captureConsole('error');
+      let rejectRetry!: () => void;
+      const pending = new Promise<[number, object]>((resolve) => {
+        rejectRetry = () => resolve([500, {}]);
+      });
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(200, { records: [{ invalid: true }] });
+      axiosMock.onGet(RECENT).replyOnce(() => pending);
+      axiosMock.onGet(RECENT).reply(200, { ...mockReceiptRecent, count: 1 });
+      await mountWorkspace('/dashboard');
+      const show = vi.spyOn(useNotificationsStore(), 'show');
+
+      await retry().trigger('click');
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      expect(table().props('records')).toHaveLength(1);
+      rejectRetry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, undefined, 'passive']);
+      expect(table().props('records')).toHaveLength(1);
+      expect(show).not.toHaveBeenCalled();
+    });
+
+    it.each([emptyList, { ...mockReceiptRecent, count: 1 }])(
+      'keeps a confirmed list of $count after a background failure',
+      async (list) => {
+        captureAppLogs();
+        axiosMock.resetHandlers();
+        axiosMock.onGet(RECENT).replyOnce(200, list);
+        axiosMock.onGet(RECENT).reply(500, {});
+        await mountWorkspace('/dashboard');
+
+        await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+        expect(declarations()).toEqual([undefined, 'passive']);
+        expect(table().props('records')).toHaveLength(list.count);
+        expect(retry().exists()).toBe(false);
+      }
+    );
   });
 
   // DashboardRecent shows its error panel in place of the list for as long as

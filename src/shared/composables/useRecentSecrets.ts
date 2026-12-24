@@ -85,6 +85,8 @@ export interface UseRecentSecretsReturn {
   isLoading: Ref<boolean>;
   /** Error state */
   error: Ref<ApplicationError | null>;
+  /** The signed-in list could not be loaded, independent of memo saves. */
+  listLoadFailed: Ref<boolean>;
   /** Whether any records exist */
   hasRecords: ComputedRef<boolean>;
   /** Fetch/refresh records from source */
@@ -313,7 +315,7 @@ function useApiRecentSecrets(
 ) {
   const store = useReceiptListStore();
   const localStore = useLocalReceiptStore();
-  const { records: storeRecords, currentScope, scopeLabel } = storeToRefs(store);
+  const { records: storeRecords, listLoadFailed, currentScope, scopeLabel } = storeToRefs(store);
   const { workspaceMode } = storeToRefs(localStore);
 
   // Transform API records to unified format
@@ -372,6 +374,7 @@ function useApiRecentSecrets(
     clear,
     toggleWorkspaceMode,
     updateMemo,
+    listLoadFailed,
     currentScope,
     scopeLabel,
   };
@@ -531,6 +534,7 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
     records,
     isLoading,
     error,
+    listLoadFailed: api.listLoadFailed,
     hasRecords,
     fetch,
     fetchOnWorkspaceEntry,

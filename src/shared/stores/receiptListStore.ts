@@ -39,6 +39,7 @@ export type ReceiptListStore = {
   records: ReceiptList[];
   details: ReceiptListDetails | null;
   count: number | null;
+  listLoadFailed: boolean;
   currentScope: FetchListOptions['scope'];
   scopeLabel: string | null;
 
@@ -128,7 +129,8 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   const $api = useApi();
   const router = inject(routerKey, null);
   let lastListRequestId = 0;
-  let listWriteCutoff = 0;
+  const listWriteCutoff = ref(0);
+  const lastFailedRead = ref(0);
   let pendingListMemos = new Set<Map<string, ReceiptMemo>>();
   // Keep dispatched saves ordered even when the receipt cache is reset.
   const memoSaveTails = new Map<string, Promise<unknown>>();
@@ -142,6 +144,9 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   const records: Ref<ReceiptList[] | null> = ref(null);
   const details: Ref<ReceiptListDetails | null> = ref(null);
   const count = ref<number | null>(null);
+  // An older snapshot can still supply rows, but an empty response from
+  // before creation cannot clear a failed read made after creation.
+  const listLoadFailed = computed(() => lastFailedRead.value > listWriteCutoff.value);
   const currentScope = ref<FetchListOptions['scope']>(undefined);
   const scopeLabel = ref<string | null>(null);
   // `shared` turns true when a second caller joins the request.
@@ -170,6 +175,11 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   async function loadList(options: FetchListOptions, shouldApply = () => true) {
     const requestId = ++lastListRequestId;
     const config = receiptListRequestConfig(options);
+    const markFailed = () => {
+      if (!options.silent && shouldApply()) {
+        lastFailedRead.value = Math.max(lastFailedRead.value, requestId);
+      }
+    };
 
     const pendingLists = pendingListMemos;
     const savedMemos = new Map<string, ReceiptMemo>();
@@ -177,6 +187,9 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     let response;
     try {
       response = await $api.get('/api/v3/receipt/recent', config);
+    } catch (error) {
+      markFailed();
+      throw error;
     } finally {
       pendingLists.delete(savedMemos);
     }
@@ -189,13 +202,12 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     );
 
     // A newer validated snapshot or a reset has already superseded this read.
-    if (requestId <= listWriteCutoff) return result.ok ? result.data : null;
+    if (requestId <= listWriteCutoff.value) return result.ok ? result.data : null;
 
     if (!result.ok) {
-      // gracefulParse has logged and reported the validation failure. A list
-      // that is already shown stays as it is: emptying it would tell the user
-      // their receipts are gone. Only a first load degrades to the empty
-      // state, which lets the page leave its loading state.
+      markFailed();
+      // Keep existing rows. On first load the empty fallback lets consumers
+      // leave their loading state, but does not confirm an empty list.
       if (records.value === null) {
         records.value = [];
         details.value = {} as ReceiptListDetails;
@@ -205,7 +217,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     }
 
     const validated = result.data;
-    listWriteCutoff = requestId;
+    listWriteCutoff.value = requestId;
     records.value = mergeSavedMemos(validated.records ?? [], savedMemos);
     details.value = mergeDetailMemos((validated.details ?? {}) as ReceiptListDetails, savedMemos);
     count.value = validated.count ?? 0;
@@ -334,7 +346,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
    */
   function $reset() {
     pendingListMemos = new Set();
-    listWriteCutoff = lastListRequestId;
+    listWriteCutoff.value = lastListRequestId;
     pendingMemos.clear();
     failedMemos.clear();
     workspaceEntryRefresh = undefined;
@@ -352,6 +364,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     records,
     details,
     count,
+    listLoadFailed,
     currentScope,
     scopeLabel,
 
