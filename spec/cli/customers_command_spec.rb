@@ -141,7 +141,7 @@ RSpec.describe 'Customers Command', type: :cli do
   before do
     allow(OT::Utils).to receive(:normalize_email).and_call_original
     allow(OT::Utils).to receive(:obscure_email).and_return('t***@example.com')
-    allow(verification_op).to receive(:federation_claimed?).and_return(false)
+    allow(verification_op).to receive_messages(federation_claimed?: false, sign_up_password_removed?: false)
   end
 
   describe 'verify subcommand' do
@@ -156,6 +156,15 @@ RSpec.describe 'Customers Command', type: :cli do
       output = run_cli_command_quietly('customers', 'verify', 'target@example.com')
       expect(output[:stdout]).to include('Verified:')
       expect(last_exit_code).to eq(0)
+    end
+
+    it 'says so when the op removed the password of a pending sign-up' do
+      allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
+      allow(Auth::Operations::SetCustomerVerification).to receive(:new).and_return(verification_op)
+      allow(verification_op).to receive_messages(call: :success, sign_up_password_removed?: true)
+
+      output = run_cli_command_quietly('customers', 'verify', 'target@example.com')
+      expect(output[:stdout]).to include('Removed the password the account had before this verification.')
     end
 
     it 'reports already-verified and exits 0 when the op returns :no_change' do
@@ -195,7 +204,7 @@ RSpec.describe 'Customers Command', type: :cli do
       allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
       allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
         instance_double(Auth::Operations::Customers::SetVerification,
-          call: :success, federation_claimed?: false, no_sign_in_method?: true, missing_sign_in_method: :any),
+          call: :success, federation_claimed?: false, sign_up_password_removed?: false, no_sign_in_method?: true, missing_sign_in_method: :any),
       )
 
       output = run_cli_command_quietly('customers', 'verify', 'target@example.com')
@@ -217,7 +226,7 @@ RSpec.describe 'Customers Command', type: :cli do
         allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
         allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
           instance_double(Auth::Operations::Customers::SetVerification,
-            call: :success, federation_claimed?: false, no_sign_in_method?: true, missing_sign_in_method: missing),
+            call: :success, federation_claimed?: false, sign_up_password_removed?: false, no_sign_in_method?: true, missing_sign_in_method: missing),
         )
 
         stdout = run_cli_command_quietly('customers', 'verify', 'target@example.com')[:stdout]
@@ -236,7 +245,7 @@ RSpec.describe 'Customers Command', type: :cli do
         allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
         allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
           instance_double(Auth::Operations::Customers::SetVerification,
-            call: :success, federation_claimed?: false, no_sign_in_method?: true, missing_sign_in_method: :any),
+            call: :success, federation_claimed?: false, sign_up_password_removed?: false, no_sign_in_method?: true, missing_sign_in_method: :any),
         )
       end
 
@@ -284,7 +293,7 @@ RSpec.describe 'Customers Command', type: :cli do
       allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
       allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
         instance_double(Auth::Operations::Customers::SetVerification,
-          call: :success, federation_claimed?: false, no_sign_in_method?: false, missing_sign_in_method: nil),
+          call: :success, federation_claimed?: false, sign_up_password_removed?: false, no_sign_in_method?: false, missing_sign_in_method: nil),
       )
 
       output = run_cli_command_quietly('customers', 'verify', 'target@example.com')

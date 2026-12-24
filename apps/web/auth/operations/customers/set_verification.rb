@@ -24,6 +24,8 @@ module Auth
       # `outcome: 'no_change'`. When the call applied a deferred federated
       # subscription (#4735), the event carries `federation_claimed: true` on
       # either path, since that grant is a real effect the symbol alone hides.
+      # `sign_up_password_removed: true` is there for the same reason, when the
+      # verification removed the password of a pending sign-up.
       #
       # ## Why a wrapper instead of auditing inside SetCustomerVerification
       #
@@ -193,6 +195,16 @@ module Auth
           @inner_op&.federation_claimed? || false
         end
 
+        # Did this verification remove the password of a pending sign-up
+        # (DiscardUnprovenPassword)? Adapters report it: an account that also
+        # has a passkey or a linked SSO identity gets no notice below. False
+        # before #call, after an unverify and on every refusal.
+        #
+        # @return [Boolean]
+        def sign_up_password_removed?
+          @inner_op&.sign_up_password_removed? || false
+        end
+
         # Did this verification leave an account without a way to sign in?
         # Adapters report it, so the operator can pass that on to the owner.
         #
@@ -354,11 +366,15 @@ module Auth
         # that grant is the only thing the call did, and a row reading
         # `outcome: no_change` with nothing else would hide a plan change.
         #
-        # NOT fail-closed on either path: verification is reversible and
-        # destroys nothing.
+        # `sign_up_password_removed: true` marks a verification that removed
+        # the password of a pending sign-up. An unverify does not bring it back.
+        #
+        # NOT fail-closed on either path: verification is reversible, and the
+        # owner of an account whose password it removed can choose another.
         def record_audit_event(result)
-          detail                      = { verified: @verified }
-          detail[:federation_claimed] = true if federation_claimed?
+          detail                            = { verified: @verified }
+          detail[:federation_claimed]       = true if federation_claimed?
+          detail[:sign_up_password_removed] = true if sign_up_password_removed?
           return record_no_change_attempt(detail) unless result == :success
 
           Onetime::ColonelAuditEvent.record(

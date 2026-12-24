@@ -363,6 +363,7 @@ module Auth
         @confirmed_email          = confirmed_email&.dup&.freeze
         @discard_sign_up_password = discard_sign_up_password
         @federation_claimed       = false
+        @sign_up_password_removed = false
       end
 
       # Did this call apply a deferred federated subscription to the customer's
@@ -374,6 +375,13 @@ module Auth
       # @return [Boolean]
       def federation_claimed?
         @federation_claimed
+      end
+
+      # Did this call remove a password (discard_sign_up_password:)?
+      #
+      # @return [Boolean]
+      def sign_up_password_removed?
+        @sign_up_password_removed
       end
 
       # The id of the customer's live accounts row, found the way the write
@@ -586,7 +594,7 @@ module Auth
         account = DiscardUnprovenPassword.pending_sign_ups(live).for_update.first
         return unless account
 
-        DiscardUnprovenPassword.call(db: db, account: account, customer: @customer)
+        @sign_up_password_removed = DiscardUnprovenPassword.call(db: db, account: account, customer: @customer)
       end
 
       # The migration 015 columns for the state this call leaves, read for

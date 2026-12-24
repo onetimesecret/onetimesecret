@@ -34,7 +34,7 @@ RSpec.describe Auth::Operations::Customers::SetVerification do
     allow(OT).to receive(:le)
     allow(Onetime::ColonelAuditEvent).to receive(:record)
     allow(Auth::Operations::SetCustomerVerification).to receive(:new).and_return(inner)
-    allow(inner).to receive(:federation_claimed?).and_return(false)
+    allow(inner).to receive_messages(federation_claimed?: false, sign_up_password_removed?: false)
   end
 
   it 'delegates to SetCustomerVerification and audits once on :success' do
@@ -97,6 +97,19 @@ RSpec.describe Auth::Operations::Customers::SetVerification do
       target: 'ur_v',
       result: :success,
       detail: { outcome: 'no_change', verified: true, federation_claimed: true },
+    )
+  end
+
+  it 'records a removed sign-up password on the event and reports it', :aggregate_failures do
+    allow(inner).to receive_messages(call: :success, sign_up_password_removed?: true)
+    op = described_class.new(customer: customer, verified: true, actor: 'x', verified_by: 'colonel_admin')
+
+    expect(op.sign_up_password_removed?).to be(false)
+    op.call
+
+    expect(op.sign_up_password_removed?).to be(true)
+    expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
+      hash_including(result: :success, detail: { verified: true, sign_up_password_removed: true }),
     )
   end
 

@@ -141,7 +141,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
     let(:customer) do
       build_customer(extid: 'ur_signup', email: email).tap do |customer|
         allow(customer).to receive_messages(
-          objid: 'signup', remove_field: 1, :passphrase= => nil, :passphrase_encryption= => nil,
+          objid: 'signup', has_passphrase?: false, remove_field: 1, :passphrase= => nil, :passphrase_encryption= => nil,
         )
       end
     end
@@ -155,11 +155,14 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
       end
     end
 
-    def operator_verify!(**)
-      described_class.new(
-        customer: customer, verified: true, verified_by: 'cli_provision', db: db, discard_sign_up_password: true, **
-      ).call
+    def operation(discard_sign_up_password: true)
+      @operation ||= described_class.new(
+        customer: customer, verified: true, verified_by: 'cli_provision', db: db,
+        discard_sign_up_password: discard_sign_up_password,
+      )
     end
+
+    def operator_verify!(**) = operation(**).call
 
     def password?(id)
       !db[:account_password_hashes].where(id: id).empty?
@@ -174,6 +177,15 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
       expect(db[:accounts].where(id: id).get(:status_id)).to eq(Auth::AccountStatuses::VERIFIED)
       expect(password?(id)).to be(false)
       expect(customer).to have_received(:remove_field).with(:passphrase)
+      expect(operation.sign_up_password_removed?).to be(true)
+    end
+
+    it 'reports nothing removed for a sign-up that stored no password', :aggregate_failures do
+      id = account_with_password
+      db[:account_password_hashes].where(id: id).delete
+
+      expect(operator_verify!).to eq(:success)
+      expect(operation.sign_up_password_removed?).to be(false)
     end
 
     it 'keeps the password of an account without a verification key', :aggregate_failures do
@@ -182,6 +194,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
       expect(operator_verify!).to eq(:success)
       expect(password?(id)).to be(true)
       expect(customer).not_to have_received(:remove_field)
+      expect(operation.sign_up_password_removed?).to be(false)
     end
 
     it 'keeps the password of an account that is open already', :aggregate_failures do

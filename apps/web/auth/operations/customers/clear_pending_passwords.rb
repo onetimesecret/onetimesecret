@@ -14,17 +14,18 @@ module Auth
       # Delete the passwords of pending sign-ups.
       #
       # Release 0.27.0 stored the password at sign-up. Since 0.27.1 the owner
-      # chooses it with the emailed link, and every way to verify the account
-      # replaces or removes an earlier one. So the passwords of accounts that
-      # still wait for that have no use to their owners, and this removes them
-      # all at once. It is an operator's choice and not part of the upgrade.
+      # chooses it with the emailed link, and every way to verify a pending
+      # sign-up replaces or removes an earlier one. So those passwords have no
+      # use to the owners of the accounts, and this removes them all at once.
+      # It is an operator's choice and not part of the upgrade.
       #
       # ## Which accounts
       #
       # The pending sign-ups that have a password hash
       # (DiscardUnprovenPassword.pending_sign_ups). An account made by
       # `bin/ots customers create --no-verified`, or un-verified after its owner
-      # had verified it, is not one, and keeps its password.
+      # had verified it, is not one, and keeps its password. So does an account
+      # that is verified already.
       #
       # As at a verification, the password on the customer record goes too
       # (DiscardUnprovenPassword).
@@ -86,8 +87,15 @@ module Auth
             .all
         end
 
+        # One log line per password, so that a run that stops part way leaves
+        # a record of what it deleted.
         def clear(row)
           status, reason = @db.transaction { clear_locked(row[:id]) }
+          if status == :cleared
+            Auth::Logging.log_operation(
+              :pending_password_cleared, account_id: row[:id], external_id: row[:external_id]
+            )
+          end
           entry(row, status, reason)
         end
 

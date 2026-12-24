@@ -174,17 +174,22 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
 
   it 'drops a password that release 0.27.0 stored at sign-up when an operator verifies', :aggregate_failures do
     require 'auth/operations/customers/set_verification'
-    account = sign_up!
+    account  = sign_up!
     auth_db[:account_password_hashes].insert(
       id: account[:id],
       password_hash: Argon2::Password.new(t_cost: 1, m_cost: 5, p_cost: 1).create(password),
     )
+    # The login route falls back to a password on the customer record.
+    customer = Onetime::Customer.find_by_extid(account[:external_id])
+    customer.update_passphrase(password, algorithm: :argon2)
+    customer.save
 
     operation = Auth::Operations::Customers::SetVerification.new(
-      customer: Onetime::Customer.find_by_extid(account[:external_id]),
-      verified: true, actor: 'spec', verified_by: 'colonel_admin',
+      customer: customer, verified: true, actor: 'spec', verified_by: 'colonel_admin',
     )
     expect(operation.call).to eq(:success)
+    expect(operation.sign_up_password_removed?).to be(true)
+    expect(Onetime::Customer.find_by_extid(account[:external_id]).has_passphrase?).to be(false)
     expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_VERIFIED)
     # The operator is told that the owner needs the password reset.
     expect(operation.no_sign_in_method?).to be(true)

@@ -37,8 +37,10 @@ module Auth
       # password an operator chose, and one that was un-verified after its
       # owner had verified it.
       #
-      # It cannot leave out a sign-up that an operator verified and later
-      # un-verified, because the first of the two leaves the key in place.
+      # It cannot leave out a sign-up that an operator verified and that became
+      # unverified again (an operator un-verified it or changed its address),
+      # because the first of the two leaves the key in place. A password its
+      # owner has chosen since is then taken for one of a pending sign-up.
       #
       # @param accounts [Sequel::Dataset] over the accounts table
       # @return [Sequel::Dataset]
@@ -61,17 +63,21 @@ module Auth
       # address when the accounts row has no hash
       # (MigratePasswordFromRedis#find_customer), so that record is cleared as
       # well, should it differ from the linked one.
+      #
+      # @return [Boolean] whether there was a password, in either store
       def call
-        @db[:account_password_hashes].where(id: @account[:id]).delete
+        removed = @db[:account_password_hashes].where(id: @account[:id]).delete.positive?
 
         by_email = Onetime::Customer.find_by_email(@account[:email])
         [@customer, by_email].compact.uniq(&:objid).each do |customer|
+          removed ||= customer.has_passphrase?
+
           customer.remove_field(:passphrase)
           customer.remove_field(:passphrase_encryption)
           customer.passphrase            = nil
           customer.passphrase_encryption = nil
         end
-        nil
+        removed
       end
     end
   end

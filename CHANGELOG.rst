@@ -71,11 +71,11 @@ Changed
 
 - **Pending accounts now choose their password when they verify their email**
   (full auth mode). A password stored by a 0.27.0 sign-up is replaced then, or
-  removed when the account is verified with a passkey or by an operator. After
-  an operator verifies it, the owner needs the password reset. Upgrading keeps
-  the stored passwords. To delete those of all sign-ups still pending, stop the
-  last 0.27.0 process and run ``bin/ots customers clear-pending-passwords``, as
-  a dry run first. That can't be undone. (!5188)
+  removed when a passkey, an SSO sign-in or an operator verifies the account.
+  After an operator verifies it, the owner chooses one through the password
+  reset. Upgrading keeps the stored passwords. To delete those of all sign-ups
+  still pending, stop the last 0.27.0 process and run ``bin/ots customers
+  clear-pending-passwords``, as a dry run first. That can't be undone. (!5188)
 - **Set** ``SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=true`` **before upgrading to
   keep the 0.27.0 tenant SSO rule.** In 0.27.0 a new tenant SSO account needed
   an address in a domain the organization had proven. That is now opt-in, for

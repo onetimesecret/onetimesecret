@@ -117,9 +117,9 @@ module Onetime
 
           Description:
             Release 0.27.0 stored the password at sign-up. Since 0.27.1 the
-            owner chooses it with the emailed link. An earlier password never
-            works after the account is verified, but upgrading leaves it in
-            the auth database until then.
+            owner chooses it with the emailed link. The password of a sign-up
+            that is still pending is replaced or removed when the account is
+            verified, but upgrading leaves it in the auth database until then.
 
             This command deletes the passwords of all sign-ups that still wait
             for their verification. The accounts and their emailed links stay
@@ -127,10 +127,15 @@ module Onetime
             that still runs stores a password for each new sign-up. Re-running
             is safe.
 
-            Not touched: an account made by `bin/ots customers create
-            --no-verified`, and one an operator un-verified after its owner had
-            verified it. A sign-up that an operator verified and later
-            un-verified is included; its owner needs the password reset.
+            Not touched: an account that is verified already, one made by
+            `bin/ots customers create --no-verified`, one an operator
+            un-verified after its owner had verified it, and one that signed up
+            in simple auth mode.
+
+            Included: a sign-up that an operator verified and that became
+            unverified again, because an operator un-verified it or changed its
+            email address. If its owner has chosen a password since, that one is
+            deleted, and the owner needs the password reset.
 
           Options:
             --confirm               Delete the passwords (default is dry-run)
