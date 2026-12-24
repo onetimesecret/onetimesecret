@@ -6,6 +6,7 @@ import { useAuthStore } from '@/shared/stores/authStore';
 import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useReceiptListStore, type FetchListOptions } from '@/shared/stores/receiptListStore';
+import { receiptEventTime } from '@/shared/utils/receiptEventTime';
 import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import type { LocalReceipt } from '@/types/ui/local-receipt';
 import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
@@ -58,8 +59,8 @@ export interface RecentSecretRecord {
   isBurned: boolean;
   /** Whether the secret has expired */
   isExpired: boolean;
-  /** Local deadline for an expired guest receipt. */
-  expiredAt?: Date;
+  /** Time of the reveal, burn or expiry, when known. */
+  terminalAt?: Date;
   /** Whether any of revealed, burned, expired are true (no longer accessible) */
   isDestroyed: boolean;
   /** Original source data for advanced usage */
@@ -161,7 +162,7 @@ function transformLocalRecord(receipt: LocalReceipt, now: number): RecentSecretR
     secretExtid: receipt.secretExtid,
     hasPassphrase: receipt.hasPassphrase,
     ttl,
-    expiredAt: isExpired ? new Date(deadline) : undefined,
+    terminalAt: isExpired ? new Date(deadline) : undefined,
     createdAt: new Date(receipt.createdAt),
     shareDomain: receipt.shareDomain ?? undefined,
     isPreviewed,
@@ -208,6 +209,7 @@ function transformApiRecord(record: ReceiptList): RecentSecretRecord {
     hasPassphrase: record.has_passphrase ?? false,
     ttl: record.secret_ttl ?? 0,
     createdAt,
+    terminalAt: receiptEventTime(record),
     shareDomain: record.share_domain ?? undefined,
     isPreviewed: record.is_previewed ?? false,
     isRevealed: record.is_revealed ?? false,

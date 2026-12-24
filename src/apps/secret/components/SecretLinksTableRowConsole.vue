@@ -138,12 +138,12 @@
 
   /**
    * Determine item state based on receipt state.
-   * Priority: expired > burned > revealed > previewed > new
+   * A recorded burn or reveal takes precedence over a nonpositive TTL.
    */
   const itemState = computed((): 'new' | 'previewed' | 'revealed' | 'burned' | 'expired' => {
-    if (isExpired.value) return 'expired';
     if (isBurned.value) return 'burned';
     if (isRevealed.value) return 'revealed';
+    if (isExpired.value) return 'expired';
     if (isPreviewed.value) return 'previewed';
     return 'new';
   });
@@ -473,7 +473,9 @@
             <span class="ml-1 text-gray-500 dark:text-gray-400">{{ record.shareDomain }}</span>
           </div>
 
-          <div class="flex items-center justify-between">
+          <div
+            v-if="record.terminalAt"
+            class="flex items-center justify-between">
             <div class="flex items-center">
               <span
                 class="mr-2 select-none text-gray-300 dark:text-gray-600"
@@ -484,15 +486,12 @@
               <span v-else-if="itemState === 'burned'">destroyed:</span>
               <span v-else>{{ t('web.STATUS.expired') }}:</span>
               <span class="ml-1 text-gray-500 dark:text-gray-400">
-                <time
-                  v-if="record.expiredAt"
-                  :datetime="record.expiredAt.toISOString()">
-                  {{ record.expiredAt.toLocaleString() }}
-                </time>
-                <time
-                  v-else
-                  :datetime="record.createdAt.toISOString()">
-                  {{ formattedDate }}
+                <time :datetime="record.terminalAt.toISOString()">
+                  {{
+                    record.source === 'local'
+                      ? record.terminalAt.toLocaleString()
+                      : formatRelativeTime(record.terminalAt)
+                  }}
                 </time>
               </span>
             </div>
