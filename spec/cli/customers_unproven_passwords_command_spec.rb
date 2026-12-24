@@ -110,7 +110,7 @@ RSpec.describe 'customers unproven-passwords', type: :cli do
     output = run_command[:stdout]
 
     expect(output).to include('why:      opened without the emailed link, the log does not show how')
-    expect(output).to include('Not checked in full: 9 verified account(s) have no customer record', 'right Redis database')
+    expect(output).to include('Not checked in full: 9 other verified account(s) have no customer record', 'right Redis database')
   end
 
   it 'explains in its help what the list cannot tell', :aggregate_failures do

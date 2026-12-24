@@ -698,6 +698,10 @@ or for a password from simple auth mode. When nothing else lists it, it is
 counted. If you did not expect that, check that the command reads the right
 Redis database.
 
+The report changes no account or customer data. Like every `bin/ots` command, its
+start stores the check value of `SECRET` if the Redis database has none. So run
+it with the `SECRET` of the install.
+
 ### Interrupted closures (`bin/ots customers finish-closures`)
 
 Export `AUTHENTICATION_MODE=full` or `AUTHENTICATION_MODE=simple` to match the

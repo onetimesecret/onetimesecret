@@ -71,7 +71,7 @@ module Onetime
       def print_report(result)
         puts "\nPasswords That May Not Be From The Owner"
         puts '=' * 60
-        puts '  Read-only: this command changes nothing'
+        puts '  Read-only: no account or customer data is changed'
         puts
 
         if result.accounts.empty?
@@ -132,9 +132,10 @@ module Onetime
         return if count.zero?
 
         puts
-        puts "Not checked in full: #{count} verified account(s) have no customer record, so an"
-        puts 'invitation or a password from simple auth mode cannot be seen. If you did not'
-        puts 'expect that, check that this command reads the right Redis database.'
+        puts "Not checked in full: #{count} other verified account(s) have no customer record and"
+        puts 'no proof in the audit log. An invitation or a password from simple auth mode'
+        puts 'cannot be seen for them. If you did not expect that, check that this command'
+        puts 'reads the right Redis database.'
       end
 
       def time(value)
@@ -166,8 +167,10 @@ module Onetime
               - were verified by an operator before the owner used the link, or
               - have their sign-up in the audit log, but not the emailed link.
 
-            It is read-only. It does not delete a password, and has no option
-            that does. The owner replaces a password through the password reset.
+            It is read-only: it changes no account or customer data, and has no
+            option that does. The owner replaces a password through the password
+            reset. Like every bin/ots command, its start stores the check value
+            of SECRET if Redis has none, so run it with the install's own SECRET.
 
           Reading the list:
             - It does not show who chose a password. An owner who signed up with
@@ -191,8 +194,9 @@ module Onetime
               theirs. 0.27.0 kept the password then too, and such an account
               looks like any other.
             - An invitation sign-up whose customer record was lost and made
-              again, or a sign-up without verification, when the audit log does
-              not reach back to it.
+              again, a sign-up without verification, or an account whose SSO
+              identity was removed, when the audit log does not reach back to
+              the sign-up.
 
           Options:
             --json                  JSON output: {accounts, left_out, without_customer}
