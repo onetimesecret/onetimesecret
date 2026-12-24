@@ -35,7 +35,6 @@ describe('Dashboard Routes', () => {
       const route = dashboardRoutes.find((route: RouteRecordRaw) => route.path === '/dashboard');
       expect(route).toBeDefined();
       expect(route?.meta?.requiresAuth).toBe(true);
-      // Routes use single component (direct import), not named components
       expect(route?.component).toBeDefined();
       expect(route?.meta?.layout).toBeDefined();
     });
@@ -46,7 +45,6 @@ describe('Dashboard Routes', () => {
       const route = dashboardRoutes.find((route: RouteRecordRaw) => route.path === '/recent');
       expect(route).toBeDefined();
       expect(route?.meta?.requiresAuth).toBe(true);
-      // Routes use single component (direct import), not named components
       expect(route?.component).toBeDefined();
       expect(route?.meta?.layout).toBeDefined();
     });

@@ -47,6 +47,16 @@ RSpec.describe Core::Views::ViteManifest do
       '_i18n-CCCC.js' => { 'file' => 'assets/i18n-CCCC.js', 'imports' => ['_runtime-EEEE.js'] },
       '_runtime-EEEE.js' => { 'file' => 'assets/runtime-EEEE.js' },
       'apps/secret/support/Help.vue' => { 'file' => 'assets/Help-FFFF.js', 'isDynamicEntry' => true },
+      'apps/secret/conceal/Homepage.vue' => {
+        'file' => 'assets/Home.js',
+        'imports' => ['main.ts', '_vue-BBBB.js', '_form.js'],
+      },
+      'apps/workspace/dashboard/DashboardMain.vue' => {
+        'file' => 'assets/Dashboard.js',
+        'imports' => ['_form.js'],
+      },
+      'apps/workspace/dashboard/DashboardRecent.vue' => { 'file' => 'assets/Recent.js' },
+      '_form.js' => { 'file' => 'assets/Form.js', 'imports' => ['_runtime-EEEE.js'] },
       'style.css' => { 'file' => 'assets/style.GGGG.css' },
       'assets/fonts/zs/ZillaSlab-Regular.woff2' => { 'file' => 'assets/ZillaSlab-Regular.HHHH.woff2' },
       'assets/fonts/zs/ZillaSlab-Regular.woff' => { 'file' => 'assets/ZillaSlab-Regular.IIII.woff' },
@@ -80,10 +90,13 @@ RSpec.describe Core::Views::ViteManifest do
   describe '#vite_assets in production' do
     subject(:html) { shell.vite_assets(nonce: nonce, development: false, entry: 'main.ts') }
 
-    it 'opens with the csp-nonce meta tag, then the nonced entry script' do
-      expect(tags(html).first).to eq(%(<meta property="csp-nonce" nonce="n0nce">))
-      expect(tags(html)[1]).to eq(
-        %(<script type="module" nonce="n0nce" src="/dist/assets/main.AAAA.js"></script>),
+    it 'puts the render-blocking stylesheet before the entry script and its module preloads' do
+      expect(tags(html).first(3)).to eq(
+        [
+          %(<meta property="csp-nonce" nonce="n0nce">),
+          %(<link rel="stylesheet" nonce="n0nce" href="/dist/assets/style.GGGG.css">),
+          %(<script type="module" nonce="n0nce" src="/dist/assets/main.AAAA.js"></script>),
+        ],
       )
     end
 
@@ -97,7 +110,31 @@ RSpec.describe Core::Views::ViteManifest do
       )
     end
 
-    it 'leaves dynamic imports to the runtime preload helper' do
+    {
+      '/' => %w[Home Form],
+      '/dashboard' => %w[Dashboard Form],
+      '/recent' => %w[Recent],
+      '/secret/example' => [],
+    }.each do |path, chunks|
+      it "preloads only the initial view and its extra dependencies for #{path}" do
+        page = shell.vite_assets(nonce: nonce, development: false, path: path)
+
+        extra = chunks.map do |chunk|
+          %(<link rel="modulepreload" nonce="n0nce" href="/dist/assets/#{chunk}.js">)
+        end
+        expect(preloads(page)).to eq(preloads(html) + extra)
+      end
+    end
+
+    it 'keeps the entry preloads when a build has no separate view chunk' do
+      manifest.delete('apps/secret/conceal/Homepage.vue')
+      File.write(File.join(public_dir, 'dist', '.vite', 'manifest.json'), JSON.generate(manifest))
+
+      page = shell.vite_assets(nonce: nonce, development: false, path: '/')
+      expect(preloads(page)).to eq(preloads(html))
+    end
+
+    it 'leaves other dynamic imports to the runtime preload helper' do
       expect(html).not_to include('Help-FFFF.js')
     end
 
@@ -120,11 +157,12 @@ RSpec.describe Core::Views::ViteManifest do
     end
 
     it 'resolves the admin entry from the same manifest' do
-      admin = shell.vite_assets(nonce: nonce, development: false, entry: 'admin.ts')
+      admin = shell.vite_assets(nonce: nonce, development: false, entry: 'admin.ts', path: '/')
 
       expect(admin).to include('src="/dist/assets/admin.DDDD.js"')
       expect(preloads(admin).length).to eq(2)
       expect(admin).not_to include('main.AAAA.js')
+      expect(admin).not_to include('Home.js')
     end
 
     it 'warns from a nonced script instead of raising for an unknown entry' do

@@ -99,6 +99,7 @@ describe('admin bundle — built-artifact isolation (CONTRACT 6)', () => {
     file: string;
     imports?: string[];
     dynamicImports?: string[];
+    isDynamicEntry?: boolean;
   }
 
   // Forbidden module families in the sourcemap `sources` of any chunk the
@@ -227,6 +228,34 @@ describe('admin bundle — built-artifact isolation (CONTRACT 6)', () => {
     expect(inspected.length).toBeGreaterThan(1);
     expect(unverifiable).toEqual([]);
     expect(offenders).toEqual([]);
+  });
+
+  it.runIf(manifest !== null)('secret links skip the sender views on startup', () => {
+    // The shell preloads every static dependency of main.ts before a recipient
+    // can reveal a secret. Check the built graph so a second import cannot
+    // silently pull these views back into the initial download.
+    const files = reachableChunks(manifest!, 'main.ts', false);
+    const { inspected, unverifiable } = sourcesOf(files);
+    const sources = inspected.flatMap((chunk) => chunk.sources);
+
+    // The server uses these source keys to preload direct visits to each view.
+    for (const view of [
+      'apps/secret/conceal/Homepage.vue',
+      'apps/workspace/dashboard/DashboardMain.vue',
+      'apps/workspace/dashboard/DashboardRecent.vue',
+    ]) {
+      expect(manifest![view]?.isDynamicEntry, view).toBe(true);
+    }
+
+    expect(inspected.length).toBeGreaterThan(1);
+    expect(unverifiable).toEqual([]);
+    expect(
+      sources.filter((source) =>
+        /\/(Homepage|DashboardMain|DashboardRecent|SecretForm|WorkspaceSecretForm)\.vue$/.test(
+          source
+        )
+      )
+    ).toEqual([]);
   });
 
   // The other direction of the invariant (src/admin.ts: "the customer views
