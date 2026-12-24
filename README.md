@@ -111,7 +111,7 @@ recipient ever sees the contents.
     -e SECRET="$(cat .ots_secret)" \
     -e HOST=localhost:3000 \
     -e SSL=false \
-    onetimesecret/onetimesecret:v0.27.0
+    onetimesecret/onetimesecret:v0.27.1
 )
 ```
 
