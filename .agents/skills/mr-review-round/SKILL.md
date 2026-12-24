@@ -37,7 +37,9 @@ merging. A private review ends with findings in chat.
    full run at a time per batch, including pushes to ready MRs already
    labeled `ci:full`. With trains off, the ready run is the full run and
    the last one before the merge: mark the MR ready once, start its
-   pipeline, and treat each later push to it as another full run. Record why,
+   pipeline with `.agents/skills/merge/start-ready-pipeline.sh <iid>`,
+   which also cancels the draft's leftover one if that has a `draft-gate`
+   job, and treat each later push to it as another full run. Record why,
    the actual triggering action, source SHA, UTC time and pipeline URL
    together in this session. Confirm the full jobs ran. Keep session
    identifiers local.
