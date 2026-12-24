@@ -143,7 +143,9 @@ export function useDomainsManager() {
       return null;
     }
     if (errorMessage.includes('registered to another organization')) {
-      notifications.show(t('web.domains.domain_in_other_organization'), 'error', 'top');
+      const message = t('web.domains.domain_in_other_organization');
+      error.value = createError(message, 'human', 'error');
+      notifications.show(message, 'error', 'top');
       return null;
     }
     return undefined; // Signal to re-throw
@@ -195,6 +197,7 @@ export function useDomainsManager() {
   const handleAddDomain = async (domain: string) =>
     wrap(async () => {
       try {
+        error.value = null;
         // Pass org_id from route params to ensure correct org context
         const result = await store.addDomain(domain, orgid.value);
         if (!result?.record) {

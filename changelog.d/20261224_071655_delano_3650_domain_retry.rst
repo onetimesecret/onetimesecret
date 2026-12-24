@@ -1,0 +1,6 @@
+Fixed
+-----
+
+- After a rejected custom domain, keyboard users can see the error beside
+  the address, correct it and press Enter immediately, even after choosing
+  a suggested subdomain (https://github.com/onetimesecret/onetimesecret/issues/3650).

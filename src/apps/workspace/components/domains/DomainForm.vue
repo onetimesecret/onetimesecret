@@ -3,11 +3,14 @@
 <script setup lang="ts">
   import DomainInput from '@/apps/workspace/components/domains/DomainInput.vue';
   import { addDomainRequestSchema } from '@/schemas/api/domains/requests';
+  import type { ApplicationError } from '@/schemas/errors';
+  import ErrorDisplay from '@/shared/components/ui/ErrorDisplay.vue';
   import { analyzeDomain } from '@/utils/parse/domain';
-  import { ref, computed, onBeforeUnmount } from 'vue';
+  import { ref, computed, onBeforeUnmount, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
 
-  defineProps<{
+  const props = defineProps<{
+    submitError?: ApplicationError | null;
     isSubmitting?: boolean;
   }>();
 
@@ -55,11 +58,10 @@
     attempted.value = false;
 
     clearRevealTimer();
-    if (value.trim() === '') {
-      // Clearing the field hides the options at once — no lingering cards.
-      settled.value = '';
-      return;
-    }
+    // The previous apex choices must not disable Enter for a new hostname
+    // while its guidance is waiting to appear.
+    settled.value = '';
+    if (value.trim() === '') return;
     // Otherwise let typing settle before we reveal (or change) the options.
     revealTimer = setTimeout(() => {
       settled.value = value;
@@ -93,10 +95,30 @@
   // Only paint the field red for a real hostname problem, never for empty.
   const inputValid = computed<boolean | null>(() => (showError.value ? false : null));
 
+  const form = ref<HTMLFormElement | null>(null);
+  const submitButton = ref<HTMLButtonElement | null>(null);
+  const failure = computed(() => (attempted.value && finalHost.value ? props.submitError : null));
+
+  // Disabling Continue can leave focus on the document. Leave it alone if
+  // the owner moved to another control while waiting for the response.
+  function focusRejectedDomain() {
+    if (!failure.value) return;
+    const field = form.value?.elements.namedItem('domain');
+    if (!(field instanceof HTMLInputElement)) return;
+    const active = document.activeElement;
+    if (active !== document.body && active !== submitButton.value && active !== field) return;
+
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: 'center' });
+  }
+  watch(failure, focusRejectedDomain, { flush: 'post' });
+
   // The input is always described by the help text; when an inline error is
   // showing, add the error element so screen readers announce it too.
   const describedby = computed(() =>
-    showEmptyError.value || showError.value ? 'domain-help domain-error' : 'domain-help'
+    showEmptyError.value || showError.value || failure.value
+      ? 'domain-help domain-error'
+      : 'domain-help'
   );
 
   const placeholderText = computed(
@@ -148,6 +170,7 @@
 <template>
   <div class="space-y-8">
     <form
+      ref="form"
       @submit.prevent="handleSubmit"
       data-testid="domain-add-form"
       class="space-y-6">
@@ -167,6 +190,10 @@
           data-testid="domain-input"
           :placeholder="placeholderText"
           class="dark:border-gray-700 dark:bg-gray-800 dark:text-white" />
+        <ErrorDisplay
+          v-if="failure"
+          id="domain-error"
+          :error="failure" />
         <p
           id="domain-help"
           class="text-xs text-gray-500 dark:text-gray-400">
@@ -208,6 +235,7 @@
         enter-to-class="opacity-100 translate-y-0">
         <fieldset
           v-if="showCards"
+          @change="attempted = false"
           data-testid="domain-apex-cards"
           class="space-y-4">
           <legend class="text-sm font-medium text-gray-900 dark:text-white">
@@ -357,6 +385,7 @@
 
         <!-- Submit Button -->
         <button
+          ref="submitButton"
           type="submit"
           :disabled="isSubmitting || needsChoice"
           data-testid="domain-add-submit"
