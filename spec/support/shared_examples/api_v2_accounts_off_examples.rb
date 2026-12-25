@@ -23,7 +23,7 @@ RSpec.shared_examples 'API v2 with accounts off' do
 
   around do |example|
     api      = OT.conf.get('site.interface.api')
-    original = api['guest_routes']
+    original = OT.conf.get('site.interface.api.guest_routes', nil)
     begin
       open                = %w[enabled conceal generate reveal burn show receipt].to_h { |key| [key, true] }
       api['guest_routes'] = (original || {}).merge(open)
