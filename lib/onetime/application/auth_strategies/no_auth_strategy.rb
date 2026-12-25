@@ -32,6 +32,10 @@
 # there would break deployments behind Basic-auth reverse proxies that
 # forward the header, and browsers that re-send cached Basic credentials.
 #
+# With `accounts: false` (V2 while AUTH_ENABLED=false, #4971) every caller is a
+# guest: a session left from before accounts were turned off gives no identity.
+# The cookie is ambient, so it is disregarded and not refused.
+#
 # @see Onetime::Application::AuthStrategies
 
 require_relative 'helpers'
@@ -49,6 +53,12 @@ module Onetime
           attr_reader :auth_method_name
         end
 
+        # @param accounts [Boolean] whether a session can identify a customer
+        def initialize(accounts: true)
+          super()
+          @accounts = accounts
+        end
+
         def authenticate(env, _requirement)
           session = env['rack.session']
 
@@ -58,7 +68,11 @@ module Onetime
           # Authorization header fails the chain closed via the credentialed
           # strategy's terminal AuthFailure (Otto's RouteAuthWrapper), so this
           # strategy never needs to refuse anonymous fallthrough itself.
-          verdict = customer_session_verdict(session, env)
+          verdict = if @accounts
+                      customer_session_verdict(session, env)
+                    else
+                      Onetime::Session::CustomerSessionEvaluator.disregard(env)
+                    end
           cust    = verdict.customer
 
           # Load organization context only after the shared evaluator has

@@ -19,19 +19,25 @@ module V2
     # Registers Onetime authentication strategies with Otto router
     #
     # Delegates to centralized Onetime::Application::AuthStrategies.
-    # Always registers noauth strategy; only registers session-based strategies if enabled.
+    # Every strategy name in routes.txt is registered in both cases. With
+    # accounts off, the account strategies are stand-ins that refuse, so guest
+    # routes (auth=basicauth,noauth) work and the others answer 401 (#4971).
     #
     # @param otto [Otto] Otto router instance
     def register_essential(otto)
       # NOTE: enable_authentication! is not needed - RouteAuthWrapper handles it
       # Authentication now happens via post-routing handler wrapping (not middleware)
 
-      # Public routes - always available (anonymous or authenticated)
-      otto.add_auth_strategy('noauth', Onetime::Application::AuthStrategies::NoAuthStrategy.new)
-
       # Check if account creation/usage is allowed at initialization time
-      unless Onetime::Application::AuthStrategies.account_creation_allowed?
-        OT.le '[V2::AuthStrategies] Authentication disabled in config - skipping session strategies'
+      accounts = Onetime::Application::AuthStrategies.account_creation_allowed?
+
+      # Public routes - always available (anonymous, or authenticated when
+      # accounts are on)
+      otto.add_auth_strategy('noauth', Onetime::Application::AuthStrategies::NoAuthStrategy.new(accounts: accounts))
+
+      unless accounts
+        OT.le '[V2::AuthStrategies] Authentication disabled in config - account strategies refuse every request'
+        Onetime::Application::AuthStrategies.register_disabled_auth(otto, 'sessionauth', 'basicauth')
         return
       end
 
