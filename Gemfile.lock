@@ -670,7 +670,7 @@ DEPENDENCIES
   pg (~> 1.6)
   psych (~> 5.5, >= 5.5.4)
   public_suffix (~> 7.0)
-  puma (>= 7.2.3, < 8.0)
+  puma (>= 7.2.5, < 8.0)
   rack (>= 3.2.8, < 4.0)
   rack-contrib (~> 2.5.0)
   rack-parser (~> 0.7)
