@@ -236,6 +236,18 @@ site:
         enabled: <%= ENV['HELP_ENABLED'] != 'false' %>  # Since v0.25.5
     # Controls whether the API endpoints are available. When disabled, the API
     # is completely disabled. Requests to /api/* will return 404.
+    #
+    # The web UI uses the same endpoints, so it is disabled too: visitors and
+    # signed-in users see an unavailable notice in place of the pages that
+    # create, open or manage secrets, account settings and the colonel console.
+    # The 404 is the same for each method and each credential: guest, API key,
+    # bearer token, browser session.
+    #
+    # Still served: static pages, /health, /bootstrap/me (it reports the API
+    # disabled), /auth/* (sign-in, sign-out), /billing/* (Stripe webhooks), and
+    # /api/internal/acme, which has its own switch (features.domains.acme).
+    # An uptime monitor on /api/v2/status sees 404: use /health from a private
+    # network (it refuses others), or the home page from outside.
     api:
       enabled: <%= ENV['API_ENABLED'] != 'false' %>
       # Guest API routes for anonymous access

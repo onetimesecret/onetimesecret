@@ -482,6 +482,12 @@ export const useLanguageStore = defineStore('language', () => {
     request: number
   ): Promise<void> {
     if (request !== activePreferenceRequest || !sameAccount(accountExtid)) return;
+    // With API_ENABLED=false there is nowhere to save it. The choice still
+    // applies to this browser session, so it is not reported as a failed save.
+    if (bootstrapStore.apiConfig?.enabled === false) {
+      savingLocale.value = null;
+      return;
+    }
     try {
       await $api.post(
         '/api/account/update-locale',

@@ -32,6 +32,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.TITLES.signin',
       requiresAuth: false,
+      availableWithoutApi: true,
       isAuthRoute: true,
       requiresFeature: 'signin',
       requiredInSsoOnly: true,
@@ -91,6 +92,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.TITLES.forgot_password',
       requiresAuth: false,
+      availableWithoutApi: true,
       isAuthRoute: true,
       requiresFeature: 'signin',
       excludeSsoOnly: true,
@@ -112,6 +114,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.TITLES.logout',
       requiresAuth: true,
+      availableWithoutApi: true,
       layout: MinimalLayout,
       layoutProps: {},
       sentryScrubParams: false,
@@ -163,6 +166,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.TITLES.verify_account',
       requiresAuth: false,
+      availableWithoutApi: true,
       isAuthRoute: true,
       excludeSsoOnly: true,
       layout: AuthLayout,
@@ -182,6 +186,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.TITLES.mfa_verify',
       requiresAuth: false,
+      availableWithoutApi: true,
       isAuthRoute: true,
       requiresFeature: 'signin',
       requiredInSsoOnly: true,
@@ -210,6 +215,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.link_sso.title',
       requiresAuth: false,
+      availableWithoutApi: true,
       isAuthRoute: true,
       requiresFeature: 'signin',
       requiredInSsoOnly: true,
@@ -239,6 +245,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.sso_link_confirm.title',
       requiresAuth: false,
+      availableWithoutApi: true,
       isAuthRoute: true,
       requiresFeature: 'signin',
       requiredInSsoOnly: true,
@@ -260,6 +267,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.TITLES.email_login',
       requiresAuth: false,
+      availableWithoutApi: true,
       isAuthRoute: true,
       requiresFeature: 'signin',
       excludeSsoOnly: true,
@@ -282,6 +290,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.TITLES.reset_password',
       requiresAuth: false,
+      availableWithoutApi: true,
       isAuthRoute: true,
       requiresFeature: 'signin',
       excludeSsoOnly: true,
