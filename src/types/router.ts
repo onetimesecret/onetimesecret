@@ -110,6 +110,14 @@ export interface RouteMeta {
    */
   requiredInSsoOnly?: boolean;
   /**
+   * When true, this route works while the API is disabled (API_ENABLED=false):
+   * it needs no request to /api. Every other route shows the unavailable notice
+   * then, so a new route is covered without the flag. Enforced by
+   * handleApiDisabled in src/utils/apiAvailability.ts; the flagged set is
+   * pinned by src/tests/router/api-availability.spec.ts.
+   */
+  availableWithoutApi?: boolean;
+  /**
    * When true, this route requires the signed-in customer to have the
    * `colonel` role. Set on every admin-console route (src/apps/admin).
    * Enforced by handleColonelRequirement in guards.routes.ts.

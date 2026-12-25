@@ -42,7 +42,7 @@ vi.mock('@/shared/composables/useResourcePermissions');
  * pull a guard out of the mocked router by position; naming the positions
  * keeps a newly inserted guard a one-line change here.
  */
-const GUARD = { verify: 0, layout: 1, authFeature: 2, ssoOnly: 3, auth: 4 } as const;
+const GUARD = { verify: 0, layout: 1, api: 2, authFeature: 3, ssoOnly: 4, auth: 5 } as const;
 
 /** Sync guard that blocks routes for disabled auth features. */
 type FeatureGuard = (to: RouteLocationNormalized) => RouteLocationRaw | true;

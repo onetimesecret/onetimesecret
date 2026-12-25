@@ -19,6 +19,7 @@ import {
   type RefreshRequest,
 } from '@/shared/stores/authStore';
 import { useLanguageStore } from '@/shared/stores/languageStore';
+import { handleApiDisabled } from '@/utils/apiAvailability';
 import { isSsoOnlyMode } from '@/utils/features';
 import { hardNavigate, routerOwnsPath } from '@/utils/navigation';
 import { isValidInternalPath } from '@/utils/redirect';
@@ -76,6 +77,10 @@ export async function setupRouterGuards(router: Router): Promise<void> {
 
     return true;
   });
+
+  // Show the unavailable notice in place of a page that needs the API while
+  // API_ENABLED=false. Before the guards below: some of them call the API.
+  router.beforeEach((to: RouteLocationNormalized) => handleApiDisabled(to) ?? true);
 
   // Block access to routes for disabled auth features (e.g. signup, signin).
   // Runs as a separate guard to keep complexity per-function within limits.
