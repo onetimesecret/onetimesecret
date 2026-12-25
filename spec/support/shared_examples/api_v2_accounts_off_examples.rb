@@ -42,7 +42,7 @@ RSpec.shared_examples 'API v2 with accounts off' do
 
   def with_accounts(enabled)
     auth            = OT.conf.get('site.authentication')
-    original        = auth['enabled']
+    original        = OT.conf.get('site.authentication.enabled')
     auth['enabled'] = enabled
     yield
   ensure
