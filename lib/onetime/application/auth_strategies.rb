@@ -15,6 +15,7 @@
 #     session_auth_strategy.rb        - Authenticated sessions (auth=sessionauth)
 #     basic_auth_strategy.rb          - HTTP Basic Auth (auth=basicauth)
 #     paseto_auth_strategy.rb         - PASETO v4.public bearer tokens (auth=pasetoauth, #2427)
+#     disabled_auth_strategy.rb       - Refusing stand-in while accounts are off (#4971)
 #     dev_basic_auth_strategy.rb      - Development-only Basic Auth (auth=devbasicauth)
 #     dev_session_auth_strategy.rb    - Development-only Session Auth (auth=devsessionauth)
 #
@@ -31,6 +32,7 @@ require_relative 'auth_strategies/base_session_auth_strategy'
 require_relative 'auth_strategies/session_auth_strategy'
 require_relative 'auth_strategies/basic_auth_strategy'
 require_relative 'auth_strategies/paseto_auth_strategy'
+require_relative 'auth_strategies/disabled_auth_strategy'
 require_relative 'auth_strategies/dev_basic_auth_strategy'
 require_relative 'auth_strategies/dev_session_auth_strategy'
 
