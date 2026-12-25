@@ -24,7 +24,7 @@ linked release histories provide the underlying contribution records.
 
 .. _changelog-0.27.1:
 
-0.27.1 — 2026-12-DD
+0.27.1 — 2026-12-25
 ===================
 
 Added
@@ -50,6 +50,11 @@ Added
 - ``bin/ots customers prune-unverified-accounts`` (full auth mode) lists the
   accounts 0.27.0 left without a customer record, and deletes them with
   ``--confirm`` so that their addresses can sign up again. (!5236)
+- ``bin/ots customers unproven-passwords`` (full auth mode) lists verified
+  accounts whose password may not come from the owner of the address, because
+  something other than the emailed link opened them: SSO, an invitation, an
+  operator or a sign-up without verification. It changes nothing, and its help
+  says what the list cannot tell. (!5306)
 - ``bin/ots domains inspect-vhost EVENT_ID`` checks an Approximated host after
   a domain verification lost its lock, also when the local domain was removed.
   It changes nothing at the provider. (#4974)
@@ -69,6 +74,15 @@ Added
 Changed
 -------
 
+- **Look for** ``API_ENABLED=false`` **in your settings before upgrading.** It
+  now turns the API off: the server answers 404 to every request under
+  ``/api``, with any credential. The web UI uses the same API, so nobody can
+  create or open a secret in the browser, and account settings and the colonel
+  console are off too; those pages show an unavailable notice. Before, the
+  setting only marked the API as disabled in the web UI. To keep the web UI in
+  use, remove it. Sign-in and sign-out, static pages, ``/health``, billing
+  webhooks and the internal ACME endpoint stay available. An uptime monitor on
+  ``/api/v2/status`` gets 404. (!5310)
 - **Pending accounts now choose their password when they verify their email**
   (full auth mode). A password stored by a 0.27.0 sign-up is replaced then, or
   removed when a passkey, an SSO sign-in or an operator verifies the account.
@@ -77,6 +91,13 @@ Changed
   the stored passwords. To delete those of all sign-ups still pending, stop the
   last 0.27.0 process and run ``bin/ots customers clear-pending-passwords``, as
   a dry run first. That can't be undone. (!5188, !5302)
+- **Before rolling back, take the auth schema down** (full auth mode). The
+  upgrade records auth schema version 16, and earlier releases refuse to start
+  against it. With the 0.27.1 files, run ``bundle exec sequel -m
+  apps/web/auth/migrations -M 15 "$AUTH_DATABASE_URL_MIGRATIONS"`` before
+  0.27.0 starts, or with ``$AUTH_DATABASE_URL`` when the first is not set. That
+  step changes no data. Use ``-M 11`` before 0.26.21, which also drops the
+  OAuth tables and the ``accounts`` columns that 0.27.0 added. (!5302)
 - **Set** ``SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=true`` **before upgrading to
   keep the 0.27.0 tenant SSO rule.** In 0.27.0 a new tenant SSO account needed
   an address in a domain the organization had proven. That is now opt-in, for
@@ -210,8 +231,13 @@ Fixed
   ``omniauth_created_customer_not_removed`` with the commands to run. (!5260)
 - People can approve an OAuth client on the consent page and return to that
   client. Before, the page failed with a server error, and its form was
-  refused with a 403. The code returns by redirect unless the client asks for
-  ``form_post``. (!5276)
+  refused with a 403, also behind a proxy that sends ``Referrer-Policy:
+  no-referrer``. The code returns by redirect unless the client asks for
+  ``form_post``. (!5276, !5301)
+- A signed-out person who comes from an OAuth client goes to the sign-in page
+  and then to the consent page, not to a 404. When the client asks for
+  ``openid``, consent always includes it. The consent and error pages match the
+  sign-in page. (!5301)
 - ``bin/ots customers verify`` and the admin console say when the verified
   account has no sign-in method the install accepts. The admin API names it in
   ``missing_sign_in_method``. (!5203, !5228)
@@ -238,6 +264,8 @@ Fixed
 - When linking an SSO sign-in to an account, a wrong password ends the request
   and says how to start over, and only a rejected password marks the password
   field. A connection error offers "Try again". (!5083, !5201)
+- After a failed password reset request or password sign-in, focus returns to
+  the email field for a correction. (!5290, !5299)
 - A sign-in notice or error no longer returns with Back or Forward, and an
   unknown ``auth_error`` name shows the generic error. (!5096, !5201)
 
@@ -346,6 +374,8 @@ Fixed
   cannot work. (!5087, !5089, !5195, !5207)
 - With "Stay on page" on, a guest's recent secrets count down and lose Copy and
   Open when the link expires. (!5258)
+- When the dashboard cannot load receipts, it offers a retry that keeps the
+  draft, and no longer reports an empty list. (!5292)
 - Signed-in lists show expired links as expired without Copy or Open, and show
   when a secret was revealed, burned or expired. (!5264, !5265)
 - An open receipt checks the outcome when its countdown ends, and an expired
@@ -356,6 +386,8 @@ Fixed
   too. (#3632)
 - The passphrase error on the home page and dashboard clears as soon as the
   passphrase is corrected or an optional one is removed. (#1706)
+- After a rejected passphrase, recipients see the error with focus back in the
+  passphrase field. (!5309)
 - Arabic and Hebrew messages show punctuation at the correct end of the line
   while a secret is typed and in its plain text and Markdown source. (!5274)
 - Memo edits save once, show the new text while saving and keep it after a
@@ -370,7 +402,18 @@ Fixed
 - Incoming Secrets asks for plain text when a memo contains HTML, reads
   ``"memo": null`` on a custom domain as no memo, and picks up changed memo
   settings. Its form says that the secret was submitted when the confirmation
-  page does not open, so it is not sent twice. (!5202, !5224, !5233, !5234)
+  page does not open, so it is not sent twice. When the chosen recipient is no
+  longer listed, it asks for another and keeps the draft. The reference ID can
+  be selected by keyboard when copying fails. (!5202, !5224, !5233, !5234,
+  !5289, !5304)
+- Create Link and Generate Password accept a listed recipient domain in its
+  Unicode spelling, such as ``bücher.example``. (!5303)
+- With ``AUTH_ENABLED=false``, guests can create, show, reveal and burn secrets
+  through the normal API v2 routes, such as ``POST /api/v2/secret/conceal``.
+  Before, these answered 401. A request with an ``Authorization`` header still
+  gets 401, even with a valid key, so a proxy must not pass on its own Basic
+  header. A session from before accounts were turned off counts as a guest.
+  Routes that need an account still answer 401. (#4971)
 
 *Interface and accessibility*
 
@@ -381,8 +424,10 @@ Fixed
   a failed save, and keeps a workspace selected during a save. Its controls
   fit narrow screens. (!5252, !5285)
 - Copying the organization ID no longer saves the settings form. (!5250)
-- Workspace settings ask before leaving with an unsaved organization name.
-  (#4465)
+- Workspace settings ask before leaving with an unsaved organization name, and
+  keep a name typed while an earlier save finishes. (!5294, #4465)
+- Switching workspaces clears the previous member list, and a list that fails
+  to load can be retried from the Members tab. (!5307)
 - Fields of the secret form point screen readers to their own error message,
   and signed-in receipt lists are no longer described as created in the current
   session. (!5263, #4564)
@@ -396,7 +441,14 @@ Fixed
   keys and Enter, and each settings action names its workspace or domain.
   (#4564)
 - On short screens, tabbing back to correct a passphrase keeps the focused
-  controls visible below the error message. (!5271)
+  controls visible below the error message, and so does Create Link when a
+  validation message moves the form. (!5271, !5287)
+- Keyboard users can choose an Incoming Secrets recipient with the arrow keys
+  and Enter. (!5288)
+- After a refused invitation, custom domain or workspace name, focus returns to
+  the field to correct, in view on short screens. A failed DNS check, logo
+  upload or default workspace change can be retried from the same button.
+  (!5291, !5293, !5295, !5296, !5297, !5305)
 - Screen readers get correct names and roles for menus, dialogs, sections,
   copy buttons and the memo field, and hear changes to a list without its
   whole contents. (!5088, !5113, !5116, !5130, !5199, !5202, !5204, !5220,
@@ -425,6 +477,12 @@ Security
 - Viewing the app as a customer from the admin console no longer returns the
   customer's API key, secret links or newly generated secret values. Affects
   v0.26.11 and later. (!5207)
+- The OAuth authorize page checks the client and its redirect address before
+  anything else. Before, some invalid requests, such as one with
+  ``prompt=none``, sent the browser to an address that no client had
+  registered. This affects only servers with ``AUTH_OAUTH_ENABLED=true``.
+  The server now uses the published ``rodauth-oauth`` 1.7.4 instead of a fork.
+  (!5281)
 - The OAuth consent page asks for offline access with its own checkbox, which
   starts unchecked. People can sign in to an app without giving it continuing
   access to their data. (!5280)
@@ -488,8 +546,11 @@ Security
   once the page has read it. (!5194, !5201)
 - Updated ``jwt`` to 3.3.2 (GHSA-gp6v-qjfx-hrxc), ``omniauth`` to 2.4.3
   (GHSA-hrv3-7rwv-g99h), ``psych`` to 5.5.5 (GHSA-cc8r-2g8f-7gh9,
-  GHSA-g66p-mmhj-j648, GHSA-jq8v-72r3-49jr), and ``crass``, ``oj`` and
-  ``sanitize`` to patched versions. (!5175, !5178, !5179, !5244)
+  GHSA-g66p-mmhj-j648, GHSA-jq8v-72r3-49jr), and ``crass``, ``oj``,
+  ``rdoc`` and ``sanitize`` to patched versions. (!5175, !5178, !5179, !5244,
+  !5254)
+- Updated ``puma`` to 7.2.5, which fixes advisories in request parsing, logging
+  and TLS options, and the test-only ``simplecov`` to 1.3.3. (!5312)
 
 Documentation
 -------------
