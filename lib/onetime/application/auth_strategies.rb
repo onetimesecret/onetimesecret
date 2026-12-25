@@ -99,6 +99,21 @@ module Onetime
         otto.add_auth_strategy('pasetoauth', PasetoAuthStrategy.new(audience: audience))
       end
 
+      # Registers a refusing stand-in for each account strategy an app's
+      # routes name, for a boot with accounts off (#4971)
+      #
+      # Use it in an app that mixes account strategies with `noauth` in one
+      # chain: Otto answers 401 for the whole chain when one name in it is
+      # not registered. Do not register `noauth` under those names instead,
+      # which would open the routes that require an account.
+      #
+      # @param otto [Otto] Otto router instance
+      # @param names [Array<String>] the strategy names the routes declare
+      # @see DisabledAuthStrategy
+      def register_disabled_auth(otto, *names)
+        names.each { |name| otto.add_auth_strategy(name, DisabledAuthStrategy.new) }
+      end
+
       # Check if development basic auth is enabled
       #
       # Checks config first, falls back to DEV_BASIC_AUTH env var.

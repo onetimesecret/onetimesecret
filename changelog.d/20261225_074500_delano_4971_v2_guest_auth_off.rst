@@ -1,0 +1,9 @@
+Fixed
+-----
+
+- With ``AUTH_ENABLED=false``, guests can create, show, reveal and burn secrets
+  through the normal API v2 routes, such as ``POST /api/v2/secret/conceal``.
+  Before, these routes answered 401 to every request. Routes that need an
+  account still answer 401. A request with an ``Authorization`` header gets 401
+  too, and a session from before accounts were turned off counts as a guest.
+  (#4971)
