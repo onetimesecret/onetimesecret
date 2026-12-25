@@ -361,8 +361,8 @@ group :test do
   gem 'parallel_tests', '~> 5.0', require: false
   gem 'rack-test', require: false
   gem 'rspec', '4.0.0.beta1'
-  gem 'simplecov', require: false
-  gem 'simplecov-cobertura', '~> 3.2', require: false # Cobertura XML output for GitHub Code Quality
+  gem 'simplecov', '~> 1.3', '>= 1.3.3', require: false
+  gem 'simplecov-cobertura', '~> 4.0', require: false # Cobertura XML output for GitHub Code Quality
   gem 'timecop', '~> 0.9'
   gem 'tryouts', '~> 4.0.0.pre1', require: false
   gem 'vcr', '~> 6.0'
