@@ -2,8 +2,8 @@
 
 import { ApplicationError } from '@/schemas/errors';
 import { useDomainsStore, useNotificationsStore } from '@/shared/stores';
-import { domainVerifyNotice } from '@/shared/utils/domainVerifyNotice';
-import { computed, getCurrentScope, ref, type EffectScope } from 'vue';
+import type { GetDomainOptions } from '@/shared/stores/domainsStore';
+import { getCurrentScope, ref, type EffectScope } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter, type Router } from 'vue-router';
 
@@ -20,13 +20,14 @@ import { AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
  * @property {Ref<ApplicationError|null>} error - Holds any error that occurred during operations
  * @property {Ref<any>} domain - Contains the domain record data
  * @property {Ref<any>} details - Contains additional domain details
- * @property {ComputedRef<boolean>} canVerify - Indicates if domain verification is possible
  * @property {Function} initialize - Loads the domain data
- * @property {Function} verify - Initiates domain verification
+ * @property {Function} refresh - Re-reads the domain in the background
  * @property {Function} remove - Deletes the domain
  *
+ * A verification check is not made here: see useDomainsManager.verifyDomain.
+ *
  * @example
- * const { domain, isLoading, initialize, verify } = useDomain('domain-123');
+ * const { domain, isLoading, initialize } = useDomain('domain-123');
  * await initialize();
  */
 
@@ -73,22 +74,14 @@ export function useDomain(domainId?: string) {
   // domain leaves the page (ending its polling) as a foreground read does.
   const { wrap: wrapBackground } = useAsyncHandler({ notify: false, onError: leaveIfUnavailable });
 
-  const canVerify = computed(() => {
-    if (!domain.value) return false;
-    const currentTime = Math.floor(Date.now() / 1000);
-    const lastMonitored = domain.value?.vhost?.last_monitored_unix ?? 0;
-    const domainUpdated = Math.floor(domain.value.updated.getTime() / 1000);
-    return !lastMonitored || currentTime - domainUpdated >= 10;
-  });
-
   // A background read can finish after a post-verification refresh. Keep
   // the newer request's result and discard reads that outlive the page.
   let loadRevision = 0;
 
-  const load = async () => {
+  const load = async (options?: GetDomainOptions) => {
     if (!domainId) return false;
     const revision = ++loadRevision;
-    const data = await store.getDomain(domainId);
+    const data = await store.getDomain(domainId, options);
     if (scope?.active === false || revision !== loadRevision) return false;
     domain.value = data.record;
     details.value = data.details;
@@ -100,16 +93,7 @@ export function useDomain(domainId?: string) {
   // `undefined` (and surfaces an error notification) when getDomain throws,
   // so callers can gate success feedback on a real refresh instead of
   // assuming one happened.
-  const initialize = () => wrap(load);
-
-  const verify = () =>
-    wrap(async () => {
-      if (!domainId) return;
-      const result = await store.verifyDomain(domainId);
-      const notice = domainVerifyNotice(result.details, result.record);
-      notifications.show(t(notice.toastKey ?? notice.messageKey), notice.severity, 'top');
-      await initialize();
-    });
+  const initialize = () => wrap(() => load());
 
   const remove = () =>
     wrap(async () => {
@@ -125,10 +109,11 @@ export function useDomain(domainId?: string) {
     error,
     domain,
     details,
-    canVerify,
     initialize,
-    refresh: () => wrapBackground(load),
-    verify,
+    // The background read: a timer asks, not a person, so the request is
+    // declared passive and does not count as session activity. A page left
+    // open on its poll then still reaches the session's inactivity timeout.
+    refresh: () => wrapBackground(() => load({ passive: true })),
     remove,
   };
 }

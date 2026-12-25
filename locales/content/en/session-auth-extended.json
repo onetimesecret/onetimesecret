@@ -496,10 +496,15 @@
     "context": "Primary action on the dead-end panel of the #3840 Phase 3 sign-in interstitial; routes to /signin carrying the Connected Identities panel as the post-login destination.",
     "content_hash": "d398cd0a"
   },
+  "web.link_sso.retry": {
+    "text": "Try again",
+    "context": "Button on the sign-in interstitial that links an SSO provider to an existing account. Shown under the generic failure message when the page could not load the linking request for a reason that may pass (a dropped connection, a server error). Loads the same request again.",
+    "content_hash": "d8b8392e"
+  },
   "web.link_sso.errors.invalid_password": {
-    "text": "That password doesn't match this account. Please try again.",
-    "context": "Inline error on the #3840 Phase 3 sign-in interstitial when the entered password fails to verify (retryable). Deliberately does not confirm the account exists beyond the already-displayed claimed email.",
-    "content_hash": "3259b4f5"
+    "text": "That password doesn't match this account, and this linking request can't be used again. To try again, sign in with your SSO provider once more. You can also sign in with your existing password, then connect this provider under Security settings → Connected identities.",
+    "context": "Body of the dead-end panel on the #3840 Phase 3 sign-in interstitial when the entered password fails to verify. Not retryable on this page: the server spends the single-use challenge token on the attempt, so the copy must point at a new SSO sign-in (which issues a new request) and never say 'try again' on its own. Deliberately does not confirm the account exists beyond the already-displayed claimed email.",
+    "content_hash": "5c85341d"
   },
   "web.link_sso.errors.invalid_token": {
     "text": "This linking request has expired or was already used. Sign in with your existing password, then connect this provider from your account settings.",
@@ -565,6 +570,11 @@
     "text": "This linking request has expired or was already used. Sign in with your provider again and we'll email you a fresh link.",
     "context": "Terminal error on the #3840 Phase 4 mailbox-proof SSO linking page when the single-use token is missing, expired, or already consumed (backend error_code link_expired; also the GET dead-end).",
     "content_hash": "a50538df"
+  },
+  "web.sso_link_confirm.errors.account_unverified": {
+    "text": "Your account's email address isn't verified yet, so we didn't connect this sign-in method. Use the verification email we sent when you signed up, or contact your administrator.",
+    "context": "Terminal error on the #3840 Phase 4 mailbox-proof SSO linking page when the account is still unverified (backend error_code account_unverified, HTTP 403). Nothing was linked and nobody was signed in. A new link would be refused too, so the text points to the verification email from the sign-up; an account that an operator marked as not verified has none, and needs the administrator.",
+    "content_hash": "07212b69"
   },
   "web.sso_link_confirm.errors.link_conflict": {
     "text": "We couldn't connect this sign-in method. Your account may have changed, or this provider is already linked to another account. Sign in with your provider again to continue.",
@@ -754,6 +764,16 @@
   "web.auth.mfa.invalid_code": {
     "text": "Invalid code. Codes expire every 30 seconds. Try the latest code from your authenticator app.",
     "content_hash": "94b58889"
+  },
+  "web.auth.mfa.otp_locked_out": {
+    "text": "Too many incorrect codes. Codes from your authenticator app are not accepted for now. Sign in with a recovery code instead.",
+    "context": "Two-factor sign-in page, shown after repeated wrong authenticator codes have locked that method out. Every further code is refused, correct ones included, until the person signs in another way. Do not state a number of attempts or a waiting time.",
+    "content_hash": "fa5a7347"
+  },
+  "web.auth.mfa.otp_locked_out_no_recovery_codes": {
+    "text": "Too many incorrect codes. Codes from your authenticator app are not accepted for now.",
+    "context": "Two-factor sign-in page, shown instead of web.auth.mfa.otp_locked_out when the account has no recovery code left. Do not mention recovery codes or any other way to sign in: the page shows a link for each one the account has. Do not state a number of attempts or a waiting time.",
+    "content_hash": "1c819b6d"
   },
   "web.auth.mfa.success_enabled": {
     "text": "Two-factor authentication has been enabled",

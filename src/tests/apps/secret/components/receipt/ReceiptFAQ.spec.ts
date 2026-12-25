@@ -3,8 +3,10 @@
 import ReceiptFAQ from '@/apps/secret/components/receipt/ReceiptFAQ.vue';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
-import { mount } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+enableAutoUnmount(afterEach);
 
 const burnKeys = [
   'web.receipt.what_happens_when_i_burn_a_secret',
@@ -18,7 +20,7 @@ const mountFaq = (
 ) =>
   mount(ReceiptFAQ, {
     props: {
-      record: { natural_expiration: '7 days' } as never,
+      record: { created: new Date(), expiration_in_seconds: 604800 } as never,
       details: { show_secret: showSecret, show_secret_link: true } as never,
     },
     global: {

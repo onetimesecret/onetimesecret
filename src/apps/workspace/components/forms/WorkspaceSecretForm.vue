@@ -22,6 +22,8 @@
    */
   import { useI18n } from 'vue-i18n';
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
+  import GenerateDraftNote from '@/shared/components/forms/GenerateDraftNote.vue';
+  import GeneratedPasswordPanel from '@/shared/components/forms/GeneratedPasswordPanel.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import MarkdownPreview from '@/shared/components/ui/MarkdownPreview.vue';
   import SplitButton from '@/shared/components/ui/SplitButton.vue';
@@ -45,14 +47,13 @@
   } from '@/schemas/contracts/secret';
   import { type LocalReceipt } from '@/types/ui/local-receipt';
   import { nanoid } from 'nanoid';
-  import { computed, nextTick, ref, watch } from 'vue';
-  import { useRouter } from 'vue-router';
+  import { computed, nextTick, ref, useId, watch } from 'vue';
   import { useMediaQuery } from '@vueuse/core';
-  import { useCharCounter } from '@/shared/composables/useCharCounter';
+  import SecretSizeCounter from '@/shared/components/forms/SecretSizeCounter.vue';
+  import { secretSize } from '@/shared/utils/secretSize';
   import { useTextarea } from '@/shared/composables/useTextarea';
 
   const { t } = useI18n();
-  const router = useRouter();
 
   export interface Props {
     /** Corner styling class */
@@ -84,40 +85,28 @@
   const { currentContext, isContextActive } = useDomainContext();
 
   // Textarea setup with larger dimensions for workspace
-  const maxLength = 10000;
-  const {
-    content,
-    charCount,
-    textareaRef,
-    checkContentLength,
-    clearTextarea,
-    adjustHeight,
-  } = useTextarea({
-    maxLength,
-    initialContent: '',
+  const { content, textareaRef, clearTextarea, adjustHeight } = useTextarea({
     maxHeight: 500,
-    onContentChange: () => {},
+    onContentChange: (value) => operations.updateField('secret', value),
   });
-
-  const { isHovering, formatNumber } = useCharCounter();
-
-  // Computed properties for character counter
-  const showCounter = computed(
-    () => isHovering.value || charCount.value > maxLength / 2
+  const counterId = useId();
+  const size = computed(() =>
+    secretSize(content.value, bootstrapStore.secret_options?.content?.maximum_length)
   );
-  const formattedCharCount = computed(() => formatNumber(charCount.value));
-  const formattedMaxLength = computed(() => formatNumber(maxLength));
-  const statusColor = computed(() => {
-    const percentage = charCount.value / maxLength;
-    if (percentage < 0.8) return 'bg-emerald-400 dark:bg-emerald-500';
-    if (percentage < 0.95) return 'bg-amber-400 dark:bg-amber-500';
-    return 'bg-red-400 dark:bg-red-500';
-  });
 
   // Secret concealer with workspace mode behavior
-  const { form, validation, operations, isSubmitting, submit } =
-    useSecretConcealer({
-      onSuccess: async (response) => {
+  const {
+    form,
+    validation,
+    operations,
+    isSubmitting,
+    submit,
+    generatedPassword,
+    dismissGeneratedPassword,
+  } = useSecretConcealer({
+      // Stay mode; useSecretConcealer decides what it covers (staysOnPage).
+      stayOnPage: () => localReceiptStore.workspaceMode,
+      onSuccess: (response, { hasPassphrase }) => {
         const timestamp = Date.now();
         const action = selectedAction.value;
         const domain = currentContext.value.domain;
@@ -129,7 +118,7 @@
           receiptId: response?.record?.receipt?.identifier,
           receiptShortid: response?.record?.receipt?.shortid,
           workspaceMode: localReceiptStore.workspaceMode,
-          hasPassphrase: !!form.passphrase,
+          hasPassphrase,
           ttl: form.ttl,
         });
 
@@ -141,7 +130,7 @@
           secretExtid: response.record.secret.identifier,
           secretShortid: response.record.secret.shortid,
           shareDomain: response.record.share_domain,
-          hasPassphrase: !!form.passphrase,
+          hasPassphrase,
           ttl: response.record.secret.secret_ttl,
           createdAt: Date.now(),
         };
@@ -167,19 +156,6 @@
           secretShortid: newMessage.secretShortid,
         });
         emit('created', newMessage);
-
-        // Navigate to receipt page if workspace mode is off OR if generating password
-        // (generated passwords must be viewed on receipt page since they're only shown once)
-        if (!localReceiptStore.workspaceMode || selectedAction.value === 'generate-password') {
-          router.push(`/receipt/${newMessage.receiptExtid}`);
-        } else {
-          loggingService.debug('[WorkspaceSecretForm] staying on page', {
-            timestamp,
-            action,
-            domain,
-            workspaceMode: true,
-          });
-        }
       },
     });
 
@@ -213,12 +189,8 @@
   // The textarea narrows to half width when the preview moves beside it, so
   // its auto-height (sized from scrollHeight) is recomputed after the layout
   // changes, not only on the next keystroke.
-  watch(isMarkdown, () => nextTick(adjustHeight));
-
-  // Sync content with form
-  watch(content, (newContent) => {
-    operations.updateField('secret', newContent);
-  });
+  const showPreview = computed(() => isMarkdown.value && !size.value.overLimit);
+  watch(showPreview, () => nextTick(adjustHeight));
 
   // Watch for domain context changes and update form
   watch(
@@ -239,8 +211,16 @@
   // only while there is content; never persisted to browser storage.
   useUnsavedInputGuard(hasContent);
 
-  // Track selected action from SplitButton
+  // The action the submit button runs. This form owns it: the fields shown
+  // depend on it. SplitButton displays it and reports a choice from its menu.
   const selectedAction = ref<'create-link' | 'generate-password'>('create-link');
+  // Create Link needs content. Generate does not run over a typed draft,
+  // which it would replace (see handleSubmit).
+  const submitDisabled = computed(() =>
+    selectedAction.value === 'create-link'
+      ? !hasContent.value || size.value.overLimit
+      : hasContent.value
+  );
 
   // Recipient field shows in both modes unless ui.capabilities.recipient is
   // explicitly disabled. An unset flag is treated as enabled (config default).
@@ -259,9 +239,34 @@
   const handleSubmit = () => {
     // Use appropriate submission type based on selected action
     if (selectedAction.value === 'generate-password') {
+      if (hasContent.value) return;
       return submit('generate');
     }
+    if (size.value.overLimit) return;
     return submit('conceal');
+  };
+
+  // Generate mode with a draft in the hidden content field: the note in the
+  // generator panel offers these two ways out. Each one removes the note, and
+  // with it the button that had focus, so focus is placed by hand.
+  const generatorHeading = ref<HTMLElement | null>(null);
+  const returnToDraft = async () => {
+    selectedAction.value = 'create-link';
+    await nextTick();
+    textareaRef.value?.focus();
+  };
+  const clearDraft = async () => {
+    clearTextarea();
+    await nextTick();
+    generatorHeading.value?.focus();
+  };
+
+  // The panel goes away with the button that was pressed: back to the form.
+  const closeGeneratedPassword = async () => {
+    dismissGeneratedPassword();
+    await nextTick();
+    if (selectedAction.value === 'create-link') textareaRef.value?.focus();
+    else generatorHeading.value?.focus();
   };
 
   // Expose form state and operations for parent component
@@ -302,7 +307,7 @@
 </script>
 
 <template>
-  <div class="mx-auto min-w-[320px] max-w-full space-y-6">
+  <div class="mx-auto max-w-full space-y-6">
     <!--
       Alert Display. Kept below the PrivacyOptionsBar (z-10) so an open TTL or
       passphrase popover is not covered by the banner, and above the form card.
@@ -342,11 +347,11 @@
               stacks.
             -->
             <div
-              :class="isMarkdown ? 'lg:grid lg:grid-cols-2 lg:gap-x-4' : ''">
+              :class="showPreview ? 'lg:grid lg:grid-cols-2 lg:gap-x-4' : ''">
               <div>
                 <!-- prettier-ignore-attribute class -->
                 <div
-                  v-if="isMarkdown"
+                  v-if="showPreview"
                   aria-hidden="true"
                   class="mb-1 hidden items-center gap-1.5 text-xs font-medium tracking-wide
                     text-gray-500 uppercase lg:flex dark:text-gray-400">
@@ -361,9 +366,10 @@
                   <textarea
                     ref="textareaRef"
                     v-model="content"
+                    dir="auto"
                     :disabled="isSubmitting"
-                    @input="checkContentLength"
-                    :maxlength="maxLength"
+                    :aria-invalid="size.overLimit || undefined"
+                    :aria-describedby="size.overLimit ? counterId : undefined"
                     :class="[cornerClass]"
                     style="min-height: 280px; max-height: 500px"
                     class="block w-full resize-none
@@ -386,30 +392,12 @@
                     aria-labelledby="workspaceSecretLabel">
                   </textarea>
 
-                  <!-- Character Counter -->
-                  <div
-                    v-if="showCounter"
-                    class="pointer-events-none absolute bottom-4 right-4 flex
-                      select-none items-center gap-2
-                      rounded-full bg-white/95 px-3.5 py-1.5 text-sm
-                      shadow-[0_4px_12px_rgba(0,0,0,0.1),0_1px_3px_rgba(0,0,0,0.08)]
-                      backdrop-blur-md transition-all duration-300
-                      border border-gray-200/40
-                      dark:bg-gray-800/95 dark:border-gray-700/40
-                      dark:shadow-[0_4px_12px_rgba(0,0,0,0.3),0_1px_3px_rgba(0,0,0,0.2)]">
-                    <span
-                      :class="[statusColor, 'size-2.5 rounded-full shadow-sm']"
-                      aria-hidden="true" ></span>
-                    <span
-                      class="font-semibold text-gray-700 dark:text-gray-300 tabular-nums">
-                      {{ formattedCharCount }} / {{ formattedMaxLength }}
-                    </span>
-                  </div>
+                  <SecretSizeCounter :id="counterId" :size="size" />
                 </div>
               </div>
 
               <MarkdownPreview
-                v-if="isMarkdown"
+                v-if="showPreview"
                 class="lg:mt-0 lg:flex lg:flex-col"
                 :source="content"
                 :corner-class="cornerClass"
@@ -464,6 +452,7 @@
 
               <h4
                 id="generatedPasswordHeader"
+                ref="generatorHeading"
                 class="text-lg font-medium text-gray-900 dark:text-white"
                 tabindex="-1">
                 {{ t('web.homepage.password_generation_title') }}
@@ -474,6 +463,11 @@
                 class="mx-auto max-w-md text-gray-600 dark:text-gray-300">
                 {{ t('web.homepage.password_generation_description') }}
               </p>
+
+              <GenerateDraftNote
+                v-if="hasContent && selectedAction === 'generate-password'"
+                @back="returnToDraft"
+                @clear="clearDraft" />
             </div>
           </div>
 
@@ -497,9 +491,13 @@
               <input
                 id="workspace-recipient"
                 :value="form.recipient"
-                type="email"
+                type="text"
+                inputmode="email"
+                autocapitalize="none"
+                :spellcheck="false"
                 name="recipient[]"
                 autocomplete="email"
+                :disabled="isSubmitting"
                 :placeholder="t('web.COMMON.email_placeholder')"
                 :class="[cornerClass]"
                 class="w-full border border-gray-200/60 bg-white/80 backdrop-blur-sm
@@ -510,7 +508,7 @@
                   dark:border-gray-700/60 dark:bg-slate-800/80 dark:text-white dark:placeholder:text-gray-500
                   dark:hover:border-gray-600/80 dark:hover:bg-slate-800/90
                   dark:focus:border-blue-400/80 dark:focus:bg-slate-800 dark:focus:ring-blue-400/20"
-                @input="(e) => operations.updateField('recipient', (e.target as HTMLInputElement).value)" />
+                @input="(e) => operations.updateField('recipient', (e.target as HTMLInputElement).value.trim())" />
             </div>
           </div>
         </div>
@@ -557,16 +555,16 @@
               <!-- Submit Area (full-width on mobile, right-aligned on sm+) -->
               <div class="flex w-full items-center gap-2.5 sm:ml-auto sm:w-auto">
                 <SplitButton
+                  v-model:action="selectedAction"
                   :with-generate="true"
+                  :is-submitting="isSubmitting"
                   :corner-class="cornerClass"
                   :primary-color="primaryColor"
                   :button-text-light="buttonTextLight"
-                  :disabled="selectedAction === 'create-link' && !hasContent"
-                  :disable-generate="selectedAction === 'create-link' && hasContent"
+                  :disabled="submitDisabled"
                   :keyboard-shortcut-enabled="true"
                   :show-keyboard-hint="false"
-                  :subtitle="isContextActive ? currentContext.displayName : ''"
-                  @update:action="selectedAction = $event" />
+                  :subtitle="isContextActive ? currentContext.displayName : ''" />
               </div>
             </div>
 
@@ -582,5 +580,10 @@
         </div>
       </div>
     </form>
+
+    <GeneratedPasswordPanel
+      v-if="generatedPassword"
+      :password="generatedPassword"
+      @dismiss="closeGeneratedPassword" />
   </div>
 </template>

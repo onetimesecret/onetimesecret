@@ -57,7 +57,7 @@ events onto a queue.
   fallback: synchronous op execution when jobs are disabled, raise (→500) when
   the broker is down.
 - **Worker** `lib/onetime/jobs/workers/email_event_worker.rb`
-  (Sneakers + BaseWorker, `claim_for_processing`, `with_retry`) delegating to
+  (Sneakers + BaseWorker, `claim_processing_lease`, `with_retry`) delegating to
   `Onetime::Operations::Email::ProcessProviderEvent` (slice 31).
   `check_essentials!` validates configured webhook secrets.
 - Config under `mail.webhooks.{ses,sendgrid,lettermint}` (enabled flags +

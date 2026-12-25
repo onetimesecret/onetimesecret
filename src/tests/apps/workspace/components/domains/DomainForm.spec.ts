@@ -363,6 +363,19 @@ describe('DomainForm', () => {
       expect(wrapper.emitted('submit')![0]).toEqual(['acme.com']);
     });
 
+    it('allows immediate Enter after replacing an apex choice with a full host', async () => {
+      wrapper = mountComponent();
+      await typeDomain(wrapper, 'example.com');
+      await chooseAddress(wrapper, 'links');
+      await submitForm(wrapper);
+
+      await typeWithoutSettling(wrapper, 'share.example.com');
+      // A disabled submit button suppresses the browser's implicit submit on Enter.
+      expect(wrapper.get('[data-testid="domain-add-submit"]').attributes('disabled')).toBeUndefined();
+      await submitForm(wrapper);
+      expect(wrapper.emitted('submit')).toEqual([['links.example.com'], ['share.example.com']]);
+    });
+
     it('resets a pending choice when the input changes', async () => {
       wrapper = mountComponent();
 

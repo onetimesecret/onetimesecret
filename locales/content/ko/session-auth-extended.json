@@ -853,10 +853,6 @@
     "text": "로그인 계속",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "비밀번호가 이 계정과 일치하지 않습니다. 다시 시도하세요.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "이 연결 요청이 만료되었거나 이미 사용되었습니다. 기존 비밀번호로 로그인한 다음 계정 설정에서 이 제공자를 연결하세요.",
     "source_hash": "541f9127"

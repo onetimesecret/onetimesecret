@@ -13,7 +13,9 @@ module DomainsAPI
       #
       # @api Deletes the incoming secrets configuration for a custom domain.
       #   Removes all recipients and disables incoming secrets.
-      #   Requires the requesting user to be an organization owner with incoming_secrets.
+      #   Requires the manage_org capability in the organization that owns the
+      #   domain, access to that domain, and the incoming_secrets entitlement on
+      #   that organization.
       #
       # Response includes:
       # - deleted: Boolean indicating success
@@ -66,7 +68,12 @@ module DomainsAPI
         def process
           OT.ld "[DeleteIncomingConfig] Deleting incoming config for domain #{@domain_id} by user #{cust.extid}"
 
-          @incoming_config.destroy!
+          # Deleted through the guarded write, tied to the domain this request
+          # loaded: a domain moved to another organization since then keeps
+          # its config. A concurrent delete of the same record is not an error.
+          guarded_config_write do
+            Onetime::CustomDomain::IncomingConfig.remove_for_domain!(@custom_domain.identifier)
+          end
 
           log_homepage_drift
 

@@ -52,24 +52,7 @@
 # running under full mode via the dedicated `spec:integration:oauth` rake task.
 # =============================================================================
 
-# Pre-boot setup must run before require_relative '../../spec_helper' so the env
-# vars are visible to the auth_config the first time Onetime.boot! runs in
-# this RSpec process. The boot is one-shot (memoized) — once it happens
-# without AUTH_OAUTH_ENABLED, the IdP feature is off for the rest of the
-# process and this spec fails or skips.
-
-require 'openssl'
-require 'securerandom'
-
-ENV['AUTH_OAUTH_ENABLED']           = 'true'
-ENV['OAUTH_ISSUER']               ||= 'http://localhost:3000/auth'
-ENV['OAUTH_JWT_RSA_PRIVATE_KEY']  ||= OpenSSL::PKey::RSA.new(2048).to_pem
-ENV['OAUTH_SP_DEV_CLIENT_SECRET'] ||= "spec-sp-secret-#{SecureRandom.hex(12)}"
-
-ENV['AUTHENTICATION_MODE'] ||= 'full'
-ENV['RACK_ENV']            ||= 'test'
-
-require_relative '../../spec_helper'
+require_relative 'oauth_helper'
 
 require 'base64'
 require 'cgi'
@@ -232,6 +215,40 @@ RSpec.describe 'OAuth/OIDC IdP protocol', :sqlite_database, type: :integration d
       # implicit/hybrid grant types pulled in transitively by :oidc.
       expect(JSON.parse(last_response.body)['response_types_supported']).to eq(['code'])
     end
+  end
+
+  # Both documents, with and without the OAUTH_ISSUER override. The gem builds
+  # them from base_url, which does not include the /auth mount.
+  %w[openid-configuration oauth-authorization-server].each do |document|
+    describe "/auth/.well-known/#{document}" do
+      def metadata(document)
+        header 'Host', 'localhost:3000'
+        get "/auth/.well-known/#{document}"
+        expect(last_response.status).to eq(200), "Body: #{last_response.body}"
+        JSON.parse(last_response.body)
+      end
+
+      it 'uses OAUTH_ISSUER as the issuer' do
+        expect(metadata(document)['issuer']).to eq(issuer)
+      end
+
+      it 'uses the mounted base URL as the issuer when OAUTH_ISSUER is not set' do
+        saved = ENV.delete('OAUTH_ISSUER')
+        begin
+          body = metadata(document)
+          expect(body['issuer']).to eq(body['token_endpoint'].delete_suffix('/token'))
+          expect(body['issuer']).to match(%r{\Ahttps?://[^/]+/auth\z})
+        ensure
+          ENV['OAUTH_ISSUER'] = saved
+        end
+      end
+    end
+  end
+
+  it 'advertises the revocation endpoint under /auth' do
+    header 'Host', 'localhost:3000'
+    get '/auth/.well-known/oauth-authorization-server'
+    expect(JSON.parse(last_response.body)['revocation_endpoint']).to end_with('/auth/revoke')
   end
 
   describe 'JWKS' do

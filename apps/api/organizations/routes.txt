@@ -24,8 +24,8 @@ GET    /:extid/secret-activity              OrganizationAPI::Logic::Organization
 # Invite management for organization owners/admins
 GET    /:extid/invitations                  OrganizationAPI::Logic::Invitations::ListInvitations response=json auth=sessionauth
 POST   /:extid/invitations                  OrganizationAPI::Logic::Invitations::CreateInvitation response=json auth=sessionauth
-POST   /:extid/invitations/:token/resend    OrganizationAPI::Logic::Invitations::ResendInvitation response=json auth=sessionauth
-DELETE /:extid/invitations/:token           OrganizationAPI::Logic::Invitations::RevokeInvitation response=json auth=sessionauth
+POST   /:extid/invitations/:id/resend       OrganizationAPI::Logic::Invitations::ResendInvitation response=json auth=sessionauth
+DELETE /:extid/invitations/:id              OrganizationAPI::Logic::Invitations::RevokeInvitation response=json auth=sessionauth
 
 # Organization Members
 # Member and role management for organization owners/admins

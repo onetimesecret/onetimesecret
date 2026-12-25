@@ -17,12 +17,13 @@
 
   const authStore = useAuthStore();
   const bootstrapStore = useBootstrapStore();
-  const { authentication, awaiting_mfa, email, cust, ui } = storeToRefs(bootstrapStore);
+  const { authentication, awaiting_mfa, email, cust, ui, colonel_authority } =
+    storeToRefs(bootstrapStore);
 
   // Brand identity resolves through the central resolver so the masthead shares
   // one neutral-safe source of truth with every other surface — the header reads
-  // no raw brand/identity bootstrap fields directly. `productName` replaces the
-  // hand-rolled `brand_product_name ?? NEUTRAL` snippet; `showPlatformIdentity`
+  // no raw brand/identity bootstrap fields directly. `productNameForHeader`
+  // supplies the name for this domain and `showPlatformIdentity`
   // is the base "may we show the platform wordmark?" decision (custom domains /
   // per-tenant logos suppress it — the A3 leak); `logoSource` supplies the
   // logo image on the identity axis: tenant logo, else the operator's
@@ -31,8 +32,7 @@
   // logo no longer comes from ui.header.branding).
   const identityStore = useProductIdentity();
   const {
-    productName,
-    displayName,
+    productNameForHeader,
     showPlatformIdentity,
     installLogoUri,
     installLogoAlt,
@@ -46,7 +46,12 @@
     colonel: false,
   });
 
-  const isColonel = computed(() => cust.value?.role === 'colonel');
+  // The role alone is not enough: the server grants it only with mailbox
+  // proof (#4735), and offering an Admin area that 403s on every request
+  // reads as a broken session. colonel_authority is the server's verdict.
+  const isColonel = computed(
+    () => cust.value?.role === 'colonel' && colonel_authority.value === true
+  );
 
   // User is partially or fully authenticated - use centralized auth store getter
   // Partially: email verified but awaiting MFA (awaiting_mfa = true, has email but no cust)
@@ -83,15 +88,11 @@
   // not the OS scheme.
   const getLogoDarkUrl = () => (props.logo?.url ? null : logoDarkSource.value);
   // Alt text: caller > operator BRAND_LOGO_ALT (only while the install logo
-  // is the asset being shown) > the resolver's productName, read directly.
-  // When platform identity is suppressed (custom domain / tenant logo), the
-  // accessible name must not leak the operator's product name either — use
-  // the tenant-facing displayName (brand description or display domain),
-  // mirroring what BrandedMastHead does for the same surface.
+  // is the asset being shown) > the resolver's header name.
   const getLogoAlt = () =>
     props.logo?.alt ||
-    installLogoAlt.value ||
-    (showPlatformIdentity.value ? productName.value : displayName.value);
+    (getLogoUrl() === installLogoUri.value && installLogoAlt.value) ||
+    productNameForHeader.value;
   const getLogoHref = () => props.logo?.href || headerConfig.value?.logo?.href || '/';
 
   // Custom install-wide logo: operator set BRAND_LOGO_URL. Distinct from the
@@ -136,28 +137,14 @@
 
     return !isCustomStaticLogo.value && !isUserPresent.value;
   };
-  // The wordmark text is the resolver's productName (brand.product_name or
-  // the neutral default) — the deprecated header.branding.site_name is
-  // absorbed into brand.product_name by Config#normalize_brand (#3612).
-  //
-  // Read from the resolver directly rather than through the
-  // `web.homepage.one_time_secret_literal` i18n key. That key is a bare
-  // `{product_name}` passthrough in every locale today, so this is not a
-  // behavior change — it removes the indirection, and with it the risk that
-  // a future locale edit replaces the placeholder with a literal brand
-  // string and reintroduces the platform-brand leak on a neutral or
-  // private-label install (#3571). A brand-neutral value should not be
-  // translatable in the first place.
-  const getSiteName = () => props.logo?.siteName || productName.value;
-
-  // Sign-in tooltip: genuinely translatable copy, so it stays an i18n message
-  // with the resolver's product name interpolated. Computed in script so the
-  // ref read is an explicit `.value`, consistent with every other resolver
-  // read in this component (the template would otherwise rely on auto-unwrap).
+  // Keep the wordmark independent of translations (#3571). Only the
+  // surrounding sign-in copy needs translation.
+  const getSiteName = () => props.logo?.siteName || productNameForHeader.value;
   const signInLinkTitle = computed(() =>
-    t('web.homepage.log_in_to_onetime_secret', { product_name: productName.value })
+    t('web.homepage.log_in_to_onetime_secret', { product_name: productNameForHeader.value })
   );
-  const getAriaLabel = () => props.logo?.ariaLabel;
+  // DefaultLogo reads ariaLabel on the fallback mark.
+  const getAriaLabel = () => props.logo?.ariaLabel || getLogoAlt();
   const getIsColonelArea = () => props.logo?.isColonelArea ?? props.colonel;
 
   // Helper function to get logo configuration
@@ -175,6 +162,16 @@
 
   // Simplified logo configuration with prop override support
   const logoConfig = computed(getLogoConfig);
+
+  const showStaticSiteName = computed(
+    () => logoConfig.value.showSiteName && !!logoConfig.value.siteName.trim()
+  );
+  const staticLogoLinkLabel = computed(() => {
+    const { alt, href, siteName } = logoConfig.value;
+    if (alt.trim()) return alt;
+    if (showStaticSiteName.value) return siteName;
+    return t(href === '/' ? 'web.layout.return_home' : 'web.receipt.open_link');
+  });
 
   // When a caller passes an explicit pixel size via props.logo.size, we must NOT
   // apply a Tailwind h-* class (the class would override the pixel value). In that
@@ -258,8 +255,10 @@
     v-if="headerEnabled"
     class="w-full">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <!-- Logo lockup -->
-      <div class="shrink-0">
+      <!-- Bound static assets to the header before arranging the logo and wordmark. -->
+      <div
+        class="shrink-0"
+        :class="{ 'max-w-full': !isVueComponent }">
         <div v-if="isVueComponent">
           <component
             id="logo"
@@ -273,33 +272,43 @@
           <a
             :href="logoConfig.href"
             data-testid="header-logo-link"
-            class="flex items-center gap-3"
-            :aria-label="logoConfig.alt">
-            <!-- Light/dark img pair + dark-mode swap live in BrandMark; the
-                 fallback slot stays empty because logoConfig.url is always a
-                 real asset URL here (the sentinel takes the component branch
-                 above). A 404'd logo simply renders nothing. -->
+            class="flex flex-wrap items-center gap-x-3 gap-y-1"
+            :aria-label="staticLogoLinkLabel">
             <BrandMark
               id="logo"
               :logo-uri="logoConfig.url"
               :logo-dark-uri="logoConfig.darkUrl"
               :alt="logoConfig.alt"
-              :img-class="['w-auto object-contain transition-transform', imgHeightClass]"
+              :img-class="[
+                'w-auto min-w-0 max-w-full object-contain transition-transform',
+                imgHeightClass,
+              ]"
               :img-style="imgInlineStyle"
-              :height="logoConfig.size" />
+              :height="logoConfig.size">
+              <template #fallback>
+                <!-- prettier-ignore-attribute class -->
+                <span
+                  v-if="!showStaticSiteName"
+                  class="max-w-[min(18rem,70vw)] font-brand text-lg leading-tight font-bold
+                    wrap-anywhere text-gray-700 underline dark:text-gray-200">
+                  {{ staticLogoLinkLabel }}
+                </span>
+              </template>
+            </BrandMark>
             <span
-              v-if="logoConfig.showSiteName"
-              class="font-brand text-lg leading-tight font-bold">
+              v-if="showStaticSiteName"
+              class="min-w-0 font-brand text-lg leading-tight font-bold wrap-anywhere">
               {{ logoConfig.siteName }}
             </span>
           </a>
         </div>
       </div>
 
-      <!-- Context Switchers slot (collapses progressively: org text at lg+, domain text at md+) -->
+      <!-- Let the switchers wrap to the next row if a wide asset leaves too little room. -->
       <div
         v-if="isUserPresent"
-        class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+        class="flex flex-1 items-center gap-2 sm:gap-3"
+        :class="isVueComponent ? 'min-w-0' : 'min-w-min'">
         <slot name="context-switchers"></slot>
       </div>
 

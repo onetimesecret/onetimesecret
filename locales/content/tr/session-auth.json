@@ -138,18 +138,6 @@
     "text": "Hesabınız başarıyla doğrulandı",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Geçersiz veya süresi dolmuş doğrulama anahtarı",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Bu doğrulama bağlantısının süresi dolmuş. Lütfen yeni bir tane talep edin.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Bu hesap zaten doğrulanmış. Şimdi giriş yapabilirsiniz.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Hesap doğrulanamadı. Lütfen tekrar deneyin veya destekle iletişime geçin.",
     "source_hash": "c0df463f"

@@ -53,7 +53,7 @@ printf '%s\n' "$ASSERT_SUITE"
 #   v1.0.0-rc9  an annotated tag of the same commit, made on 2026-01-02
 #   v1.1.0-rc1  a pre-release with no section for 1.1.0 yet
 #   v1.1.0-rc2  a pre-release with the 1.1.0 section
-#   v1.1.0      the release, with a notes file
+#   v1.1.0      the release, with the 1.1.0 section
 #   v1.2.0      a release whose changelog has no section for it
 
 REPO="${WORK}/repo"
@@ -143,13 +143,6 @@ commit_and_tag v1.1.0-rc1
   section_1_0_0
 } > "${REPO}/CHANGELOG.rst"
 commit_and_tag v1.1.0-rc2
-mkdir -p "${REPO}/docs/release-notes"
-cat > "${REPO}/docs/release-notes/v1.1.0.md" << 'MD'
-## Deployment Notes
-
-> [!IMPORTANT]
-> Set `NEW_SETTING` before you start this version.
-MD
 commit_and_tag v1.1.0
 commit_and_tag v1.2.0
 
@@ -158,6 +151,8 @@ commit_and_tag v1.2.0
 # Answers GET .../releases/<tag> with STUB_GET (a status; 200 carries the
 # tag's release) and POST .../releases with STUB_POST, and logs each request
 # as one JSON line. The status `drop` closes the connection with no answer.
+# `cut<status>` answers with that status and closes the connection before the
+# body it announced is complete.
 
 REQUESTS="${WORK}/requests.jsonl"
 PORT_FILE="${WORK}/port"
@@ -185,6 +180,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             get_status, post_status = handle.read().split()
         status = get_status if self.command == "GET" else post_status
         if status == "drop":
+            return
+        if status.startswith("cut"):
+            self.send_response(int(status[3:]))
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "4096")
+            self.end_headers()
+            self.wfile.write(b'{"message": "st')
             return
         status = int(status)
         tag = self.path.rsplit("/", 1)[-1]
@@ -243,17 +245,12 @@ methods() { jq -r '.method' <<< "$REQUESTED" | paste -sd ' ' -; }
 
 # --- the description ------------------------------------------------------------------
 
-protects "a release's description is its notes file, then its changelog section as Markdown"
+protects "a release's description is its changelog section as Markdown"
 run 404 201 -- --tag v1.1.0 --dry-run
 assert_eq "a dry run exits 0" 0 "$RC"
 assert_eq "a dry run sends no request" "" "$REQUESTED"
 expected="$(
   cat << 'MD'
-## Deployment Notes
-
-> [!IMPORTANT]
-> Set `NEW_SETTING` before you start this version.
-
 ## Changes
 
 ### Added
@@ -274,7 +271,13 @@ expected="$(
 
 ## Container images
 
-Use the `v1.1.0` tag for `onetimesecret/onetimesecret`, `onetimesecret/onetimesecret-s6` or `onetimesecret/onetimesecret-lite` on Docker Hub or GHCR once the publish workflow completes.
+Published to GHCR and Docker Hub once the image workflow for the tag completes.
+
+| Image | GHCR | Docker Hub |
+| --- | --- | --- |
+| `onetimesecret` | [`ghcr.io/onetimesecret/onetimesecret:v1.1.0`](https://github.com/onetimesecret/onetimesecret/pkgs/container/onetimesecret) | [`docker.io/onetimesecret/onetimesecret:v1.1.0`](https://hub.docker.com/r/onetimesecret/onetimesecret/tags?name=v1.1.0) |
+| `onetimesecret-s6` | [`ghcr.io/onetimesecret/onetimesecret-s6:v1.1.0`](https://github.com/onetimesecret/onetimesecret/pkgs/container/onetimesecret-s6) | [`docker.io/onetimesecret/onetimesecret-s6:v1.1.0`](https://hub.docker.com/r/onetimesecret/onetimesecret-s6/tags?name=v1.1.0) |
+| `onetimesecret-lite` | [`ghcr.io/onetimesecret/onetimesecret-lite:v1.1.0`](https://github.com/onetimesecret/onetimesecret/pkgs/container/onetimesecret-lite) | [`docker.io/onetimesecret/onetimesecret-lite:v1.1.0`](https://hub.docker.com/r/onetimesecret/onetimesecret-lite/tags?name=v1.1.0) |
 
 [Changelog](https://gitlab.example/group/project/-/blob/v1.1.0/CHANGELOG.rst) · [Contribution records](https://gitlab.example/group/project/-/compare/v1.0.0...v1.1.0)
 MD
@@ -286,7 +289,6 @@ run 404 201 -- --tag v1.1.0-rc2 --dry-run
 assert_eq "v1.1.0-rc2 exits 0" 0 "$RC"
 assert_eq "v1.1.0-rc2 opens with the warning" "**Release candidate.** Not for production." "$(head -n 1 <<< "$OUT")"
 assert_contains "v1.1.0-rc2 has the 1.1.0 section" "- Updated \`rack\` for GHSA-aaaa-bbbb-cccc." "$OUT"
-assert_not_contains "v1.1.0-rc2 has no notes file" "Deployment Notes" "$OUT"
 assert_contains "v1.1.0-rc2 follows v1.1.0-rc1" "/-/compare/v1.1.0-rc1...v1.1.0-rc2)" "$OUT"
 run 404 201 -- --tag v1.1.0-rc1 --dry-run
 assert_eq "a pre-release with no section exits 0" 0 "$RC"
@@ -299,7 +301,7 @@ assert_contains "a wrapped item is one line" "- The first fix, written over two 
 protects "the tag comes from the pipeline when no option names it"
 run 404 201 CI_COMMIT_TAG=v1.0.0 -- --dry-run
 assert_eq "CI_COMMIT_TAG is read" 0 "$RC"
-assert_contains "CI_COMMIT_TAG's release is described" "the \`v1.0.0\` tag" "$OUT"
+assert_contains "CI_COMMIT_TAG's release is described" "ghcr.io/onetimesecret/onetimesecret:v1.0.0" "$OUT"
 
 # --- refusals ---------------------------------------------------------------------------
 
@@ -375,6 +377,19 @@ run 404 drop CI_JOB_TOKEN=job-token -- --tag v1.1.0
 assert_eq "a create with no answer exits with it" "$exit_gitlab GET POST" "${RC} $(methods)"
 assert_not_contains "no answer is not a crash" "Traceback" "$OUT"
 assert_not_contains "the token is not printed" "job-token" "$OUT"
+# A proxy or load balancer in front of GitLab can send the status line of an
+# error and close the connection before the body is complete. The status
+# shows that GitLab's side failed, so the tag's images must not be held back.
+run cut502 201 CI_JOB_TOKEN=job-token -- --tag v1.1.0
+assert_eq "a failed lookup whose body is cut short exits with it" "$exit_gitlab GET" "${RC} $(methods)"
+assert_contains "the error has the status of the answer" "HTTP 502" "$OUT"
+assert_contains "the log says the tag is in order" "v1.1.0 can be released" "$OUT"
+assert_not_contains "a body cut short is not a crash" "Traceback" "$OUT"
+run 404 cut500 CI_JOB_TOKEN=job-token -- --tag v1.1.0
+assert_eq "a refused create whose body is cut short exits with it" "$exit_gitlab GET POST" "${RC} $(methods)"
+assert_contains "the error has the status of that answer" "HTTP 500" "$OUT"
+assert_not_contains "nor is that one a crash" "Traceback" "$OUT"
+assert_not_contains "the token is still not printed" "job-token" "$OUT"
 
 protects "a tag that cannot be released fails as one, whatever GitLab answers"
 # The lookup comes before the tag is read. If its failure decided the exit

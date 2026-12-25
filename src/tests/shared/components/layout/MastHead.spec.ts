@@ -3,6 +3,7 @@
 import MastHead from '@/shared/components/layout/MastHead.vue';
 import { NEUTRAL_BRAND_DEFAULTS } from '@/shared/constants/brand';
 import { useAuthStore } from '@/shared/stores/authStore';
+import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
 import { mount, VueWrapper } from '@vue/test-utils';
@@ -36,7 +37,7 @@ vi.mock('@/shared/components/logos/DefaultLogo.vue', () => ({
 vi.mock('@/shared/components/navigation/UserMenu.vue', () => ({
   default: {
     name: 'UserMenu',
-    template: '<div class="user-menu" :data-email="email" />',
+    template: '<div class="user-menu" :data-email="email" :data-colonel="String(colonel)" />',
     props: ['cust', 'email', 'colonel', 'awaitingMfa'],
   },
 }));
@@ -93,6 +94,7 @@ describe('MastHead', () => {
       awaiting_mfa?: boolean;
       email?: string | null;
       cust?: typeof mockCustomer | null;
+      colonel_authority?: boolean;
       domain_logo?: string | null;
       domain_branding?: Record<string, unknown> | null;
       domain_strategy?: string;
@@ -116,6 +118,7 @@ describe('MastHead', () => {
           awaiting_mfa: storeState.awaiting_mfa ?? false,
           email: storeState.email ?? null,
           cust: storeState.cust ?? null,
+          colonel_authority: storeState.colonel_authority ?? false,
           domain_logo: storeState.domain_logo ?? null,
           domain_branding: storeState.domain_branding ?? null,
           domain_strategy: storeState.domain_strategy ?? 'canonical',
@@ -622,6 +625,60 @@ describe('MastHead', () => {
     });
   });
 
+  // The server grants the colonel role only with mailbox proof (#4735). An
+  // account whose role is 'colonel' without that proof must not be offered
+  // the Admin area: every request there is refused with 403.
+  describe('Admin link (colonel)', () => {
+    const colonelCustomer = { ...mockCustomer, role: 'colonel' };
+
+    const mountColonel = (colonelAuthority: boolean | undefined) =>
+      mountComponent(
+        {},
+        {
+          authenticated: true,
+          cust: colonelCustomer,
+          email: colonelCustomer.email,
+          colonel_authority: colonelAuthority,
+        }
+      );
+
+    it('offers the Admin area when the colonel role is in force', async () => {
+      wrapper = mountColonel(true);
+      await nextTick();
+
+      expect(wrapper.find('.user-menu').attributes('data-colonel')).toBe('true');
+    });
+
+    it('hides the Admin area when the colonel role lacks mailbox proof', async () => {
+      wrapper = mountColonel(false);
+      await nextTick();
+
+      expect(wrapper.find('.user-menu').attributes('data-colonel')).toBe('false');
+    });
+
+    it('hides the Admin area when the server does not send colonel_authority', async () => {
+      wrapper = mountColonel(undefined);
+      await nextTick();
+
+      expect(wrapper.find('.user-menu').attributes('data-colonel')).toBe('false');
+    });
+
+    it('never offers the Admin area to a customer, whatever the flag says', async () => {
+      wrapper = mountComponent(
+        {},
+        {
+          authenticated: true,
+          cust: mockCustomer,
+          email: mockCustomer.email,
+          colonel_authority: true,
+        }
+      );
+      await nextTick();
+
+      expect(wrapper.find('.user-menu').attributes('data-colonel')).toBe('false');
+    });
+  });
+
   describe('Navigation Display', () => {
     it('shows sign in/sign up links for unauthenticated users', async () => {
       wrapper = mountComponent(
@@ -776,6 +833,7 @@ describe('MastHead', () => {
             },
             layout: {
               main_navigation: 'Main Navigation',
+              return_home: 'Return home',
             },
             COMMON: {
               header_create_account: 'Create Account',
@@ -1049,6 +1107,97 @@ describe('MastHead', () => {
 
       const siteName = wrapper.find('span.font-brand.text-lg');
       expect(siteName.exists()).toBe(false);
+    });
+  });
+
+  describe('Static logo failure', () => {
+    const installation = {
+      brand_logo_url: '/img/missing.svg',
+      brand_logo_alt: 'North emblem',
+      brand_product_name: 'North Studio',
+    };
+    const linkSelector = '[data-testid="header-logo-link"]';
+
+    it.each([null, false])(
+      'keeps the logo link visible and restores the image after a URL change (show_name=%s)',
+      async (showName) => {
+        wrapper = mountComponent(
+          {},
+          { ...installation, header_logo: { href: '/welcome', show_name: showName } }
+        );
+        const link = wrapper.get(linkSelector);
+        const originalLink = link.element;
+
+        expect(link.text()).toBe('');
+        expect(link.get('img').attributes('src')).toBe('/img/missing.svg');
+        await link.get('img').trigger('error');
+
+        expect(link.find('img').exists()).toBe(false);
+        expect(link.text()).toBe('North emblem');
+        expect(wrapper.get(linkSelector).element).toBe(originalLink);
+        expect(link.attributes('href')).toBe('/welcome');
+        expect(link.attributes('aria-label')).toBe('North emblem');
+
+        useBootstrapStore().$patch({ brand_logo_url: '/img/recovered.svg' });
+        await nextTick();
+
+        expect(link.get('img').attributes('src')).toBe('/img/recovered.svg');
+        expect(link.text()).toBe('');
+        expect(wrapper.get(linkSelector).element).toBe(originalLink);
+      }
+    );
+
+    it('keeps the enabled wordmark as the only visible text after a logo error', async () => {
+      wrapper = mountComponent(
+        {},
+        { ...installation, header_logo: { href: '/welcome', show_name: true } }
+      );
+      const link = wrapper.get(linkSelector);
+      expect(link.text()).toBe('North Studio');
+      await link.get('img').trigger('error');
+
+      expect(link.find('img').exists()).toBe(false);
+      expect(link.text()).toBe('North Studio');
+      expect(link.attributes('href')).toBe('/welcome');
+      expect(link.attributes('aria-label')).toBe('North emblem');
+    });
+
+    it('uses the link action if the text describing the missing logo is blank', async () => {
+      wrapper = mountComponent(
+        {},
+        {
+          ...installation,
+          brand_logo_alt: ' \u00a0 ',
+          header_logo: { href: '/welcome', show_name: false },
+        }
+      );
+      const link = wrapper.get(linkSelector);
+      await link.get('img').trigger('error');
+
+      expect(link.text()).toBe('web.receipt.open_link');
+      expect(link.attributes('href')).toBe('/welcome');
+    });
+
+    it('uses a caller logo label and destination after the caller logo fails', async () => {
+      wrapper = mountComponent(
+        {
+          logo: {
+            url: '/img/caller.svg',
+            alt: 'Workspace emblem',
+            href: '/dashboard',
+            showSiteName: false,
+            isUserPresent: false,
+          },
+        },
+        { ...installation, header_logo: { href: '/', show_name: true } }
+      );
+      const link = wrapper.get(linkSelector);
+      expect(link.get('img').attributes('src')).toBe('/img/caller.svg');
+      await link.get('img').trigger('error');
+
+      expect(link.text()).toBe('Workspace emblem');
+      expect(link.attributes('href')).toBe('/dashboard');
+      expect(link.attributes('aria-label')).toBe('Workspace emblem');
     });
   });
 

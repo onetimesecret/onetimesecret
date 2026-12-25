@@ -22,7 +22,7 @@ name: Build and Publish OCI Images
 # OCI image tagging strategy:
 #
 # Release tags (v1.0.0):          v{version}, latest
-# Release candidates (v1.0.0-rc1): v{version}, next
+# Pre-release tags (v1.0.0-rc1):  v{version}, next (any tag with a suffix)
 # Branch push:                    {branch-name}, edge (no trigger sends one)
 # Manual dispatch:                dev (or version_tag if provided)
 # Scheduled (nightly):            nightly
@@ -359,10 +359,14 @@ jobs:
           # Build comma-separated list of extra tags based on event context
           EXTRA_TAGS=""
 
-          # Release tag (v1.0.0 → latest; v1.0.0-rc1 → next)
+          # Release tag (v1.0.0 → latest). A tag with a suffix is a
+          # pre-release (v1.0.0-rc1, v1.0.0-beta1 → next): the same test
+          # as the release pages, which mark every such tag a pre-release
+          # (tools/ci/gitlab-release.py, .github/scripts/github-release.sh).
+          # tools/testsuite/github-release-test.sh checks the three agree.
           if [[ "$GITHUB_REF" =~ ^refs/tags/v ]]; then
             TAG_NAME="${GITHUB_REF#refs/tags/}"
-            if [[ "$TAG_NAME" == *"-rc"* ]]; then
+            if [[ "$TAG_NAME" == *-* ]]; then
               EXTRA_TAGS="next"
             else
               EXTRA_TAGS="latest"
@@ -558,9 +562,9 @@ jobs:
           done
           echo "Creating release $SENTRY_RELEASE for projects: $SENTRY_PROJECTS"
 
-          # The runner's default shell is `bash -eo pipefail`, under which a
-          # failing `out=$(...)` aborts the step before the reporting line can
-          # run — continue-on-error would then swallow it back into silence.
+          # A step that sets no shell runs under `bash -e`, so a failing
+          # `out=$(...)` aborts it before the reporting line can run —
+          # continue-on-error would then swallow it back into silence.
           # Own the exit codes explicitly instead.
           set +e
 
@@ -631,9 +635,9 @@ jobs:
           SENTRY_DIST_DIR: ./public/web/dist
           SENTRY_RELEASE: ${{ steps.commit.outputs.short_sha }}
         run: |
-          # See the note in the release step: default shell is `bash -eo
-          # pipefail`, so capture exit codes deliberately or the reporting
-          # lines below never execute.
+          # See the note in the release step: this runs under `bash -e`, so
+          # capture exit codes deliberately or the reporting lines below never
+          # execute.
           set +e
 
           # Line-prefix guard; see the release step for why raw sentry-cli

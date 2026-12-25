@@ -487,6 +487,22 @@
     "text": "Customer verified.",
     "content_hash": "19e382dc"
   },
+  "web.admin.customers.actions.verify.noSignInMethod": {
+    "text": "Customer verified, but the account has no password, passkey or SSO identity. Ask the owner to choose a password with the password reset on the sign-in page.",
+    "content_hash": "8166961e"
+  },
+  "web.admin.customers.actions.verify.noPassword": {
+    "text": "Customer verified, but the account has no password and only passwords are accepted here. Ask the owner to choose one with the password reset on the sign-in page.",
+    "content_hash": "84b5b405"
+  },
+  "web.admin.customers.actions.verify.noPasskey": {
+    "text": "Customer verified, but the account has no passkey and only passkeys are accepted here. The owner cannot sign in yet.",
+    "content_hash": "7e54cf9a"
+  },
+  "web.admin.customers.actions.verify.noSsoIdentity": {
+    "text": "Customer verified, but the account has no linked SSO identity and only SSO is accepted here. The owner cannot sign in yet.",
+    "content_hash": "2c9f3c99"
+  },
   "web.admin.customers.actions.unverify.button": {
     "text": "Unverify",
     "content_hash": "b0dee41f"

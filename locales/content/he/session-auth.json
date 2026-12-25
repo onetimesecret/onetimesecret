@@ -138,18 +138,6 @@
     "text": "החשבון שלך אומת בהצלחה",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "מפתח אימות לא תקין או שפג תוקפו",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "קישור האימות הזה פג תוקף. אנא בקש קישור חדש.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "חשבון זה כבר אומת. ניתן להתחבר עכשיו.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "לא ניתן לאמת את החשבון. אנא נסה שוב או צור קשר עם התמיכה.",
     "source_hash": "c0df463f"

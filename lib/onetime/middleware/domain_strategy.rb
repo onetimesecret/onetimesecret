@@ -377,9 +377,17 @@ module Onetime
       # (#4517) is not read: Rack cannot parse that authority, and this
       # fallback takes no host from it.
       #
+      # Nor is Host read when Rack::DetectHost refused the forwarded host (a
+      # trusted X-Forwarded-Host with userinfo in it). DetectHost stops
+      # there without continuing to Host, and reading Host here would undo
+      # that: the request would classify :canonical on the operator's own
+      # host where DetectHost left it with no host at all.
+      #
       # @param env [Hash]
       # @return [String, nil] the normalized host, or nil
       def configured_host_header(env)
+        return nil if env[Rack::DetectHost.forwarded_host_refused_field_name]
+
         named = Chooserator.configured_hosts(canonical_domains_parsed)
         return nil if named.empty?
 

@@ -29,6 +29,9 @@
 //   AUTHENTICATION_MODE=simple      asserted below from /bootstrap/me
 //   AUTH_AUTOVERIFY=false           the config default; asserted below. With it
 //                                   on, signup verifies at once and sends nothing
+//   AUTH_VERIFICATION_EMAIL_WINDOW=1
+//                                   the pending sign-in test waits out this
+//                                   one-second window before asking for mail
 //   EMAILER_MODE=smtp + SMTP_HOST/SMTP_PORT → Mailpit
 //                                   simple-mode signup delivers inline
 //                                   (Logic::Base#send_verification_email), so
@@ -43,7 +46,7 @@
 //
 // Run by .github/workflows/e2e-full-auth.yml (the matrix's simple row).
 
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Browser } from '@playwright/test';
 
 import {
   FRESH_CONTEXT,
@@ -83,17 +86,53 @@ test.describe('Simple mode: verify an account from the emailed link (#4831)', ()
     ).toBe(true);
   });
 
-  test('verifies the account on the first reveal', async ({ page, browser, baseURL }) => {
+  test.beforeEach(async ({ page }) => {
     const { authentication } = await bootstrapMe(page.request);
     expect(authentication?.mode, 'the target must run AUTHENTICATION_MODE=simple').toBe('simple');
     expect(authentication?.autoverify, 'the target must run AUTH_AUTOVERIFY=false').toBe(false);
+  });
 
+  test('verifies the account on the first reveal', async ({ page, browser, baseURL }) => {
     const { email } = await submitSignup(page, '/signup', {
       emailPrefix: 'simple-verify',
       password: PASSWORD,
     });
+    await verifyAndSignIn(browser, baseURL!, email);
+  });
 
-    const message = await waitForMessage(email);
+  test('a pending sign-in stays anonymous and sends a usable verification email (#4972)', async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const { email } = await submitSignup(page, '/signup', {
+      emailPrefix: 'simple-pending',
+      password: PASSWORD,
+    });
+    const initial = await waitForMessage(email);
+
+    // The server sends at most one message per address per window. Start
+    // counting at delivery, after signup has already opened that window.
+    const nextWindow = Date.now() + 1000;
+    await page.goto('/signin');
+    await waitForAppReady(page);
+    await expect.poll(Date.now).toBeGreaterThanOrEqual(nextWindow);
+    await signIn(page, email, PASSWORD);
+    await page.waitForURL(/\/check-email/);
+    await expect(page.getByTestId('check-email-view')).toBeVisible();
+    expect((await bootstrapMe(page.request)).authenticated).toBe(false);
+
+    // Using the signup email again would miss a broken resend.
+    await verifyAndSignIn(browser, baseURL!, email, initial.ID);
+  });
+
+  async function verifyAndSignIn(
+    browser: Browser,
+    baseURL: string,
+    email: string,
+    ignoreMessageId?: string
+  ): Promise<void> {
+    const message = await waitForMessage(email, { ignoreMessageId });
     const links = extractLinks(message, '/secret/');
     expect(links, `the welcome email to ${email} should carry one /secret/ link`).toHaveLength(1);
 
@@ -101,7 +140,7 @@ test.describe('Simple mode: verify an account from the emailed link (#4831)', ()
     const context = await browser.newContext(FRESH_CONTEXT);
     try {
       const visitor = await context.newPage();
-      await visitor.goto(rebaseOnto(links[0], baseURL!));
+      await visitor.goto(rebaseOnto(links[0], baseURL));
       await waitForAppReady(visitor);
       await expect(visitor.getByTestId('secret-confirmation-form')).toBeVisible();
 
@@ -112,8 +151,8 @@ test.describe('Simple mode: verify an account from the emailed link (#4831)', ()
       expect(response.status(), `reveal failed: ${await response.text()}`).toBe(200);
       await expect(visitor.getByTestId('secret-content')).toHaveValue(/fortune cookie/);
 
-      // Simple mode signs a pending account in too (it only resends the
-      // email), so landing in the app proves nothing. The account record does.
+      // Reaching the emailed link proves mailbox access. The account record
+      // verifies that reveal completed the pending account's verification.
       await visitor.goto('/signin');
       await waitForAppReady(visitor);
       await signIn(visitor, email, PASSWORD);
@@ -124,5 +163,5 @@ test.describe('Simple mode: verify an account from the emailed link (#4831)', ()
     } finally {
       await context.close();
     }
-  });
+  }
 });

@@ -31,10 +31,6 @@
     "text": "간단한 설명 (예: 비밀번호 재설정 요청)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "메시지를 적절한 담당자에게 전달하는 데 도움이 됩니다",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "수신자",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "양식 지우기",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "성공적으로 전송됨",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "보안 메시지가 전달되었습니다.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "참조 ID",

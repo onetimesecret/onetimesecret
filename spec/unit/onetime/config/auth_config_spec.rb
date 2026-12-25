@@ -51,6 +51,7 @@ RSpec.describe Onetime::AuthConfig do
           sso_display_name: ''
           sso_only: <%= ENV['AUTH_LEGACY_SSO_ONLY'] == 'true' %>
           trust_email_for_linking: <%= ENV['SSO_TRUST_EMAIL_FOR_LINKING'] == 'true' %>
+          require_verified_email_domain: <%= ENV['SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN'] == 'true' %>
     YAML
   end
 
@@ -75,7 +76,7 @@ RSpec.describe Onetime::AuthConfig do
       SSO_PROVIDER_ORDER
       OIDC_ROUTE_NAME ENTRA_ROUTE_NAME GOOGLE_ROUTE_NAME GITHUB_ROUTE_NAME
       GITLAB_ROUTE_NAME APPLE_ROUTE_NAME SAML_ROUTE_NAME
-      SSO_TRUST_EMAIL_FOR_LINKING
+      SSO_TRUST_EMAIL_FOR_LINKING SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN
       OIDC_TRUST_EMAIL_FOR_LINKING ENTRA_TRUST_EMAIL_FOR_LINKING
       GOOGLE_TRUST_EMAIL_FOR_LINKING GITHUB_TRUST_EMAIL_FOR_LINKING
       GITLAB_TRUST_EMAIL_FOR_LINKING APPLE_TRUST_EMAIL_FOR_LINKING
@@ -331,6 +332,47 @@ RSpec.describe Onetime::AuthConfig do
       File.write(config_path, base_yaml.sub(/^    verify_account: .*$/, '    verify_account: "true"'))
       described_class.instance_variable_set(:@singleton__instance__, nil)
       expect(described_class.instance.verify_account_loaded?).to be true
+    end
+  end
+
+  # Passkey verification is the webauthn_verify_account sub-feature, which
+  # config/features/webauthn.rb enables only with webauthn on. The bootstrap
+  # payload carries this answer, and its schema accepts a Boolean only.
+  describe '#webauthn_verify_account_loaded?' do
+    def config_with_flag(value)
+      ENV['AUTH_WEBAUTHN_ENABLED'] = 'true'
+      File.write(config_path, base_yaml.sub(/^    webauthn_verify_account: .*$/, "    webauthn_verify_account: #{value}"))
+      described_class.instance_variable_set(:@singleton__instance__, nil)
+      described_class.instance
+    end
+
+    it 'is true with webauthn and the sub-flag on' do
+      config = fresh_config('AUTH_WEBAUTHN_ENABLED' => 'true', 'AUTH_WEBAUTHN_VERIFY_ACCOUNT' => 'true')
+      expect(config.webauthn_verify_account_loaded?).to be true
+    end
+
+    it 'is false with the sub-flag on and webauthn off' do
+      config = fresh_config('AUTH_WEBAUTHN_VERIFY_ACCOUNT' => 'true')
+      expect(config.webauthn_verify_account_loaded?).to be false
+    end
+
+    it 'is false in simple mode' do
+      config = fresh_config(
+        'AUTHENTICATION_MODE' => 'simple', 'AUTH_WEBAUTHN_ENABLED' => 'true', 'AUTH_WEBAUTHN_VERIFY_ACCOUNT' => 'true',
+      )
+      expect(config.webauthn_verify_account_loaded?).to be false
+    end
+
+    it 'is false, not nil, when the sub-flag has no value' do
+      config = config_with_flag('')
+      expect(config.webauthn_verify_account_enabled?).to be_nil
+      expect(config.webauthn_verify_account_loaded?).to be false
+    end
+
+    it 'is true, not a string, when the sub-flag is a quoted YAML string' do
+      config = config_with_flag('"true"')
+      expect(config.webauthn_verify_account_enabled?).to eq('true')
+      expect(config.webauthn_verify_account_loaded?).to be true
     end
   end
 
@@ -645,6 +687,37 @@ RSpec.describe Onetime::AuthConfig do
       config = fresh_config('AUTH_SSO_ONLY' => 'true', 'AUTH_SSO_ENABLED' => 'true')
       expect(config.sso_only_enabled?).to be true
       expect(config.restrict_to_available?).to be false
+    end
+  end
+
+  # ── sso_require_verified_email_domain? (#4734, opt-in) ──────────────
+  #
+  # The install-wide switch for the verified-email-domain rule on tenant
+  # SSO account creation. Off unless the operator sets it; a domain can
+  # still turn the rule on for itself in its SSO settings.
+
+  describe '#sso_require_verified_email_domain?' do
+    it 'defaults to false when SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN is unset' do
+      expect(fresh_config.sso_require_verified_email_domain?).to be false
+    end
+
+    it 'returns true when SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=true' do
+      config = fresh_config('SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN' => 'true')
+      expect(config.sso_require_verified_email_domain?).to be true
+    end
+
+    %w[false 1 yes TRUE].each do |value|
+      it "returns false when SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=#{value}" do
+        config = fresh_config('SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN' => value)
+        expect(config.sso_require_verified_email_domain?).to be false
+      end
+    end
+
+    it 'returns false when the config file has no such key' do
+      File.write(config_path, base_yaml.sub(/^\s+require_verified_email_domain:.*\n/, ''))
+      described_class.instance_variable_set(:@singleton__instance__, nil)
+
+      expect(described_class.instance.sso_require_verified_email_domain?).to be false
     end
   end
 

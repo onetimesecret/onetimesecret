@@ -10,21 +10,15 @@
 #
 # WHAT THIS PROTECTS
 #
-# The four variants are the four jobs of .github/workflows/compose-smoke.yml,
-# and that workflow is disabled once the GitLab jobs run. A docker command
-# dropped here, or one that lost a flag (`--wait`, a timeout, the service
+# The four variants match the jobs of .github/workflows/compose-smoke.yml.
+# A docker command dropped here, or one that lost a flag (a timeout, the service
 # name), leaves a job that brings up less than the documented quick start and
 # passes. So every docker command of a GitHub job that has no shell expansion
 # in it must be a command the matching variant runs, and the commands with
 # expansions are compared one by one below.
 #
-# The skipped bring-up is the one place where a job may end without having
-# tested anything: `simple`, in a merge request pipeline, when the pinned
-# image is not published. It leaves with 110, the only code the job allows.
-# If a rate limit, a schedule run or a failed `up` could also leave with 110,
-# a red job would show as a warning. And the logs and the teardown have to
-# happen inside the command, because the job's daemon is gone by
-# after_script.
+# A development build must reach proof-of-life even before publication.
+# On main, a missing image or registry error must still fail the job.
 #
 # Every call here sets BIN_CI_SMOKE_ROOT. Without it the command would
 # overwrite this checkout's .env and edit its Caddyfile example.
@@ -171,7 +165,7 @@ run() {
   : > "$CALLS"
   : > "$ENVLOG"
   rm -f "$COUNT"
-  OUT="$(env -u CI_PIPELINE_SOURCE -u SECRET -u VALKEY_PASSWORD -u AUTH_SECRET \
+  OUT="$(env -u CI_PIPELINE_SOURCE -u CI_COMMIT_BRANCH -u SECRET -u VALKEY_PASSWORD -u AUTH_SECRET \
     -u RABBITMQ_USER -u RABBITMQ_PASS -u OTS_IMAGE_TAG -u POL_CREATE_ACCOUNT -u POL_EXEC \
     -u SEED_ENV_FILE -u GITHUB_ENV -u DOCKER_HOST \
     PATH="${STUBS}:${PATH}" STUB_CALLS="$CALLS" STUB_ENV="$ENVLOG" STUB_COUNT="$COUNT" \
@@ -216,7 +210,7 @@ assert_runs_github_commands() { # <job> <variant> <minimum> <recorded calls>
   while IFS= read -r command; do
     [ -n "$command" ] || continue
     found=missing
-    printf '%s\n' "$recorded" | grep -Fxq -- "$command" && found=runs
+    grep -Fxq -- "$command" <<< "$recorded" && found=runs
     assert_eq "${variant} runs the workflow's: ${command}" runs "$found"
   done <<< "$commands"
 }
@@ -225,6 +219,37 @@ PINNED_TAG="$(sed -nE 's/.*OTS_IMAGE_TAG:-(v[0-9]+\.[0-9]+\.[0-9]+).*/\1/p' "${R
 README_IMAGE="$(sed -nE 's/.*(onetimesecret\/onetimesecret:v[0-9]+\.[0-9]+\.[0-9]+).*/\1/p' "${REPO_ROOT}/README.md" | head -n 1)"
 assert_matches "the simple stack's compose file pins a release tag" '^v[0-9]+\.[0-9]+\.[0-9]+$' "$PINNED_TAG"
 assert_matches "README.md names a release image" '^onetimesecret/onetimesecret:v[0-9.]+$' "$README_IMAGE"
+
+protects "the release workflow checks stable images after publication at the publisher's commit"
+release_job="$(awk '/^  verify-published:$/ { on=1; next } /^  [a-z-]+:$/ { on=0 } on' \
+  "${REPO_ROOT}/.github/workflows/github-release.yml")"
+assert_contains "requires an image tag push" "github.event.workflow_run.event == 'push'" "$release_job"
+assert_contains "requires publication to succeed" "github.event.workflow_run.conclusion == 'success'" "$release_job"
+assert_contains "excludes prereleases" "!contains(github.event.workflow_run.head_branch, '-')" "$release_job"
+assert_contains "runs the reusable workflow" "uses: ./.github/workflows/compose-smoke.yml" "$release_job"
+for job in compose-smoke app-boot-pinned docker-run-readme; do
+  # shellcheck disable=SC2016 # GitHub expression
+  assert_contains "$job uses the published commit" 'ref: ${{ github.event.workflow_run.head_sha }}' "$(github_job "$job")"
+done
+pin_step="$(awk '/^        id: pin$/ { pin=1 } pin && /^        run: / { body=1; next }
+  body && /^          / { sub(/^          /, ""); print; next } body { exit }' "$WORKFLOW")"
+check_release_pin() {
+  (cd "${2:-$REPO_ROOT}" && PATH="${STUBS}:$PATH" STUB_CALLS="$CALLS" STUB_ENV="$ENVLOG" \
+    GITHUB_OUTPUT="$WORK/pin-output" EVENT_NAME=workflow_run RELEASE_TAG="$1" bash -e -c "$pin_step")
+}
+check_release_pin "$PINNED_TAG" > /dev/null
+assert_eq "the published tag matches the quick starts" 0 "$?"
+check_release_pin v999.999.999 > /dev/null
+assert_eq "an older published default cannot pass the release check" 1 "$?"
+legacy="$WORK/legacy"
+mkdir -p "$legacy/scripts" "$legacy/docker/compose"
+cp "$REPO_ROOT/$SIMPLE" "$legacy/$SIMPLE"
+printf 'exit 0\n' > "$legacy/scripts/check-version-pins.sh"
+check_release_pin "$PINNED_TAG" "$legacy" > /dev/null
+assert_eq "a release checkout without bin/lint still verifies the pin" 0 "$?"
+printf 'exit 1\n' > "$legacy/scripts/check-version-pins.sh"
+check_release_pin "$PINNED_TAG" "$legacy" > /dev/null
+assert_eq "the release branch's own pin check must pass" 1 "$?"
 
 protects "bin/ci compose-smoke: usage errors exit 64, and it changes no checkout outside a GitLab CI job"
 run -- simple extra
@@ -244,7 +269,7 @@ refused=untouched
 assert_eq "the refusal writes no .env" untouched "$refused"
 
 protects "simple: the lint of every combination, the pin check, the bring-up, proof-of-life with the first account, the teardown"
-run CI_PIPELINE_SOURCE=schedule -- simple
+run CI_COMMIT_BRANCH=main CI_PIPELINE_SOURCE=schedule -- simple
 simple_ok="$CALLED"
 assert_eq "simple with a published pin exits 0" 0 "$RC"
 assert_eq "simple runs these commands in this order" "\
@@ -268,37 +293,35 @@ assert_contains "the workflow sets the same POL_EXEC" \
   "POL_EXEC: docker compose -f ${SIMPLE} exec -T app" "$(github_job compose-smoke)"
 assert_not_contains "a green run prints no container logs" "logs --no-color" "$CALLED"
 
-protects "simple: only an unpublished pin in a merge request pipeline skips the bring-up, and only that leaves with 110"
-run CI_PIPELINE_SOURCE=merge_request_event STUB_MANIFEST=missing -- simple
-assert_eq "an unpublished pin in a merge request pipeline exits 110" 110 "$RC"
-assert_contains "the skip is announced with the image" \
-  "onetimesecret/onetimesecret:${PINNED_TAG} is not published yet. Bring-up and proof-of-life skipped" "$OUT"
-assert_contains "the compose files are linted before the skip" "docker compose -f ${FULL} config -q" "$CALLED"
-assert_not_contains "the skip starts no stack" " up -d" "$CALLED"
-assert_not_contains "the skip runs no proof-of-life" "proof-of-life" "$CALLED"
-assert_not_contains "the skip is not a failure with logs" "logs --no-color" "$CALLED"
-for source in schedule web push; do
-  run CI_PIPELINE_SOURCE="$source" STUB_MANIFEST=missing -- simple
-  assert_eq "an unpublished pin in a ${source} pipeline exits 1" 1 "$RC"
-  assert_contains "a ${source} pipeline names the missing tag" \
-    "onetimesecret/onetimesecret:${PINNED_TAG} is not published; the pin on this branch names a missing tag" "$OUT"
-  assert_not_contains "a ${source} pipeline starts no stack" " up -d" "$CALLED"
+protects "develop and merge requests boot the source image even when the release tag is absent"
+for branch in develop ''; do
+  source=schedule
+  [ -n "$branch" ] || source=merge_request_event
+  run CI_COMMIT_BRANCH="$branch" CI_PIPELINE_SOURCE="$source" STUB_MANIFEST=missing -- simple
+  assert_eq "$source reaches the end of the simple quick start" 0 "$RC"
+  assert_not_contains "$source never queries the published tag" "manifest inspect" "$CALLED"
+  assert_contains "$source builds the app locally" "--set main.tags=onetimesecret/onetimesecret:ci-fullstack" "$CALLED"
+  assert_contains "$source boots the built image" \
+    "docker compose -f ${SIMPLE} up -d --wait --wait-timeout 180 --quiet-pull --renew-anon-volumes :: OTS_IMAGE_TAG=ci-fullstack" "$ENVS"
+  assert_contains "$source runs proof-of-life" "installer proof-of-life" "$CALLED"
 done
-run STUB_MANIFEST=missing -- simple
-assert_eq "an unpublished pin with no pipeline source exits 1" 1 "$RC"
-run CI_PIPELINE_SOURCE=merge_request_event STUB_MANIFEST=ratelimit -- simple
-assert_eq "a registry error in a merge request pipeline exits 1, not 110" 1 "$RC"
-assert_contains "the registry's answer is printed" "could not query onetimesecret/onetimesecret:${PINNED_TAG}: toomanyrequests" "$OUT"
+run CI_COMMIT_BRANCH=develop STUB_DOCKER_FAIL='buildx bake' -- simple
+assert_eq "a failed build fails the job" 1 "$RC"
+assert_not_contains "a failed build never falls back to a published image" " up -d" "$CALLED"
+
+protects "main requires a published pin and a working registry"
+run CI_COMMIT_BRANCH=main CI_PIPELINE_SOURCE=schedule STUB_MANIFEST=missing -- simple
+assert_eq "a missing release fails the main schedule" 1 "$RC"
+assert_not_contains "a missing release starts no stack" " up -d" "$CALLED"
+run CI_COMMIT_BRANCH=main STUB_MANIFEST=ratelimit -- simple
+assert_eq "a registry error fails the job" 1 "$RC"
+assert_contains "the registry's answer is printed" "toomanyrequests" "$OUT"
 assert_not_contains "a registry error starts no stack" " up -d" "$CALLED"
-run CI_PIPELINE_SOURCE=merge_request_event STUB_DOCKER_FAIL=' up -d' STUB_DOCKER_FAIL_STATUS=110 -- simple
-assert_eq "a bring-up that fails with 110 exits 1" 1 "$RC"
-run CI_PIPELINE_SOURCE=merge_request_event STUB_POL_STATUS=110 -- simple
-assert_eq "a proof-of-life that fails with 110 exits 1" 1 "$RC"
 unpin_simple() {
   sed 's/OTS_IMAGE_TAG:-v[0-9.]*/OTS_IMAGE_TAG:-latest/' "${REPO_ROOT}/${SIMPLE}" > "${ROOT}/${SIMPLE}"
 }
 ROOT_SETUP=unpin_simple
-run CI_PIPELINE_SOURCE=merge_request_event -- simple
+run CI_COMMIT_BRANCH=main -- simple
 ROOT_SETUP=""
 assert_eq "a compose file with no release tag as its default exits 1" 1 "$RC"
 assert_contains "the missing default is named" "default found in ${SIMPLE}" "$OUT"

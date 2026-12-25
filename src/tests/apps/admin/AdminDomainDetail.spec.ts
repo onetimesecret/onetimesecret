@@ -76,13 +76,14 @@ import { createTestI18n } from '@tests/setup';
 const i18n = createTestI18n();
 
 const EXTID = 'cd_abc123';
+const HOSTNAME = 'secrets.example.com';
 /**
  * The hostname the server gates every applying domain verb on (#4326) — an
- * identifier the URL (an extid) does not carry. The typed-confirm dialog still
- * asks for the extid; the header is what the server checks.
+ * identifier the URL (an extid) does not carry. The typed-confirm dialog asks
+ * the operator for the same hostname, and the header carries what they typed.
  */
 const CONFIRM_HEADERS = {
-  headers: { 'X-OTS-Confirm': encodeURIComponent('secrets.example.com') },
+  headers: { 'X-OTS-Confirm': encodeURIComponent(HOSTNAME) },
 };
 const DETAIL_URL = `/api/colonel/domains/${EXTID}`;
 
@@ -230,6 +231,19 @@ function repairAck(dry_run: boolean) {
 const dialogInput = (w: VueWrapper) => w.find('#admin-confirm-input');
 const dialogSubmit = (w: VueWrapper) => w.find('[data-testid="admin-confirm-submit"]');
 
+/**
+ * Fill the typed-confirm input as an operator has to. The dialog asks for the
+ * hostname; the public id the URL already carries does not pass; the hostname
+ * does. What passes here is what the request sends in X-OTS-Confirm.
+ */
+async function typeHostname(w: VueWrapper): Promise<void> {
+  expect(dialogInput(w).attributes('placeholder')).toBe(HOSTNAME);
+  await dialogInput(w).setValue(EXTID);
+  expect(dialogSubmit(w).attributes('disabled')).toBeDefined();
+  await dialogInput(w).setValue(HOSTNAME);
+  expect(dialogSubmit(w).attributes('disabled')).toBeUndefined();
+}
+
 describe('AdminDomainDetail', () => {
   let wrapper: VueWrapper;
   let pinia: ReturnType<typeof createPinia>;
@@ -297,11 +311,11 @@ describe('AdminDomainDetail', () => {
 
       useColonelElevation().resolvePrompt(true);
       await flushPromises();
-      await dialogInput(wrapper).setValue(EXTID);
+      await dialogInput(wrapper).setValue(HOSTNAME);
       verify.element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await flushPromises();
       expect(dialogInput(wrapper).exists()).toBe(true);
-      expect((dialogInput(wrapper).element as HTMLInputElement).value).toBe(EXTID);
+      expect((dialogInput(wrapper).element as HTMLInputElement).value).toBe(HOSTNAME);
       expect(mockApi.post).not.toHaveBeenCalled();
     });
 
@@ -518,6 +532,103 @@ describe('AdminDomainDetail', () => {
   });
 
   describe('override verification', () => {
+    it('requires the hostname before applying an override and allows cancellation', async () => {
+      mockApi.post.mockResolvedValue({ data: overrideAck(true, false) });
+      wrapper = mountView();
+      await flushPromises();
+
+      await wrapper.find('[data-testid="override-button"]').trigger('click');
+      await wrapper.find('[data-testid="override-form"] input[type="checkbox"]').setValue(true);
+      await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
+
+      expect(mockApi.post).not.toHaveBeenCalled();
+      expect(dialogSubmit(wrapper).attributes('disabled')).toBeDefined();
+      await wrapper.find('form').trigger('submit');
+      expect(mockApi.post).not.toHaveBeenCalled();
+      await dialogInput(wrapper).setValue(EXTID);
+      await wrapper.find('form').trigger('submit');
+      expect(mockApi.post).not.toHaveBeenCalled();
+
+      await dialogInput(wrapper).setValue(HOSTNAME);
+      await wrapper.find('[data-testid="admin-confirm-cancel"]').trigger('click');
+      await flushPromises();
+      expect(mockApi.post).not.toHaveBeenCalled();
+      expect(wrapper.find('[data-testid="override-form"]').exists()).toBe(true);
+      expect(dialogInput(wrapper).exists()).toBe(false);
+
+      await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
+      expect((dialogInput(wrapper).element as HTMLInputElement).value).toBe('');
+      expect(dialogSubmit(wrapper).attributes('disabled')).toBeDefined();
+    });
+
+    it.each([true, false])(
+      'applies changed verification flags after confirmation (verified=%s)',
+      async (verified) => {
+        mockApi.get.mockResolvedValue({
+          data: detailPayload({ verified, resolving: verified }),
+        });
+        mockApi.post.mockResolvedValue({ data: overrideAck(!verified, !verified) });
+        wrapper = mountView();
+        await flushPromises();
+
+        await wrapper.find('[data-testid="override-button"]').trigger('click');
+        const checkboxes = wrapper
+          .find('[data-testid="override-form"]')
+          .findAll('input[type="checkbox"]');
+        await checkboxes[0].setValue(!verified);
+        await checkboxes[1].setValue(!verified);
+        await wrapper.find('[data-testid="override-apply"]').trigger('click');
+        await flushPromises();
+
+        expect(mockApi.post).not.toHaveBeenCalled();
+        await typeHostname(wrapper);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+
+        expect(mockApi.post).toHaveBeenCalledExactlyOnceWith(
+          `${DETAIL_URL}/override`,
+          { verified: !verified, resolving: !verified },
+          CONFIRM_HEADERS
+        );
+        expect(showMock).toHaveBeenCalledWith('web.admin.domains.override.success', 'success');
+        expect(wrapper.find('[data-testid="override-form"]').exists()).toBe(false);
+      }
+    );
+
+    it('keeps a failed override in the confirmation dialog for retry', async () => {
+      mockApi.post.mockRejectedValueOnce(axiosError(422, { error: 'Override refused' }));
+      wrapper = mountView();
+      await flushPromises();
+
+      await wrapper.find('[data-testid="override-button"]').trigger('click');
+      await wrapper.find('[data-testid="override-form"] input[type="checkbox"]').setValue(true);
+      await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
+      await typeHostname(wrapper);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(wrapper.find('[role="dialog"]').text()).toContain('Override refused');
+      expect(wrapper.find('[data-testid="override-form"]').exists()).toBe(true);
+      expect(mockApi.get).toHaveBeenCalledTimes(1);
+      expect(showMock).not.toHaveBeenCalled();
+
+      mockApi.post.mockResolvedValueOnce({ data: overrideAck(true, false) });
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(mockApi.post).toHaveBeenCalledTimes(2);
+      expect(mockApi.post).toHaveBeenLastCalledWith(
+        `${DETAIL_URL}/override`,
+        { verified: true },
+        CONFIRM_HEADERS
+      );
+      expect(mockApi.get).toHaveBeenCalledTimes(2);
+      expect(wrapper.find('[data-testid="override-form"]').exists()).toBe(false);
+    });
+
     it('omits verified when changing only resolving on an already-verified domain', async () => {
       mockApi.get.mockResolvedValue({
         data: detailPayload({
@@ -539,12 +650,82 @@ describe('AdminDomainDetail', () => {
       await checkboxes[1].setValue(true);
       await wrapper.find('[data-testid="override-apply"]').trigger('click');
       await flushPromises();
+      expect(mockApi.post).not.toHaveBeenCalled();
+      await typeHostname(wrapper);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
 
       expect(mockApi.post).toHaveBeenCalledWith(
         `${DETAIL_URL}/override`,
         { resolving: true },
         CONFIRM_HEADERS
       );
+    });
+
+    // The checkboxes show the flags from when the form was opened. After a
+    // verify the untouched "verified" box would count as a change back to false.
+    it('starts again from the refreshed flags after a verify', async () => {
+      wrapper = mountView();
+      await flushPromises();
+      const overrideForm = () => wrapper.find('[data-testid="override-form"]');
+      await wrapper.find('[data-testid="override-button"]').trigger('click');
+      expect(overrideForm().exists()).toBe(true);
+
+      mockApi.post.mockResolvedValueOnce({ data: verifyAck('verified') });
+      mockApi.get.mockResolvedValue({
+        data: detailPayload({ verification_state: 'verified', verified: true, resolving: false }),
+      });
+      await wrapper.find('[data-testid="verify-button"]').trigger('click');
+      await flushPromises();
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      const closedByRefresh = !overrideForm().exists();
+      if (closedByRefresh) {
+        await wrapper.find('[data-testid="override-button"]').trigger('click');
+      }
+      mockApi.post.mockClear();
+      mockApi.post.mockResolvedValueOnce({ data: overrideAck(true, true) });
+      await overrideForm().findAll('input[type="checkbox"]')[1].setValue(true);
+      await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
+      await typeHostname(wrapper);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(mockApi.post).toHaveBeenCalledExactlyOnceWith(
+        `${DETAIL_URL}/override`,
+        { resolving: true },
+        CONFIRM_HEADERS
+      );
+      expect(closedByRefresh).toBe(true);
+    });
+
+    it('cannot be applied while the record is being read again', async () => {
+      wrapper = mountView();
+      await flushPromises();
+      await wrapper.find('[data-testid="override-button"]').trigger('click');
+      await wrapper.find('[data-testid="override-form"] input[type="checkbox"]').setValue(true);
+
+      mockApi.post.mockResolvedValueOnce({ data: verifyAck('pending') });
+      let respond!: (response: unknown) => void;
+      mockApi.get.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
+      await wrapper.find('[data-testid="verify-button"]').trigger('click');
+      await flushPromises();
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      const apply = wrapper.find<HTMLButtonElement>('[data-testid="override-apply"]').element;
+      expect(apply.disabled).toBe(true);
+      // The handler refuses as well, for a click that got there first.
+      apply.disabled = false;
+      apply.click();
+      await flushPromises();
+      expect(dialogInput(wrapper).exists()).toBe(false);
+
+      respond({ data: detailPayload() });
+      await flushPromises();
+      expect(wrapper.find('[data-testid="override-form"]').exists()).toBe(false);
     });
 
     it('does not submit an unchanged verified domain', async () => {
@@ -564,6 +745,9 @@ describe('AdminDomainDetail', () => {
       await flushPromises();
 
       expect(mockApi.post).not.toHaveBeenCalled();
+      expect(dialogInput(wrapper).exists()).toBe(false);
+      expect(showMock).toHaveBeenCalledWith('web.admin.domains.override.noChange', 'info');
+      expect(showMock).not.toHaveBeenCalledWith('web.admin.domains.override.success', 'success');
     });
 
     // #4734: under passthrough a verified domain proves no email domain until
@@ -588,6 +772,10 @@ describe('AdminDomainDetail', () => {
       expect(accept.exists()).toBe(true);
       await accept.find('input[type="checkbox"]').setValue(true);
       await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
+      expect(mockApi.post).not.toHaveBeenCalled();
+      await typeHostname(wrapper);
+      await wrapper.find('form').trigger('submit');
       await flushPromises();
 
       expect(mockApi.post).toHaveBeenCalledWith(
@@ -662,7 +850,7 @@ describe('AdminDomainDetail', () => {
     });
 
     // The apply must not be reachable cold: the typed-confirm dialog would ask
-    // for the extid without ever naming the org that loses the domain.
+    // for the hostname without ever naming the org that loses the domain.
     it('offers no apply button until a preview says planned', async () => {
       wrapper = mountView();
       await flushPromises();
@@ -687,7 +875,7 @@ describe('AdminDomainDetail', () => {
       expect(wrapper.find('[data-testid="remove-button"]').exists()).toBe(false);
     });
 
-    it('gates the apply on the retyped public id, then deletes and returns to the list', async () => {
+    it('gates the apply on the retyped hostname, then deletes and returns to the list', async () => {
       mockApi.delete.mockImplementation((url: string) =>
         Promise.resolve({ data: removeAck(url.includes('dry_run=true')) })
       );
@@ -702,8 +890,7 @@ describe('AdminDomainDetail', () => {
       await flushPromises();
 
       expect(dialogSubmit(wrapper).attributes('disabled')).toBeDefined();
-      await dialogInput(wrapper).setValue(EXTID);
-      expect(dialogSubmit(wrapper).attributes('disabled')).toBeUndefined();
+      await typeHostname(wrapper);
 
       await wrapper.find('form').trigger('submit');
       await flushPromises();
@@ -728,7 +915,7 @@ describe('AdminDomainDetail', () => {
       await flushPromises();
       await wrapper.find('[data-testid="remove-button"]').trigger('click');
       await flushPromises();
-      await dialogInput(wrapper).setValue(EXTID);
+      await dialogInput(wrapper).setValue(HOSTNAME);
       await wrapper.find('form').trigger('submit');
       await flushPromises();
 
@@ -765,7 +952,7 @@ describe('AdminDomainDetail', () => {
 
       await wrapper.find('[data-testid="transfer-apply"]').trigger('click');
       await flushPromises();
-      await dialogInput(wrapper).setValue(EXTID);
+      await typeHostname(wrapper);
       await wrapper.find('form').trigger('submit');
       await flushPromises();
 
@@ -803,7 +990,7 @@ describe('AdminDomainDetail', () => {
 
       await wrapper.find('[data-testid="repair-apply"]').trigger('click');
       await flushPromises();
-      await dialogInput(wrapper).setValue(EXTID);
+      await typeHostname(wrapper);
       await wrapper.find('form').trigger('submit');
       await flushPromises();
 
@@ -913,7 +1100,7 @@ describe('AdminDomainDetail', () => {
       await wrapper.find('[data-testid="strategy-apply"]').trigger('click');
       await flushPromises();
       expect(dialogSubmit(wrapper).attributes('disabled')).toBeDefined();
-      await dialogInput(wrapper).setValue(EXTID);
+      await typeHostname(wrapper);
       await wrapper.find('form').trigger('submit');
       await flushPromises();
 
@@ -944,7 +1131,7 @@ describe('AdminDomainDetail', () => {
       await flushPromises();
       await wrapper.find('[data-testid="strategy-apply"]').trigger('click');
       await flushPromises();
-      await dialogInput(wrapper).setValue(EXTID);
+      await dialogInput(wrapper).setValue(HOSTNAME);
       await wrapper.find('form').trigger('submit');
       await flushPromises();
 

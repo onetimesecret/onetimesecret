@@ -1,7 +1,11 @@
 // src/shared/stores/systemSettingsStore.ts
 
-import { responseSchemas } from '@/schemas/api/internal/responses';
-import type { SystemSettingsResponse } from '@/schemas/api/internal/responses/colonel';
+// This store is re-exported by the shared stores index. Importing the full
+// internal registry here would preload its admin schemas on every secret link.
+import {
+  systemSettingsResponseSchema,
+  type SystemSettingsResponse,
+} from '@/schemas/api/internal/responses/colonel';
 import type { SystemSettingsDetails } from '@/schemas/contracts/config';
 import { useApi } from '@/shared/composables/useApi';
 import { gracefulParse } from '@/utils/schemaValidation';
@@ -40,7 +44,7 @@ export const useSystemSettingsStore = defineStore('systemSettings', () => {
     // Admin config schemas may lag behind server changes, so validation
     // failures degrade to raw data rather than blocking the admin UI.
     const result = gracefulParse(
-      responseSchemas.systemSettings,
+      systemSettingsResponseSchema,
       response.data,
       'SystemSettingsResponse'
     );

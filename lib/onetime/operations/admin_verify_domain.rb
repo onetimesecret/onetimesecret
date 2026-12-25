@@ -48,10 +48,16 @@ module Onetime
       #   (colonel extid/email). Never an internal objid.
       # @param persist [Boolean] whether to save verification changes (default true;
       #   pass false for a read-only health check — still audited as an attempt).
-      def initialize(domain:, actor:, persist: true)
-        @domain  = domain
-        @actor   = actor
-        @persist = persist
+      # @param skip_tls_probe_on_failure [Boolean] passed to VerifyDomain
+      #   (default false)
+      # @param tls_probe_cooldown [Integer, nil] seconds, passed to
+      #   VerifyDomain (default nil)
+      def initialize(domain:, actor:, persist: true, skip_tls_probe_on_failure: false, tls_probe_cooldown: nil)
+        @domain                    = domain
+        @actor                     = actor
+        @persist                   = persist
+        @skip_tls_probe_on_failure = skip_tls_probe_on_failure
+        @tls_probe_cooldown        = tls_probe_cooldown
       end
 
       # @return [Onetime::Operations::VerifyDomain::Result] the verification result
@@ -60,6 +66,8 @@ module Onetime
         result = Onetime::Operations::VerifyDomain.new(
           domain: @domain,
           persist: @persist,
+          skip_tls_probe_on_failure: @skip_tls_probe_on_failure,
+          tls_probe_cooldown: @tls_probe_cooldown,
         ).call
 
         Onetime::ColonelAuditEvent.record(
@@ -80,6 +88,13 @@ module Onetime
             override_held: result.override_held,
             is_resolving: result.is_resolving,
             ssl_ready: result.ssl_ready,
+            # true: no handshake was made, so ssl_ready (false) is the
+            # recorded issuance failure and not an observed result.
+            tls_probe_skipped: result.tls_probe_skipped,
+            # true: another change had the name lock, so the virtual host
+            # was neither read nor stored; is_resolving and ssl_ready are
+            # nil, and persisted is about the TXT result alone.
+            vhost_check_skipped: result.vhost_check_skipped,
             persisted: result.persisted,
           },
         )

@@ -53,15 +53,20 @@ module Onetime
         # that ran in between would register the identity again after the
         # teardown, and destroy! would then delete the only record of it.
         # audit_failures records the refused attempt like any other raise.
+        #
+        # Raised too when the domain record kept changing while the removal
+        # was marking it (Teardown#remove_record). The provider vhost and
+        # sender identity may be gone by then; the record is still stored.
         class SenderIdentityBusy < StandardError; end
 
         # The deletion is irreversible, but the caller must still see lease
         # loss. Carry the removed result instead of suggesting a safe retry.
         class RemovalCommitted < Onetime::Operations::SenderIdentityLease::Lost
-          attr_reader :result
+          attr_reader :result, :lease_error
 
           def initialize(result:, lease_error:)
-            @result = result
+            @result      = result
+            @lease_error = lease_error
             super("Domain removal committed for #{result.extid}, but #{lease_error.message}")
           end
         end
@@ -84,6 +89,9 @@ module Onetime
         # @!attribute sender_cleanup [r] Symbol, nil — nil on a dry run; after
         #   an apply, Teardown::Result#sender_cleanup (:kept, :deleted,
         #   :absent, :skipped, or :failed)
+        # @!attribute vhost_kept [r] Boolean — the provider vhost is left in
+        #   place for another record of the name; on a dry run, whether an
+        #   apply would leave it
         Result = Data.define(
           :status,
           :domain_id,
@@ -93,7 +101,12 @@ module Onetime
           :org_name,
           :dry_run,
           :sender_cleanup,
-        )
+          :vhost_kept,
+        ) do
+          def initialize(vhost_kept: false, **)
+            super
+          end
+        end
 
         # The applied teardown's sender cleanup outcome
         # (Teardown::Result#sender_cleanup), set before the success audit
@@ -111,8 +124,9 @@ module Onetime
         #   pre-#4338 shape; see {Onetime::AuditReason} for the bound and the
         #   optional-now / required-later rollout.
         # @param keep_vhost [Boolean] leave the provider vhost in place
-        #   (Teardown#initialize): for a record that shares its name with a
-        #   record that stays. Recorded in the audit detail as vhost_kept.
+        #   without looking for another record of the name
+        #   (Teardown#initialize). A vhost left in place, with or without
+        #   this, is recorded in the audit detail as vhost_kept.
         # @param keep_sender_identity [Boolean] preserve a keeper's shared remote
         #   sender identity, while still deleting this record and its local config.
         def initialize(domain:, actor:, dry_run: true, reason: nil, keep_vhost: false, keep_sender_identity: false)
@@ -149,7 +163,8 @@ module Onetime
           # verb is reconnaissance — it names the domain and its org. Recorded
           # as an OBSERVATION (#4337).
           if @dry_run
-            record_preview_event(org_id)
+            plan = plan.with(vhost_kept: @keep_vhost || !Onetime::CustomDomain.other_record_for_name(@domain).nil?)
+            record_preview_event(org_id, vhost_kept: plan.vhost_kept)
             return plan
           end
 
@@ -172,7 +187,7 @@ module Onetime
           # (Teardown::Result#sender_cleanup), so the trail shows a failed
           # provider deletion.
           detail           = { org_id: org_id.to_s }
-          detail           = detail.merge(vhost_kept: true) if @keep_vhost
+          detail           = detail.merge(vhost_kept: true) if teardown.vhost_kept
           detail           = detail.merge(sender_identity_kept: true) if @keep_sender_identity
           detail           = detail.merge(sender_cleanup: teardown.sender_cleanup.to_s)
           if lease_error
@@ -189,7 +204,7 @@ module Onetime
           )
           @removal_audited = true
 
-          removed = plan.with(status: :removed, sender_cleanup: teardown.sender_cleanup)
+          removed = plan.with(status: :removed, sender_cleanup: teardown.sender_cleanup, vhost_kept: teardown.vhost_kept)
           if lease_error
             raise RemovalCommitted.new(result: removed, lease_error: lease_error), cause: lease_error
           end
@@ -213,9 +228,9 @@ module Onetime
         # preview lines up with the removal that followed it; `result: 'preview'`
         # is what tells them apart, and the detail mirrors the applied event's —
         # including the operator's `reason` (#4338) when one was given.
-        def record_preview_event(org_id)
+        def record_preview_event(org_id, vhost_kept:)
           detail = { org_id: org_id.to_s }
-          detail = detail.merge(vhost_kept: true) if @keep_vhost
+          detail = detail.merge(vhost_kept: true) if vhost_kept
           detail = detail.merge(sender_identity_kept: true) if @keep_sender_identity
           record_preview_observation(with_reason(detail))
         end

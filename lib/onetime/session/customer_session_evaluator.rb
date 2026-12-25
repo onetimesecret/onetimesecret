@@ -89,6 +89,18 @@ module Onetime
       def forget(env)
         env.delete(ENV_KEY) if env.is_a?(Hash)
       end
+
+      # Settle this request as anonymous without reading its session, for a
+      # surface where accounts are off (#4971). The verdict replaces the memo,
+      # so later readers of the same request agree. The session is not changed.
+      #
+      # @param env [Hash, nil] the Rack env
+      # @return [Verdict]
+      def disregard(env)
+        verdict      = Verdict.new(status: :anonymous, reason: :not_authenticated)
+        env[ENV_KEY] = verdict if env.is_a?(Hash)
+        verdict
+      end
     end
 
     def initialize(session, env:, before_active: nil)

@@ -144,7 +144,7 @@ distinguishes an unknown account from a wrong password or an unverified one.
 | `api_token_expired` | `credential` | A `Bearer` token whose signature verified and whose `exp` has passed. Its own code because the client's answer is routine: mint a new token | 401 |
 | `suspended_credentials` | `credential` | A valid API key, or the simple-mode password, on a suspended account. Only observable to a holder of the valid credential | 401 |
 | `account_locked` | `credential` | `POST /auth/login` on a locked-out account (Rodauth lockout; `lockout_error_status`, rodauth 2.45.0 `lib/rodauth/features/base.rb:54`). Rodauth already answers it with its own message | 403 |
-| `account_unverified` | `credential` | `POST /auth/login` on an account that has not completed verification (`unopen_account_error_status`, base.rb:81), with the generic message `config/rodauth_overrides.rb` returns | 403 |
+| `account_unverified` | `credential` | `POST /auth/login` on an account that has not completed verification (`unopen_account_error_status`, base.rb:81), with the generic message `config/rodauth_overrides.rb` returns; `POST /auth/sso-link-confirm` for the same account (`routes/sso_link_confirm.rb`) | 403 |
 
 The 403 rows are the one case the pair is rendered onto a 403: only for a
 credential-scope reason, never for a bare 403 and never for a session reason.
@@ -221,7 +221,12 @@ mounted once in the universal stack, annotates every surface):
   (`config/overrides/failure_code.rb`, policy in
   `Auth::CredentialFailureCode`). A rejected credential replaces the router's
   stash; `login_required` keeps it; every other Rodauth reason withdraws it.
-  `POST /auth/reauth` and `POST /auth/link-sso` stash their own.
+  `POST /auth/reauth` and `POST /auth/link-sso` stash their own. The seam
+  also names the Rodauth reason in the JSON error body, under `reason`, for
+  the reasons in `Auth::CredentialFailureCode::BODY_REASONS`: the
+  `/auth/verify-account` 401 for a key that matches no account awaiting
+  verification, or one past its unverified deadline, carries
+  `reason: invalid_verify_account_key` and no `code`.
 
 The frontend's copy is `src/schemas/contracts/session-failure.ts`;
 `spec/unit/onetime/session/failure_code_spec.rb` fails if the two tables

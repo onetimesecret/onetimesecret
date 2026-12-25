@@ -22,6 +22,9 @@
   import { useContactUrl } from '@/shared/composables/useFooterConfig';
   import { useOrgPermissions } from '@/shared/composables/useOrgPermissions';
   import { useOrganizationPermissionLookup, useResourcePermissions } from '@/shared/composables/useResourcePermissions';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
+  import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
+  import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useMembersStore } from '@/shared/stores/membersStore';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
@@ -37,6 +40,7 @@
     Organization,
     OrganizationInvitation,
     OrganizationRole,
+    UpdateOrganizationPayload,
   } from '@/types/organization';
   import {
     INVITATION_STATUSES,
@@ -49,7 +53,7 @@
   import { useConfirmDialog, useNow } from '@vueuse/core';
   import { storeToRefs } from 'pinia';
   import { SsoService } from '@/services/sso.service';
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
   import { z } from 'zod';
@@ -204,6 +208,7 @@
     canManageInvitations.value = permission;
     invitations.value = [];
     showInviteForm.value = false;
+    inviteSubmitError.value = '';
     inviteGeneralError.value = '';
   };
   const regularMember = computed(() => targetPermissions.value?.membership.role === 'member');
@@ -242,7 +247,12 @@
   const setActiveTab = (tab: TabType) => {
     if (isUnmounted || (!canUseOrgSettings.value && tab !== 'members' && tab !== 'sso')) return;
     selectedTab.value = tab;
-    router.replace({ params: { ...route.params, tab: TAB_TO_URL[tab] } });
+    // Dropping a query or fragment would remount the view and discard the form.
+    router.replace({
+      params: { ...route.params, tab: TAB_TO_URL[tab] },
+      query: route.query,
+      hash: route.hash,
+    });
   };
 
   // Seat the tab a route's :tab segment names. An absent or unknown segment
@@ -301,7 +311,8 @@
   // Best practice: Initialize loading states to `true` to prevent uninitialized
   // content, empty states, or gated upgrade notices from briefly flashing on mount.
   const isLoading = ref(true);
-  const isSaving = ref(false);
+  const pendingSave = shallowRef<UpdateOrganizationPayload>();
+  const isSaving = computed(() => !!pendingSave.value);
   const isLoadingBilling = ref(false);
   // Billing email editing has been moved to BillingOverview.vue
   const error = ref('');
@@ -313,6 +324,24 @@
   const planFeatures = ref<string[]>([]);
 
   const showInviteForm = ref(false);
+  const inviteButton = ref<HTMLButtonElement | null>(null);
+  const inviteEmail = ref<HTMLInputElement | null>(null);
+  const inviteSubmitError = ref('');
+
+  const focusInviteControl = (control: HTMLElement | null) => {
+    control?.focus({ preventScroll: true });
+    // Rendering the alert can push even an already focused input out of view.
+    control?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+  };
+
+  const setInviteFormOpen = async (open: boolean, moveFocus = true) => {
+    showInviteForm.value = open;
+    inviteSubmitError.value = '';
+    if (!moveFocus) return;
+    await nextTick();
+    focusInviteControl(open ? inviteEmail.value : inviteButton.value);
+  };
+
   const inviteFormData = ref<CreateInvitationPayload>({
     email: '',
     role: 'member',
@@ -397,7 +426,11 @@
   const hasActiveSubscription = computed(() => organization.value?.active_subscription === true);
   const deleteBlocked = computed(() => hasDomains.value || hasActiveSubscription.value);
 
-  const currentUserMember = computed(() => membersStore.members.find((m) => m.is_current_user));
+  const membersMatch = computed(() => membersStore.currentOrgExtid === orgId.value);
+  const membersReady = computed(() => membersMatch.value && membersStore.isInitialized);
+  const currentUserMember = computed(() =>
+    membersReady.value ? membersStore.members.find((m) => m.is_current_user) : undefined
+  );
 
   const {
     isRevealed: isDeleteRevealed,
@@ -423,6 +456,7 @@
 
     try {
       await organizationStore.deleteOrganization(orgId.value);
+      handleCancel();
       router.push('/dashboard');
     } catch (err) {
       const classified = classifyError(err);
@@ -440,6 +474,7 @@
 
     try {
       await membersStore.removeMember(orgId.value, member.extid);
+      handleCancel();
       router.push('/dashboard');
     } catch (err) {
       const classified = classifyError(err);
@@ -477,6 +512,32 @@
     contact_email: '',
   });
 
+  const resetForm = (org: Organization, name = org.display_name) => {
+    formData.value = {
+      display_name: name,
+      description: org.description || '',
+      contact_email: org.contact_email || '',
+    };
+  };
+
+  const handleCancel = () => {
+    pendingSave.value = undefined;
+    if (organization.value) resetForm(organization.value);
+  };
+
+  // A tab switch must not unmount Sharing before it reports the saved policy.
+  const sharingForm = ref<InstanceType<typeof SharingPolicyForm> | null>(null);
+  const mountSharing = computed(() => activeTab.value === 'sharing' || sharingForm.value?.saving);
+
+  const handleSharingSaved = (updated: Organization) => {
+    if (!stillViewing(updated.extid)) return;
+
+    // Keep local edits, including a return to the original name during a save.
+    const edited = isSaving.value || formData.value.display_name !== organization.value?.display_name;
+    organization.value = updated;
+    resetForm(updated, edited ? formData.value.display_name : updated.display_name);
+  };
+
   const isDirty = computed(() => {
     if (!organization.value) return false;
     return (
@@ -485,6 +546,11 @@
       formData.value.contact_email !== (organization.value.contact_email || '')
     );
   });
+
+  // Typing the original name while a rename is pending is also an edit.
+  const hasUnsavedName = computed(() => isDirty.value || isSaving.value);
+  useUnsavedRouteGuard(hasUnsavedName, 'web.domains.unsaved_changes_confirmation');
+  useUnsavedInputGuard(hasUnsavedName);
 
   // Clear success banner when user starts editing again
   watch(
@@ -510,14 +576,10 @@
     error.value = '';
     orgNotFound.value = false;
     try {
-      const org = await organizationStore.fetchOrganization(target);
+      const org = await organizationStore.fetchOrganization(target, () => stillViewing(target));
       if (!stillViewing(target)) return;
       organization.value = org;
-      formData.value = {
-        display_name: org.display_name,
-        description: org.description || '',
-        contact_email: org.contact_email || '',
-      };
+      resetForm(org);
     } catch (err) {
       if (!stillViewing(target)) return;
       organization.value = null;
@@ -566,9 +628,18 @@
   const loadMembers = async () => {
     try {
       await membersStore.fetchMembers(orgId.value);
-    } catch (err) {
-      console.error('[OrganizationSettings] Error loading members:', err);
+    } catch {
+      // The store exposes the failure to the Members panel. Invitations load separately.
     }
+  };
+
+  const membersHeading = ref<HTMLElement | null>(null);
+  const membersRetry = ref<HTMLButtonElement | null>(null);
+  const focusMembers = useRestoreFocus(() => membersRetry.value ?? membersHeading.value);
+  const retryMembers = async () => {
+    if (membersStore.loading || !canUseOrgSettings.value) return;
+    await loadMembers();
+    await focusMembers();
   };
 
   const loadBilling = async () => {
@@ -615,46 +686,66 @@
     }
   };
 
-  const handleSave = async () => {
-    if (!organization.value || !isDirty.value) return;
+  const applyRename = (updated: Organization, submittedName: string) => {
+    if (!organization.value || updated.extid !== orgId.value) {
+      error.value = t('web.organizations.update_error');
+      return;
+    }
 
-    isSaving.value = true;
+    // Only this form's fields belong to the rename. Replacing the Sharing
+    // policy resets its editor, even when the policy itself hasn't changed.
+    const draft = formData.value.display_name;
+    organization.value = {
+      ...organization.value,
+      display_name: updated.display_name,
+      description: updated.description,
+    };
+    resetForm(organization.value, draft === submittedName ? updated.display_name : draft);
+    if (!isDirty.value) success.value = t('web.organizations.update_success');
+  };
+
+  const handleSave = async () => {
+    if (!organization.value || !isDirty.value || isSaving.value) return;
+
+    const target = orgId.value;
+    const payload = {
+      display_name: formData.value.display_name,
+      description: formData.value.description,
+    };
+    pendingSave.value = payload;
     error.value = '';
     success.value = '';
 
     try {
-      // Use extid from route params for API call
-      await organizationStore.updateOrganization(orgId.value, {
-        display_name: formData.value.display_name,
-        description: formData.value.description,
-      });
-      success.value = t('web.organizations.update_success');
-      await loadOrganization(); // Reload to get latest data
+      const updated = await organizationStore.updateOrganization(target, payload);
+      if (pendingSave.value === payload && stillViewing(target)) {
+        applyRename(updated, payload.display_name);
+      }
     } catch (err) {
+      if (pendingSave.value !== payload || !stillViewing(target)) return;
       const classified = classifyError(err);
       error.value = classified.message || t('web.organizations.update_error');
       console.error('[OrganizationSettings] Error updating organization:', err);
     } finally {
-      isSaving.value = false;
+      if (pendingSave.value === payload) pendingSave.value = undefined;
     }
   };
 
-  const handleCancel = () => {
-    if (organization.value) {
-      formData.value = {
-        display_name: organization.value.display_name,
-        description: organization.value.description || '',
-        contact_email: organization.value.contact_email || '',
-      };
-    }
-  };
-
-  const handleInviteMember = async () => {
+  const handleInviteMember = async (event: SubmitEvent) => {
     if (isInviting.value || !canManageInvitations.value) return;
 
     inviteErrors.value = {};
+    inviteSubmitError.value = '';
     inviteGeneralError.value = '';
     isInviting.value = true;
+    const email = inviteEmail.value;
+    const focusTarget = () => {
+      if (!email || email !== inviteEmail.value) return null;
+      const active = document.activeElement;
+      // Disabling Send can leave focus on the page body. Respect a move elsewhere.
+      if (active === document.body || active === event.submitter) return email;
+      return active instanceof HTMLElement && email.form?.contains(active) ? active : null;
+    };
     const target = orgId.value;
     const visit = invitationVisit;
 
@@ -666,7 +757,7 @@
         email: '',
         role: 'member',
       };
-      showInviteForm.value = false;
+      void setInviteFormOpen(false, focusTarget() !== null);
       success.value = t('web.organizations.invitations.invite_sent');
 
       await loadInvitations();
@@ -682,24 +773,26 @@
         if (classified.code === 403) {
           clearInvitationAccess(false);
         } else {
-          inviteGeneralError.value =
+          inviteSubmitError.value =
             classified.message || t('web.organizations.invitations.invite_error');
         }
       }
+      await nextTick();
+      focusInviteControl(focusTarget());
     } finally {
       isInviting.value = false;
     }
   };
 
-  const updateInvitation = async (action: 'resend' | 'revoke', token: string) => {
+  const updateInvitation = async (action: 'resend' | 'revoke', id: string) => {
     if (!canManageInvitations.value) return;
     const target = orgId.value;
     const visit = invitationVisit;
     inviteGeneralError.value = '';
     success.value = '';
     try {
-      if (action === 'resend') await organizationStore.resendInvitation(target, token);
-      else await organizationStore.revokeInvitation(target, token);
+      if (action === 'resend') await organizationStore.resendInvitation(target, id);
+      else await organizationStore.revokeInvitation(target, id);
       if (!stillViewingInvitations(target, visit)) return;
       success.value = t(`web.organizations.invitations.${action}_success`);
       await loadInvitations();
@@ -870,7 +963,8 @@
     if (newTab === 'members') {
       // Load members and invitations when switching to members tab
       const requests = [refreshInvitations()];
-      const needsMembers = !membersStore.isInitialized || membersStore.currentOrgExtid !== orgId.value;
+      const needsMembers =
+        !membersMatch.value || (!membersStore.isInitialized && !membersStore.loading);
       if (canUseOrgSettings.value && needsMembers) requests.push(loadMembers());
       await Promise.all(requests);
     } else if (newTab === 'domains') {
@@ -898,6 +992,7 @@
       targetPermissions.value = null;
       domainSsoStatus.value = {};
       organization.value = null;
+      pendingSave.value = undefined;
       error.value = '';
       success.value = '';
       orgNotFound.value = false;
@@ -1468,8 +1563,10 @@
 
         <!-- Sharing Tab — the card is the tabpanel -->
         <SharingPolicyForm
-          v-if="activeTab === 'sharing' && showSharingTab && organization?.sharing_policy"
+          v-if="mountSharing && showSharingTab && organization?.sharing_policy"
+          v-show="activeTab === 'sharing'"
           id="org-panel-sharing"
+          ref="sharingForm"
           :key="organization.extid"
           role="tabpanel"
           aria-labelledby="org-tab-sharing"
@@ -1478,7 +1575,7 @@
           :extid="organization.extid"
           :policy="organization.sharing_policy"
           :invalid="organization.sharing_policy_invalid === true"
-          @saved="(updated) => { if (stillViewing(updated.extid)) organization = updated }" />
+          @saved="handleSharingSaved" />
 
         <!-- Members Tab -->
         <section
@@ -1492,11 +1589,14 @@
           <div class="border-b border-gray-200 px-6 py-4 dark:border-gray-700">
             <div class="flex items-center justify-between">
               <div>
-                <h3 class="text-base font-semibold text-gray-900 dark:text-white">
+                <h3
+                  ref="membersHeading"
+                  tabindex="-1"
+                  class="text-base font-semibold text-gray-900 dark:text-white">
                   {{ t('web.organizations.tabs.members') }}
                 </h3>
                 <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                  <template v-if="canUseOrgSettings">
+                  <template v-if="canUseOrgSettings && membersReady">
                     {{ membersStore.memberCount }}
                     {{
                       membersStore.memberCount === 1
@@ -1516,7 +1616,8 @@
               <div v-if="canManageInvitations && !showInviteForm">
                 <button
                   type="button"
-                  @click="showInviteForm = true"
+                  ref="inviteButton"
+                  @click="setInviteFormOpen(true)"
                   class="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-brand-600 px-3 py-1.5 font-brand text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-500 focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none dark:bg-brand-500 dark:hover:bg-brand-400">
                   <OIcon
                     collection="heroicons"
@@ -1550,6 +1651,11 @@
             <div
               v-if="showInviteForm && canManageInvitations"
               class="mb-6 rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-700/50">
+              <BasicFormAlerts
+                v-if="inviteSubmitError"
+                id="invite-error"
+                role="alert"
+                :error="inviteSubmitError" />
               <form
                 @submit.prevent="handleInviteMember"
                 class="space-y-4">
@@ -1562,6 +1668,8 @@
                     </label>
                     <input
                       id="invite-email"
+                      ref="inviteEmail"
+                      :aria-describedby="inviteSubmitError ? 'invite-error' : undefined"
                       v-model="inviteFormData.email"
                       type="email"
                       required
@@ -1596,7 +1704,7 @@
                   <div class="flex gap-2">
                     <button
                       type="button"
-                      @click="showInviteForm = false"
+                      @click="setInviteFormOpen(false)"
                       :disabled="isInviting"
                       class="rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-700 shadow-sm ring-1 ring-gray-300 ring-inset hover:bg-gray-50 disabled:opacity-50 dark:bg-gray-700 dark:text-gray-200 dark:ring-gray-600 dark:hover:bg-gray-600">
                       {{ t('web.COMMON.word_cancel') }}
@@ -1616,7 +1724,25 @@
               </form>
             </div>
 
-            <div v-if="canUseOrgSettings && membersStore.members.length > 0">
+            <div
+              v-if="canUseOrgSettings && membersMatch && membersStore.loadFailed"
+              class="space-y-3 p-6 text-center">
+              <p
+                role="alert"
+                aria-labelledby="org-tab-members"
+                class="text-sm text-gray-700 dark:text-gray-200">
+                {{ t('web.dashboard.fetch_error_description') }}
+              </p>
+              <button
+                ref="membersRetry"
+                type="button"
+                class="btn-secondary"
+                @click="retryMembers">
+                {{ t('web.organizations.audit.retry') }}
+              </button>
+            </div>
+
+            <div v-else-if="canUseOrgSettings && membersReady && membersStore.members.length > 0">
               <MembersTable
                 :members="membersStore.members"
                 :org-extid="orgId"
@@ -1628,7 +1754,7 @@
             </div>
 
             <div
-              v-else-if="canUseOrgSettings && !membersStore.loading"
+              v-else-if="canUseOrgSettings && membersReady"
               class="py-8 text-center">
               <OIcon
                 collection="heroicons"
@@ -1680,17 +1806,17 @@
                     </div>
                   </div>
                   <div
-                    v-if="invitation.token"
+                    v-if="invitation.status === 'pending'"
                     class="flex gap-2">
                     <button
                       type="button"
-                      @click="updateInvitation('resend', invitation.token!)"
+                      @click="updateInvitation('resend', invitation.id)"
                       class="cursor-pointer rounded px-2 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-200 hover:text-gray-900 focus:ring-2 focus:ring-brand-500 focus:ring-offset-1 focus:outline-none dark:text-gray-400 dark:hover:bg-gray-600 dark:hover:text-gray-100 dark:focus:ring-offset-gray-800">
                       {{ t('web.organizations.invitations.resend') }}
                     </button>
                     <button
                       type="button"
-                      @click="updateInvitation('revoke', invitation.token!)"
+                      @click="updateInvitation('revoke', invitation.id)"
                       class="cursor-pointer rounded px-2 py-1 text-xs font-medium text-red-600 transition-colors hover:bg-red-100 hover:text-red-800 focus:ring-2 focus:ring-red-500 focus:ring-offset-1 focus:outline-none dark:text-red-400 dark:hover:bg-red-900/30 dark:hover:text-red-300 dark:focus:ring-offset-gray-800">
                       {{ t('web.organizations.invitations.revoke') }}
                     </button>

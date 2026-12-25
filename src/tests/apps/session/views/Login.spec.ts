@@ -18,6 +18,8 @@
  * - account_exists_link_required -> web.login.errors.account_exists_link_required
  * - org_join_failed -> web.login.errors.org_join_failed
  * - account_closing -> web.login.errors.account_closing
+ * - account_needs_administrator -> web.login.errors.account_needs_administrator
+ * - account_unverified -> web.login.errors.account_unverified
  *
  * Unrecognized codes fall back to the generic sso_failed message so the page
  * never renders blank (issue #3478 — the "frozen loading screen").
@@ -31,7 +33,7 @@ import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useRealRouter } from '@/tests/utils/routerSetup';
 import { nextTick } from 'vue';
-import { createMemoryHistory, createRouter, Router } from 'vue-router';
+import { createMemoryHistory, createRouter, createWebHistory, Router } from 'vue-router';
 
 // Mounts with a real router; see useRealRouter.
 useRealRouter();
@@ -108,20 +110,27 @@ describe('Login.vue auth_error handling', () => {
   let router: Router;
   let wrapper: VueWrapper;
 
+  // The router below runs on memory history, so the address bar the view
+  // cleans up has to be put in place by hand.
+  const seedSigninAddress = (search: string) =>
+    window.history.replaceState(window.history.state, '', `/signin${search}`);
+
   const createWrapper = async (
     query: Record<string, string> = {},
     initialState: Record<string, unknown> = {},
-    historyState: Record<string, unknown> | null = null
+    historyState: Record<string, unknown> | null = null,
+    history = createMemoryHistory(),
+    hash = ''
   ) => {
     router = createRouter({
-      history: createMemoryHistory(),
+      history,
       routes: [
         { path: '/signin', name: 'signin', component: Login },
         { path: '/signup', name: 'signup', component: { template: '<div />' } },
       ],
     });
 
-    await router.push({ path: '/signin', query });
+    await router.push({ path: '/signin', query, hash });
     await router.isReady();
 
     // The post-verification signal arrives via browser History state (as
@@ -157,6 +166,78 @@ describe('Login.vue auth_error handling', () => {
     // cases seed it) so neither bleeds into the next case.
     window.history.replaceState(null, '', '/');
     mockIsPasswordSignInOffered.mockReturnValue(true);
+  });
+
+  it.each([
+    ['auth_error', 'sso_failed'],
+    ['auth_notice', 'link_verification_sent'],
+  ])('keeps a consumed %s out of the sign-in entry on Back', async (key, value) => {
+    const history = createWebHistory();
+    try {
+      wrapper = await createWrapper({ [key]: value, keep: 'yes' }, {}, null, history);
+      await flushPromises();
+      expect(window.location.search).toBe('?keep=yes');
+      await router.push('/signup');
+      // G06-V2-1: nor into the next entry, where the router records the path
+      // it came from.
+      expect(window.history.state.back).toBe('/signin?keep=yes');
+      const popped = new Promise<void>((resolve) => {
+        window.addEventListener('popstate', () => resolve(), { once: true });
+      });
+      router.back();
+      await popped;
+      await flushPromises();
+      expect(window.location.pathname).toBe('/signin');
+      expect(window.location.search).toBe('?keep=yes');
+      expect(router.currentRoute.value.query).toEqual({ keep: 'yes' });
+    } finally {
+      history.destroy();
+    }
+  });
+
+  it('preserves a nested base, query and fragment across Back and Forward', async () => {
+    const history = createWebHistory('/embedded/');
+    const traverse = async (direction: -1 | 1) => {
+      const popped = new Promise<void>((resolve) => {
+        window.addEventListener('popstate', () => resolve(), { once: true });
+      });
+      router.go(direction);
+      await popped;
+      await flushPromises();
+    };
+    try {
+      wrapper = await createWrapper(
+        { auth_error: 'sso_failed', keep: 'a b', auth_notice: 'link_verification_sent' },
+        {},
+        null,
+        history,
+        '#return'
+      );
+      await flushPromises();
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+      expect(window.location.pathname).toBe('/embedded/signin');
+      expect(window.history.state.current).toBe('/signin?keep=a+b#return');
+      await router.push('/signup');
+      await traverse(-1);
+      expect(window.location.pathname).toBe('/embedded/signin');
+      expect(window.location.hash).toBe('#return');
+      expect(router.currentRoute.value.query).toEqual({ keep: 'a b' });
+      const reloaded = mount(Login, {
+        global: { plugins: [router, i18n, createTestingPinia({ createSpy: vi.fn })] },
+      });
+      try {
+        await flushPromises();
+        expect(reloaded.find('[role="alert"]').exists()).toBe(false);
+      } finally {
+        reloaded.unmount();
+      }
+      await traverse(1);
+      expect(window.location.pathname).toBe('/embedded/signup');
+      await traverse(-1);
+      expect(router.currentRoute.value.fullPath).toBe('/signin?keep=a+b#return');
+    } finally {
+      history.destroy();
+    }
   });
 
   describe('error code handling', () => {
@@ -249,6 +330,15 @@ describe('Login.vue auth_error handling', () => {
       expect(alert.text()).toContain('web.login.errors.invalid_email');
     });
 
+    it('displays account_unverified error from SSO', async () => {
+      wrapper = await createWrapper({ auth_error: 'account_unverified' });
+      await flushPromises();
+
+      const alert = wrapper.find('[role="alert"]');
+      expect(alert.exists()).toBe(true);
+      expect(alert.text()).toContain('web.login.errors.account_unverified');
+    });
+
     it('displays account_exists_link_required error from SSO (#3840)', async () => {
       wrapper = await createWrapper({ auth_error: 'account_exists_link_required' });
       await flushPromises();
@@ -310,6 +400,19 @@ describe('Login.vue auth_error handling', () => {
       expect(alert.text()).not.toContain('web.login.errors.sso_failed');
     });
 
+    // Must not collapse onto account_exists_link_required, which sends the
+    // person to a sign-in method this account does not have.
+    it('displays account_needs_administrator when only an administrator can repair the account', async () => {
+      wrapper = await createWrapper({ auth_error: 'account_needs_administrator' });
+      await flushPromises();
+
+      const alert = wrapper.find('[role="alert"]');
+      expect(alert.exists()).toBe(true);
+      expect(alert.text()).toContain('web.login.errors.account_needs_administrator');
+      expect(alert.text()).not.toContain('web.login.errors.account_exists_link_required');
+      expect(alert.text()).not.toContain('web.login.errors.sso_failed');
+    });
+
     it('displays the unusable-config copy when auth_error=sso_config_unusable', async () => {
       // A tenant SSO record that exists but cannot produce a login (e.g. an
       // expired IdP certificate) must not read as "not configured".
@@ -362,6 +465,25 @@ describe('Login.vue auth_error handling', () => {
       expect(alert.exists()).toBe(true);
       expect(alert.text()).toContain('web.login.errors.sso_failed');
     });
+
+    // R7-11. The code is a lookup key from the URL. Names every object
+    // inherits (constructor, toString, __proto__) are not codes: read through
+    // the map they came back as a function or an object, which then went to
+    // t() in place of a message key.
+    it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__'])(
+      'treats the inherited name %s as an unknown code',
+      async (code) => {
+        seedSigninAddress(`?auth_error=${code}&keep=yes`);
+        wrapper = await createWrapper({ auth_error: code, keep: 'yes' });
+        await flushPromises();
+
+        const alert = wrapper.find('[role="alert"]');
+        expect(alert.exists()).toBe(true);
+        expect(alert.text()).toBe('web.login.errors.sso_failed');
+        // The rest of the mount ran: the code is gone from the address bar.
+        expect(window.location.search).toBe('?keep=yes');
+      }
+    );
 
     it('does not display error when no auth_error param', async () => {
       wrapper = await createWrapper({});
@@ -554,6 +676,18 @@ describe('Login.vue auth_error handling', () => {
       expect(selector.attributes('data-initial-mode')).toBe('password');
     });
 
+    it('defaults to the passkey tab after passkey verification', async () => {
+      wrapper = await createWrapper(
+        {},
+        { bootstrap: { authentication: { verify_with_passkey: true } } },
+        verifiedState
+      );
+      await flushPromises();
+      expect(
+        wrapper.find('[data-testid="auth-method-selector"]').attributes('data-initial-mode')
+      ).toBe('passkey');
+    });
+
     it('never puts verified in the URL and clears the one-shot flag after showing the banner', async () => {
       wrapper = await createWrapper({}, {}, verifiedState);
       await flushPromises();
@@ -624,6 +758,21 @@ describe('Login.vue auth_error handling', () => {
       expect(notice.text()).toContain('web.login.notices.link_verification_sent');
       expect(window.location.search).not.toContain('auth_notice');
     });
+
+    // R7-11: see the auth_error cases. A notice has no generic fallback, so
+    // an inherited name shows nothing at all.
+    it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__'])(
+      'ignores the inherited name %s as a notice code',
+      async (code) => {
+        seedSigninAddress(`?auth_notice=${code}&keep=yes`);
+        wrapper = await createWrapper({ auth_notice: code, keep: 'yes' });
+        await flushPromises();
+
+        expect(wrapper.find('[data-testid="signin-auth-notice"]').exists()).toBe(false);
+        expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+        expect(window.location.search).toBe('?keep=yes');
+      }
+    );
 
     it('ignores an unrecognized notice code', async () => {
       wrapper = await createWrapper({ auth_notice: 'not_a_real_notice' });

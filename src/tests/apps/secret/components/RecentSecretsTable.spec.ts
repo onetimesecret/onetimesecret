@@ -121,7 +121,7 @@ describe('RecentSecretsTable', () => {
     vi.clearAllMocks();
   });
 
-  async function mountComponent(props = {}) {
+  async function mountComponent(props = {}, bootstrap = {}) {
     vi.resetModules();
 
     // Re-mock with current state
@@ -152,7 +152,7 @@ describe('RecentSecretsTable', () => {
         ...props,
       },
       global: {
-        plugins: [createTestingPinia({ createSpy: vi.fn })],
+        plugins: [createTestingPinia({ createSpy: vi.fn, initialState: { bootstrap } })],
         stubs: {
           SecretLinksTable: SecretLinksTableStub,
         },
@@ -216,6 +216,18 @@ describe('RecentSecretsTable', () => {
       expect(label.exists()).toBe(true);
       expect(label.text()).toContain('web.secrets.workspace_mode');
     });
+  });
+
+  // Creators then stay on the page either way, so the choice does nothing.
+  it('hides the workspace mode toggle while the receipt page is turned off', async () => {
+    const wrapper = await mountComponent(
+      { showWorkspaceModeToggle: true },
+      { ui: { enabled: true, capabilities: { receipt: false } } }
+    );
+    await flushPromises();
+
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="secret-links-table"]').exists()).toBe(true);
   });
 
   describe('checkbox functionality', () => {
@@ -307,22 +319,45 @@ describe('RecentSecretsTable', () => {
       expect(mockClear).toHaveBeenCalledOnce();
     });
 
-    it('renders child table within the region container', async () => {
+    // In a live region every change inside a row would be read out.
+    it('renders the child table outside any live region', async () => {
       const wrapper = await mountComponent();
       await flushPromises();
 
-      const region = wrapper.find('[role="region"]');
-      expect(region.exists()).toBe(true);
-      expect(region.element.children.length).toBeGreaterThan(0);
+      const table = wrapper.get('[data-testid="secret-links-table"]');
+      expect(table.element.closest('[aria-live], [role="status"]')).toBeNull();
+      expect(wrapper.find('[aria-live]').exists()).toBe(false);
     });
 
-    it('renders region with aria-live for accessibility', async () => {
+    it('announces a changed item count from one status element', async () => {
       const wrapper = await mountComponent();
       await flushPromises();
 
-      const region = wrapper.find('[role="region"]');
-      expect(region.exists()).toBe(true);
-      expect(region.attributes('aria-live')).toBe('polite');
+      const status = wrapper.get('p.sr-only[role="status"][data-testid="recent-count-status"]');
+      expect(status.text()).toBe('');
+
+      mockRecords.value = [createMockRecord('msg-2'), createMockRecord('msg-1')];
+      await flushPromises();
+      expect(status.text()).toBe('web.LABELS.items_count {"count":2}');
+
+      mockRecords.value = [];
+      await flushPromises();
+      // The same element: a status element has to exist before its text changes.
+      expect(wrapper.get('[data-testid="recent-count-status"]').element).toBe(status.element);
+      expect(status.text()).toBe('web.LABELS.items_count {"count":0}');
+    });
+
+    it('does not announce the list that arrives with the first load', async () => {
+      mockRecords.value = [];
+      // The first load fills the list while the mount hook is still waiting.
+      mockFetch.mockImplementationOnce(async () => {
+        mockRecords.value = [createMockRecord('msg-1'), createMockRecord('msg-2')];
+      });
+      const wrapper = await mountComponent();
+      await flushPromises();
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(wrapper.get('[data-testid="recent-count-status"]').text()).toBe('');
     });
   });
 
@@ -344,8 +379,8 @@ describe('RecentSecretsTable', () => {
       const wrapper = await mountComponent();
       await flushPromises();
 
-      const region = wrapper.find('[role="region"]');
-      expect(region.exists()).toBe(true);
+      expect(wrapper.find('div[id^="recent-secrets-"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="secret-links-table"]').exists()).toBe(true);
     });
   });
 
@@ -375,11 +410,7 @@ describe('RecentSecretsTable', () => {
       const wrapper = await mountComponent();
       await flushPromises();
 
-      // Verify component renders without error with mixed sources
-      // The SecretLinksTable stub is inside the region container
-      const region = wrapper.find('[role="region"]');
-      expect(region.exists()).toBe(true);
-      expect(region.element.children.length).toBeGreaterThan(0);
+      expect(wrapper.find('[data-testid="secret-links-table"]').exists()).toBe(true);
     });
   });
 });

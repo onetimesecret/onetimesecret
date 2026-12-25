@@ -86,26 +86,26 @@ const {
 // ---------------------------------------------------------------------------
 
 // Adding a recipient, removing one, and toggling enabled are all deliberate
-// actions, so they persist immediately instead of waiting for a manual Save.
-// Success toasts are suppressed (silent) to avoid one-per-action noise; the
+// actions, so they persist immediately without saving other drafts.
+// Success toasts are suppressed to avoid one-per-action noise; the
 // updated list is its own feedback. On failure the error surfaces and
 // hasUnsavedChanges flips true, re-exposing the Save button as a retry.
 
 const handleAddRecipient = async (email: string, name?: string) => {
   if (addRecipient(email, name)) {
-    await saveConfig({ silent: true });
+    await saveConfig({ immediate: 'recipients' });
   }
 };
 
 const handleRemoveRecipient = async (index: number) => {
   removeRecipient(index);
-  await saveConfig({ silent: true });
+  await saveConfig({ immediate: 'recipients' });
 };
 
 const handleUpdateEnabled = async (enabled: boolean) => {
   if (isSaving.value) return;
   updateEnabled(enabled);
-  await saveConfig({ silent: true });
+  await saveConfig({ immediate: 'enabled' });
 };
 
 // ---------------------------------------------------------------------------
@@ -146,10 +146,7 @@ watch(canManageIncoming, allowed => {
 
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-gray-900">
-    <!-- Header Section. Back folded into the header row (opt-in affordance),
-         so there's no separate Back row above it. Recipients + the enabled
-         toggle auto-save, so there's no header Save (the in-form Save is a
-         retry affordance after a failed auto-save). -->
+    <!-- Manual settings have their own Save action in the form. -->
     <div class="sticky top-[var(--stale-session-notice-height,0px)] z-30">
       <DomainHeader
         :domain="customDomainRecord"
@@ -256,9 +253,19 @@ watch(canManageIncoming, allowed => {
 
           <!-- Incoming config loading -->
           <SettingsSkeleton
-            v-if="incomingLoading && !isInitialized"
+            v-if="!isInitialized && (incomingLoading || !incomingError)"
             :heading="false" />
 
+          <div v-else-if="!isInitialized" class="space-y-3">
+            <BasicFormAlerts :error="incomingError?.message" />
+            <button
+              type="button"
+              class="btn-secondary"
+              data-testid="incoming-retry"
+              @click="initializeIncomingConfig()">
+              {{ t('web.domains.incoming.retry') }}
+            </button>
+          </div>
           <template v-else>
             <DomainIncomingConfigForm
               :form-state="formState"
@@ -278,6 +285,9 @@ watch(canManageIncoming, allowed => {
               @remove-recipient="handleRemoveRecipient"
               @update:passphrase-required="formState.passphrase_required = $event"
               @update:max-ttl="formState.max_ttl = $event"
+              @update:memo-label="formState.memo_label = $event"
+              @update:memo-prompt="formState.memo_prompt = $event"
+              @update:memo-required="formState.memo_required = $event"
               @update:enabled="handleUpdateEnabled" />
           </template>
         </div>

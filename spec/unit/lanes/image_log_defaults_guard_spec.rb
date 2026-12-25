@@ -33,9 +33,10 @@ require 'open3'
 RSpec.describe 'OCI image log defaults guard' do
   repo_root = File.expand_path('../../..', __dir__)
 
-  # COPY sources scanned as runtime files.
+  # COPY sources scanned as runtime files. The build stage copies
+  # apps/web/auth/views on its own, for its class names; it is part of apps.
   runtime_sources = %w[
-    apps bin config.ru etc lib migrations
+    apps apps/web/auth/views bin config.ru etc lib migrations
     docker/entrypoints/entrypoint.sh docker/entrypoints/healthcheck.sh docker/s6/services
     tools/setup/lib.sh tools/setup/setup.sh
   ].freeze

@@ -392,6 +392,23 @@ export const colonelCustomDomainsDetailsSchema = z.object({
  * Lightweight stats schema for dashboard display
  */
 export const colonelStatsDetailsSchema = z.object({
+  demo: z
+    .discriminatedUnion('enabled', [
+      z.object({ enabled: z.literal(false) }),
+      z.object({
+        enabled: z.literal(true),
+        purge_interval: z.number().int().positive(),
+        scheduler_alive: z.boolean(),
+        schedule: z.enum(['scheduled', 'not_scheduled', 'unknown']),
+        last_success_at: z.number().nullable(),
+        /** No sweep has succeeded for two intervals (measured by the server). */
+        purge_overdue: z.boolean(),
+        mail_transport: z.string(),
+        mail_allowed_domains: z.array(z.string()),
+        billing_enabled: z.boolean(),
+      }),
+    ])
+    .optional(),
   counts: z.object({
     customer_count: z.number(),
     emails_sent: z.number(),
@@ -820,6 +837,18 @@ export const colonelUserMutationDetailsSchema = z.object({
    * or 'failed' (suspend again to retry).
    */
   oauth_grants_revoked: z.union([z.number(), z.literal('failed')]).optional(),
+  /**
+   * Verify only: the account has nothing to sign in with that this install
+   * accepts.
+   */
+  no_sign_in_method: z.boolean().optional(),
+  /**
+   * Verify only: what it would need. 'any' (no restriction), 'password',
+   * 'webauthn' or 'sso' (the one method the install accepts). A plain string,
+   * so a value added later does not fail the ack; the console shows the
+   * general notice for one it does not know.
+   */
+  missing_sign_in_method: z.string().nullable().optional(),
   message: z.string(),
 });
 

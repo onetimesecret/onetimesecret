@@ -32,7 +32,6 @@ require_relative '../../spec_helper'
 require 'rack/test'
 require 'rotp'
 require 'bcrypt'
-require 'cgi'
 
 require_relative '../../support/auth_test_constants'
 include AuthTestConstants
@@ -96,7 +95,7 @@ RSpec.describe 'MFA otp-setup provisioning_uri (issue #3431)' do
   end
 
   def secret_in(provisioning_uri)
-    CGI.parse(URI.parse(provisioning_uri).query)['secret'].first
+    Rack::Utils.parse_query(URI.parse(provisioning_uri).query)['secret']
   end
 
   before do

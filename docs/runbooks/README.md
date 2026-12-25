@@ -14,6 +14,9 @@ happens, and the steps to resolve or verify.
   the missing entries with `bin/ots domains backfill-ascii-index`, with the
   application stopped; resolving names held by more than one record with
   `bin/ots domains resolve-collisions`.
+- [custom-domain-vhost-lease-loss.md](./custom-domain-vhost-lease-loss.md) —
+  Checking an Approximated virtual host after domain verification loses its
+  lock with `bin/ots domains inspect-vhost EVENT_ID`.
 - [dns-validation-failures.md](./dns-validation-failures.md) — Diagnosing custom
   domain DNS validation failures.
 - [favicon-fetch-worker.md](./favicon-fetch-worker.md) — Manually triggering the
@@ -56,8 +59,9 @@ happens, and the steps to resolve or verify.
 - [sso-tenant-email-domain-audit.md](./sso-tenant-email-domain-audit.md) —
   Listing, and on request unlinking, tenant SSO identities whose account
   address lies outside the email domains the organization has proven
-  (`bin/ots sso audit-email-domains`), for accounts minted before the #4734
-  gate; what an unlink changes and how a legitimate user is re-admitted.
+  (`bin/ots sso audit-email-domains`), for accounts created while the opt-in
+  #4734 rule was off; what to check before turning the rule on, what an
+  unlink changes and how a legitimate user is re-admitted.
 - [tenant-sso-csp-form-action.md](./tenant-sso-csp-form-action.md) — Diagnosing a
   custom-domain SSO button that does nothing because CSP `form-action` blocked
   the redirect to the tenant's IdP; the `TenantCspExtras` log signals and what

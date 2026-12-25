@@ -27,7 +27,7 @@
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useNotificationsStore } from '@/shared/stores/notificationsStore';
   import { formatDisplayDateTime } from '@/utils/format';
-  import { computed, onMounted, ref } from 'vue';
+  import { computed, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
 
@@ -303,9 +303,12 @@
 
   /**
    * The identifier the server gates every applying domain verb on (#4326): the
-   * domain's HOSTNAME, not the extid the URL already carries. The record is
-   * loaded before any apply button exists, so the fallback is only reachable if
-   * the read failed — in which case the call 403s and says what to send.
+   * domain's HOSTNAME, not the extid the URL already carries. The guarded
+   * dialog asks the operator to type this string and enables confirm on an
+   * exact match, and the apply sends the same string, so what reaches
+   * X-OTS-Confirm is what was typed. The record is loaded before any apply
+   * button exists, so the fallback is only reachable if the read failed — in
+   * which case the call 403s and says what to send.
    */
   function applyConfirmToken(): string {
     return record.value?.display_domain ?? publicId.value;
@@ -333,9 +336,26 @@
     return key ? t(key) : name;
   }
 
+  async function applyStrategyChange(): Promise<void> {
+    const change = pendingStrategy.value;
+    if (!change) throw new Error('No strategy change pending');
+    // dry_run defaults to TRUE server-side: only an ack that says
+    // `dry_run: false` reports an applied request.
+    const strategyAck = await store.setStrategy(publicId.value, {
+      strategy: change.strategy,
+      dryRun: false,
+      allowUnconfirmed: change.allowUnconfirmed,
+      confirm: applyConfirmToken(),
+    });
+    if (!strategyAck || strategyAck.dry_run !== false) {
+      throw new Error(t('web.admin.domains.validation.change.notApplied'));
+    }
+    strategyResult.value = strategyAck;
+  }
+
   // ---- The single guarded-action dialog --------------------------------------
 
-  type ActionKey = 'verify' | 'repair' | 'transfer' | 'remove' | 'strategy';
+  type ActionKey = 'verify' | 'repair' | 'transfer' | 'remove' | 'strategy' | 'override';
 
   const dialogOpen = ref(false);
   const activeAction = ref<ActionKey | null>(null);
@@ -370,23 +390,16 @@
           confirm: applyConfirmToken(),
         });
         return;
-      case 'strategy': {
-        const change = pendingStrategy.value;
-        if (!change) throw new Error('No strategy change pending');
-        // dry_run defaults to TRUE server-side: only an ack that says
-        // `dry_run: false` reports an applied request.
-        const strategyAck = await store.setStrategy(publicId.value, {
-          strategy: change.strategy,
-          dryRun: false,
-          allowUnconfirmed: change.allowUnconfirmed,
+      case 'override':
+        if (!pendingOverride.value) throw new Error('No override pending');
+        await store.override(publicId.value, {
+          ...pendingOverride.value,
           confirm: applyConfirmToken(),
         });
-        if (!strategyAck || strategyAck.dry_run !== false) {
-          throw new Error(t('web.admin.domains.validation.change.notApplied'));
-        }
-        strategyResult.value = strategyAck;
         return;
-      }
+      case 'strategy':
+        await applyStrategyChange();
+        return;
       case 'remove': {
         // The endpoint DEFAULTS dry_run to true and the false flag rides the
         // query string, so the ack must PROVE the apply happened: only
@@ -409,9 +422,16 @@
 
   /**
    * Repair, transfer and remove rewrite or destroy ownership state; a strategy
-   * change moves the domain to another edge. All four take the typed token.
+   * change moves the domain to another edge. Overrides change verification
+   * state. Each takes the typed token.
    */
-  const DANGER_ACTIONS: readonly ActionKey[] = ['repair', 'transfer', 'remove', 'strategy'];
+  const DANGER_ACTIONS: readonly ActionKey[] = [
+    'repair',
+    'transfer',
+    'remove',
+    'strategy',
+    'override',
+  ];
 
   /**
    * i18n root per action. Verify points at the SHARED `verify.*` subtree the
@@ -424,6 +444,7 @@
     transfer: 'web.admin.domains.actions.transfer',
     remove: 'web.admin.domains.actions.remove',
     strategy: 'web.admin.domains.validation.change',
+    override: 'web.admin.domains.override',
   };
 
   const dialogConfig = computed(() => {
@@ -459,11 +480,12 @@
         storedOnly ? `${root}.confirmDescriptionStored` : `${root}.confirmDescription`,
         args
       ),
-      // Typed-confirmation gate: retype the domain's public id, matching the
-      // console convention (AdminCustomerDetail, Domain Toolbox).
-      confirmToken: isDanger ? publicId.value : undefined,
+      // Typed-confirmation gate: retype the domain's hostname, the string the
+      // apply sends and the server checks (applyConfirmToken). The public id
+      // is in the URL, so retyping it would confirm nothing about the name.
+      confirmToken: isDanger ? applyConfirmToken() : undefined,
       variant: isDanger ? ('danger' as const) : ('default' as const),
-      confirmText: t(`${root}.button`),
+      confirmText: t(`${root}.${action === 'override' ? 'apply' : 'button'}`),
       // Only REMOVE destroys (#4338). Repair and transfer rewrite ownership
       // state and are recoverable; verify writes nothing.
       requestReason: action === 'remove',
@@ -492,6 +514,7 @@
         if (key === 'transfer') return transferApplicable.value && transferReady.value;
         if (key === 'remove') return removeApplicable.value;
         if (key === 'strategy') return pendingStrategy.value !== null;
+        if (key === 'override') return pendingOverride.value !== null;
         return true;
       },
       requiresElevation: (key) => ELEVATED_ACTIONS.includes(key),
@@ -563,6 +586,8 @@
       notifications.show(t(`${ACTION_I18N_ROOT[action]}.success`), 'success');
     }
 
+    if (action === 'override') closeOverride();
+
     if (action === 'remove') {
       // The record no longer exists — drop the cached row and return to the list.
       store.forget(publicId.value);
@@ -584,14 +609,16 @@
     dialogOpen.value = false;
     activeAction.value = null;
     pendingStrategy.value = null;
+    pendingOverride.value = null;
     resetMutation();
   }
 
-  // ---- Override verification status (inline form) ----------------------------
+  // ---- Override verification status (inline form → typed-confirm apply) ------
 
   const overrideOpen = ref(false);
   const overrideVerified = ref<boolean | null>(null);
   const overrideResolving = ref<boolean | null>(null);
+  const pendingOverride = ref<{ verified?: boolean; resolving?: boolean } | null>(null);
   // Record an override on a domain that is already verified but not by
   // override. Under passthrough the verify call sets verified without a DNS
   // lookup, so tenant SSO counts the domain as a proven email domain only
@@ -602,20 +629,45 @@
     () => record.value?.verified === true && record.value?.verified_by_override !== true
   );
 
-  const {
-    loading: overrideLoading,
-    error: overrideError,
-    run: runOverride,
-    reset: resetOverride,
-  } = useAdminMutation(async () => {
+  function openOverride(): void {
+    if (!record.value || dialogOpen.value || mutationLoading.value) return;
+    overrideVerified.value = record.value.verified;
+    overrideResolving.value = record.value.resolving;
+    overrideAcceptOwnership.value = false;
+    overrideOpen.value = true;
+  }
+
+  function closeOverride(): void {
+    overrideOpen.value = false;
+    overrideVerified.value = null;
+    overrideResolving.value = null;
+    overrideAcceptOwnership.value = false;
+    pendingOverride.value = null;
+  }
+
+  // The form shows the flags of the record it was opened for. After a refresh
+  // a flag nobody touched could differ from the new record and be sent as a
+  // change: a domain just verified would be set back to unverified.
+  watch(record, closeOverride);
+
+  /** While the record is read again, the flags to compare with are on their way. */
+  const overrideBlocked = computed(
+    () => mutationLoading.value || dialogOpen.value || domainLoading.value
+  );
+
+  function applyOverride(): void {
     const r = record.value;
-    if (!r) return;
+    if (!r || !overrideOpen.value || overrideBlocked.value) return;
 
     const options: { verified?: boolean; resolving?: boolean } = {};
     if (overrideVerified.value !== null && overrideVerified.value !== r.verified) {
       options.verified = overrideVerified.value;
     }
-    if (overrideAcceptOwnership.value && overrideVerified.value === true && canAcceptOwnership.value) {
+    if (
+      overrideAcceptOwnership.value &&
+      overrideVerified.value === true &&
+      canAcceptOwnership.value
+    ) {
       options.verified = true;
     }
     if (overrideResolving.value !== null && overrideResolving.value !== r.resolving) {
@@ -627,32 +679,8 @@
       return;
     }
 
-    await store.override(publicId.value, { ...options, confirm: applyConfirmToken() });
-  });
-
-  function openOverride(): void {
-    if (!record.value) return;
-    overrideVerified.value = record.value.verified;
-    overrideResolving.value = record.value.resolving;
-    overrideAcceptOwnership.value = false;
-    resetOverride();
-    overrideOpen.value = true;
-  }
-
-  function closeOverride(): void {
-    overrideOpen.value = false;
-    overrideVerified.value = null;
-    overrideResolving.value = null;
-    overrideAcceptOwnership.value = false;
-  }
-
-  async function applyOverride(): Promise<void> {
-    const ok = await runOverride();
-    if (!ok) return;
-
-    closeOverride();
-    notifications.show(t('web.admin.domains.override.success'), 'success');
-    await refreshDomain().catch(() => {});
+    pendingOverride.value = options;
+    requestAction('override');
   }
 
   function goBack(): void {
@@ -888,21 +916,15 @@
             {{ t('web.admin.domains.override.acceptOwnershipHint') }}
           </p>
         </div>
-        <p
-          v-if="overrideError"
-          class="mt-2 text-sm text-red-700 dark:text-red-300"
-          role="alert">
-          {{ overrideError }}
-        </p>
         <div class="mt-4 flex gap-2">
           <button
             type="button"
             data-testid="override-apply"
-            :disabled="overrideLoading"
+            :disabled="overrideBlocked"
             class="inline-flex items-center gap-1 rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700 focus:ring-2 focus:ring-amber-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
             @click="applyOverride">
             <OIcon
-              v-if="overrideLoading"
+              v-if="mutationLoading"
               collection="heroicons"
               name="arrow-path"
               size="4"
@@ -912,7 +934,7 @@
           <button
             type="button"
             data-testid="override-cancel"
-            :disabled="overrideLoading"
+            :disabled="mutationLoading || dialogOpen"
             class="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:ring-2 focus:ring-brand-500 focus:outline-none dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800"
             @click="closeOverride">
             {{ t('web.admin.domains.override.cancel') }}
@@ -1358,7 +1380,7 @@
       </section>
     </div>
 
-    <!-- Shared guarded-action dialog (typed-confirm for repair/transfer/remove/strategy). -->
+    <!-- Shared guarded-action dialog (typed-confirm for applying domain changes). -->
     <AdminConfirmDialog
       v-model:open="dialogOpen"
       :title="dialogConfig.title"

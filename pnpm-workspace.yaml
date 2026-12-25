@@ -69,8 +69,15 @@ overrides:
   # CVE-2026-85024 / GHSA-3wwx-pv8p-q78v fixed in 6.28.1.
   # CVE-2026-141996 / GHSA-fgj4-8x8v-fqhm, CVE-2026-141997 / GHSA-h5rf-4xrf-76mc,
   # CVE-2026-139849 / GHSA-5p8q-mfqp-v63m, CVE-2026-144348 / GHSA-qfv9-2fjm-5p4m
-  # fixed in 6.29.2.
-  undici: '>=6.29.2 <7'
+  # fixed in 6.29.2, and in 8.14.1 on the 8.x line.
+  #
+  # One entry per major, as for brace-expansion: a bare `undici` entry
+  # applies to every dependent, and it put jsdom 30 (which declares ^8.9.0
+  # and is written against undici 8's handler interface) on 6.x, where a
+  # document or subresource load never completes
+  # (src/tests/build/jsdom-network.spec.ts).
+  'undici@6': '^6.29.2'
+  'undici@8': '^8.14.1'
   # CVE-2026-140009 / GHSA-37g9-w4hg-h9qr fixed in 8.23.0 on the 8.x line.
   ws: '>=8.23.1 <9'
   yaml: '^2.8.3'

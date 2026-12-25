@@ -19,6 +19,7 @@ import {
   type RefreshRequest,
 } from '@/shared/stores/authStore';
 import { useLanguageStore } from '@/shared/stores/languageStore';
+import { handleApiDisabled } from '@/utils/apiAvailability';
 import { isSsoOnlyMode } from '@/utils/features';
 import { hardNavigate, routerOwnsPath } from '@/utils/navigation';
 import { isValidInternalPath } from '@/utils/redirect';
@@ -62,27 +63,24 @@ export async function setupRouterGuards(router: Router): Promise<void> {
 
     const existing = (to.meta.layoutProps ?? {}) as Record<string, unknown>;
 
-    // Guard overrides win over route-defined static defaults.
-    // Per-route beforeEnter guards run AFTER beforeEach and can
-    // still override these values for route-specific needs.
-    //
-    // Masthead is always OFF on custom domains: the top masthead renders a
-    // duplicate logo/title/subtitle band, and each branded page body already
-    // owns its own centred logo + copy (BrandedHomepage, IncomingForm) or is
-    // intentionally distraction-free (secret reveal). This mirrors the
-    // custom-domain layout in public.routes.ts ("logo goes in page content").
-    // Gating it on logo presence previously produced a duplicate header on
-    // /incoming and leaked the masthead onto the reveal page whenever a brand
-    // logo was configured.
+    // Incoming and home render their own branding in the page body.
+    // Reveal also omits the masthead. Apply opt-ins such as the receipt
+    // here because beforeEnter skips query, hash and parameter updates
+    // within the same route record.
     to.meta.layoutProps = {
       ...existing,
       displayMasthead: false,
       displayNavigation: false,
       displayFooterLinks: false,
+      ...to.meta.customDomainLayout?.(!!bootstrapStore.domain_logo),
     };
 
     return true;
   });
+
+  // Show the unavailable notice in place of a page that needs the API while
+  // API_ENABLED=false. Before the guards below: some of them call the API.
+  router.beforeEach((to: RouteLocationNormalized) => handleApiDisabled(to) ?? true);
 
   // Block access to routes for disabled auth features (e.g. signup, signin).
   // Runs as a separate guard to keep complexity per-function within limits.
@@ -707,8 +705,14 @@ async function singleOrgMeetsRole(
  * Client-side defence-in-depth: the backend already gates /colonel on
  * role=colonel and 403s the admin APIs, but without this guard an
  * authenticated non-colonel loads the full admin shell client-side before the
- * API calls fail. The role is read synchronously from the server-injected
- * bootstrap customer (no fetch).
+ * API calls fail. Both values are read synchronously from the server-injected
+ * bootstrap payload (no fetch).
+ *
+ * The role alone does not open the shell. The server reports whether the role
+ * is in force as `colonel_authority`, and the colonel endpoints refuse a
+ * 'colonel' without it, so the shell would load and then fail on every
+ * request. Same test as the masthead's Admin link. The field defaults to
+ * false: a payload without it keeps the shell closed.
  *
  * Redirect subtlety: the admin router has NO /dashboard and NO /signin route,
  * so a SPA redirect (e.g. `{ path: '/dashboard' }`) would resolve to the admin
@@ -717,18 +721,22 @@ async function singleOrgMeetsRole(
  * window.location.assign('/'); the guard returns `false` to abort the in-SPA
  * navigation while the full page load takes over.
  *
- * Returns null to allow navigation (colonel, or a route without the flag), or
- * false to abort after triggering the hard navigation.
+ * Returns null to allow navigation (a colonel whose role is in force, or a
+ * route without the flag), or false to abort after triggering the hard
+ * navigation.
  */
 export function handleColonelRequirement(to: RouteLocationNormalized): false | null {
   if (!to.meta.requiresColonel) return null;
 
-  const role = useBootstrapStore().cust?.role;
-  if (role === 'colonel') return null;
+  const bootstrapStore = useBootstrapStore();
+  const role = bootstrapStore.cust?.role;
+  const colonelAuthority = bootstrapStore.colonel_authority === true;
+  if (role === 'colonel' && colonelAuthority) return null;
 
   loggingService.debug('[RouterGuard] Non-colonel blocked from admin route:', {
     path: to.path,
     role,
+    colonelAuthority,
   });
 
   window.location.assign('/');

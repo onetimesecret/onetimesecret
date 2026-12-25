@@ -57,7 +57,17 @@ module Core
           'enabled' => site.dig('interface', 'api', 'enabled') != false,
           'guest_routes' => site.dig('interface', 'api', 'guest_routes') || {},
         }
-        output['authentication'] = site.fetch('authentication', nil)
+        authentication = site.fetch('authentication', nil)
+
+        output['authentication'] = if authentication.is_a?(Hash)
+                                     authentication.merge(
+                                       'set_password_on_verify' =>
+                                         Onetime.auth_config.verify_account_loaded? &&
+                                         !Onetime.auth_config.webauthn_verify_account_loaded?,
+                                       'verify_with_passkey' =>
+                                         Onetime.auth_config.webauthn_verify_account_loaded?,
+                                     )
+                                   end
         output['homepage_mode']  = view_vars['homepage_mode']
         output['secret_options'] = build_secret_options(site, view_vars)
         output['site_host']      = site['host']
@@ -189,6 +199,35 @@ module Core
           if view_vars['domain_strategy'].to_s == 'custom' && domain
             options['host_sharing_policy'] = host_sharing_policy(domain, view_vars, ceiling)
           end
+          cap_for_demo(options)
+        end
+
+        # In demo mode a share is removed at the purge interval, whatever
+        # lifetime was asked for (Onetime::DemoMode#cap_lifetime, applied by
+        # Receipt.spawn_pair). Publish nothing longer, so the create form
+        # neither offers nor preselects a period the share will not get: the
+        # default, the guest ceiling and a tenant domain's limit are capped
+        # (DemoMode#cap_published_lifetime), and longer options are replaced
+        # by the interval itself.
+        #
+        # @param options [Hash] secret_options built for this request
+        # @return [Hash] the same hash, capped when demo mode is on
+        def cap_for_demo(options)
+          demo = Onetime.demo_mode
+          return options unless demo.enabled?
+
+          limit = demo.cap_published_lifetime(Float::INFINITY)
+          cap   = ->(seconds) { seconds.is_a?(Numeric) ? demo.cap_published_lifetime(seconds) : seconds }
+
+          options['default_ttl']       = cap.call(options['default_ttl']) if options.key?('default_ttl')
+          options['ttl_max_anonymous'] = cap.call(options['ttl_max_anonymous'])
+          if options['ttl_options'].is_a?(Array)
+            offered = options['ttl_options'].reject { |seconds| seconds.is_a?(Numeric) && seconds > limit }
+            offered << limit if offered.size < options['ttl_options'].size && !offered.include?(limit)
+            options['ttl_options'] = offered
+          end
+          host            = options['host_sharing_policy']
+          host['max_ttl'] = cap.call(host['max_ttl']) if host
           options
         end
 

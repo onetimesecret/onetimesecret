@@ -54,6 +54,18 @@ export interface RefreshRecordsOptions {
 }
 
 /**
+ * Options for reading one domain.
+ */
+export interface GetDomainOptions {
+  /**
+   * Set by a caller no person asked, such as a status poll on a timer. The
+   * request is sent with `X-Session-Activity: passive` so it does not count
+   * as session activity. Leave unset for a load the person asked for.
+   */
+  passive?: boolean;
+}
+
+/**
  * Custom type for the DomainsStore, including plugin-injected properties.
  */
 export type DomainsStore = {
@@ -74,7 +86,7 @@ export type DomainsStore = {
     orgId?: string
   ) => Promise<{ record: CustomDomain; details?: CustomDomainDetails }>;
   fetchList: () => Promise<void>;
-  getDomain: (extid: string) => Promise<CustomDomain>;
+  getDomain: (extid: string, options?: GetDomainOptions) => Promise<CustomDomain>;
   verifyDomain: (extid: string) => Promise<CustomDomain>;
   refreshFavicon: (extid: string) => Promise<void>;
   deleteDomain: (extid: string) => Promise<void>;
@@ -188,8 +200,11 @@ export const useDomainsStore = defineStore('domains', () => {
     return result.data;
   }
 
-  async function getDomain(extid: string) {
-    const response = await $api.get(`/api/domains/${extid}`);
+  async function getDomain(extid: string, options: GetDomainOptions = {}) {
+    const url = `/api/domains/${extid}`;
+    // `passive` is a per-request option; it is never set as a default.
+    const response =
+      options.passive === true ? await $api.get(url, { passive: true }) : await $api.get(url);
     const result = gracefulParse(responseSchemas.customDomain, response.data, 'CustomDomainResponse');
     if (!result.ok) {
       throw new Error('Unable to load domain. Please try again.');

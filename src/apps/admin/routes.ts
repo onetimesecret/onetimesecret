@@ -10,8 +10,9 @@ import { RouteRecordRaw } from 'vue-router';
 // Access control is the backend's role=colonel gate on /colonel plus the API
 // 403s — requiresAuth + requiresColonel here are client-side defence-in-depth.
 // requiresColonel makes handleColonelRequirement (guards.routes.ts) hard-navigate
-// any authenticated non-colonel out of the admin bundle to '/', so the shell
-// never flashes for them.
+// any authenticated non-colonel, and a colonel whose role is not in force
+// (no colonel_authority), out of the admin bundle to '/', so the shell never
+// flashes for them.
 export const adminDefaultMeta = {
   requiresAuth: true,
   requiresColonel: true,

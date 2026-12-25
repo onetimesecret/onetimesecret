@@ -17,11 +17,13 @@ import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
 import { nextTick } from 'vue';
 import BrandedHero from '@/apps/secret/components/branded/BrandedHero.vue';
+import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 
 const i18n = createTestI18n();
 
 interface Overrides {
   domain_logo?: string | null;
+  display_domain?: string;
   domain_branding?: Record<string, unknown>;
 }
 
@@ -44,7 +46,7 @@ const mountHero = (props: HeroProps = {}, overrides: Overrides = {}): VueWrapper
             ? overrides.domain_logo
             : 'https://cdn.example/acme-logo.png',
         domains_enabled: true,
-        display_domain: 'secrets.acme.com',
+        display_domain: overrides.display_domain ?? 'secrets.acme.com',
         site_host: 'onetimesecret.com',
         canonical_domain: 'onetimesecret.com',
         domain_id: 'cd_acme',
@@ -142,6 +144,32 @@ describe('BrandedHero logo', () => {
     expect(wrapper.find('img').attributes('alt')).toBe('Acme Corp');
   });
 
+  it.each([
+    { description: 'Acme Corp', domain: 'vault.example', link: '/', name: 'Acme Corp' },
+    { description: '', domain: 'vault.example', link: '/', name: 'vault.example' },
+    { description: '   ', domain: 'vault.example', link: '/', name: 'vault.example' },
+    { description: '\u00a0', domain: 'vault.example', link: '/', name: 'vault.example' },
+    { description: '   ', domain: 'vault.example', link: undefined, name: 'vault.example' },
+    { description: '   ', domain: '  ', link: '/', name: 'Secure Links' },
+  ])('names both logo variants with $name (case $#)', async ({ description, domain, link, name }) => {
+    wrapper = mountHero(
+      { title: undefined, subtitle: undefined, logoLinkTo: link },
+      {
+        display_domain: domain,
+        domain_branding: {
+          description,
+          primary_color: '#36454F',
+          logo_dark_url: 'https://cdn.example/acme-logo-dark.png',
+        },
+      }
+    );
+    await nextTick();
+
+    expect(wrapper.find('a').exists()).toBe(!!link);
+    const images = wrapper.findAll(link ? 'a img' : 'img');
+    expect(images.map((image) => image.attributes('alt'))).toEqual([name, name]);
+  });
+
   it('hides the logo block entirely when no logo is configured', async () => {
     wrapper = mountHero({}, { domain_logo: null });
     await nextTick();
@@ -185,12 +213,54 @@ describe('BrandedHero logo', () => {
     expect(link.find('img').exists()).toBe(true);
   });
 
+  it.each([
+    ['/', 'web.layout.return_home'],
+    ['/team', 'web.receipt.open_link'],
+  ])('keeps the link to %s named after a failed load and retries a new URL', async (to, label) => {
+    wrapper = mountHero({ logoLinkTo: to, title: undefined, subtitle: undefined });
+    const link = wrapper.get('a').element;
+
+    await wrapper.get('img').trigger('error');
+    expect(wrapper.find('img').exists()).toBe(false);
+    expect(wrapper.get('a').element).toBe(link);
+    expect(wrapper.get('a').text()).toBe(label);
+
+    useBootstrapStore().$patch({ domain_logo: '/replacement.svg' });
+    await nextTick();
+    expect(wrapper.get('a img').attributes('src')).toBe('/replacement.svg');
+    expect(wrapper.get('a').text()).toBe('');
+  });
+
+  it('keeps a usable light logo linked after a dark error and labels a later light error', async () => {
+    wrapper = mountHero(
+      { logoLinkTo: '/' },
+      {
+        domain_branding: {
+          description: 'Acme Corp',
+          primary_color: '#36454F',
+          logo_dark_url: 'https://cdn.example/acme-logo-dark.png',
+        },
+      }
+    );
+    await wrapper.get('[data-testid="logo-dark"]').trigger('error');
+    expect(wrapper.get('a img').attributes('alt')).toBe('Acme Corp');
+    expect(wrapper.get('a').text()).toBe('');
+
+    await wrapper.get('img').trigger('error');
+    expect(wrapper.get('a').text()).toBe('web.layout.return_home');
+    expect(wrapper.get('h1').text()).toBe('Send a secret');
+  });
+
   it('renders a bare img when logoLinkTo is absent', async () => {
     wrapper = mountHero();
     await nextTick();
 
     expect(wrapper.find('img').exists()).toBe(true);
     expect(wrapper.find('a').exists()).toBe(false);
+
+    await wrapper.get('img').trigger('error');
+    expect(wrapper.find('a').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('web.layout.return_home');
   });
 });
 

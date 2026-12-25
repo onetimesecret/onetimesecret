@@ -129,11 +129,13 @@ end
 # since this file is copied into the image and may name no runner variable)
 # is the number of rspec processes a lane's invocation is split over. Absent,
 # empty or 1 is the serial command, exactly as before. Above 1 the tasks
-# that opt in (spec:integration:simple, spec:integration:full, spec:api) run
-# parallel_rspec instead: N `bundle exec rspec` processes over the same
+# that opt in (spec:integration:simple, spec:integration:full,
+# spec:integration:full:agnostic_on_pg, spec:api) run parallel_rspec
+# instead: N `bundle exec rspec` processes over the same
 # paths, each started through tests/lanes/support/worker-env, which gives
 # worker k (TEST_ENV_NUMBER, 1-based under --first-is-1) its own datastore
-# index and URLs, its own example status file
+# index and URLs (the auth database's too, in a Postgres lane), its own
+# example status file
 # (<run dir>/rspec-status.w<k>.txt) and its own results file: the single
 # `--out tmp/<stem>.json` the task passes becomes tmp/<stem>_w<k>.json,
 # which .github/actions/run-test-lane already collects by tmp/<stem>*.json.
@@ -163,11 +165,23 @@ WORKER_INTEGRATION_MODES = %w[simple full].freeze
 # @param env [Hash] the lane's environment for the process(es)
 # @param paths [Array<String>] what rspec is given to run
 # @param options [String] rspec options, shell-quoted
-def sh_rspec(env, paths, options)
+# @param exclude [Array<String>] globs of files to leave out, each relative
+#   to every path, as rspec's --exclude-pattern reads them
+def sh_rspec(env, paths, options, exclude: [])
   workers = Lanes::Workers.count
   if workers < 2
+    options = "--exclude-pattern '#{exclude.join(',')}' #{options}" if exclude.any?
     sh env, "bundle exec rspec #{paths.join(' ')} #{options}"
     return
+  end
+
+  # parallel_rspec looks the files up itself and gives each rspec process
+  # their names, and rspec applies --exclude-pattern to directories only. So
+  # the files are looked up and left out here.
+  if exclude.any?
+    paths = paths.flat_map do |path|
+      Dir.glob("#{path}/**/*_spec.rb") - exclude.flat_map { |glob| Dir.glob("#{path}/#{glob}") }
+    end
   end
 
   worker_env  = env.merge('PARALLEL_TESTS_EXECUTABLE' => "#{WORKER_ENV_SHIM} auto bundle exec rspec")
@@ -683,18 +697,20 @@ namespace :spec do
         'SAML_ENABLED' => 'true',
       }
 
-      # Root-level specs MUST load before app-level specs. The root spec_helper
-      # registers define_derived_metadata for :full_auth_mode (matched by file
-      # path). If app-level specs load first, their RSpec.describe creates
-      # metadata before the derivation rule exists, so :full_auth_mode is never
-      # set and FullModeSuiteDatabase.setup! never fires — leaving the PG
+      # The root spec_helper registers define_derived_metadata for
+      # :full_auth_mode (matched by file path) and has to load before any
+      # app-level spec file: without the rule :full_auth_mode is never set and
+      # FullModeSuiteDatabase.setup! does not fire for it, leaving the PG
       # database without tables (seed-dependent "accounts does not exist").
+      # .rspec requires it in every process, whatever files that process gets,
+      # and FullModeSuiteDatabase sets a PG database up at suite start as well.
       patterns = [
         'spec/integration/full',
         'spec/integration/all',
         *Dir.glob('apps/*/*/spec/integration/full'),
       ]
-      sh env, "bundle exec rspec #{patterns.join(' ')} --exclude-pattern '**/migrations/*_{postgres,sqlite}_spec.rb,**/{postgres,sqlite}*_spec.rb' #{rspec_task_format_options(task)}"
+      sh_rspec env, patterns, rspec_task_format_options(task),
+        exclude: ['**/migrations/*_{postgres,sqlite}_spec.rb', '**/{postgres,sqlite}*_spec.rb']
     end
 
     # Migration/trigger suites, run by .github/workflows/migration-tests.yml

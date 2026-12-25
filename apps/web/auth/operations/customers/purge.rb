@@ -85,13 +85,27 @@ module Auth
         #   remove. True ONLY from the after_close_account hook, which runs
         #   inside Rodauth's close_account transaction; see TeardownAccount.
         #   Every other caller deletes the row and its audit log outright.
+        # @param proceed_if [#call, nil] a condition the caller wants read
+        #   again immediately before each mutation, for state that can change
+        #   after the caller's own check. Called with the cleanup action type
+        #   or the teardown stage about to run. Anything but true stops the
+        #   purge there (blocker :precondition_failed); what earlier steps
+        #   removed stays removed.
+        # @param keep_auth_status [Integer, nil] an account with this status
+        #   is not deleted and the purge stops at it. The status is read in
+        #   the same atomic step as the deletion, which proceed_if cannot do:
+        #   the accounts row in full auth mode, the record itself in simple
+        #   mode; see TeardownAccount.
         def initialize(customer:, actor: nil, reason: nil, bulk_audit_context: nil,
                        expected_plan_signature: nil,
                        self_service: false, deep: false, membership_snapshot: nil,
-                       sweep_untracked_sessions: true, retain_auth_account: false)
+                       sweep_untracked_sessions: true, retain_auth_account: false,
+                       proceed_if: nil, keep_auth_status: nil)
           @customer                     = customer
           @self_service                 = self_service
           @retain_auth_account          = retain_auth_account
+          @proceed_if                   = proceed_if
+          @keep_auth_status             = keep_auth_status
           @deep                         = deep
           @membership_snapshot          = membership_snapshot
           @sweep_untracked_sessions     = sweep_untracked_sessions
@@ -160,8 +174,8 @@ module Auth
 
           # This is the immediate revalidation for the account mutation group:
           # TeardownAccount revokes sessions, closes Rodauth, then deletes Redis.
-          @stage   = :account_teardown
-          deletion = Auth::Operations::TeardownAccount.new(
+          @stage                              = :account_teardown
+          teardown_options                    = {
             customer: @customer,
             actor: @actor,
             reason: @reason,
@@ -171,7 +185,9 @@ module Auth
             sweep_untracked_sessions: @sweep_untracked_sessions,
             self_service: @self_service,
             retain_auth_account: @retain_auth_account,
-          ).call
+          }
+          teardown_options[:keep_auth_status] = @keep_auth_status if @keep_auth_status
+          deletion                            = Auth::Operations::TeardownAccount.new(**teardown_options).call
           deletion.completed_stages.each { |completed| complete_stage(completed) }
           unless deletion.status == :success
             blockers = @teardown_blockers || [
@@ -326,7 +342,11 @@ module Auth
 
             # Use the freshly loaded action rather than an object snapshotted by
             # the initial preflight.
-            action           = validated.actions.first
+            action = validated.actions.first
+            unless proceed?(action.type)
+              return partial_or_refused(extid, custid, code: :precondition_failed, action: action.type)
+            end
+
             @stage           = action.type
             operation_result = case action.type
                                when :delete_organization then delete_organization(action)
@@ -495,12 +515,21 @@ module Auth
         def revalidate_account_mutation(stage)
           @stage = :"account_teardown_#{stage}"
           plan   = preflight
-          return true if same_remaining_plan?(plan, [])
+          if same_remaining_plan?(plan, [])
+            return true if proceed?(stage)
+
+            @teardown_blockers = [{ code: :precondition_failed, blocked_stage: stage }]
+            return false
+          end
 
           @teardown_blockers = plan.blockers.dup
           @teardown_blockers << { code: :preflight_changed, blocked_stage: stage }
           @teardown_blockers << { code: :references_remain, blocked_stage: stage } if plan.actions.any?
           false
+        end
+
+        def proceed?(stage)
+          @proceed_if.nil? || @proceed_if.call(stage) == true
         end
 
         def same_remaining_plan?(plan, remaining)

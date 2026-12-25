@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Welkom bij %{product_name} - Verifieer je e-mail",
+    "text": "Bevestig je e-mailadres voor %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "c50845e3"
   },
   "email.welcome.title": {
-    "text": "Welkom bij %{product_name}!",
+    "text": "Bevestig je e-mailadres",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "ae1b7c5c"
+  },
+  "email.welcome.not_you": {
+    "text": "Als je je niet hebt aangemeld, kun je deze e-mail negeren. Je hoeft niets te doen.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "1665118a"
   },
   "email.welcome.verify_prompt": {
     "text": "Verifieer je e-mailadres door op de link hieronder te klikken:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. Deze e-mail is verzonden naar %{email_address}. Als je geen account hebt aangemaakt, kun je dit bericht veilig negeren.",
+    "text": "P.S. Deze e-mail is verzonden naar %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "4a795ccc"
   },
   "email.password_request.subject": {
     "text": "Reset je wachtwoord (%{display_domain})",

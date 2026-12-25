@@ -82,7 +82,7 @@ module Onetime
       def format_timestamp(timestamp)
         return 'N/A' unless timestamp
 
-        Time.at(timestamp.to_i).strftime('%Y-%m-%d %H:%M:%S UTC')
+        Time.at(timestamp.to_i).utc.strftime('%Y-%m-%d %H:%M:%S UTC')
       rescue StandardError
         'invalid'
       end

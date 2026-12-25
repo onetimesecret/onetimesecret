@@ -2,14 +2,15 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-  import OIcon from '@/shared/components/icons/OIcon.vue';
-  import { useSecretExpiration } from '@/shared/composables/useSecretExpiration';
   import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
-  import { formatDistanceToNow } from 'date-fns';
+  import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { useReceiptTime } from '@/shared/composables/useReceiptTime';
+  import { EXPIRATION_EVENTS, useSecretExpiration } from '@/shared/composables/useSecretExpiration';
   import { formatDisplayDateTime } from '@/utils/format';
   import { computed } from 'vue';
 
-const { t } = useI18n();
+  const { t } = useI18n();
+  const { formatRelativeTime } = useReceiptTime();
 
   interface Props {
     record: Receipt;
@@ -17,17 +18,22 @@ const { t } = useI18n();
   }
 
   const props = defineProps<Props>();
+  const emit = defineEmits<{ expired: [elapsedWhileOpen: boolean] }>();
 
-  const { progress, timeRemaining, expirationDate, expirationState } = useSecretExpiration(
-    props.record.created,
-    props.record.expiration_in_seconds ?? 0
+  const { progress, timeRemaining, expirationDate, expirationState, onExpirationEvent } =
+    useSecretExpiration(props.record.created, props.record.expiration_in_seconds ?? 0);
+  const liveAtMount = expirationDate.value.getTime() > Date.now();
+  onExpirationEvent(EXPIRATION_EVENTS.EXPIRED, () => emit('expired', liveAtMount));
+
+  // The clock tells us when to stop counting down. Only the receipt can
+  // tell us whether the secret expired before it was revealed or burned.
+  const showExpiration = computed(
+    () =>
+      !props.record.is_burned &&
+      !props.record.is_revealed &&
+      (progress.value < 100 || props.record.is_expired)
   );
-
-  const showExpiration = computed(() => !props.record.is_burned && !props.record.is_revealed);
   const showFaded = computed(() => expirationState.value === 'expired' || !showExpiration.value);
-
-  // Helper function for consistent time formatting
-  const formatTimeAgo = (date: Date) => formatDistanceToNow(date, { addSuffix: true });
 </script>
 
 <template>
@@ -73,7 +79,7 @@ const { t } = useI18n();
           </time>
           <p
             class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
-            {{ formatTimeAgo(record.created) }}
+            {{ formatRelativeTime(record.created) }}
           </p>
         </div>
       </div>
@@ -113,7 +119,7 @@ const { t } = useI18n();
           <p
             v-if="record.previewed"
             class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
-            {{ formatTimeAgo(record.previewed) }}
+            {{ formatRelativeTime(record.previewed) }}
           </p>
         </div>
       </div>
@@ -153,7 +159,7 @@ const { t } = useI18n();
           <p
             v-if="record.revealed"
             class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
-            {{ formatTimeAgo(record.revealed) }}
+            {{ formatRelativeTime(record.revealed) }}
           </p>
         </div>
       </div>
@@ -187,7 +193,7 @@ const { t } = useI18n();
           <p
             v-if="record.burned"
             class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
-            {{ formatTimeAgo(record.burned) }}
+            {{ formatRelativeTime(record.burned) }}
           </p>
         </div>
       </div>
@@ -228,6 +234,7 @@ const { t } = useI18n();
             <!-- Tooltip with Enhanced Design -->
             <!-- prettier-ignore-attribute class -->
             <div
+              v-if="progress < 100"
               class="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap
               rounded-lg bg-gray-900 px-3 py-1.5 text-xs text-white opacity-0 shadow-lg
               transition-opacity duration-200 group-hover/progress:opacity-100
@@ -245,7 +252,9 @@ const { t } = useI18n();
             class="mt-2 block text-sm text-gray-700 dark:text-gray-300">
             {{ formatDisplayDateTime(expirationDate) }}
           </time>
-          <p class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
+          <p
+            v-if="progress < 100"
+            class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
             {{ timeRemaining }}
           </p>
         </div>

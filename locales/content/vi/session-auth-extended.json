@@ -853,10 +853,6 @@
     "text": "Tiếp tục đăng nhập",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Mật khẩu đó không khớp với tài khoản này. Vui lòng thử lại.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Yêu cầu liên kết này đã hết hạn hoặc đã được sử dụng. Đăng nhập bằng mật khẩu hiện có của bạn, sau đó kết nối nhà cung cấp này từ cài đặt tài khoản của bạn.",
     "source_hash": "541f9127"

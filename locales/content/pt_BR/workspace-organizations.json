@@ -656,8 +656,20 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Apenas usuários com endereços de e-mail desses domínios podem entrar. Deixe vazio para permitir qualquer domínio. Novas contas são criadas somente para endereços de domínios que sua organização comprovou possuir.",
-    "source_hash": "fcf7c6d9"
+    "text": "Apenas usuários com endereços de e-mail desses domínios podem entrar. Deixe vazio para permitir todos os domínios.",
+    "source_hash": "1775e874"
+  },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "Exigir domínios de e-mail com propriedade comprovada",
+    "source_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "Criar novas contas somente para endereços de e-mail de domínios que sua organização comprovou possuir. Quando desativado (padrão), uma nova conta é criada para qualquer endereço que seu provedor de identidade enviar e que a lista acima permitir.",
+    "source_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "Obrigatório para todos os domínios desta instalação. Novas contas são criadas somente para endereços de e-mail de domínios que sua organização comprovou possuir.",
+    "source_hash": "83d57002"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "ex. acme.com.br",
@@ -934,10 +946,6 @@
   "web.organizations.invitations.confirm_join_below": {
     "text": "Quase lá — confirme abaixo para entrar na organização.",
     "source_hash": "2d14f9b0"
-  },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Ir para Organizações",
-    "source_hash": "2afa38a3"
   },
   "web.organizations.invitations.already_member": {
     "text": "Você já é membro desta organização",

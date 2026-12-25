@@ -7,8 +7,7 @@ require_relative '../../../../lib/onetime/application/request_logger'
 require_relative '../../../../lib/onetime/utils/client_ip'
 
 module V1
-  unless defined?(V1::BADAGENTS)
-    BADAGENTS     = [:facebook, :google, :yahoo, :bing, :stella, :baidu, :bot, :curl, :wget]
+  unless defined?(V1::LOCAL_HOSTS)
     LOCAL_HOSTS   = ['localhost', '127.0.0.1'].freeze  # TODO: Add config
     HEADER_PREFIX = ENV.fetch('HEADER_PREFIX', 'X_SECRET_').upcase
   end
@@ -38,9 +37,6 @@ module V1
       end
 
       return_value
-    rescue OT::Redirect => ex
-      OT.info "[carefully] Redirecting to #{ex.location} (#{ex.status})"
-      res.redirect ex.location, ex.status
     rescue OT::Unauthorized => ex
       OT.info ex.message
       not_authorized_error
@@ -265,14 +261,6 @@ module V1
         pretty_name = key.sub(/^HTTP_/, '').split('_').map(&:capitalize).join('-')
         "#{pretty_name}: #{env[key]}"
       end.join(' ')
-    end
-
-    def deny_agents! *_agents
-      BADAGENTS.flatten.each do |agent|
-        if req.user_agent =~ /#{agent}/i
-          raise OT::Redirect.new('/')
-        end
-      end
     end
 
     def no_cache!

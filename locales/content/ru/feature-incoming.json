@@ -31,10 +31,6 @@
     "text": "Краткое описание (напр., Запрос на сброс пароля)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Помогите нам направить Ваше сообщение нужному человеку",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "Отправить",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "Очистить форму",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "Успешно отправлено",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Ваше защищённое сообщение доставлено.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "Идентификатор ссылки",

@@ -43,6 +43,19 @@ describe('SecretContentInputArea Markdown preview', () => {
     expect(order).toEqual(['secret-content-input', 'secret-markdown-preview']);
   });
 
+  it('pauses preview for an oversized draft and resumes at the byte limit', async () => {
+    const wrapper = mountInput({ displayType: SecretDisplayType.MARKDOWN, maxLength: 6 });
+    const textarea = wrapper.get<HTMLTextAreaElement>('textarea');
+    await textarea.setValue('é🍎!');
+    expect(wrapper.find(PREVIEW).exists()).toBe(false);
+    expect(wrapper.text()).toContain('7 / 6 bytes');
+    expect(textarea.element.value).toBe('é🍎!');
+
+    await textarea.setValue('é🍎');
+    expect(wrapper.find(PREVIEW).exists()).toBe(true);
+    expect(wrapper.text()).toContain('6 / 6 bytes');
+  });
+
   it('renders no Markdown control of its own', () => {
     const wrapper = mountInput({ displayType: SecretDisplayType.MARKDOWN });
     expect(wrapper.find(TOGGLE).exists()).toBe(false);

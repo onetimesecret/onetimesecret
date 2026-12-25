@@ -44,6 +44,8 @@ GET /api/internal/acme/ask?domain=example.com
 | 401 | Not a direct local call (non-loopback peer, or a forwarding header present) |
 | 403 | Domain not found or not verified |
 
+Each refusal is logged at warning level with the name and the reason: `unknown` (no custom domain by that name), `no_organization`, `unverified`, `no_challenge`, `not_resolving`, or `error (<class>)` when the datastore lookup failed. Caddy asks on every handshake for a name without a certificate, so in each process and minute a name is written once for each reason it is refused with, and at most 20 lines are written for `unknown` names and 20 more for the other reasons together. A scan of random names therefore does not use up the lines for refused custom domains. The rest are logged at debug and counted, and the count is written with the first refusal after the minute is up. A lookup error is logged at debug only, so an outage does not write one error line per request.
+
 ### Certificate events
 
 ```
@@ -51,6 +53,8 @@ POST /api/internal/acme/events
 ```
 
 Caddy reports the outcome of each certificate order or renewal as an event. The edge forwards `cert_failed` and `cert_obtained` here (see [Certificate events](#certificate-events-1) below), and the app records them on the domain (`CustomDomain::CertificateIssuance`). The domain page in the dashboard shows the current failure as a reason category taken from the ACME problem type (CAA, rate limit, rejected name, DNS, validation, other) with a hint. The colonel console's domain detail and the app log get the error text as Caddy reported it, which can name CA account URLs or internal addresses and is never sent to the domain owner. Caddy reports only the last issuer's error when it tried several (Let's Encrypt, then ZeroSSL); `issuers` lists them.
+
+After a failed order against Let's Encrypt production, CertMagic retries on Let's Encrypt staging until staging succeeds, and Caddy reports each retry as a `cert_failed` under the production issuer. The app does not count a failure whose error names a CA (`(ca=<directory URL>)`) that is not among `issuers`, and logs it at warning level as not counted; the production failure before it is already recorded. A failure counts whenever this cannot be told: no CA in the error, no issuers, or a CA URL that cannot be read. With several issuers and the Let's Encrypt issuer last, a retry in which the other issuer failed too is skipped with it, so the attempt count can run low.
 
 Form-encoded body:
 

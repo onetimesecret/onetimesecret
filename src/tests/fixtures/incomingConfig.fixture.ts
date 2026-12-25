@@ -45,6 +45,9 @@ export const emptyFormState: IncomingConfigFormState = {
   enabled: false,
   passphrase_required: false,
   max_ttl: null,
+  memo_label: '',
+  memo_prompt: '',
+  memo_required: false,
   recipients: [],
 };
 

@@ -63,8 +63,7 @@ api-docs-diff:
 
 # The GitLab release of a v* tag (plan §4.6, "Release"). bin/ci
 # gitlab-release has the steps (tools/ci/gitlab-release.py): the description
-# is docs/release-notes/<tag>.md, when the tag has that file, followed by the
-# tag's section of CHANGELOG.rst as Markdown.
+# is the tag's section of CHANGELOG.rst as Markdown.
 #
 #   - It is alone in the last stage and names no `needs`, so it starts when
 #     every job before it has passed. A tag whose pipeline fails gets no
@@ -76,7 +75,7 @@ api-docs-diff:
 #   - A tag that can be released, and a request GitLab refuses or does not
 #     answer: the command exits 75 and the job fails with a warning. The
 #     pipeline passes, so GitHub publishes the images, and the tag has no
-#     GitLab release until a person creates it (docs/release-notes/README.md).
+#     GitLab release until a person creates it (tools/ci/README.md).
 #   - GitHub's release page is created after the images are published, so
 #     after this job. It copies this release's description, or links to the
 #     tag's changelog when this job created no release

@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "פעולה זו תשנה את מצב הבעלות/הקשר עבור {domain}. הקלד מחדש את המזהה החיצוני של הדומיין לאישור.",
-    "source_hash": "426d267b"
+    "text": "פעולה זו תשנה את מצב הבעלות/הקשר עבור {domain}. הקלד מחדש את שם הדומיין לאישור.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "אמת מחדש",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "פעולה זו משייכת מחדש את הבעלות על {domain} לארגון אחר. הקלד מחדש את המזהה החיצוני של הדומיין לאישור.",
-    "source_hash": "edefd97c"
+    "text": "פעולה זו משייכת מחדש את הבעלות על {domain} לארגון אחר. הקלד מחדש את שם הדומיין לאישור.",
+    "source_hash": "74c2d164"
   }
 }

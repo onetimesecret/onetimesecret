@@ -16,6 +16,11 @@
 #     migration 015 verification columns there too, so the caller
 #     passes `rodauth_already_synced: true` and the op skips its own
 #     SQL update. Only the Redis mirror runs.
+#   - An SSO sign-in that verifies an unverified account
+#     (config/features/omniauth.rb), or that links an unverified customer
+#     record which had no account (config/hooks/omniauth.rb):
+#     `.record_sso_verification`, which
+#     stamps 'sso' in one conditional write and does not go through #call.
 #   - The self-service email change (ChangeEmail, self_service: true):
 #     the redeemed link proved the new address, so it stamps 'email'
 #     with `new_address: true` once the swap has landed, and
@@ -46,6 +51,8 @@
 #     - SQL raises  → Redis untouched (clean rollback)
 #     - No SQL row  → AccountNotFound, Redis untouched
 #     - Closed row  → AccountClosed, Redis untouched (see #3916)
+#       In these three an un-verify has already cancelled the sign-up
+#       deadline (#release_from_expiry!), so the account is kept.
 #     - SQL ok, Redis raises → Rodauth fresh, Customer stale.
 #       Auth state (the important one) is correct; display of
 #       Customer#account_verified? will be wrong until next save.
@@ -82,6 +89,10 @@ require 'auth/account_email_verification'
 # cannot show that gap: spec/spec_helper.rb requires onetime/logic, which
 # loads the v2 logic.)
 require 'auth/operations/ensure_default_workspace'
+# Required here for the same reason: .record_mailbox_proof runs in a process
+# that loads only the v1 API.
+require 'auth/operations/discard_unproven_api_key'
+require 'auth/operations/discard_unproven_password'
 
 module Auth
   module Operations
@@ -108,6 +119,65 @@ module Auth
         redis.call('HSET', KEYS[1], 'verified_by', ARGV[3])
         return 1
       LUA
+
+      # Writes the stamp of .record_sso_verification while the record has the
+      # address and the verified flag that were read. A field that is absent
+      # reads as ''. A record that is gone has no address, so it is not
+      # created again.
+      STAMP_SSO_VERIFICATION = <<~LUA
+        if (redis.call('HGET', KEYS[1], 'email') or '') ~= ARGV[1] then return 0 end
+        if (redis.call('HGET', KEYS[1], 'verified') or '') ~= ARGV[2] then return 0 end
+        redis.call('HSET', KEYS[1], 'verified', ARGV[3], 'verified_by', ARGV[4])
+        return 1
+      LUA
+
+      # Mark a customer verified by 'sso', after an SSO sign-in has verified
+      # the accounts row on the provider's word for an address.
+      #
+      # The sign-in loads the customer, removes the credentials it had, ends
+      # its other sessions and only then gets here. Another process can have
+      # verified, suspended or deleted the customer in the meantime. So this
+      # reads the stored record again and writes these two fields alone, on
+      # the condition that the record still is what was read. It never
+      # replaces a proof of the mailbox, puts back another field or creates a
+      # deleted record again.
+      #
+      # The provider's word is about its own address, so a customer record
+      # with another one is left as it is.
+      #
+      # Call it inside the transaction that verifies the accounts row. An
+      # un-verify in between changes neither of the two values read here. The
+      # one exception is a row written for a record that had none: it can still
+      # be rolled back, so there the call comes after the commit.
+      #
+      # No federation claim: 'sso' is not mailbox proof.
+      #
+      # @param customer [Onetime::Customer] the account's customer
+      # @param address [String] the address the provider sent, which is the
+      #   one of the accounts row
+      # @return [Symbol] :success; :no_change when the stored record already
+      #   reads verified; :stale when it has another address, is gone, or
+      #   changed between the read and the write
+      def self.record_sso_verification(customer, address)
+        email, verified = customer.dbclient.hmget(customer.dbkey, 'email', 'verified').map(&:to_s)
+        return :no_change if customer.stored_flag_verified?(verified)
+
+        current = OT::Utils.same_mailbox?(customer.deserialize_value(email, field_name: :email), address)
+        stamp   = %w[true sso].map { |value| customer.serialize_value(value) }
+        written = current && customer.dbclient.eval(
+          STAMP_SSO_VERIFICATION, keys: [customer.dbkey], argv: [email, verified, *stamp]
+        ).to_i == 1
+        unless written
+          auth_logger.info '[set-customer-verification] Customer record changed or has another address; ' \
+                           'SSO verification not recorded',
+            { customer: customer.extid }
+          return :stale
+        end
+
+        customer.verified    = true
+        customer.verified_by = 'sso'
+        :success
+      end
 
       # Record that a verification link delivered to the customer's address
       # was followed: the simple-auth-mode mailbox proof.
@@ -195,6 +265,14 @@ module Auth
             { customer: customer.extid, delivery_recorded: !secret.delivery_digest.to_s.empty? }
         end
 
+        # An API key made before the address was proven stops working (review
+        # finding G26-C4), and an email change requested before is cancelled.
+        # Before the stamp, so a failure leaves the account unverified and the
+        # link unused. Only for an unverified customer: an anonymous visitor
+        # can follow another open link of a verified one, and by then both are
+        # its owner's.
+        DiscardUnprovenApiKey.call(customer: customer) unless customer.account_verified?
+
         new(
           customer: customer,
           verified: true,
@@ -253,13 +331,20 @@ module Auth
       # @param confirmed_email [String] required with stamp_only: the address
       #                    the redeemed link proved, never a refreshed address.
       #                    A different current address returns :stale.
+      # @param discard_sign_up_password [Boolean] remove the password of a
+      #                    pending sign-up in the transaction that opens its
+      #                    account. Release 0.27.0 stored one at sign-up, from
+      #                    someone who had not proven the address. Set by the
+      #                    operator verifications (Customers::SetVerification).
+      #                    Any other account keeps its password
+      #                    (DiscardUnprovenPassword.pending_sign_ups)
       # @raise [ArgumentError] verified: true with a verified_by tag outside
       #   Onetime::Customer::VERIFIED_BY_VALUES — refused before any write,
       #   so an unknown tag can never reach either store; and stamp_only:
       #   with verified: false
       def initialize(customer:, verified:, verified_by:, rodauth_already_synced: false, db: nil,
                      claim_pending_federation: true, claim_own_address_only: false, new_address: false,
-                     stamp_only: false, confirmed_email: nil)
+                     stamp_only: false, confirmed_email: nil, discard_sign_up_password: false)
         Onetime::Customer.assert_known_verified_by!(verified_by) if verified
         raise ArgumentError, 'stamp_only: requires verified: true' if stamp_only && !verified
         if stamp_only && confirmed_email.to_s.empty?
@@ -276,7 +361,9 @@ module Auth
         @new_address              = new_address
         @stamp_only               = stamp_only
         @confirmed_email          = confirmed_email&.dup&.freeze
+        @discard_sign_up_password = discard_sign_up_password
         @federation_claimed       = false
+        @sign_up_password_removed = false
       end
 
       # Did this call apply a deferred federated subscription to the customer's
@@ -290,9 +377,35 @@ module Auth
         @federation_claimed
       end
 
+      # Did this call remove a password (discard_sign_up_password:)?
+      #
+      # @return [Boolean]
+      def sign_up_password_removed?
+        @sign_up_password_removed
+      end
+
+      # The id of the customer's live accounts row, found the way the write
+      # finds it (#account_scope).
+      #
+      # @param db [Sequel::Database]
+      # @return [Integer, nil] nil when the customer has no live row
+      def live_account_id(db)
+        account_scope(db)&.where(status_id: AccountStatuses::LIVE)&.get(:id)
+      end
+
+      # An un-verify compares the target with both stores. The accounts row can
+      # be open while the Customer reads unverified: an SSO sign-in created the
+      # account while the provider withheld verification, or verified it and
+      # did not mark the Customer (0.27.0 and earlier never did, and the write
+      # can fail). The Customer alone would answer :no_change for an account
+      # that is open (review finding G26-V1-1). A verify still compares
+      # with the Customer alone: a repeat that found an Unverified row would
+      # open an account.
+      #
       # @return [Symbol] :success, :no_change, or (stamp_only: only)
       #   :not_verified or :stale when a write's status/address predicate fails
-      # @raise [NoAuthDatabase] full auth mode + DB unreachable
+      # @raise [NoAuthDatabase] full auth mode + DB unreachable, on an
+      #   un-verify also when the Customer already reads unverified
       #   (not raised when rodauth_already_synced: true)
       # @raise [AccountNotFound] full auth mode + no accounts row for the
       #   customer (not raised when rodauth_already_synced: true)
@@ -300,7 +413,7 @@ module Auth
       #   is Closed; verification only moves between Unverified and Verified
       #   (not raised when rodauth_already_synced: true)
       def call
-        state_changes      = @customer.account_verified? != @verified
+        state_changes      = @customer.account_verified? != @verified || row_left_verified?
         provenance_changes = @customer.verified_by.to_s != @verified_by.to_s && !mailbox_proof_reaffirmed?
 
         unless state_changes || provenance_changes || @new_address || @stamp_only
@@ -317,6 +430,8 @@ module Auth
           claim_pending_federation! if mailbox_proven?
           return :no_change
         end
+
+        release_from_expiry! if state_changes && !@verified
 
         # A provenance-only change that ALTERS whether the account has mailbox
         # proof (verified stays true, verified_by moves from 'sso' to
@@ -355,15 +470,25 @@ module Auth
 
       private
 
-      # Remove the TTL an unverified signup gets at creation
-      # (Customer::Features::UnverifiedExpiration), so a verified record
-      # never expires. Every verification path ends here. Also runs on
-      # :no_change, so repeating a verification repairs a record that kept
-      # one. Not rescued: a verified record that still expires is data loss,
-      # and the caller's retry (a repeat verification) is the repair.
+      # Remove the deadline an unverified signup gets at creation
+      # (Customer::Features::UnverifiedExpiration), so a verified account
+      # is never due for removal. Every verification path ends here. Also
+      # runs on :no_change, so repeating a verification repairs a record
+      # that kept one. Not rescued: the caller's retry (a repeat
+      # verification) is the repair.
       def keep_verified_record!
         return unless @verified
 
+        @customer.clear_unverified_expiration!
+      end
+
+      # An un-verify that closes an account cancels the deadline as well. A
+      # verification normally did, but the hooks log a failure to do so and go
+      # on, and the record then keeps it. While one store says verified, the
+      # expiry keeps such an account; with both unverified it would remove an
+      # account that was in use (review finding G27-V1-1). Before the writes,
+      # so a failure here leaves the account as it was.
+      def release_from_expiry!
         @customer.clear_unverified_expiration!
       end
 
@@ -408,6 +533,20 @@ module Auth
         self.class.full_auth_mode?
       end
 
+      # Is this an un-verify of an account whose accounts row says Verified?
+      # The row is found the way the write finds it. A Closed row, and a
+      # customer without a row, are nothing to un-verify.
+      #
+      # @return [Boolean]
+      def row_left_verified?
+        return false if @verified || @rodauth_already_synced || !full_auth_mode?
+
+        db = @db || Auth::Database.connection
+        raise NoAuthDatabase, 'Auth database unreachable' unless db
+
+        account_scope(db)&.where(status_id: AccountStatuses::VERIFIED)&.any? || false
+      end
+
       # @return [Symbol, nil] :not_verified when stamp_only found the live
       #   row Unverified; nil after a write
       def update_rodauth_account!
@@ -427,6 +566,7 @@ module Auth
           live   = scope.where(status_id: AccountStatuses::LIVE)
           target = @stamp_only ? scope.where(status_id: AccountStatuses::VERIFIED) : live
           target = target.where(email: @confirmed_email) if @stamp_only
+          discard_sign_up_password!(db, live) if @verified && @discard_sign_up_password
           count  = target.update(
             status_id: @verified ? AccountStatuses::VERIFIED : AccountStatuses::UNVERIFIED,
             updated_at: Sequel::CURRENT_TIMESTAMP,
@@ -446,6 +586,15 @@ module Auth
         # resurrecting a Closed account is a different, deliberate operation.
         raise AccountClosed,
           "Cannot change verification for customer #{@customer.extid}: Rodauth account is closed"
+      end
+
+      # Locks the row and reads its status with it: someone who redeems the
+      # emailed link at the same time has just chosen a password, and keeps it.
+      def discard_sign_up_password!(db, live)
+        account = DiscardUnprovenPassword.pending_sign_ups(live).for_update.first
+        return unless account
+
+        @sign_up_password_removed = DiscardUnprovenPassword.call(db: db, account: account, customer: @customer)
       end
 
       # The migration 015 columns for the state this call leaves, read for

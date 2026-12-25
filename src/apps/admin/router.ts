@@ -4,6 +4,7 @@ import type { Router, RouteRecordRaw } from 'vue-router';
 import { createRouter, createWebHistory } from 'vue-router';
 
 import NotFound from '@/shared/components/errors/ErrorNotFound.vue';
+import { apiUnavailableRoute } from '@/utils/apiAvailability';
 import { watchRouteLoads } from '@/utils/routeLoadFailure';
 
 import adminRoutes, { adminDefaultMeta } from './routes';
@@ -35,6 +36,8 @@ export function createAdminRouter(): Router {
         title: 'web.TITLES.not_found',
       },
     },
+    // No AdminLayout: its sidebar leads only to pages that need the API.
+    apiUnavailableRoute(),
   ];
 
   const router = createRouter({

@@ -17,7 +17,8 @@ module Onetime
       #   username: SMTP username (ENV: SMTP_USERNAME)
       #   password: SMTP password (ENV: SMTP_PASSWORD)
       #   tls:      Enable STARTTLS (ENV: SMTP_TLS, default: true)
-      #   ssl:      Enable implicit TLS/SMTPS (ENV: SMTP_SSL, default: false)
+      #   ssl:      Enable implicit TLS/SMTPS (ENV: SMTP_SSL, default: true on
+      #             port 465, false on any other port)
       #   domain:   HELO domain (ENV: SMTP_DOMAIN)
       #   auth:     SMTP AUTH mechanism: plain, login or cram_md5
       #             (ENV: SMTP_AUTH, default: plain). Used only when a
@@ -55,6 +56,11 @@ module Onetime
 
         DEFAULT_AUTH_METHOD = :plain
 
+        # The port registered for implicit TLS submission (RFC 8314). A server
+        # there waits for a TLS handshake and sends no plaintext greeting, so a
+        # STARTTLS client times out before it can report anything useful.
+        IMPLICIT_TLS_PORT = 465
+
         def perform_delivery(email)
           settings = smtp_settings
 
@@ -62,6 +68,7 @@ module Onetime
                 "via #{settings[:address]}:#{settings[:port]} (auth: #{settings[:authentication] || 'none'})"
 
           mail_message = build_mail_message(email)
+          enforce_demo_policy!(mail_message.smtp_envelope_to) if Onetime.demo_mode.enabled?
 
           begin
             deliver_with_settings(mail_message, settings)
@@ -156,7 +163,7 @@ module Onetime
             port: (config['port'] || ENV['SMTP_PORT'] || '587').to_i,
           }
 
-          if resolve_ssl_setting
+          if resolve_ssl_setting(settings[:port])
             settings[:ssl]                  = true
             settings[:enable_starttls_auto] = false
           else
@@ -218,9 +225,17 @@ module Onetime
           ENV['SMTP_TLS'] != 'false'
         end
 
-        def resolve_ssl_setting
+        # Whether to start the connection with TLS. An explicit setting (config
+        # `ssl`, then ENV SMTP_SSL) wins, including `false`. Unset or blank
+        # follows the port: SMTP_TLS selects STARTTLS, which port 465 does not
+        # offer, so `SMTP_PORT=465` alone has to be enough (#4977).
+        #
+        # @param port [Integer] the resolved SMTP port
+        # @return [Boolean]
+        def resolve_ssl_setting(port)
           value = config['ssl']
           value = ENV.fetch('SMTP_SSL', nil) if value.nil?
+          return port == IMPLICIT_TLS_PORT if value.to_s.strip.empty?
 
           OT::Utils.yes?(value)
         end

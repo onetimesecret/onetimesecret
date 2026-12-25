@@ -169,6 +169,14 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
       expect(domain.certificate_issuance_failure).to be_nil
     end
 
+    it 'reads a datastore error as nil, and the bang form raises it' do
+      allow(domain).to receive(:certificate_issuance_data).and_raise(Redis::CannotConnectError)
+      allow(OT).to receive(:le)
+
+      expect(domain.certificate_issuance_failure).to be_nil
+      expect { domain.certificate_issuance_failure!(detail: true) }.to raise_error(Redis::CannotConnectError)
+    end
+
     def probed(not_before)
       { 'has_ssl' => true, 'ssl_active_from' => Time.at(not_before).utc.iso8601,
         'ssl_checked_unix' => 1_700_009_000 }.to_json
@@ -319,6 +327,80 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
       it "reads #{error[0, 40].inspect} as #{reason}" do
         expect(described_class.certificate_failure_reason(error)).to eq(reason)
       end
+    end
+  end
+
+  # Issue #4969: CertMagic retries a failed Let's Encrypt production order
+  # against Let's Encrypt staging, and Caddy reports each retry under the
+  # production issuer.
+  describe '.certificate_test_ca_retry?' do
+    let(:prod) { 'https://acme-v02.api.letsencrypt.org/directory' }
+    let(:staging) { 'https://acme-staging-v02.api.letsencrypt.org/directory' }
+    let(:issuers) { '[acme-v02.api.letsencrypt.org-directory acme.zerossl.com-v2-DV90]' }
+
+    def error_for(directory)
+      "[shop.example.com] Obtain: [shop.example.com] solving challenge: shop.example.com: " \
+        "[shop.example.com] authorization failed: HTTP 403 urn:ietf:params:acme:error:caa (ca=#{directory})"
+    end
+
+    it 'is true for an attempt sent to a CA that is not among the issuers' do
+      expect(described_class.certificate_test_ca_retry?(error_for(staging), issuers)).to be(true)
+    end
+
+    it 'is false for an attempt sent to a configured issuer' do
+      expect(described_class.certificate_test_ca_retry?(error_for(prod), issuers)).to be(false)
+    end
+
+    it 'is false for an install whose configured CA is the staging CA' do
+      expect(described_class.certificate_test_ca_retry?(
+               error_for(staging), '[acme-staging-v02.api.letsencrypt.org-directory]',
+             )).to be(false)
+    end
+
+    it 'is false when the error names no CA' do
+      expect(described_class.certificate_test_ca_retry?('context deadline exceeded', issuers)).to be(false)
+    end
+
+    it 'is false for a configured CA whose directory URL names a port' do
+      expect(described_class.certificate_test_ca_retry?(
+               error_for('https://127.0.0.1:14000/dir'), '[127.0.0.1:14000-dir]',
+             )).to be(false)
+    end
+
+    it 'is false when the event names no issuers' do
+      expect(described_class.certificate_test_ca_retry?(error_for(staging), nil)).to be(false)
+      expect(described_class.certificate_test_ca_retry?(error_for(staging), '')).to be(false)
+    end
+
+    ['[]', '[ ]'].each do |empty_list|
+      it "counts a production failure when Caddy prints #{empty_list} as the issuer list" do
+        expect(described_class.certificate_test_ca_retry?(error_for(prod), empty_list)).to be(false)
+      end
+    end
+
+    # When unsure, count: dropping a real failure hides it from the owner.
+    it 'is false when no issuer key can be derived from the CA URL' do
+      expect(described_class.certificate_test_ca_retry?(error_for('https://ca.example.com/a|b'), issuers)).to be(false)
+      expect(described_class.certificate_test_ca_retry?(error_for('https:///dir'), issuers)).to be(false)
+    end
+  end
+
+  describe '.acme_issuer_key' do
+    {
+      'https://acme-v02.api.letsencrypt.org/directory' => 'acme-v02.api.letsencrypt.org-directory',
+      'https://acme-staging-v02.api.letsencrypt.org/directory' => 'acme-staging-v02.api.letsencrypt.org-directory',
+      'https://acme.zerossl.com/v2/DV90' => 'acme.zerossl.com-v2-DV90',
+      'https://ca.example.com' => 'ca.example.com',
+      'https://127.0.0.1:14000/dir' => '127.0.0.1:14000-dir',
+    }.each do |directory, key|
+      it "reads #{directory} as #{key}" do
+        expect(described_class.acme_issuer_key(directory)).to eq(key)
+      end
+    end
+
+    it 'is nil for a URL it cannot parse or that names no host' do
+      expect(described_class.acme_issuer_key('https://ca.example.com/a|b')).to be_nil
+      expect(described_class.acme_issuer_key('https:///dir')).to be_nil
     end
   end
 end

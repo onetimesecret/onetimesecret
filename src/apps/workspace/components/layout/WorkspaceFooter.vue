@@ -10,7 +10,7 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
-  import { NEUTRAL_BRAND_DEFAULTS } from '@/shared/constants/brand';
+  import FooterAttribution from '@/shared/components/layout/FooterAttribution.vue';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useDomainsStore, useReceiptListStore } from '@/shared/stores';
   import { useContactUrl, useFooterAnchor } from '@/shared/composables/useFooterConfig';
@@ -30,7 +30,7 @@
   const { t, locale } = useI18n();
   const route = useRoute();
   const bootstrapStore = useBootstrapStore();
-  const { ot_version, ot_version_long, domains_enabled, support_host, ui, brand_product_name } = storeToRefs(bootstrapStore);
+  const { domains_enabled, support_host, ui } = storeToRefs(bootstrapStore);
   // Keeps the bottom bar's left cell occupied — see useFooterAnchor.
   const { showVersion, showPoweredBy, showSeparator, hasAnchor } = useFooterAnchor({
     displayVersion: () => props.displayVersion,
@@ -290,37 +290,11 @@
         justify-center
         gap-2 text-center
         text-xs text-gray-600 dark:text-gray-400">
-        <div
+        <FooterAttribution
           v-if="hasAnchor"
-          class="flex items-center gap-x-3">
-          <span
-            v-if="showVersion"
-            :title="`${t('web.homepage.onetime_secret_literal')} ${t('web.COMMON.version')}`">
-            <a
-              :href="`https://github.com/onetimesecret/onetimesecret/releases/tag/v${ot_version}`"
-              target="_blank"
-              rel="noopener noreferrer"
-              :aria-label="t('web.layout.release_notes')">
-              v{{ ot_version_long }}
-            </a>
-          </span>
-          <span
-            v-if="showSeparator"
-            class="text-gray-400 dark:text-gray-600"
-            aria-hidden="true">
-            •
-          </span>
-          <span
-            v-if="showPoweredBy"
-            :title="`${t('web.homepage.onetime_secret_literal', { product_name: brand_product_name ?? NEUTRAL_BRAND_DEFAULTS.product_name })} ${t('web.COMMON.version')}`">
-            <a
-              :href="t('web.COMMON.website_url')"
-              target="_blank"
-              rel="noopener noreferrer">
-              {{ t('web.branding.powered_by_onetime_secret', { product_name: brand_product_name ?? NEUTRAL_BRAND_DEFAULTS.product_name }) }}
-            </a>
-          </span>
-        </div>
+          :show-version="showVersion"
+          :show-powered-by="showPoweredBy"
+          :show-separator="showSeparator" />
       </div>
     </div>
   </footer>

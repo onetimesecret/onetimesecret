@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Això modificarà l'estat de propietat/relació de {domain}. Torna a escriure l'ID extern del domini per confirmar.",
-    "source_hash": "426d267b"
+    "text": "Això modificarà l'estat de propietat/relació de {domain}. Torna a escriure el nom del domini per confirmar.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Torna a verificar",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Això reassigna la propietat de {domain} a una altra organització. Torna a escriure l'ID extern del domini per confirmar.",
-    "source_hash": "edefd97c"
+    "text": "Això reassigna la propietat de {domain} a una altra organització. Torna a escriure el nom del domini per confirmar.",
+    "source_hash": "74c2d164"
   }
 }

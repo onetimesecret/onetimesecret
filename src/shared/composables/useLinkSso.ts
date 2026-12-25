@@ -33,7 +33,11 @@
  *                                                       password blocks submit); classified so
  *                                                       a crafted or buggy submit never reads
  *                                                       as a wrong password
- *                               401 invalid_password  => wrong password (retryable)
+ *                               401 invalid_password  => wrong password (dead-end: the route
+ *                                                       deletes the token before it checks
+ *                                                       the password, so this token cannot
+ *                                                       be submitted again; a new SSO
+ *                                                       sign-in mints a new one)
  *                               401 link_expired      => token expired / consumed (dead-end)
  *                               409 link_conflict     => the email re-resolved to a different
  *                                                       account since mint, or the
@@ -77,8 +81,9 @@ import { useI18n } from 'vue-i18n';
 
 /**
  * Typed failure the view branches on:
- * - 'invalid_password'  — wrong password; the view keeps the user on the form
- *                         for another try.
+ * - 'invalid_password'  — wrong password. Dead-end: the token was spent on
+ *                         this attempt, so the view replaces the form and
+ *                         points at a new SSO sign-in.
  * - 'invalid_token'     — dead-end token failure (expired / spent / unknown
  *                         challenge); the view points at the settings flow.
  * - 'link_conflict'     — dead-end: the account moved or the identity is bound
@@ -126,9 +131,6 @@ const STATUS_FAMILY_MAP: Record<number, NonNullable<LinkSsoErrorCode>> = {
   410: 'invalid_token',
   409: 'link_conflict',
   429: 'link_rate_limited',
-  401: 'invalid_password',
-  403: 'invalid_password',
-  422: 'invalid_password',
 };
 
 /**
@@ -137,18 +139,18 @@ const STATUS_FAMILY_MAP: Record<number, NonNullable<LinkSsoErrorCode>> = {
  * fallback — so a specific code arriving on a shared status can never be
  * shadowed (mirrors useSsoLinkConfirm's resolver after #3882). The status
  * families (400 => malformed request, 404/410 => spent token, 409 => conflict,
- * 429 => rate limited, 401/403/422 => wrong password) are defence for a
- * code-less response. Returns null when the failure is neither (e.g. a 5xx)
- * so the caller surfaces a generic message.
+ * 429 => rate limited) cover code-less responses. A 401 can also mean
+ * link_expired. Require the explicit invalid_password code before
+ * attributing a failure to the password.
  */
 function resolveLinkErrorCode(
   status: number | undefined,
   backendCode: unknown
 ): LinkSsoErrorCode {
-  if (typeof backendCode === 'string' && backendCode in BACKEND_CODE_MAP) {
+  if (typeof backendCode === 'string' && Object.hasOwn(BACKEND_CODE_MAP, backendCode)) {
     return BACKEND_CODE_MAP[backendCode];
   }
-  if (status !== undefined && status in STATUS_FAMILY_MAP) {
+  if (status !== undefined && Object.hasOwn(STATUS_FAMILY_MAP, status)) {
     return STATUS_FAMILY_MAP[status];
   }
   return null;
@@ -195,9 +197,7 @@ export function useLinkSso() {
 
   /**
    * Classifies and stores a failure from the (status, backend error_code) pair.
-   * `fallback` lets a caller bias an unclassifiable failure — e.g. any GET of the
-   * challenge context that fails at all means there is no usable context, so the
-   * fetch biases to 'invalid_token' (dead-end) rather than a generic retry.
+   * Only a 200 carrying an error body uses the legacy challenge fallback.
    */
   function setLinkError(
     status: number | undefined,
@@ -217,7 +217,9 @@ export function useLinkSso() {
   /**
    * Loads the display context for the challenge token. Returns null on any
    * failure (error/errorCode are set via setLinkError); the view then renders
-   * the dead-end state instead of the password form.
+   * the dead-end state instead of the password form. A failure that leaves
+   * errorCode null says nothing about the token, and this GET does not spend
+   * it, so the view offers the same call again.
    */
   async function fetchChallenge(token: string): Promise<LinkSsoChallenge | null> {
     clearError();
@@ -229,10 +231,10 @@ export function useLinkSso() {
           `/auth/link-sso/${encodeURIComponent(token)}`
         );
       } catch (err) {
-        // Any failure to load the context means the token is spent/expired/
-        // unknown — bias the dead-end classification to 'invalid_token'.
+        // A failed load prevents display of the form. It cannot establish
+        // that the token expired without a corresponding code or status.
         const resp = readErrorResponse(err);
-        setLinkError(resp?.status, resp?.data?.error_code, 'invalid_token');
+        setLinkError(resp?.status, resp?.data?.error_code);
         throw err;
       }
 
@@ -261,7 +263,8 @@ export function useLinkSso() {
    * success the backend establishes the session and returns the validated
    * response (optionally carrying an internal redirect target); the caller syncs
    * client auth state and navigates. Returns null on failure; the caller reads
-   * errorCode to decide retry (invalid_password) vs dead-end (invalid_token).
+   * errorCode to decide dead-end (invalid_password, invalid_token,
+   * link_conflict) vs keeping the form (link_rate_limited, un-coded failures).
    */
   async function verifyLink(
     token: string,

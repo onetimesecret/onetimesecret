@@ -26,6 +26,14 @@ module Incoming
     #     }
     #   }
     #
+    # The memo is optional text. On the main site it is reduced to plain
+    # text and shortened to the limit. On a custom domain a missing, null
+    # or blank memo is no memo, and the request is answered with a 422 on
+    # the `memo` field when the memo is not text (a number, boolean, list
+    # or object: `memo_invalid`), is longer than the limit after it is
+    # reduced to plain text (`memo_too_long`), or is blank while the domain
+    # requires one (`memo_required`).
+    #
     # @example Response
     #   {
     #     success: true,
@@ -36,7 +44,9 @@ module Incoming
     # @api Create a secret destined for a pre-configured recipient and
     #   send them an email notification. The recipient is identified by
     #   a hash rather than a raw email address. Returns the receipt and
-    #   secret metadata on success.
+    #   secret metadata on success. On a custom domain the memo must be
+    #   text or null; other values, memos over the limit and a blank memo
+    #   on a domain that requires one are rejected with a 422.
     class CreateIncomingSecret < Incoming::Logic::Base
       include Onetime::LoggerMethods
       include Onetime::Logic::PassphraseValidation
@@ -53,8 +63,9 @@ module Incoming
         # raise TypeError out of the reads below and surface as a 500.
         raise_form_error 'Incorrect payload format' unless @payload.is_a?(Hash)
 
-        # Extract memo with safe default max length (domain config applied later)
-        @memo = sanitize_plain_text(@payload['memo'].to_s, max_length: 500)
+        # The main site keeps its existing optional, truncated memo. Custom
+        # domains validate the original value against the resolved policy.
+        @memo = sanitize_plain_text(@payload['memo'].to_s, max_length: 500) unless custom_domain?
 
         # Extract secret value
         @secret_value = @payload['secret'].to_s
@@ -80,7 +91,7 @@ module Incoming
           raise_form_error 'Incoming secrets feature is not enabled'
         end
 
-        # Validate required fields (memo is optional)
+        # Domain-specific requirements are checked after resolving the recipient.
         raise_form_error 'Secret content is required' if secret_value.empty?
         validate_secret_size(secret_value)
         raise_form_error 'Recipient is required' if @recipient_hash.to_s.empty?
@@ -172,7 +183,7 @@ module Incoming
       end
 
       # Performs resolver I/O after entitlement check passes.
-      # Sets @recipient_email, @ttl, and re-truncates @memo per domain config.
+      # Resolve the memo and passphrase requirements independently.
       def resolve_recipient_and_config
         domain_config = resolver.config_data
 
@@ -181,9 +192,7 @@ module Incoming
 
         Onetime.secret_logger.debug "[IncomingSecret] Recipient hash: #{@recipient_hash} -> #{@recipient_email ? OT::Utils.obscure_email(@recipient_email) : 'not found'}"
 
-        # Apply domain-aware memo max length (re-truncate if needed)
-        memo_max = domain_config[:memo_max_length] || 50
-        @memo    = @memo.slice(0, memo_max) if @memo.length > memo_max
+        resolve_memo(domain_config)
 
         @ttl = domain_config.fetch(:default_ttl)
         return unless domain_config[:passphrase_input_required]
@@ -193,6 +202,35 @@ module Incoming
           raise_form_error 'A passphrase is required', field: :passphrase, error_key: 'api.secrets.errors.passphrase_required'
         end
         validate_provided_passphrase
+      end
+
+      def resolve_memo(domain_config)
+        max = domain_config[:memo_max_length] || 50
+        unless custom_domain?
+          @memo = memo.slice(0, max) if memo.length > max
+          return
+        end
+
+        # An explicit null is no memo, the same as leaving the key out. Any
+        # other non-text value is refused, not coerced.
+        value = @payload['memo']
+        value = '' if value.nil?
+        unless value.is_a?(String)
+          raise_form_error 'Enter the memo as text', field: :memo, error_key: 'api.incoming.errors.memo_invalid'
+        end
+
+        @memo = Onetime::CustomDomain::IncomingConfig.normalize_memo_text(value)
+        if domain_config[:memo_required] && memo.empty?
+          raise_form_error 'A memo is required', field: :memo, error_key: 'api.incoming.errors.memo_required'
+        end
+        if memo.length > max
+          raise_form_error "The memo must be #{max} characters or fewer",
+            field: :memo,
+            error_key: 'api.incoming.errors.memo_too_long',
+            args: { max: max }
+        end
+
+        @memo_label = domain_config[:memo_label]
       end
 
       def create_and_encrypt_secret
@@ -293,6 +331,7 @@ module Incoming
             share_domain: secret.share_domain,
             recipient: recipient_email,
             memo: memo,
+            **(@memo_label ? { memo_label: @memo_label } : {}),
             has_passphrase: !passphrase.to_s.empty?,
             locale: email_locale,
           },

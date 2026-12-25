@@ -303,47 +303,29 @@ describe('SecretReceiptTableItem', () => {
       expect(timeElement.attributes('datetime')).toBe(burned.toISOString());
     });
 
-    it('falls back to created timestamp when revealed is null', () => {
-      const created = new Date('2026-05-01T10:00:00Z');
-      const receipt = createReceipt({
-        created,
-        revealed: null,
-        is_revealed: true,
-        is_destroyed: true,
-      });
-
-      const wrapper = mountComponent(receipt);
-      const timeElement = wrapper.find('time');
-
-      expect(timeElement.attributes('datetime')).toBe(created.toISOString());
+    it.each([
+      { is_revealed: true, revealed: null },
+      { is_burned: true, burned: null },
+      { is_expired: true, secret_ttl: 0 },
+      { is_expired: true, secret_ttl: -1 },
+      { is_revealed: true, is_expired: true, revealed: null },
+      { is_burned: true, burned: new Date(NaN) },
+      { is_destroyed: true, is_orphaned: true },
+    ])('omits the event line when the time is unknown (%o)', (fields) => {
+      const wrapper = mountComponent(createReceipt(fields));
+      expect(wrapper.find('time').exists()).toBe(false);
+      expect(wrapper.text()).not.toMatch(/viewed:|destroyed:|web.STATUS.expired:/);
     });
 
-    it('falls back to created timestamp when burned is null', () => {
-      const created = new Date('2026-05-01T10:00:00Z');
+    it('uses the secret deadline for an expired receipt', () => {
       const receipt = createReceipt({
-        created,
-        burned: null,
-        is_burned: true,
-        is_destroyed: true,
-      });
-
-      const wrapper = mountComponent(receipt);
-      const timeElement = wrapper.find('time');
-
-      expect(timeElement.attributes('datetime')).toBe(created.toISOString());
-    });
-
-    it('uses created timestamp for expired state', () => {
-      const created = new Date('2026-05-01T10:00:00Z');
-      const receipt = createReceipt({
-        created,
+        created: new Date('2026-05-01T10:00:00.876Z'),
+        secret_ttl: 60,
         is_expired: true,
       });
 
       const wrapper = mountComponent(receipt);
-      const timeElement = wrapper.find('time');
-
-      expect(timeElement.attributes('datetime')).toBe(created.toISOString());
+      expect(wrapper.get('time').attributes('datetime')).toBe('2026-05-01T10:01:00.000Z');
     });
   });
 

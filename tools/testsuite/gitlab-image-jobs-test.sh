@@ -183,11 +183,32 @@ for name in oci frontend; do
 done
 assert_eq "check-oci-image runs on those two filters and no other" 2 \
   "$(printf '%s' "$check_if" | grep -o 'needs\.changes\.outputs\.' | grep -c '')"
-assert_eq "container-image is not-weekly, then the pipeline, oci and frontend lists" "\
+assert_eq "container-image is not-weekly, then the pipeline, oci, frontend and image-jobs lists" "\
     - !reference [.rules, not-weekly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, oci]
-    - changes: !reference [.changes, frontend]" "$(rule_set container-image)"
+    - changes: !reference [.changes, frontend]
+    - changes: !reference [.changes, image-jobs]" "$(rule_set container-image)"
+
+protects "a change to what the image installs its gems from, or to what its build context leaves out, boots the image before it merges"
+# The Dockerfile's dependencies stage copies the Ruby version and the two gem
+# manifests and installs from them, and .dockerignore decides what the other
+# COPY steps see. A gem or Ruby bump changes the image and touches no other
+# path of the oci list: without these entries the first boot of the changed
+# image was the nightly pipeline's, after the merge.
+manifests="$(sed -nE 's/^COPY (\.ruby-version Gemfile Gemfile\.lock) \.\/$/\1/p' "${REPO_ROOT}/Dockerfile" | tr ' ' '\n')"
+assert_eq "the Dockerfile's dependencies stage copies the Ruby version and the gem manifests" "\
+.ruby-version
+Gemfile
+Gemfile.lock" "$manifests"
+listed() { # <list, one pattern per line> <path>: how many entries are exactly that path
+  printf '%s\n' "$1" | grep -cxF -- "$2"
+}
+while read -r path; do
+  assert_eq "rules.yml oci lists ${path}" 1 "$(listed "$(gitlab_list oci)" "$path")"
+  assert_eq "ci.yml's oci filter lists ${path}" 1 "$(listed "$github_oci" "$path")"
+done <<< "${manifests}
+.dockerignore"
 
 protects "rules.yml container-e2e selects what e2e.yml's changes job selects"
 github_e2e="$(github_filter "$E2E_WORKFLOW" e2e)"
@@ -227,7 +248,7 @@ protects "container e2e is an environment check: automatic in the nightly, tag a
 # the train up, so the merge request rules leave the train out. A push to a
 # branch matches no rule: the lanes run in the nightly after a merge.
 mr_outside_train="    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\" && \$CI_MERGE_REQUEST_EVENT_TYPE != \"merge_train\"'"
-assert_eq "container-e2e-checks: not-weekly, the nightly, tags, web and API runs, then manual merge request rules for the pipeline and container-e2e lists" "\
+assert_eq "container-e2e-checks: not-weekly, the nightly, tags, web and API runs, then manual merge request rules for the pipeline, container-e2e and image-jobs lists" "\
     - !reference [.rules, not-weekly]
     - if: '\$PIPELINE_SCHEDULE == \"nightly\"'
     - if: '\$CI_COMMIT_TAG'
@@ -239,6 +260,10 @@ ${mr_outside_train}
 ${mr_outside_train}
       changes: !reference [.changes, container-e2e]
       when: manual
+      allow_failure: true
+${mr_outside_train}
+      changes: !reference [.changes, image-jobs]
+      when: manual
       allow_failure: true" "$(rule_set container-e2e-checks)"
 # image-build cannot list container-e2e-checks: its `when: manual` would make
 # the build wait for a click too. container-playwright is the same merge
@@ -248,7 +273,7 @@ assert_eq "container-playwright is container-e2e-checks' merge request rules, au
   "$(rule_set container-playwright | sed -n '/merge_request_event/,$p')"
 assert_eq "container-playwright starts with not-weekly, then its merge request rules" \
   "    - !reference [.rules, not-weekly]" "$(rule_set container-playwright | head -n 1)"
-assert_eq "container-playwright has no other rule" 5 "$(rule_set container-playwright | wc -l | tr -d ' ')"
+assert_eq "container-playwright has no other rule" 7 "$(rule_set container-playwright | wc -l | tr -d ' ')"
 # In the nightly, tag, web and API pipelines rules:changes is always true, so
 # a container-image rule with `changes` and no `if` creates image-build there.
 assert_contains "container-image selects on changes alone, which the nightly, tag, web and API pipelines always match" \
@@ -269,7 +294,7 @@ consumers=0
 while read -r file; do
   while read -r job; do
     [ -n "$job" ] || continue
-    gitlab_job "$file" "$job" | grep -q '^    - job: image-build$' || continue
+    gitlab_job "$file" "$job" | grep '^    - job: image-build$' > /dev/null || continue
     consumers=$((consumers + 1))
     while IFS= read -r line; do
       # not-draft and full-suite only remove a consumer from a pipeline:
@@ -353,6 +378,24 @@ assert_contains "bin/oci stage builds from docker/bake.hcl" "bake=(docker buildx
 # OCI_PLATFORM is for a run on a machine of another architecture.
 assert_eq "no image job changes the platform: a pipeline builds linux/amd64" "" "$(grep -n 'OCI_PLATFORM' "$IMAGES" || true)"
 assert_contains "bin/oci stage pushes the target main" '"${bake[@]}" --push main' "$(cat "$OCI_STAGE")"
+
+protects "the jobs that build or run the linux/amd64 image do not start on an ARM64 runner of a mixed fleet"
+# Hosted runner tags name the architecture. A self-managed class tag does
+# not: a fleet with ARM64 runners in a class would give them these jobs, and
+# an amd64 image neither builds nor runs there without emulation. The .amd64
+# map of rules.yml adds the architecture tag for a self-managed class
+# (gitlab-rules-paths-test.sh checks the map and its includes).
+assert_contains "bin/oci stage builds linux/amd64 unless OCI_PLATFORM says otherwise" \
+  'platform="${OCI_PLATFORM:-linux/amd64}"' "$(cat "$OCI_STAGE")"
+assert_eq "the image job template selects amd64 in the medium class" "!reference [.amd64, medium]" \
+  "$(gitlab_job "$IMAGES" .image-job | sed -n 's/^  tags: //p')"
+assert_eq "container-validation selects amd64 in the light Docker class" "!reference [.amd64, light_docker]" \
+  "$(job_value container-validation tags)"
+for job in image-build container-e2e; do
+  assert_eq "${job} takes the template's runner tags" "" "$(job_value "$job" tags)"
+done
+assert_eq "no image job names a runner class without the architecture" "" \
+  "$(grep -nE '^ +tags: \[' "$IMAGES" || true)"
 
 protects "container validation gives the container what check-oci-image gives it, for as long"
 check_job="$(github_job "$CI_WORKFLOW" check-oci-image)"

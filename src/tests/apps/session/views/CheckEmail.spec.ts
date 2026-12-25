@@ -57,6 +57,13 @@ vi.mock('@/apps/session/components/ResendVerificationForm.vue', () => ({
   }),
 }));
 
+// Simple auth mode for the whole file. The page offered no resend there while the
+// endpoint sent nothing (review finding R5-09); it is the same page in both
+// modes now, so the resend examples below fail if a mode check comes back.
+vi.mock('@/utils/features', () => ({
+  isFullAuthMode: () => false,
+}));
+
 const i18n = createTestI18n();
 
 describe('CheckEmail.vue', () => {

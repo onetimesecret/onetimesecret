@@ -9,6 +9,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  emptyFormState,
   mockEmptyConfigResponse,
   mockMultipleRecipientsConfigResponse,
   mockSingleRecipientConfigResponse,
@@ -116,10 +117,7 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
       await composable.initialize();
 
       expect(composable.formState.value).toEqual({
-        enabled: false,
-        passphrase_required: false,
-        max_ttl: null,
-        recipients: [],
+        ...emptyFormState,
       });
       expect(composable.isConfigured.value).toBe(false);
     });
@@ -316,9 +314,8 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
 
       expect(composable.hasUnsavedChanges.value).toBe(false);
       expect(composable.formState.value).toEqual({
+        ...emptyFormState,
         enabled: true,
-        passphrase_required: false,
-        max_ttl: null,
         recipients: [{ email: 'security@acme.com', name: 'Security Team' }],
       });
     });
@@ -329,6 +326,123 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
   // -------------------------------------------------------------------------
 
   describe('saveConfig()', () => {
+    it('blocks writes until a successful read establishes the saved configuration', async () => {
+      mockGetConfig.mockRejectedValueOnce(new Error('Connection interrupted'));
+      const config = useIncomingConfig('example');
+      await config.initialize();
+      config.updateEnabled(true);
+      expect(await config.saveConfig({ immediate: 'enabled' })).toBe(false);
+      expect(await config.deleteConfig()).toBe(false);
+      expect(mockPutConfig).not.toHaveBeenCalled();
+      expect(mockDeleteConfig).not.toHaveBeenCalled();
+    });
+
+    it('saves a memo without replacing recipients and adopts normalized settings', async () => {
+      const memo = { memo_label: 'Ticket', memo_prompt: 'CASE-246', memo_required: true };
+      mockGetConfig.mockResolvedValue(mockEmptyConfigResponse);
+      mockPutConfig.mockResolvedValue({ record: { ...mockEmptyConfigResponse.record, ...memo } });
+      const config = useIncomingConfig('example');
+      await config.initialize();
+      Object.assign(config.formState.value, memo, { memo_label: ' Ticket ' });
+      expect(config.hasUnsavedChanges.value).toBe(true);
+      expect(await config.saveConfig()).toBe(true);
+      expect(mockPutConfig).toHaveBeenCalledWith('example', { ...memo, memo_label: ' Ticket ' });
+      expect(config.formState.value).toMatchObject(memo);
+      expect(config.isConfigured.value).toBe(true);
+      expect(config.hasUnsavedChanges.value).toBe(false);
+
+      mockGetConfig.mockResolvedValue({ record: { ...mockEmptyConfigResponse.record, ...memo } });
+      await config.initialize();
+      expect(config.formState.value).toMatchObject(memo);
+      config.formState.value.memo_label = '';
+      mockPutConfig.mockResolvedValue({ record: { ...mockEmptyConfigResponse.record, ...memo, memo_label: null } });
+      await config.saveConfig();
+      expect(mockPutConfig).toHaveBeenLastCalledWith('example', { memo_label: '' });
+      expect(config.formState.value.memo_label).toBe('');
+      mockDeleteConfig.mockResolvedValue(undefined);
+      await config.deleteConfig();
+      expect(config.formState.value).toEqual(emptyFormState);
+      expect(config.isConfigured.value).toBe(false);
+    });
+
+    it('undoes a failed recipient add without sending an empty update that disables intake', async () => {
+      mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
+      const config = useIncomingConfig('example');
+      await config.initialize();
+      config.addRecipient('rejected@example.com', 'Rejected');
+      mockPutConfig.mockRejectedValueOnce(new Error('Invalid address'));
+      expect(await config.saveConfig({ immediate: 'recipients' })).toBe(false);
+      config.removeRecipient(1);
+      mockPutConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
+      expect(await config.saveConfig({ immediate: 'recipients' })).toBe(true);
+      expect(mockPutConfig).toHaveBeenLastCalledWith('example', {
+        enabled: true, recipients: mockSingleRecipientConfigResponse.record.recipients,
+      });
+    });
+
+    it('preserves a requested pause after a lost response and a subsequent recipient edit', async () => {
+      mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
+      const config = useIncomingConfig('example');
+      await config.initialize();
+      config.updateEnabled(false);
+      mockPutConfig.mockRejectedValueOnce(new Error('Connection lost after write'));
+      expect(await config.saveConfig({ immediate: 'enabled' })).toBe(false);
+      expect(config.hasUnsavedChanges.value).toBe(true);
+      config.addRecipient('team@example.com', 'Team');
+      mockPutConfig.mockResolvedValue({
+        record: { ...mockSingleRecipientConfigResponse.record, enabled: false, recipients: config.formState.value.recipients },
+      });
+      await config.saveConfig({ immediate: 'recipients' });
+      expect(mockPutConfig).toHaveBeenLastCalledWith('example', expect.objectContaining({ enabled: false }));
+      expect(config.formState.value.enabled).toBe(false);
+    });
+
+    it('can pause intake without retrying a rejected recipient', async () => {
+      mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
+      const config = useIncomingConfig('example');
+      await config.initialize();
+      config.addRecipient('rejected@example.com', 'Rejected');
+      mockPutConfig.mockRejectedValueOnce(new Error('Invalid address'));
+      expect(await config.saveConfig({ immediate: 'recipients' })).toBe(false);
+      config.updateEnabled(false);
+      mockPutConfig.mockResolvedValue({ record: { ...mockSingleRecipientConfigResponse.record, enabled: false } });
+      expect(await config.saveConfig({ immediate: 'enabled' })).toBe(true);
+      expect(mockPutConfig).toHaveBeenLastCalledWith('example', { enabled: false });
+      expect(config.formState.value.recipients).toHaveLength(2);
+      expect(config.hasUnsavedChanges.value).toBe(true);
+      config.discardChanges();
+      expect(config.formState.value.recipients).toHaveLength(1);
+      expect(config.formState.value.enabled).toBe(false);
+    });
+
+    it('keeps drafts across recipient edits and pause, then discards only the draft', async () => {
+      const saved = { ...mockSingleRecipientConfigResponse.record, memo_label: 'Case' };
+      mockGetConfig.mockResolvedValue({ record: saved });
+      const config = useIncomingConfig('example');
+      await config.initialize();
+      const draft = { memo_label: 'Ticket', memo_prompt: 'CASE-246', memo_required: true, max_ttl: 60 };
+      Object.assign(config.formState.value, draft);
+      config.addRecipient('team@example.com', 'Team');
+      const recipients = [...config.formState.value.recipients];
+      mockPutConfig.mockResolvedValue({ record: { ...saved, recipients } });
+      await config.saveConfig({ immediate: 'recipients' });
+      expect(mockPutConfig).toHaveBeenCalledWith('example', { enabled: true, recipients });
+      expect(config.formState.value).toMatchObject(draft);
+
+      config.updateEnabled(false);
+      mockPutConfig.mockResolvedValue({ record: { ...saved, recipients, enabled: false } });
+      await config.saveConfig({ immediate: 'enabled' });
+      expect(mockPutConfig).toHaveBeenLastCalledWith('example', { enabled: false });
+      expect(config.formState.value).toMatchObject(draft);
+      expect(config.hasUnsavedChanges.value).toBe(true);
+      mockPutConfig.mockRejectedValueOnce(new Error('500'));
+      expect(await config.saveConfig()).toBe(false);
+      expect(mockPutConfig).toHaveBeenLastCalledWith('example', draft);
+      expect(config.formState.value).toMatchObject(draft);
+      config.discardChanges();
+      expect(config.formState.value).toEqual({ ...emptyFormState, recipients, memo_label: 'Case' });
+    });
+
     it('persists creation controls and can remove an existing lifetime ceiling', async () => {
       mockGetConfig.mockResolvedValue({
         record: { ...mockSingleRecipientConfigResponse.record, max_ttl: 604800 },
@@ -344,8 +458,6 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
       expect(composable.hasUnsavedChanges.value).toBe(true);
       await composable.saveConfig();
       expect(mockPutConfig).toHaveBeenCalledWith('dom_test_123', {
-        enabled: true,
-        recipients: mockSingleRecipientConfigResponse.record.recipients,
         max_ttl: null,
         passphrase_required: true,
       });
@@ -468,10 +580,7 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
 
       expect(mockDeleteConfig).toHaveBeenCalledWith('dom_test_123');
       expect(composable.formState.value).toEqual({
-        enabled: false,
-        passphrase_required: false,
-        max_ttl: null,
-        recipients: [],
+        ...emptyFormState,
       });
       expect(composable.hasUnsavedChanges.value).toBe(false);
     });

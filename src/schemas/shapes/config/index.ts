@@ -51,6 +51,7 @@ export {
   jobsSchedulerShape,
   jobsDomainRefreshShape,
   jobsExpirationWarningsShape,
+  jobsUnverifiedExpiryShape,
   jobsMaintenanceShape,
   workerConfigShape,
 } from './section/jobs';

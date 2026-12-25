@@ -2,15 +2,19 @@
 
 <script setup lang="ts">
   import BrandedHero from '@/apps/secret/components/branded/BrandedHero.vue';
+  import { useHeaderEnabled } from '@/shared/composables/useHeaderEnabled';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+  import { useProductIdentity } from '@/shared/stores/identityStore';
   import type { LayoutProps } from '@/types/ui/layouts';
   import { storeToRefs } from 'pinia';
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
 
   const { t } = useI18n();
+  const { navigationEnabled } = useHeaderEnabled();
 
   const bootstrapStore = useBootstrapStore();
+  const identity = useProductIdentity();
   const { homepage_config } = storeToRefs(bootstrapStore);
 
   /**
@@ -46,7 +50,7 @@
   <div class="relative bg-white py-8 transition-colors duration-200 dark:bg-gray-900">
     <!-- Auth Links (Sign Up / Sign In for custom domain users) -->
     <nav
-      v-if="showSignUp || showSignIn"
+      v-if="navigationEnabled && (showSignUp || showSignIn)"
       class="absolute top-4 right-4 flex items-center gap-2"
       role="navigation"
       :aria-label="t('web.layout.main_navigation')">
@@ -69,7 +73,7 @@
       <router-link
         v-if="showSignIn"
         to="/signin"
-        :title="t('web.homepage.log_in_to_onetime_secret')"
+        :title="t('web.homepage.log_in_to_onetime_secret', { product_name: identity.productNameForHeader })"
         data-testid="branded-signin-link"
         class="text-sm text-gray-600 transition-colors duration-200
           hover:text-gray-800 dark:text-gray-300 dark:hover:text-white">

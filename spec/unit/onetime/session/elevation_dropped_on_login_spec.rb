@@ -77,7 +77,7 @@ RSpec.describe 'elevation is dropped on every identity change' do
       allow(controller).to receive(:json_requested?).and_return(true)
       allow(controller).to receive(:json_success)
       allow(Core::Logic::Authentication::AuthenticateSession).to receive(:new)
-        .and_return(double('Logic', cust: signing_in))
+        .and_return(double('Logic', cust: signing_in, greenlighted: true))
       allow(signing_in).to receive(:role?).with(:colonel).and_return(false)
       # The controller's own error-handling wrapper yields the success block;
       # what is under test is what that block writes to the session.

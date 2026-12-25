@@ -146,4 +146,41 @@ RSpec.describe Auth::CredentialFailureCode do
       expect(described_class.record(nil, :invalid_password)).to be_nil
     end
   end
+
+  # The reasons the JSON error body names under `reason`, beside the message
+  # (config/overrides/failure_code.rb writes it). Apart from the code tables:
+  # the response stays uncoded.
+  describe '.body_reason' do
+    it 'names an invalid verification key, from a Symbol or a String' do
+      expect(described_class.body_reason(:invalid_verify_account_key)).to eq('invalid_verify_account_key')
+      expect(described_class.body_reason('invalid_verify_account_key')).to eq('invalid_verify_account_key')
+    end
+
+    # Rodauth answers a locked-out authenticator code on POST /auth/otp-auth
+    # with 403 and a message of its own. The challenge page reads reasons,
+    # not message text, and the same route answers 403 for other refusals.
+    it 'names an authenticator-code lockout' do
+      expect(described_class.body_reason(:otp_locked_out)).to eq('otp_locked_out')
+    end
+
+    it 'names no reason that is answered with a code, so the body never says more than the code' do
+      (described_class::CREDENTIAL_REASONS.keys + described_class::SESSION_REASONS.keys).each do |reason|
+        expect(described_class.body_reason(reason)).to be_nil, "#{reason} would be named in the body"
+      end
+    end
+
+    it 'names nothing for the other key reasons, an unknown reason or nil' do
+      %i[
+        invalid_reset_password_key
+        invalid_email_auth_key
+        invalid_unlock_account_key
+        already_logged_in
+        password_does_not_meet_requirements
+        not_a_rodauth_reason
+      ].each do |reason|
+        expect(described_class.body_reason(reason)).to be_nil, "#{reason} would be named in the body"
+      end
+      expect(described_class.body_reason(nil)).to be_nil
+    end
+  end
 end

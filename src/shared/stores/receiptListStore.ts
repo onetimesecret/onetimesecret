@@ -6,7 +6,8 @@ import { gracefulParse } from '@/utils/schemaValidation';
 import { useApi } from '@/shared/composables/useApi';
 import type { AxiosRequestConfig } from 'axios';
 import { defineStore, PiniaCustomProperties } from 'pinia';
-import { computed, ref, type Ref } from 'vue';
+import { computed, inject, ref, shallowReactive, type Ref } from 'vue';
+import { routerKey, type RouteLocationNormalizedLoaded } from 'vue-router';
 
 /**
  * Options for filtering receipt list queries.
@@ -38,6 +39,7 @@ export type ReceiptListStore = {
   records: ReceiptList[];
   details: ReceiptListDetails | null;
   count: number | null;
+  listLoadFailed: boolean;
   currentScope: FetchListOptions['scope'];
   scopeLabel: string | null;
 
@@ -48,7 +50,11 @@ export type ReceiptListStore = {
   // Actions
   fetchList: (options?: FetchListOptions) => Promise<void>;
   refreshRecords: (force?: boolean, options?: FetchListOptions) => Promise<void>;
+  refreshOnWorkspaceEntry: (force?: boolean) => Promise<void>;
+  refreshForWorkspaceLayout: () => Promise<void>;
   updateMemo: (id: string, memo: string) => Promise<void>;
+  pendingMemoFor: (id: string) => string | undefined;
+  failedMemoFor: (id: string) => string | undefined;
   $reset: () => void;
 } & PiniaCustomProperties;
 
@@ -57,17 +63,100 @@ export type ReceiptListStore = {
  * Handles fetching, caching, and state management of receipt listings.
  */
 
+type ReceiptMemo = Pick<ReceiptList, 'memo'>;
+type ReceiptMemoUpdate = Pick<ReceiptList, 'identifier' | 'key' | 'memo'>;
+
+// Read only the fields needed to confirm this edit. Changes to unrelated
+// receipt fields should not turn a successful save into a retry.
+const memoUpdateSchema = responseSchemas.updateReceipt.shape.record
+  .pick({ identifier: true, key: true, memo: true })
+  .strip();
+
+function confirmedMemo(record: unknown, id: string, submitted: string) {
+  const result = memoUpdateSchema.safeParse(record);
+  // The server returns the receipt identifier under both names. It can
+  // normalize text and represent a clear as either null or an empty string.
+  if (
+    !result.success ||
+    result.data.identifier !== id ||
+    result.data.key !== id ||
+    Boolean(result.data.memo) !== Boolean(submitted)
+  ) {
+    throw new Error('Missing or inconsistent receipt memo confirmation');
+  }
+  return result.data;
+}
+
+function receiptListRequestConfig(options: FetchListOptions): AxiosRequestConfig {
+  const params: Record<string, string> = {};
+  if (options.scope) params.scope = options.scope;
+  if (options.domainExtid) params.domain_extid = options.domainExtid;
+  const config: AxiosRequestConfig = { params };
+  if (options.passive === true) config.passive = true;
+  return config;
+}
+
+function mergeSavedMemos(receipts: ReceiptList[], savedMemos: ReadonlyMap<string, ReceiptMemo>) {
+  if (savedMemos.size === 0) return receipts;
+  return receipts.map((receipt) => {
+    const saved = savedMemos.get(`id:${receipt.identifier}`) ?? savedMemos.get(`key:${receipt.key}`);
+    return saved ? { ...receipt, memo: saved.memo } : receipt;
+  });
+}
+
+function mergeDetailMemos(
+  details: ReceiptListDetails,
+  savedMemos: ReadonlyMap<string, ReceiptMemo>
+) {
+  if (savedMemos.size === 0) return details;
+  const merged = { ...details };
+  for (const group of ['pending_receipts', 'revealed_receipts'] as const) {
+    const receipts = details[group];
+    if (receipts) merged[group] = mergeSavedMemos(receipts, savedMemos);
+  }
+  return merged;
+}
+
+function updateCachedMemo(receipts: ReceiptList[] | null | undefined, update: ReceiptMemoUpdate) {
+  const receipt = receipts?.find((row) =>
+    row.identifier === update.identifier || row.key === update.key
+  );
+  if (receipt) receipt.memo = update.memo;
+}
+
 /* eslint max-lines-per-function: off */
 export const useReceiptListStore = defineStore('receiptList', () => {
   const $api = useApi();
+  const router = inject(routerKey, null);
+  let lastListRequestId = 0;
+  const listWriteCutoff = ref(0);
+  const lastFailedRead = ref(0);
+  let pendingListMemos = new Set<Map<string, ReceiptMemo>>();
+  // Keep dispatched saves ordered even when the receipt cache is reset.
+  const memoSaveTails = new Map<string, Promise<unknown>>();
+  const pendingMemos = shallowReactive(new Map<string, string>());
+  // What the user typed in the latest save that failed, per receipt, kept
+  // until the next save for that receipt starts.
+  const failedMemos = shallowReactive(new Map<string, string>());
 
   // State
   const _initialized = ref(false);
   const records: Ref<ReceiptList[] | null> = ref(null);
   const details: Ref<ReceiptListDetails | null> = ref(null);
   const count = ref<number | null>(null);
+  // An older snapshot can still supply rows, but an empty response from
+  // before creation cannot clear a failed read made after creation.
+  const listLoadFailed = computed(() => lastFailedRead.value > listWriteCutoff.value);
   const currentScope = ref<FetchListOptions['scope']>(undefined);
   const scopeLabel = ref<string | null>(null);
+  // `shared` turns true when a second caller joins the request.
+  let workspaceEntryRefresh:
+    | {
+        route: RouteLocationNormalizedLoaded | undefined;
+        promise: Promise<void>;
+        shared: boolean;
+      }
+    | undefined;
 
   // Getters
   // Whether the list has been fetched. Not "init() has run": the auto-init
@@ -83,16 +172,28 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     return { isLoaded };
   }
 
-  async function fetchList(options: FetchListOptions = {}) {
-    // Build query params based on options
-    const params: Record<string, string> = {};
-    if (options.scope) params.scope = options.scope;
-    if (options.domainExtid) params.domain_extid = options.domainExtid;
+  async function loadList(options: FetchListOptions, shouldApply = () => true) {
+    const requestId = ++lastListRequestId;
+    const config = receiptListRequestConfig(options);
+    const markFailed = () => {
+      if (!options.silent && shouldApply()) {
+        lastFailedRead.value = Math.max(lastFailedRead.value, requestId);
+      }
+    };
 
-    const config: AxiosRequestConfig = { params };
-    if (options.passive === true) config.passive = true;
-
-    const response = await $api.get('/api/v3/receipt/recent', config);
+    const pendingLists = pendingListMemos;
+    const savedMemos = new Map<string, ReceiptMemo>();
+    pendingLists.add(savedMemos);
+    let response;
+    try {
+      response = await $api.get('/api/v3/receipt/recent', config);
+    } catch (error) {
+      markFailed();
+      throw error;
+    } finally {
+      pendingLists.delete(savedMemos);
+    }
+    if (!shouldApply()) return;
 
     const result = gracefulParse(
       responseSchemas.receiptList,
@@ -100,21 +201,34 @@ export const useReceiptListStore = defineStore('receiptList', () => {
       'ReceiptListResponse'
     );
 
+    // A newer validated snapshot or a reset has already superseded this read.
+    if (requestId <= listWriteCutoff.value) return result.ok ? result.data : null;
+
     if (!result.ok) {
-      records.value = [];
-      details.value = {} as ReceiptListDetails;
-      count.value = 0;
+      markFailed();
+      // Keep existing rows. On first load the empty fallback lets consumers
+      // leave their loading state, but does not confirm an empty list.
+      if (records.value === null) {
+        records.value = [];
+        details.value = {} as ReceiptListDetails;
+        count.value = 0;
+      }
       return null;
     }
 
     const validated = result.data;
-    records.value = validated.records ?? [];
-    details.value = (validated.details ?? {}) as ReceiptListDetails;
+    listWriteCutoff.value = requestId;
+    records.value = mergeSavedMemos(validated.records ?? [], savedMemos);
+    details.value = mergeDetailMemos((validated.details ?? {}) as ReceiptListDetails, savedMemos);
     count.value = validated.count ?? 0;
     currentScope.value = options.scope;
     scopeLabel.value = validated.details?.scope_label ?? null;
 
     return validated;
+  }
+
+  function fetchList(options: FetchListOptions = {}) {
+    return loadList(options);
   }
 
   /**
@@ -129,24 +243,101 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     await fetchList(options);
   }
 
-  async function updateMemo(id: string, memo: string) {
-    const response = await $api.patch(`/api/v3/receipt/${id}`, { memo });
+  // The layout and receipt view can mount in the same navigation. The router
+  // supplies a new route object on each navigation, even on a return visit.
+  function refreshOnWorkspaceEntry(force = false): Promise<void> {
+    if (!force && isLoaded.value) return Promise.resolve();
 
-    // Update the local record with the response from the API
-    if (records.value && response.data?.record) {
-      const updatedRecord = response.data.record;
-      const index = records.value.findIndex((r) =>
-        r.identifier === updatedRecord.identifier ||
-        r.key === updatedRecord.key
-      );
-
-      if (index !== -1) {
-        // Update just the memo field to preserve reactivity
-        records.value[index].memo = updatedRecord.memo;
-      }
+    const route = router?.currentRoute.value;
+    if (workspaceEntryRefresh && workspaceEntryRefresh.route === route) {
+      workspaceEntryRefresh.shared = true;
+      return workspaceEntryRefresh.promise;
     }
 
-    return response.data;
+    // A response from an earlier entry must not replace this entry's list.
+    const isCurrent = () => workspaceEntryRefresh?.promise === pending;
+    const pending: Promise<void> = loadList({}, isCurrent)
+      .then(() => undefined)
+      .finally(() => {
+        if (isCurrent()) workspaceEntryRefresh = undefined;
+      });
+    workspaceEntryRefresh = { route, promise: pending, shared: false };
+    return pending;
+  }
+
+  /**
+   * The workspace layout's own read of the list, for the header and footer.
+   *
+   * A list view on the same page shares the request and reports its failure
+   * where the person is looking. This call then resolves, so that one failed
+   * read is logged and shown once. It rejects when no view shares the request.
+   */
+  async function refreshForWorkspaceLayout(): Promise<void> {
+    const request = refreshOnWorkspaceEntry(true);
+    const entry = workspaceEntryRefresh;
+    try {
+      await request;
+    } catch (error) {
+      if (!entry?.shared) throw error;
+    }
+  }
+
+  function pendingMemoFor(id: string) {
+    return pendingMemos.get(id);
+  }
+
+  function failedMemoFor(id: string) {
+    return failedMemos.get(id);
+  }
+
+  function updateMemo(id: string, memo: string) {
+    const pendingLists = pendingListMemos;
+    const save = () => saveMemo(id, memo, pendingLists);
+    const previous = memoSaveTails.get(id);
+    const next = previous ? previous.then(save, save) : save();
+
+    memoSaveTails.set(id, next);
+    pendingMemos.set(id, memo);
+    failedMemos.delete(id);
+    // Only the last save for a receipt settles its state: newer text has
+    // already replaced an earlier save, whether that one fails or not.
+    const settle = (failed: boolean) => {
+      if (memoSaveTails.get(id) !== next) return;
+      memoSaveTails.delete(id);
+      pendingMemos.delete(id);
+      // After a reset there is no row left to hand the text back to.
+      if (failed && pendingLists === pendingListMemos) failedMemos.set(id, memo);
+    };
+    return next.then(
+      (data) => {
+        settle(false);
+        return data;
+      },
+      (error: unknown) => {
+        settle(true);
+        throw error;
+      }
+    );
+  }
+
+  async function saveMemo(id: string, memo: string, pendingLists: typeof pendingListMemos) {
+    if (pendingLists !== pendingListMemos) return;
+
+    const { data } = await $api.patch(`/api/v3/receipt/${id}`, { memo });
+    if (pendingLists !== pendingListMemos) return data;
+    const updatedRecord = confirmedMemo(data?.record, id, memo);
+
+    // Carry the acknowledged memo into list reads that were already pending.
+    const savedMemo = { memo: updatedRecord.memo };
+    for (const savedMemos of pendingLists) {
+      savedMemos.set(`id:${id}`, savedMemo);
+      savedMemos.set(`key:${id}`, savedMemo);
+    }
+
+    updateCachedMemo(records.value, updatedRecord);
+    updateCachedMemo(details.value?.pending_receipts, updatedRecord);
+    updateCachedMemo(details.value?.revealed_receipts, updatedRecord);
+    return data;
   }
 
   /**
@@ -154,6 +345,11 @@ export const useReceiptListStore = defineStore('receiptList', () => {
    * Implementation of $reset() for setup stores since it's not automatically available.
    */
   function $reset() {
+    pendingListMemos = new Set();
+    listWriteCutoff.value = lastListRequestId;
+    pendingMemos.clear();
+    failedMemos.clear();
+    workspaceEntryRefresh = undefined;
     records.value = null;
     details.value = null;
     count.value = null;
@@ -168,6 +364,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     records,
     details,
     count,
+    listLoadFailed,
     currentScope,
     scopeLabel,
 
@@ -178,7 +375,11 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     // Actions
     fetchList,
     refreshRecords,
+    refreshOnWorkspaceEntry,
+    refreshForWorkspaceLayout,
     updateMemo,
+    pendingMemoFor,
+    failedMemoFor,
     $reset,
   };
 });

@@ -1636,13 +1636,6 @@ module Onetime
       false
     end
 
-    # Whether a configured link-pool host survives the same parse the
-    # DomainStrategy middleware applies. Any parse failure is a rejection —
-    # this runs at boot, where a raised exception would be reported as an
-    # unrelated crash rather than the config error it is.
-    #
-    # @param host [String]
-    # @return [Boolean]
     # @param host [String] a configured anchor host, port allowed
     # @return [Boolean] whether DomainStrategy can match it (ADR-054)
     def usable_domain_anchor?(host)
@@ -1653,6 +1646,13 @@ module Onetime
       false
     end
 
+    # Whether a configured link-pool host survives the same parse the
+    # DomainStrategy middleware applies. Any parse failure is a rejection —
+    # this runs at boot, where a raised exception would be reported as an
+    # unrelated crash rather than the config error it is.
+    #
+    # @param host [String]
+    # @return [Boolean]
     def parseable_link_domain?(host)
       hostname = Onetime::Utils::DomainParser.extract_hostname(host)
       return false if hostname.nil?

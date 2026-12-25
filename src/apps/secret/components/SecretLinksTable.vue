@@ -10,9 +10,10 @@ import SecretLinksTableRow from './SecretLinksTableRow.vue';
 
 const { t } = useI18n();
 
+// The caller's aria-labelledby is not a prop: it falls through to the root
+// group below.
 const props = defineProps<{
   records: RecentSecretRecord[];
-  ariaLabelledBy?: string;
 }>();
 
 const emit = defineEmits<{
@@ -24,6 +25,8 @@ const handleUpdateMemo = (id: string, memo: string) => {
 };
 
 const hasSecrets = computed(() => props.records.length > 0);
+// Account history can include receipts from earlier sessions.
+const onlyLocalReceipts = computed(() => props.records.every((record) => record.source === 'local'));
 
 // Sort secrets by creation time (most recent first)
 const sortedSecrets = computed(() =>
@@ -59,9 +62,10 @@ const handleCopy = () => {
     <div
       v-else
       class="flow-root rounded-lg border border-gray-200/60 bg-white/60 p-4 shadow-sm backdrop-blur-sm
-        dark:border-gray-700/60 dark:bg-gray-800/60 sm:p-6"
-      :aria-labelledby="ariaLabelledBy">
-      <span class="sr-only">{{ t('web.LABELS.caption_recent_secrets') }}</span>
+        dark:border-gray-700/60 dark:bg-gray-800/60 sm:p-6">
+      <span v-if="onlyLocalReceipts" class="sr-only">
+        {{ t('web.LABELS.caption_recent_secrets') }}
+      </span>
 
       <ul role="list" class="-mb-2">
         <SecretLinksTableRow

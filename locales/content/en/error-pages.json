@@ -74,5 +74,17 @@
   "web.errors.unable_to_load_data_due_to_data_format_issues_pl": {
     "text": "Unable to load data due to data format issues. Please try again later.",
     "content_hash": "a7b6f998"
+  },
+  "web.errors.api_unavailable_title": {
+    "text": "This service is turned off",
+    "content_hash": "edddbfd1"
+  },
+  "web.errors.api_unavailable_body": {
+    "text": "The administrator turned off this service. You cannot create, open or manage secrets here at this time.",
+    "content_hash": "532576d8"
+  },
+  "web.errors.api_unavailable_secret_link": {
+    "text": "If you followed a link to a secret, we did not open the secret. Contact the person who sent the link.",
+    "content_hash": "b0fcc0b9"
   }
 }

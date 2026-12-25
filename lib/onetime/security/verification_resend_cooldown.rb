@@ -50,6 +50,16 @@ module Onetime
     # does not eliminate slow-drip denial. Adding an IP tier is a product
     # decision deferred until it proves necessary.
     #
+    # Every send also passes the per-address window
+    # (Onetime::Security::VerificationEmailWindow, one hour by default),
+    # which is checked after this claim. With the default window the
+    # cooldown rarely decides alone. It is kept because the window is
+    # configurable: set below five minutes, the cooldown is what still
+    # gives each link its minimum lifetime. A duplicate signup that takes
+    # the cooldown slot and is then stopped by the window still uses up the
+    # cooldown, so a resend can wait up to five minutes past the window's
+    # end.
+    #
     # Redis key (string keys at the Redis boundary):
     #   - verification_resend:cooldown:{objid}  - cooldown flag, EX-expired
     #

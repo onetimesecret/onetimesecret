@@ -315,10 +315,6 @@
     "text": "SSL Status",
     "content_hash": "bec72630"
   },
-  "web.domains.ssl_renews": {
-    "text": "SSL Renews",
-    "content_hash": "c49a8cff"
-  },
   "web.domains.ssl_expires": {
     "text": "SSL expires",
     "content_hash": "3e1eaf39"
@@ -487,10 +483,6 @@
     "text": "1. Create a TXT record",
     "content_hash": "62766ffd"
   },
-  "web.domains.follow_these_steps_to_verify_domain_ownership_an": {
-    "text": "Follow these steps to verify domain ownership and elevate your online presence:",
-    "content_hash": "a33f94d3"
-  },
   "web.domains.verify_dns_instructions": {
     "text": "Add these DNS records to verify ownership and connect your domain.",
     "content_hash": "a3a6b82f"
@@ -498,10 +490,6 @@
   "web.domains.domain_verification_steps": {
     "text": "Domain Verification Steps",
     "content_hash": "16dca977"
-  },
-  "web.domains.domain_verification_initiated_successfully": {
-    "text": "Domain verification initiated successfully.",
-    "content_hash": "5969b924"
   },
   "web.domains.verify_outcome.check_complete": {
     "text": "Domain check complete.",
@@ -527,6 +515,14 @@
     "text": "Domain ownership verified. The SSL certificate is on its way.",
     "content_hash": "2d6f5aec"
   },
+  "web.domains.verify_outcome.certificate_check_skipped": {
+    "text": "Domain ownership verified. The last certificate request for this domain failed a short time ago, so this check didn't request another one. Once the cause is fixed, check again after {time}.",
+    "content_hash": "26acd26a"
+  },
+  "web.domains.verify_outcome.certificate_check_skipped_short": {
+    "text": "Domain ownership verified. No new certificate was requested, because the last request failed a short time ago.",
+    "content_hash": "f27e53b9"
+  },
   "web.domains.verify_outcome.active": {
     "text": "DNS verified. SSL is active.",
     "content_hash": "32d9bece"
@@ -538,6 +534,10 @@
   "web.domains.verify_outcome.indeterminate": {
     "text": "We couldn't complete the DNS check just now. This doesn't mean your records are wrong. Please try again in a few minutes.",
     "content_hash": "4e76a9ef"
+  },
+  "web.domains.verify_outcome.not_saved": {
+    "text": "We couldn't save the result of this check. This doesn't mean your records are wrong. Click Verify Domain to check again.",
+    "content_hash": "e0dc5495"
   },
   "web.domains.verify_outcome.record_not_found": {
     "text": "We didn't find the expected TXT record. Check that it exists and that its value matches exactly. New DNS records can take a few minutes to appear.",
@@ -1107,6 +1107,10 @@
     "text": "Validation failed",
     "content_hash": "23a86f5a"
   },
+  "web.domains.email.last_check_inconclusive": {
+    "text": "The last check could not be completed. The earlier verification still applies. Try again in a few minutes.",
+    "content_hash": "92fd6119"
+  },
   "web.domains.email.last_validated": {
     "text": "Last validated",
     "content_hash": "887dd486"
@@ -1266,6 +1270,54 @@
   "web.domains.incoming.disabled_notice": {
     "text": "Incoming secrets are currently disabled. External users cannot send secrets to recipients on this domain. Enable the feature below to allow incoming secrets.",
     "content_hash": "d1f8dafb"
+  },
+  "web.domains.incoming.toggle_unconfirmed": {
+    "text": "The status change could not be confirmed. Save again to retry or reload to check the current status.",
+    "content_hash": "be46b541"
+  },
+  "web.domains.incoming.retry": {
+    "text": "Try again",
+    "content_hash": "d8b8392e"
+  },
+  "web.domains.incoming.memo_title": {
+    "text": "Memo field",
+    "content_hash": "ea4d74eb"
+  },
+  "web.domains.incoming.memo_guidance": {
+    "text": "Ask for a reference such as a ticket number. Custom text appears in every language. Leave either field blank to use its translated default.",
+    "content_hash": "29b6118d"
+  },
+  "web.domains.incoming.memo_label": {
+    "text": "Field label",
+    "content_hash": "8f5e3a6a"
+  },
+  "web.domains.incoming.memo_prompt": {
+    "text": "Placeholder text",
+    "content_hash": "c85c14d8"
+  },
+  "web.domains.incoming.memo_default": {
+    "text": "Use translated default",
+    "content_hash": "b6cc83ba"
+  },
+  "web.domains.incoming.memo_length_error": {
+    "text": "Use {max} characters or fewer.",
+    "content_hash": "663b0cf4"
+  },
+  "web.domains.incoming.memo_required": {
+    "text": "Require a memo",
+    "content_hash": "94669ea1"
+  },
+  "web.domains.incoming.memo_before": {
+    "text": "Senders must enter a reference before submitting. The memo appears above the secret.",
+    "content_hash": "10505bc7"
+  },
+  "web.domains.incoming.memo_after": {
+    "text": "The optional memo appears below the secret.",
+    "content_hash": "62604e32"
+  },
+  "web.domains.incoming.memo_warning": {
+    "text": "The memo is stored in plain text on the receipt and included in the notification email. Ask senders to put passwords and keys in the Secret field.",
+    "content_hash": "71478fe9"
   },
   "web.domains.incoming.recipients_title": {
     "text": "Recipients",

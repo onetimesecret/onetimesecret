@@ -612,14 +612,6 @@
     "text": "Okazis eraro",
     "source_hash": "ddf785b7"
   },
-  "web.COMMON.copy_secret_to_clipboard": {
-    "text": "Kopii sekreton al tondujo",
-    "source_hash": "a2ceff6d"
-  },
-  "web.COMMON.secret_copied_to_clipboard": {
-    "text": "Sekreto kopiita al tondujo",
-    "source_hash": "da84ff02"
-  },
   "web.COMMON.double_check_that_passphrase": {
     "text": "Rekontolu tiun sekretan frazon",
     "source_hash": "b582f3a6"
@@ -1427,14 +1419,6 @@
   "web.COMMON.success": {
     "text": "Sukceso",
     "source_hash": "c88a0b90"
-  },
-  "web.COMMON.need_help": {
-    "text": "Ĉu vi bezonas helpon",
-    "source_hash": "4ca0ca38"
-  },
-  "web.COMMON.open_help_dialog": {
-    "text": "Malfermi helpdialogon",
-    "source_hash": "55cd1515"
   },
   "web.COMMON.focus_is_now_in_the_main_text_area": {
     "text": "La fokuso nun estas en la ĉefa tekstkampo",

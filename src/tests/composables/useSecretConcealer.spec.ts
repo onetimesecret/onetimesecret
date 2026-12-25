@@ -1,13 +1,15 @@
 // src/tests/composables/useSecretConcealer.spec.ts
 
-import { useSecretConcealer } from '@/shared/composables/useSecretConcealer';
+import { useSecretConcealer as useSecretConcealerInSetup } from '@/shared/composables/useSecretConcealer';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useSecretStore, type ApiMode } from '@/shared/stores/secretStore';
 import { Router, useRouter } from 'vue-router';
 import { createPinia, setActivePinia } from 'pinia';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextTick } from 'vue';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { effectScope, nextTick } from 'vue';
+import { captureAppLogs } from '../utils/appLogs';
 
 // Mock vue-i18n for useAsyncHandler dependency
 vi.mock('vue-i18n', () => ({
@@ -21,6 +23,7 @@ vi.mock('vue-router');
 
 const mockRouter = {
   push: vi.fn(),
+  currentRoute: { value: {} },
 } as unknown as Router; // Use `unknown` as an intermediate type to bypass
 vi.mocked(useRouter).mockReturnValue(mockRouter);
 
@@ -38,7 +41,18 @@ vi.mock('@/shared/stores/authStore', () => ({
   readCoordinatorDisposition: () => null,
 }));
 
+// The composable runs in a component's setup, which gives it a scope that ends
+// with the component. Each test has one here.
+let scope = effectScope();
+const useSecretConcealer: typeof useSecretConcealerInSetup = (options) =>
+  scope.run(() => useSecretConcealerInSetup(options))!;
+
 describe('useSecretConcealer', () => {
+  afterEach(() => {
+    scope.stop();
+    scope = effectScope();
+  });
+
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
@@ -85,6 +99,154 @@ describe('useSecretConcealer', () => {
         setApiMode: vi.fn(),
       };
       vi.mocked(useSecretStore).mockReturnValue(store as ReturnType<typeof useSecretStore>);
+    });
+
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((settle) => {
+        resolve = settle;
+      });
+      return { promise, resolve };
+    }
+
+    function fillForm(instance: ReturnType<typeof useSecretConcealer>, mode: 'conceal' | 'generate') {
+      instance.operations.updateField('ttl', 3600);
+      if (mode === 'conceal') instance.operations.updateField('secret', 'synthetic draft');
+    }
+
+    function prepareSubmission(mode: 'conceal' | 'generate', onSuccess = vi.fn()) {
+      const dispatch = vi.fn().mockResolvedValue(mockResponse);
+      vi.mocked(useSecretStore).mockReturnValue({ ...useSecretStore(), [mode]: dispatch });
+      const instance = useSecretConcealer({ onSuccess });
+      fillForm(instance, mode);
+      return { instance, dispatch, onSuccess };
+    }
+
+    describe.each(['conceal', 'generate'] as const)('%s submission in flight', (mode) => {
+      it('skips same-tick and later duplicates while a request is pending', async () => {
+        const request = deferred<typeof mockResponse>();
+        const { instance, dispatch, onSuccess } = prepareSubmission(mode);
+        dispatch.mockReturnValueOnce(request.promise);
+        const validate = vi.spyOn(instance.validation, mode === 'conceal' ? 'validate' : 'validateGenerate');
+        const notify = vi.spyOn(useNotificationsStore(), 'show').mockImplementation(() => {});
+
+        const first = instance.submit(mode);
+        const sameTick = await instance.submit(mode);
+        const busyAfterSameTick = instance.isSubmitting.value;
+        instance.operations.updateField('recipient', 'invalid-email');
+        const whilePending = await instance.submit(mode);
+        const busyBeforeResponse = instance.isSubmitting.value;
+
+        request.resolve(mockResponse);
+        await expect(first).resolves.toEqual(mockResponse);
+
+        expect({
+          duplicates: [sameTick, whilePending],
+          busyAfterSameTick,
+          busyBeforeResponse,
+          validationCount: validate.mock.calls.length,
+          requests: dispatch.mock.calls.length,
+          notices: notify.mock.calls.length,
+        }).toEqual({
+          duplicates: [undefined, undefined],
+          busyAfterSameTick: true,
+          busyBeforeResponse: true,
+          validationCount: 1,
+          requests: 1,
+          notices: 0,
+        });
+        expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ kind: mode, ttl: 3600 }));
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse, {
+          type: mode,
+          hasPassphrase: false,
+        });
+        expect(instance.isSubmitting.value).toBe(false);
+      });
+
+      it('stays busy until the async success callback finishes', async () => {
+        const callback = deferred<void>();
+        const onSuccess = vi.fn().mockReturnValueOnce(callback.promise);
+        const { instance, dispatch } = prepareSubmission(mode, onSuccess);
+        const first = instance.submit(mode);
+        await vi.waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+
+        const duplicate = await instance.submit(mode);
+        const busyDuringCallback = instance.isSubmitting.value;
+        callback.resolve(undefined);
+        await expect(first).resolves.toEqual(mockResponse);
+
+        expect(duplicate).toBeUndefined();
+        expect(busyDuringCallback).toBe(true);
+        expect(dispatch).toHaveBeenCalledTimes(1);
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse, {
+          type: mode,
+          hasPassphrase: false,
+        });
+        expect(instance.isSubmitting.value).toBe(false);
+      });
+
+      it('clears busy state after an API failure and permits an explicit retry', async () => {
+        const { instance, dispatch, onSuccess } = prepareSubmission(mode);
+        const notify = vi.spyOn(useNotificationsStore(), 'show').mockImplementation(() => {});
+        const logs = captureAppLogs();
+        dispatch.mockRejectedValueOnce(new Error('Synthetic request failed'));
+
+        await expect(instance.submit(mode)).resolves.toBeUndefined();
+        expect(dispatch).toHaveBeenCalledTimes(1);
+        expect(onSuccess).not.toHaveBeenCalled();
+        expect(notify).toHaveBeenCalledTimes(1);
+        expect(logs.error).toHaveBeenCalledWith(expect.objectContaining({ message: 'Synthetic request failed' }));
+        expect(instance.isSubmitting.value).toBe(false);
+
+        await expect(instance.submit(mode)).resolves.toEqual(mockResponse);
+        expect(dispatch).toHaveBeenCalledTimes(2);
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse, {
+          type: mode,
+          hasPassphrase: false,
+        });
+        expect(instance.isSubmitting.value).toBe(false);
+      });
+    });
+
+    it.each(['conceal', 'generate'] as const)(
+      'tells onSuccess what the %s request carried, not what the form says later',
+      async (mode) => {
+        const request = deferred<typeof mockResponse>();
+        const { instance, dispatch, onSuccess } = prepareSubmission(mode);
+        dispatch.mockReturnValueOnce(request.promise);
+        instance.operations.updateField('passphrase', 'synthetic-passphrase');
+
+        const pending = instance.submit(mode);
+        instance.operations.updateField('passphrase', '');
+        request.resolve(mockResponse);
+        await pending;
+
+        expect(dispatch).toHaveBeenCalledWith(
+          expect.objectContaining({ passphrase: 'synthetic-passphrase' })
+        );
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse, {
+          type: mode,
+          hasPassphrase: true,
+        });
+      }
+    );
+
+    it('does not block an independent form instance', async () => {
+      const request = deferred<typeof mockResponse>();
+      const { instance: first, dispatch } = prepareSubmission('conceal');
+      dispatch.mockReturnValueOnce(request.promise);
+      const second = useSecretConcealer();
+      fillForm(second, 'conceal');
+
+      const pending = first.submit('conceal');
+      await expect(second.submit('conceal')).resolves.toEqual(mockResponse);
+      expect(dispatch).toHaveBeenCalledTimes(2);
+      expect(first.isSubmitting.value).toBe(true);
+      expect(second.isSubmitting.value).toBe(false);
+
+      request.resolve(mockResponse);
+      await expect(pending).resolves.toEqual(mockResponse);
+      expect(first.isSubmitting.value).toBe(false);
     });
 
     it.skip('handles successful secret sharing', async () => {
@@ -288,7 +450,7 @@ describe('useSecretConcealer', () => {
     });
 
     // useSecretForm checks the typed address against the selected policy:
-    // the text after the last "@", lower-cased, must equal a listed domain.
+    // the domain must match one listed domain after IDN conversion.
     // The server sends the listed domains already normalized (lower-case
     // A-labels). The error message tells the policy check from the schema's
     // email check, which runs first and suppresses the policy check.
@@ -325,7 +487,9 @@ describe('useSecretConcealer', () => {
           return submitted;
         }
         const message = validation.errors.get('recipient');
-        return message === restricted ? restricted : message ? invalidEmail : 'no recipient error';
+        if (message === restricted) return restricted;
+        expect(message).toBe('web.settings.profile.invalid_email');
+        return invalidEmail;
       }
 
       describe.each(['conceal', 'generate'] as const)('%s', kind => {
@@ -340,36 +504,53 @@ describe('useSecretConcealer', () => {
           [['example.com', 'eng.example.com'], 'user@ops.example.com', restricted],
           [['xn--bcher-kva.example'], 'user@xn--bcher-kva.example', submitted],
           [['xn--bcher-kva.example'], 'user@XN--BCHER-KVA.example', submitted],
+          [['xn--bcher-kva.example'], 'user@bücher.example', submitted],
+          [['xn--e1afmkfd.xn--p1ai'], 'user@пример.рф', submitted],
+          [['xn--e1afmkfd.xn--p1ai'], 'user@xn--e1afmkfd.xn--p1ai', submitted],
+          [['xn--e1afmkfd.xn--p1ai'], 'user@xn--e1afmkfd.рф', submitted],
+          [['xn--e1afmkfd.xn--p1ai'], 'user@mail.пример.рф', restricted],
+          [['example.com'], 'user@example.xn--a', invalidEmail],
+          [['example.com'], 'user@xn--p1ai', invalidEmail],
+          [['example.com'], 'user@example.1', invalidEmail],
+          [['example.com'], 'user@пример.рф', restricted],
+          [['example.com'], 'a..b@пример.рф', invalidEmail],
+          [['xn--bcher-kva.example'], 'Case+tag@BÜCHER.example', submitted],
+          [['xn--bcher-kva.example'], 'user@bu\u0308cher.example', submitted],
+          [['xn--bcher-kva.example'], 'user@mail.bücher.example', restricted],
           [['xn--bcher-kva.example'], 'user@bucher.example', restricted],
+          [['xn--bcher-kva.example'], 'user@bücher.example.', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@-bücher.example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@bücher-.example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@bücher..example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@bücher.example/path', invalidEmail],
+          [['xn--bcher-kva.example'], 'a@b@bücher.example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@ｂücher.example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@bücher。example', invalidEmail],
           // Malformed addresses fail the schema email check before the policy.
           [['example.com'], 'a@b@example.com', invalidEmail],
           [['example.com'], '@example.com', invalidEmail],
           [['example.com'], 'user@', invalidEmail],
           [['example.com'], 'user@example.com.', invalidEmail],
           [['example.com'], 'user@-bad.example.com', invalidEmail],
+          [['example.com'], 'user@bad-.example.com', invalidEmail],
+          [['example.com'], `user@${'a'.repeat(64)}.example`, invalidEmail],
           [['example.com'], 'userexample.com', invalidEmail],
         ])('restricted to %j: %s is %s', async (domains, recipient, expected) => {
           selectPolicy('restricted', domains);
           expect(await outcome(kind, recipient)).toBe(expected);
         });
 
-        // The server accepts the Unicode spelling of a listed IDN (its
-        // comparison key is the stored A-label). The frontend refuses it
-        // as an invalid email before the policy check runs. Reported as a
-        // frontend/server divergence; remove .fails once they agree.
-        it.fails('restricted to an IDN: the Unicode spelling is submitted', async () => {
-          selectPolicy('restricted', ['xn--bcher-kva.example']);
-          expect(await outcome(kind, 'user@bücher.example')).toBe(submitted);
-        });
-
         it('refuses any address when recipient email is disabled', async () => {
           selectPolicy('disabled');
           expect(await outcome(kind, 'user@example.com')).toBe(restricted);
+          expect(await outcome(kind, 'user@bücher.example')).toBe(restricted);
         });
 
         it('allows any valid address when unrestricted', async () => {
           selectPolicy('unrestricted');
           expect(await outcome(kind, 'user@unlisted.test')).toBe(submitted);
+          vi.mocked(useSecretStore()[kind]).mockClear();
+          expect(await outcome(kind, 'user@bücher.example')).toBe(submitted);
           vi.mocked(useSecretStore()[kind]).mockClear();
           expect(await outcome(kind, 'a@b@example.com')).toBe(invalidEmail);
         });

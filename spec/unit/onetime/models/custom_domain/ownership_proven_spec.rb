@@ -17,7 +17,7 @@
 #
 # Unsaved records and a per-example copy of OT.conf: no datastore or DNS I/O.
 # The strategy switch is modelled with ConfirmationWindow, the object
-# VerifyDomain#persist_changes writes the confirmation fields through.
+# VerifyDomain#persist_changes takes the confirmation fields from.
 
 require 'spec_helper'
 require 'onetime/operations/verify_domain'
@@ -171,12 +171,12 @@ RSpec.describe Onetime::CustomDomain, '#ownership_proven?' do
     let(:record) { domain(verified: false, override: false) }
 
     # What VerifyDomain#persist_changes writes for a passthrough pass: the
-    # flag, and record_skipped on the window (no confirmation).
+    # flag, and what the window says for a skipped check (no confirmation).
     def pass_under_passthrough!(record)
       result = { validated: true, mode: 'passthrough', message: 'External validation (passthrough mode)' }
       window = Onetime::Operations::VerifyDomain::ConfirmationWindow.new(record, result, now: now)
       record.ownership_verified = true
-      window.record_skipped
+      store(record, window.skipped)
     end
 
     # What it writes for a TXT pass under a strategy that proves ownership.
@@ -184,7 +184,11 @@ RSpec.describe Onetime::CustomDomain, '#ownership_proven?' do
       result = { validated: true, data: { 'records' => [] }, mode: 'caddy_on_demand' }
       window = Onetime::Operations::VerifyDomain::ConfirmationWindow.new(record, result, now: now)
       record.ownership_verified = true
-      window.record_settled(true, proven: true)
+      store(record, window.settled(true, proven: true))
+    end
+
+    def store(record, fields)
+      fields.each { |name, value| record.public_send(:"#{name}=", value) }
     end
 
     def switch_to_caddy_on_demand!

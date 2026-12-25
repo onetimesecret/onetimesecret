@@ -279,7 +279,10 @@
     if (parsed.ok) testDiagnostic.value = parsed.data.details ?? null;
   });
 
-  // Real send: dispatches a live email (audited server-side).
+  // Real send: dispatches a live email (audited server-side), or hands it to
+  // the worker queue, where it can still be skipped or fail. A log-only
+  // transport writes it to the log and gives it to no mail provider.
+  const sendStatus = ref<string | null>(null);
   const {
     loading: sendLoading,
     error: sendError,
@@ -291,7 +294,12 @@
       enqueue: testEnqueue.value,
       dry_run: false,
     });
-    gracefulParse(colonelEmailTestResponseSchema, response.data, 'ColonelEmailTestResponse');
+    const parsed = gracefulParse(
+      colonelEmailTestResponseSchema,
+      response.data,
+      'ColonelEmailTestResponse'
+    );
+    sendStatus.value = parsed.ok ? parsed.data.record.status : null;
   });
 
   async function onTestPreview(): Promise<void> {
@@ -310,7 +318,14 @@
     const ok = await runSend();
     if (!ok) return;
     sendDialogOpen.value = false;
-    notifications.show(t('web.admin.emailtools.test.success', { to: testTo.value.trim() }), 'success');
+    const to = testTo.value.trim();
+    if (sendStatus.value === 'enqueued') {
+      notifications.show(t('web.admin.emailtools.test.queued', { to }), 'info');
+    } else if (sendStatus.value === 'logged') {
+      notifications.show(t('web.admin.emailtools.test.logged', { to }), 'warning');
+    } else {
+      notifications.show(t('web.admin.emailtools.test.success', { to }), 'success');
+    }
   }
 
   function onSendCancel(): void {

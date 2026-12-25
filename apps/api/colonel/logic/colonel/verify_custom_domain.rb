@@ -46,16 +46,24 @@ module ColonelAPI
         end
 
         def process
+          # As the customer endpoint: under caddy_on_demand the TLS handshake
+          # (which makes Caddy start a new ACME order while the domain has no
+          # certificate) is left out for a while after a failed first
+          # issuance, and the answer says so. The console has no equivalent
+          # of --probe-tls, so a check after the cooldown is how an operator
+          # retries issuance from it.
           @result = Onetime::Operations::AdminVerifyDomain.new(
             domain: custom_domain,
             actor: cust.extid, # acting colonel's PUBLIC id (never an objid)
             persist: true,
+            tls_probe_cooldown: Onetime::Operations::VerifyDomain::TLS_PROBE_COOLDOWN,
           ).call
 
           OT.info "[VerifyCustomDomain] #{custom_domain.display_domain} -> " \
                   "state=#{result.current_state}, dns=#{result.dns_validated}, indeterminate=#{result.dns_indeterminate}, " \
-                  "resolving=#{result.is_resolving}"
+                  "resolving=#{result.is_resolving}, persisted=#{result.persisted}"
 
+          read_stored_record unless result.persisted
           success_data
         end
 
@@ -86,15 +94,38 @@ module ColonelAPI
               # failed — drives the operator notification when the state alone
               # would mislead. confirmation_expired: the check was indeterminate
               # and has been for longer than the confirmation window, so
-              # verified was withdrawn.
+              # verified was withdrawn. Or skipped: the domain has no
+              # organization, so nothing was looked up or saved.
               dns_outcome: result.dns_outcome.to_s,
+              # Whether the result was saved. When false, the outcome above is
+              # what the lookup found and `record` is the domain as stored.
+              persisted: result.persisted == true,
               ssl_ready: result.ssl_ready,
+              # true: no TLS handshake was made, after a recent failed
+              # certificate issuance; ssl_ready (false) is that failure and
+              # not an observed result. A check from tls_probe_retry_at
+              # (epoch seconds) on makes the handshake again.
+              tls_probe_skipped: result.tls_probe_skipped,
+              tls_probe_retry_at: result.tls_probe_retry_at,
               is_resolving: result.is_resolving,
               # nil on success; the op's captured error message on a check failure.
               error: result.error,
               message: 'Domain verification completed',
             },
           }
+        end
+
+        private
+
+        # The copy the check worked on can have values that were never stored.
+        #
+        # @raise [Onetime::RecordNotFound] when the record was removed during
+        #   the check
+        def read_stored_record
+          stored = Onetime::CustomDomain.find_by_identifier(custom_domain.domainid)
+          raise_not_found('Domain not found') unless stored
+
+          @custom_domain = stored
         end
       end
     end

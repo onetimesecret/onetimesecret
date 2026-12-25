@@ -1,15 +1,15 @@
 // src/schemas/api/organizations/requests/revoke-invitation.ts
 //
 // Request schema for OrganizationAPI::Logic::Invitations::RevokeInvitation
-// DELETE /:extid/invitations/:token
+// DELETE /:extid/invitations/:id
 //
 //
-// DELETE — org extid + token in path.
+// DELETE — org extid + invitation id (the membership id, not the emailed token) in path.
 
 import { z } from 'zod';
 
 // TODO: Add request parameters for this endpoint.
-// Path params: extid, token
+// Path params: extid, id
 export const revokeInvitationRequestSchema = z.object({
   // TODO: fill in from OrganizationAPI::Logic::Invitations::RevokeInvitation
   // raise_concerns / process

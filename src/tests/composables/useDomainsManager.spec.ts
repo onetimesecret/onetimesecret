@@ -478,6 +478,24 @@ describe('useDomainsManager', () => {
       expect(mockDomainContext.refreshDomains).toHaveBeenCalledTimes(1);
     });
 
+    // The error is shown inline beside the check's outcome
+    // (VerifyDomainDetails). One left from an earlier attempt would sit next
+    // to the outcome of this one.
+    it('clears the error of an earlier attempt when a new check starts', async () => {
+      const { verifyDomain, error } = mountComposable(() => useDomainsManager());
+      error.value = { message: 'Too many checks', type: 'human', severity: 'error' } as never;
+      let errorDuringCheck: unknown = 'not called';
+      mockDependencies.domainsStore.verifyDomain.mockImplementationOnce(async () => {
+        errorDuringCheck = error.value;
+        return { record: {}, details: undefined };
+      });
+
+      await verifyDomain('dm-test-extid');
+
+      expect(errorDuringCheck).toBeNull();
+      expect(error.value).toBeNull();
+    });
+
     it('does not re-read the snapshot when the check itself failed', async () => {
       mockDependencies.domainsStore.verifyDomain.mockRejectedValueOnce(new Error('503'));
       mockDependencies.errorHandler.wrap.mockImplementationOnce(async (fn) => {

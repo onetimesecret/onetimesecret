@@ -74,40 +74,48 @@
 </script>
 
 <template>
-  <div class="container mx-auto min-w-[320px] max-w-4xl px-4">
+  <div class="container mx-auto max-w-4xl px-4">
     <!-- Upgrade Banner (shown for free plan users when billing is enabled) -->
     <UpgradeBanner />
 
     <!--
-      Options bar: privacy chips (TTL, passphrase) on the left, the Markdown
-      toggle in its own group on the right (when the platform enables it).
-      One row of chips for the form.
+      The options bar has controls of the form but sits outside its <form>
+      element. data-shortcut-scope tells the form's submit button that
+      Cmd/Ctrl+Enter pressed in the bar is meant for the form (SplitButton).
     -->
-    <PrivacyOptionsBar
-      :current-ttl="currentTtl"
-      :current-passphrase="currentPassphrase"
-      :is-submitting="isSubmitting"
-      class="mb-4"
-      @update:ttl="handleTtlUpdate"
-      @update:passphrase="handlePassphraseUpdate">
-      <template
-        v-if="showMarkdownToggle"
-        #trailing>
-        <MarkdownModeToggle
-          :model-value="isMarkdown"
-          :disabled="isSubmitting"
-          @update:model-value="handleMarkdownUpdate" />
-      </template>
-    </PrivacyOptionsBar>
+    <div data-shortcut-scope>
+      <!--
+        Options bar: privacy chips (TTL, passphrase) on the left, the Markdown
+        toggle in its own group on the right (when the platform enables it).
+        One row of chips for the form.
+      -->
+      <PrivacyOptionsBar
+        :current-ttl="currentTtl"
+        :current-passphrase="currentPassphrase"
+        :is-submitting="isSubmitting"
+        class="mb-4"
+        @update:ttl="handleTtlUpdate"
+        @update:passphrase="handlePassphraseUpdate">
+        <template
+          v-if="showMarkdownToggle"
+          #trailing>
+          <MarkdownModeToggle
+            :model-value="isMarkdown"
+            :disabled="isSubmitting"
+            @update:model-value="handleMarkdownUpdate" />
+        </template>
+      </PrivacyOptionsBar>
 
-    <WorkspaceSecretForm
-      ref="secretFormRef"
-      class="mb-10"
-      :primary-color="primaryColor"
-      @created="handleSecretCreated" />
+      <WorkspaceSecretForm
+        ref="secretFormRef"
+        class="mb-10"
+        :primary-color="primaryColor"
+        @created="handleSecretCreated" />
+    </div>
 
     <RecentSecretsTable
       ref="recentSecretsTableRef"
-      :show-workspace-mode-toggle="true" />
+      :show-workspace-mode-toggle="true"
+      share-workspace-entry-read />
   </div>
 </template>

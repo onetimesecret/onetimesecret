@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
 """tools/ci/gitlab-release.py — bin/ci gitlab-release: the GitLab release of a tag.
 
-Creates the release page of a v* tag on GitLab, from files at the tag:
-
-  - docs/release-notes/<tag>.md, when the tag has one: the notes a person
-    wrote for the release (Deployment Notes, upgrade steps). Copied as is.
-  - CHANGELOG.rst: the section of the tag's version, converted from
-    reStructuredText to Markdown. A release candidate (v1.2.3-rc0) reads
-    the section of the version it leads to (1.2.3).
+Creates the release page of a v* tag on GitLab from CHANGELOG.rst at the
+tag: the section of the tag's version, converted from reStructuredText to
+Markdown. A release candidate (v1.2.3-rc0) reads the section of the version
+it leads to (1.2.3).
 
 A tag with no suffix must have a changelog section, or the command fails
 and creates nothing. A tag with a suffix is a pre-release: its page says so
@@ -77,7 +74,6 @@ INLINE_RE = re.compile(
 )
 CONTRIBUTION_RE = re.compile(r"^`Contribution records <[^>]+>`__\.?$")
 
-NOTES_DIR = "docs/release-notes"
 CHANGELOG = "CHANGELOG.rst"
 DEFAULT_API = "https://gitlab.com/api/v4"
 DEFAULT_PROJECT = "onetimesecret/onetimesecret"
@@ -292,6 +288,30 @@ def tag_date(tag: str) -> str | None:
 
 # --- the description ----------------------------------------------------------------
 
+# The images GitHub publishes for a tag, on both registries, under the tag
+# itself (docker/bake.hcl, the `ci` group; .github/workflows/
+# build-and-publish-oci-images.yml). They are published after this release
+# is created, so the links go to each image's page and not to a digest.
+IMAGES = ("onetimesecret", "onetimesecret-s6", "onetimesecret-lite")
+GHCR_PAGE = "https://github.com/onetimesecret/onetimesecret/pkgs/container"
+DOCKER_HUB_PAGE = "https://hub.docker.com/r/onetimesecret"
+
+
+def container_images(tag: str) -> str:
+    """The section that names each image of the tag on GHCR and Docker Hub."""
+    rows = [
+        f"| `{name}` "
+        f"| [`ghcr.io/onetimesecret/{name}:{tag}`]({GHCR_PAGE}/{name}) "
+        f"| [`docker.io/onetimesecret/{name}:{tag}`]({DOCKER_HUB_PAGE}/{name}/tags?name={tag}) |"
+        for name in IMAGES
+    ]
+    return (
+        "## Container images\n\n"
+        "Published to GHCR and Docker Hub once the image workflow for the tag completes.\n\n"
+        "| Image | GHCR | Docker Hub |\n"
+        "| --- | --- | --- |\n" + "\n".join(rows)
+    )
+
 
 def describe(tag: str, project_url: str) -> str:
     version, suffix = parse_tag(tag)
@@ -317,21 +337,12 @@ def describe(tag: str, project_url: str) -> str:
         kind = "Release candidate" if suffix.lower().startswith("rc") else "Pre-release"
         parts.append(f"**{kind}.** Not for production.")
 
-    notes = file_at_tag(tag, f"{NOTES_DIR}/{tag}.md")
-    if notes and notes.strip():
-        parts.append(notes.strip())
-
     if section is not None:
         changes = rst_to_markdown(section)
         if changes:
             parts.append(f"## Changes\n\n{changes}")
 
-    parts.append(
-        "## Container images\n\n"
-        f"Use the `{tag}` tag for `onetimesecret/onetimesecret`, "
-        "`onetimesecret/onetimesecret-s6` or `onetimesecret/onetimesecret-lite` "
-        "on Docker Hub or GHCR once the publish workflow completes."
-    )
+    parts.append(container_images(tag))
 
     links = [f"[Changelog]({project_url}/-/blob/{tag}/{CHANGELOG})"]
     merged = git("tag", "--list", "v*", "--merged", f"refs/tags/{tag}")
@@ -347,7 +358,8 @@ def describe(tag: str, project_url: str) -> str:
 
 
 def request(method: str, url: str, token_header: tuple[str, str] | None, body: dict | None = None):
-    """(status, parsed JSON or text). Raises GitLabError when nothing answers."""
+    """(status, parsed JSON or text). Raises GitLabError when nothing answers
+    or an answer is cut short."""
     headers = {"Accept": "application/json"}
     if token_header:
         headers[token_header[0]] = token_header[1]
@@ -360,7 +372,16 @@ def request(method: str, url: str, token_header: tuple[str, str] | None, body: d
         with urllib.request.urlopen(req, timeout=30) as response:
             status, raw = response.status, response.read()
     except urllib.error.HTTPError as error:
-        status, raw = error.code, error.read()
+        status = error.code
+        try:
+            raw = error.read()
+        except (OSError, http.client.HTTPException) as cut:
+            # The status of an error arrived and the connection closed before
+            # its body did. A failure raised in this handler is not caught by
+            # the clause below, so it is turned into the same error here.
+            raise GitLabError(
+                f"{method} {url}: HTTP {status}, and its body was cut short: {cut!r}"
+            ) from cut
     except (OSError, http.client.HTTPException) as error:
         # No answer, or one cut short: a refused connection, a timeout, a
         # connection closed part-way.
@@ -437,7 +458,7 @@ def main(argv: list[str]) -> int:
             return 1
         print(
             f"bin/ci gitlab-release: {tag} can be released; only the request to GitLab failed "
-            f"(exit {EXIT_GITLAB}). See \"When the release job fails\" in {NOTES_DIR}/README.md.",
+            f"(exit {EXIT_GITLAB}). See \"When the release job fails\" in tools/ci/README.md.",
             file=sys.stderr,
         )
         return EXIT_GITLAB

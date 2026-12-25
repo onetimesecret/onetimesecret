@@ -22,6 +22,13 @@
 #  11. ascii_display_domain_index agrees with the records (report-only):
 #      missing entries, collisions, conflicts and unreadable records (HIGH),
 #      stale entries (MEDIUM). From Operations::Domains::AsciiIndexAudit.
+#  12. no key of the former ASCII index is left (HIGH, report-only): the
+#      old index key or its backup. The rename migration removes them.
+#  13. a removal of the domain started and did not finish (HIGH,
+#      report-only)
+#
+# Check #12, like #3 and #11, reads a whole index: it runs with --all or
+# --org, not for a single domain name.
 #
 # Additional checks (opt-in):
 #   --familia-audit   Run Familia's generic CustomDomain.health_check, which
@@ -73,6 +80,7 @@
 #   bin/ots domains doctor --all --familia-audit    # Include Familia audit
 
 require 'json'
+require 'time'
 require 'onetime/operations/domains/repair'
 require 'onetime/operations/domains/ascii_index_audit'
 
@@ -142,6 +150,17 @@ module Onetime
           repair_action: 'Stop the application, then run bin/ots domains backfill-ascii-index --apply',
         },
       }.freeze
+
+      # ASCII index findings that keep a --repair run from exiting 0 when
+      # some other repair went through: the audit did not cover every record,
+      # a check could not run at all, or the old index key is still there,
+      # which no repair here removes (the rename migration does).
+      ASCII_INDEX_BLOCKING_CHECKS = [
+        :ascii_index_unreadable,
+        :ascii_index_audit_unavailable,
+        :ascii_index_legacy_key_present,
+        :ascii_index_legacy_check_unavailable,
+      ].freeze
 
       # Valid 32-char hex pattern for txt_validation_value
       TXT_VALIDATION_PATTERN = /\A[a-f0-9]{32}\z/i
@@ -214,7 +233,14 @@ module Onetime
            10. CustomDomain.owners matches the domain's org_id (MEDIUM)
            11. ASCII name index agrees with the records (report-only;
                fixed by bin/ots domains backfill-ascii-index)
+           12. No key of the former ASCII name index is left (HIGH,
+               report-only; the rename migration removes them)
+           13. No removal of the domain started and stopped before it
+               was finished (HIGH, report-only)
             +. Familia.health_check (opt-in via --familia-audit)
+
+          Check 12, like 3 and 11, reads a whole index: it runs with
+          --all or --org, not for a single domain name.
 
           Doctor never assigns an organization. To adopt an orphaned domain:
             bin/ots domains repair DOMAIN --org-id ORG --apply
@@ -319,6 +345,9 @@ module Onetime
 
         # CHECK: domain has an org at all (report-only)
         check_orphaned_domain(domain, issues)
+
+        # CHECK: a removal that started was finished (report-only)
+        check_unfinished_removal(domain, issues)
 
         # CHECK: display_domain is not empty
         check_display_domain_missing(domain, issues)
@@ -439,11 +468,7 @@ module Onetime
 
       # CHECK #12: Read the same source keys as the rename migration, including its backup.
       def check_ascii_index_legacy_keys(issues)
-        index   = Onetime::CustomDomain.ascii_display_domain_index
-        old_key = index.dbkey.sub('ascii_display_domain_index', 'canonical_display_domain_index')
-        raise "unexpected index key #{index.dbkey.inspect}" if old_key == index.dbkey
-
-        present = [old_key, "#{old_key}:before-backfill"].select { |key| index.dbclient.exists?(key) }
+        present = Onetime::Operations::Domains::AsciiIndexAudit.legacy_index_keys
         return if present.empty?
 
         issues << {
@@ -451,8 +476,7 @@ module Onetime
           severity: :high,
           message: "Legacy ASCII index key(s) present: #{present.join(', ')}",
           repairable: false,
-          repair_action: 'Stop the application and run bin/ots migrate ' \
-                         'migrations/2026-10-15/20261015_01_rename_ascii_display_domain_index.rb --run ' \
+          repair_action: "#{Onetime::Operations::Domains::AsciiIndexAudit::LEGACY_KEYS_ACTION} " \
                          "(see #{ASCII_INDEX_RUNBOOK})",
         }
       rescue StandardError => ex
@@ -563,25 +587,26 @@ module Onetime
 
         removed = 0
         stale_domains.each do |entry|
-          unless remove_org_domain_entry(organization, entry[:objid])
+          domain = Onetime::CustomDomain.load(entry[:objid])
+
+          # Moved to this organization since the scan read it: the entry is
+          # now the domain's own listing.
+          if domain && domain.org_id == organization.objid
+            OT.info "[domains doctor] Kept org.domains entry #{entry[:objid]}: the domain now belongs to #{organization.extid}"
+            next
+          end
+
+          entry_removed = domain ? domain.unlist_from_organization(organization) : remove_org_domain_entry(organization, entry[:objid])
+          unless entry_removed
             OT.info "[domains doctor] org.domains entry #{entry[:objid]} was already gone from #{organization.extid}"
             next
           end
 
           removed += 1
-
-          # Clear the domain's own org_id if it pointed to this org,
-          # so loading the domain independently won't yield stale data.
-          if entry[:reason] =~ /org_id mismatch/
-            domain = Onetime::CustomDomain.load(entry[:objid])
-            if domain && domain.org_id == organization.objid
-              domain.org_id = nil
-              domain.save
-              OT.info "[domains doctor] Cleared org_id on domain #{entry[:objid]}"
-            end
-          end
-
           OT.info "[domains doctor] Removed stale org.domains entry #{entry[:objid]} from #{organization.extid}"
+        rescue Onetime::RecordNotFound, Familia::OptimisticLockError
+          # Moved or removed since the read above. The next run decides.
+          OT.info "[domains doctor] Kept org.domains entry #{entry[:objid]}: the domain changed during the repair"
         end
 
         return if removed.zero?
@@ -593,8 +618,9 @@ module Onetime
         }
       end
 
-      # Remove one entry from org.domains, whether or not its domain record
-      # still exists.
+      # Remove one entry from org.domains whose domain record no longer
+      # exists. A record that does is taken out by
+      # CustomDomain#unlist_from_organization, which checks its owner.
       #
       # org.domains is a participation collection that stores raw identifiers,
       # and Familia JSON-quotes a String argument, so a bare objid never matches.
@@ -686,6 +712,50 @@ module Onetime
           repairable: false,
           repair_action: "Assign an organization: bin/ots domains repair #{domain.display_domain} --org-id <ORG> --apply",
         }
+      end
+
+      # CHECK: a removal that started was finished
+      #
+      # Domains::Teardown marks the record before it deletes anything, and a
+      # marked record cannot be moved or given an organization. The mark goes
+      # with the record, so one that is still there belongs to a removal that
+      # is running or whose process stopped. Report-only: parts of the domain
+      # may be gone already, and removing it again is what finishes it.
+      #
+      # The command names the record by objid. Another record can be stored
+      # under the same name (a collision), and the name finds only the one
+      # its index entry names, which may be the other. The removal leaves the
+      # virtual host when an index entry leads to the other record
+      # (Domains::Teardown). A record that no entry names is only found by
+      # resolve-collisions, which reads them all and leaves the virtual host.
+      # Its rule can propose to keep the marked record, so the text says which
+      # one to keep (apply refuses the marked one). It keeps no orphan, so it
+      # is no way to finish when the other record has no organization.
+      def check_unfinished_removal(domain, issues)
+        started_at = domain.removal_started_at
+        return if started_at.nil?
+
+        issues << {
+          check: :removal_unfinished,
+          severity: :high,
+          message: "a removal started at #{Time.at(started_at).utc.iso8601} and did not finish",
+          repairable: false,
+          repair_action: 'Unless the removal is still running, finish it: ' \
+                         "bin/ots domains remove #{domain.objid} --apply. #{vhost_after_removal(domain)}",
+        }
+      end
+
+      # What the removal does with the virtual host. A failed lookup is part
+      # of the answer and does not end the run, as in the index checks.
+      def vhost_after_removal(domain)
+        other = Onetime::CustomDomain.other_record_for_name(domain)
+        return "The virtual host stays for #{other.objid}, which has the same name" if other
+
+        'That deletes the virtual host too. If bin/ots domains resolve-collisions lists another record ' \
+          'of this name that has an organization, use that command instead, and set keep to that record'
+      rescue StandardError => ex
+        "Whether another record has the same name could not be read (#{ex.class}: #{ex.message}). " \
+        'The removal reads it too, and deletes nothing when it cannot'
       end
 
       # CHECK: display_domain is not empty
@@ -1214,8 +1284,9 @@ module Onetime
         has_repairable = all_issues.any? { |i| i[:repairable] }
 
         if repair
-          # An unrelated successful repair cannot make an incomplete audit healthy.
-          exit 2 if all_issues.any? { |i| i[:check] == :ascii_index_unreadable }
+          # An unrelated successful repair cannot make an incomplete audit
+          # healthy, nor an install that still has the old index key.
+          exit 2 if all_issues.any? { |i| ASCII_INDEX_BLOCKING_CHECKS.include?(i[:check]) }
 
           if report[:repaired].empty?
             if has_repairable

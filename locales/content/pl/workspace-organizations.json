@@ -743,10 +743,6 @@
     "text": "Już prawie gotowe — potwierdź poniżej, aby dołączyć do organizacji.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Przejdź do organizacji",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Jesteś już członkiem tej organizacji",
     "source_hash": "f56ad547"
@@ -856,8 +852,20 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Tylko użytkownicy z adresami e-mail z tych domen mogą się logować. Pozostaw puste, aby zezwolić na wszystkie domeny. Nowe konta są tworzone wyłącznie dla adresów z domen, których własność Twoja organizacja udowodniła.",
-    "source_hash": "fcf7c6d9"
+    "text": "Tylko użytkownicy z adresami e-mail z tych domen mogą się logować. Pozostaw puste, aby zezwolić na wszystkie domeny.",
+    "source_hash": "1775e874"
+  },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "Wymagaj domen e-mail o udowodnionej własności",
+    "source_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "Twórz nowe konta tylko dla adresów e-mail z domen, których własność Twoja organizacja udowodniła. Gdy opcja jest wyłączona (domyślnie), nowe konto powstaje dla każdego adresu, który prześle Twój dostawca tożsamości i na który pozwala lista powyżej.",
+    "source_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "Wymagane dla każdej domeny w tej instalacji. Nowe konta są tworzone wyłącznie dla adresów e-mail z domen, których własność Twoja organizacja udowodniła.",
+    "source_hash": "83d57002"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "np. acme.com",

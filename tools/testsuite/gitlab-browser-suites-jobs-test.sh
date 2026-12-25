@@ -194,14 +194,18 @@ in_file() { # <file> <text>: yes when the file has the text
 
 # ── Selection: the auth suites ───────────────────────────────────────────
 
-protects "the auth suites run in every pipeline but a merge request's, and there by auth path, pipeline change or label"
+protects "the auth suites run in every pipeline but a topic merge request's, and there by auth path, pipeline change or label"
+# A promotion (a merge request from develop) is on the first side: its
+# pipeline is the only run a merge into develop gets while it is open.
 assert_eq "rules.yml auth-suites, as written" "\
     - !reference [.rules, not-weekly]
-    - if: '\$CI_PIPELINE_SOURCE != \"merge_request_event\"'
+    - if: '\$CI_PIPELINE_SOURCE != \"merge_request_event\" || \$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == \"develop\"'
     - if: '\$CI_MERGE_REQUEST_LABELS =~ /(^|,)ci:auth(,|\$)/'
     - changes: !reference [.changes, ci]
-    - changes: !reference [.changes, auth]" "$(rule_set auth-suites)"
-# The three merge request rules are auth-lanes' own. If one set changed and
+    - changes: !reference [.changes, auth]
+    - changes: !reference [.changes, browser-jobs]" "$(rule_set auth-suites)"
+# The first three merge request rules are auth-lanes' own; the last is
+# e2e.yml, which has no auth lane. If one set changed and
 # not the other, the Ruby auth lanes and these suites would run on different
 # merge requests, and docs/development/auth-ci.md describes one selection.
 auth_lanes="$(rule_set auth-lanes)"
@@ -224,7 +228,11 @@ assert_eq "the selector runs auth on every event but a pull request" yes \
 assert_eq "the selector reads the ci:auth label" yes "$(in_file "$SELECTOR" 'index("ci:auth")')"
 
 protects "each auth suite uses the auth-suites rule set, through one template"
-assert_eq "the template's rules are full-suite, then that set" "!reference [.rules, full-suite]
+# keep-develop-run comes before auth-suites: GitLab takes the first entry
+# that matches, and only that one carries `interruptible: false`. Both match
+# every push to develop, so it selects nothing that auth-suites does not.
+assert_eq "the template's rules are full-suite, keep-develop-run, then that set" "!reference [.rules, full-suite]
+!reference [.rules, keep-develop-run]
 !reference [.rules, auth-suites]" \
   "$(job_list .auth-suite 2 rules)"
 for job in e2e-full-auth e2e-tenant-connect; do
@@ -255,6 +263,8 @@ assert_eq "rules.yml visual-regression, as written" "\
       changes: !reference [.changes, ci]
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
       changes: !reference [.changes, visual]
+    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
+      changes: !reference [.changes, browser-jobs]
     - if: '\$CI_PIPELINE_SOURCE =~ /^(web|api)\$/'" "$(rule_set visual-regression)"
 assert_eq "the visual job's rules are full-suite, then that set" "!reference [.rules, full-suite]
 !reference [.rules, visual-regression]" \
@@ -267,8 +277,10 @@ build_rules="$(gitlab_job "$FRONTEND_JOBS" frontend-build)"
 for name in auth-suites visual-regression; do
   assert_contains "frontend-build uses ${name}" "    - !reference [.rules, ${name}]" "$build_rules"
 done
-assert_eq "every browser suite waits for frontend-build and takes its artifact" "\
+assert_eq "every browser suite waits for frontend-build and ruby-bundle and takes their artifacts" "\
     - job: frontend-build
+      artifacts: true
+    - job: ruby-bundle
       artifacts: true" "$(gitlab_job "$E2E_JOBS" .browser-suite | awk '$0 == "  needs:" { on = 1; next } on && /^    / { print; next } on { exit }')"
 for job in .auth-suite e2e-full-auth e2e-tenant-connect visual; do
   assert_not_contains "${job} keeps the template's needs" "needs:" "$(gitlab_job "$E2E_JOBS" "$job")"

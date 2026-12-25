@@ -12,15 +12,20 @@ module DomainsAPI
       #
       # @api Retrieves the incoming secrets configuration for a custom domain.
       #   Returns the config with full recipient details including email addresses.
-      #   Only accessible by organization owners with incoming_secrets entitlement.
+      #   Requires the manage_org capability in the organization that owns the
+      #   domain, access to that domain, and the incoming_secrets entitlement on
+      #   that organization.
       #
       # Response includes:
       # - domain_id: The domain identifier
       # - enabled: Whether incoming secrets is active
       # - recipients: Array of {email, name} (full details for admin view)
+      # - passphrase_required, max_ttl, email_disabled: The stored settings
+      # - memo_label, memo_prompt, memo_required: The stored memo settings.
+      #   A null label or prompt means the translated default is shown.
       # - max_recipients: Maximum allowed recipients (20)
-      # - created_at: Unix timestamp
-      # - updated_at: Unix timestamp
+      # - created_at: Unix timestamp, null when nothing is configured
+      # - updated_at: Unix timestamp, null when nothing is configured
       #
       class GetIncomingConfig < Base
         include Serializers

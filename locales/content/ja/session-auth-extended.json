@@ -851,10 +851,6 @@
     "text": "サインインに進む",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "パスワードがこのアカウントと一致しません。もう一度お試しください。",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "このリンクリクエストは期限切れか、すでに使用されています。既存のパスワードでサインインしてから、アカウント設定からこのプロバイダーを接続してください。",
     "source_hash": "541f9127"

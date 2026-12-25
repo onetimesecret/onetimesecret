@@ -55,6 +55,12 @@ const jobsExpirationWarningsSchema = z.object({
   batch_size: z.number().optional(),
 });
 
+const jobsUnverifiedExpirySchema = z.object({
+  enabled: z.boolean().optional(),
+  check_interval: z.string().optional(),
+  batch_size: z.number().optional(),
+});
+
 const jobsFaviconFetchSchema = z.object({
   enabled: z.boolean().optional(),
   timeout: z.number().optional(),
@@ -137,6 +143,7 @@ const jobsSchema = z.object({
   dlq_consumer: jobsDlqConsumerSchema.optional(),
   domain_refresh: jobsDomainRefreshSchema.optional(),
   expiration_warnings: jobsExpirationWarningsSchema.optional(),
+  unverified_expiry: jobsUnverifiedExpirySchema.optional(),
   favicon_fetch: jobsFaviconFetchSchema.optional(),
   favicon_backfill: jobsFaviconBackfillSchema.optional(),
   maintenance: jobsMaintenanceSchema.optional(),
@@ -151,6 +158,7 @@ export {
   jobsDlqConsumerSchema,
   jobsDomainRefreshSchema,
   jobsExpirationWarningsSchema,
+  jobsUnverifiedExpirySchema,
   jobsFaviconFetchSchema,
   jobsFaviconBackfillSchema,
   jobsMaintenanceSchema,

@@ -94,7 +94,7 @@ runs both). The sources are `locales/` and the Zod definitions in
 
 ## Pull requests
 
-- Target the `main` branch. Keep PRs focused — one concern per PR.
+- Target the `develop` branch. Keep PRs focused — one concern per PR.
 - `bin/setup` installs the pre-commit/pre-push hooks; let them run. They
   handle formatting, linting, and commit-message conventions.
 - Add or update tests for behavior you change; the suites above should be
@@ -119,36 +119,75 @@ configuration, UTC time, results and the first failure. The matrix
 `--ref` selects configuration inputs. Check which image actually ran.
 Keep controlled failures and races in the local test lanes.
 
-Every merge into `develop` goes through the merge train. Since
-2026-12-15 GitLab enforces this for every user, maintainers and owners
-included: **Merge immediately** is hidden, the API refuses a direct
-merge, and nobody can push to `develop`. At most two train pipelines run
-at once; a third MR waits in the queue. Merges use merge commits. Never
-squash.
+Nobody can push to `develop`. Merges use merge commits. Never squash.
+Where the full set of test and e2e jobs runs before a merge depends on
+the project's merge trains, which are a setting that can be on or off.
+Read `merge_trains_enabled` from
+`glab api projects/onetimesecret%2Fonetimesecret` before requesting CI
+and again before merging. A pipeline cannot read that setting, so
+`MERGE_TRAINS` in [.gitlab-ci.yml](.gitlab-ci.yml) tells the
+[CI rules](.gitlab/ci/rules.yml) which state applies. Whoever changes
+the setting changes the variable with it. If the two disagree, report
+it and go by the jobs that ran.
 
-Use the train for the full set of jobs selected by the MR's paths
-([CI rules](.gitlab/ci/rules.yml)). Drafts run lint and build. Ready
-MRs add applicable smoke checks. Marking an MR ready does not trigger
-another pipeline. Check for a ready run on that revision. If missing,
-use **Run pipeline** on the MR's Pipelines tab once. Container E2E,
-install and boot checks are scheduled nightly on `develop`. Some appear
-as manual jobs on matching MRs. Verify coverage from the jobs that ran.
+In both states a draft runs lint and build, and marking an MR ready does
+not trigger another pipeline. Check for a run created after the MR became
+ready, on that revision. If missing, start it once with
+`.agents/skills/merge/start-ready-pipeline.sh <iid>`, which also cancels
+the pipeline the draft left behind if that has a `draft-gate` job. GitLab
+keeps that one running, because its auto-cancel skips a pipeline on the
+same commit. After **Run pipeline** on the MR's Pipelines tab, run the
+script too, or cancel the older pipeline there if it has that job. The
+script starts no second run if there is one queued, running or passed on
+the MR's head that was created since the MR became ready, since its
+target branch last changed and since it last got a label that the CI
+rules read (`ci:full`, `ci:auth`). Container E2E, install and boot checks are scheduled
+nightly on `develop`. Some appear as manual jobs on matching MRs. Verify
+coverage from the jobs that ran.
+
+**While trains are off**, a ready MR's own pipeline adds the applicable
+smoke checks and the full set of jobs selected by the MR's paths. It is
+the last run before the merge. GitLab stops a merge over a failed or
+missing pipeline only if the project requires a successful one
+(`only_allow_merge_if_pipeline_succeeds`). A pipeline created while the
+MR was a draft, with lint and build only, does not satisfy it: its
+`draft-gate` job is never started, so the pipeline stays blocked. That is
+its normal end state, not a failure, and there is nothing to start in it.
+Once the ready pipeline has started, confirm that it was created after the MR
+became ready, that it tests the reviewed SHA and that it has the `test`
+and `e2e` jobs for the MR's paths. Then set auto-merge pinned to that
+SHA and move on: GitLab merges when the pipeline passes and drops
+auto-merge if it fails. Nobody waits for the result. Every push to a ready MR starts another full run, so keep
+the MR in draft while iterating. A draft runs the full set only with the
+`ci:full` label.
+
+**While trains are on**, every merge into `develop` goes through the
+merge train, and the train pipeline runs the full set. A ready MR's own
+pipeline adds only the applicable smoke checks. At most two train
+pipelines run at once; a third MR waits in the queue. Once review and
+checks pass, use auto-merge pinned to the reviewed SHA, which queues the
+MR. With `merge_train_enforcement` set to `enforce_for_all_users`,
+**Merge immediately** is hidden and the API refuses a direct merge, for
+maintainers and owners too. With `allow_bypass` GitLab does not refuse
+it, and the rule stays the same: never merge immediately. When a CI,
+auth or migration change needs full coverage before the train,
+coordinate one queued or running full MR pipeline at a time per batch,
+and apply `ci:full` before starting the run. Save the reason, source SHA
+and pipeline link with the owner's record of the request.
 
 Check the latest target pipeline before requesting full CI and again
-before queueing. When a CI, auth or migration change needs earlier full
-coverage, coordinate one queued or running full MR pipeline at a time
-per batch. Keep other work moving locally. Apply `ci:full` before starting
-the run. GitLab reads labels at pipeline creation. On an MR pipeline
-`ci:auth` also needs `ci:full`. Save the reason, source SHA and pipeline
-link with the owner's record of the request.
+before merging or queueing. Keep other work moving locally. GitLab reads
+labels at pipeline creation. `ci:auth` adds the auth jobs only to a
+pipeline that runs the full set: a draft's pipeline, and while trains are
+on a ready MR's, also needs `ci:full`.
 
 Compare a failed example and its log with the target revision the run
 tested. Record a runner incident separately from its job retry. Follow
-the procedure below for a broken target. Once review and checks pass,
-use auto-merge pinned to the reviewed SHA. When the target advances,
+the procedure below for a broken target. When the target advances,
 follow the replacement train. Avoid pushing a target sync to a queued
-source. If a fix changes the source, repeat review and checks and verify
-auto-merge again. Confirm the successful train and merge on the target.
+source. If a fix changes the source, repeat review and checks, and
+verify auto-merge again if it was set. Confirm the successful run and
+the merge on the target.
 
 We use the [ten-MR comparison](docs/development/ruby-mr-comparison.md)
 to review waiting time, canceled work and regressions before reconsidering
@@ -158,29 +197,87 @@ the train limit.
 
 Revert first. When a `develop` pipeline fails because of a merge, revert
 that merge before anything else merges, then fix the change in a new MR
-that applies it again. Other MRs wait to join the train until the revert
-merges: their train pipelines would run on top of the broken commit.
+that applies it again. Other MRs wait until the revert merges: their
+pipelines, in the train or their own, would run on top of the broken
+commit.
+
+The failing pipeline's own merge may not be the one at fault. The next
+merge into `develop` cancels the older `develop` pipeline unless its
+browser suites (`e2e-full-auth`, `e2e-tenant-connect`) have started, so a
+failure can come from any merge since the failed job last passed on
+`develop`. Find the merge before you revert:
+
+1. In the project's pipeline list, filtered to `develop`, go back to the
+   last pipeline in which the same job passed, and take its commit. The
+   nightly pipeline counts. A green pipeline without that job does not: a
+   push runs only the jobs its own paths select.
+2. List the merges after that commit:
+
+   ```sh
+   git fetch <remote>
+   git log --first-parent --oneline <last passing sha>..<failing sha>
+   ```
+
+3. If there is one, revert it. If there are several, look for the one that
+   changed what the failing example tests. If that does not settle it, run
+   the example at each merge, halving the list:
+
+   ```sh
+   git bisect start --first-parent <failing sha> <last passing sha>
+   git bisect run tests/lanes/run --only <path>:<line>
+   git bisect reset
+   ```
+
+   For a job that does not run locally, open the cancelled `develop`
+   pipeline of a merge in the middle of the list and select **Retry**. It
+   runs the cancelled jobs again on that commit.
+
+A canceled `develop` pipeline is not a failure and needs no action. If a
+job failed before the cancellation, the pipeline shows as failed: treat it
+as any other failure. The nightly pipeline runs every `test` and `e2e` job
+that a push can select, on the head of `develop`.
+
+While an MR from `develop` is open (a promotion to `main`), a push to
+`develop` starts no branch pipeline. The promotion MR's latest pipeline
+is then the run that tests each new merge: read it as well wherever this
+section names a `develop` pipeline. The branch pipeline that started
+before the promotion opened still reports on its own commit. Each merge
+into `develop` starts a new pipeline for the promotion and leaves the
+earlier ones running, so each run tests `develop` as of one merge.
 
 ```sh
-git fetch gitlab
-git switch -c revert/<iid> gitlab/develop
+git fetch <remote>
+git switch -c revert/<iid> <remote>/develop
 GIT_EDITOR=true git revert -m 1 <merge commit sha>
-git push -u gitlab revert/<iid>
+git push -u <remote> revert/<iid>
 ```
 
-Open the revert MR with a link to the failing pipeline and queue it with
-auto-merge like any other MR; the **Revert** button on the merged MR does
-the same. If the revert conflicts, stop and ask the MR's author.
+`<remote>` is the Git remote whose URL is the GitLab project
+`onetimesecret/onetimesecret`. Its name differs between clones: read it
+from `git remote -v`. It is `origin` in a clone made from GitLab.
+
+Open the revert MR with a link to the failing pipeline and merge it as
+any other MR merges: queued with auto-merge while trains are on, directly
+after its ready pipeline passes while they are off. The **Revert** button
+on the merged MR creates the same revert. If the revert conflicts, stop
+and ask the MR's author.
 
 First rule out the environment. A job that failed on a runner or an
 outside service (a registry timeout, `git fetch` errors, a full disk)
-gets a retry, not a revert. Compare the failing example with the last
-green `develop` pipeline before deciding.
+gets a retry, not a revert. Compare the failing example with the job's
+last passing run on `develop` before deciding.
 
-If the train itself cannot run, for example during a GitLab or runner
-outage, and a change must merge, a project owner sets
-`merge_train_enforcement` to `allow_bypass`, merges, sets it back to
-`enforce_for_all_users`, and records why on the MR.
+A green `develop` pipeline does not cover every job. A push to `develop`
+does not select the migration jobs, `visual` or `acme-pebble`
+([CI rules](.gitlab/ci/rules.yml)). After a merge, the migration jobs and
+`acme-pebble` next run in the nightly pipeline, and `visual` in the next
+MR that changes its paths. For a change to those paths, check that the
+jobs ran in the MR's last pipeline before the merge.
+
+While trains are on and enforced, if the train itself cannot run, for
+example during a GitLab or runner outage, and a change must merge, a
+project owner sets `merge_train_enforcement` to `allow_bypass`, merges,
+sets it back to `enforce_for_all_users`, and records why on the MR.
 
 ### Committing with unstaged work
 

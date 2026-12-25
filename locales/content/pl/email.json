@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Witaj w %{product_name} - Proszę zweryfikuj swój e-mail",
+    "text": "Potwierdź swój adres e-mail w serwisie %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "313244cf"
   },
   "email.welcome.title": {
-    "text": "Witaj w %{product_name}!",
+    "text": "Potwierdź swój adres e-mail",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "b3c02015"
+  },
+  "email.welcome.not_you": {
+    "text": "Jeśli to nie Ty zakładasz konto, możesz zignorować ten e-mail. Nie musisz nic robić.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "2bdaa728"
   },
   "email.welcome.verify_prompt": {
     "text": "Zweryfikuj swój adres e-mail, klikając poniższy link:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "PS. Ten e-mail został wysłany na adres %{email_address}. Jeśli nie zakładałeś konta, możesz bezpiecznie zignorować tę wiadomość.",
+    "text": "PS Ten e-mail został wysłany na adres %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "6830b3cb"
   },
   "email.password_request.subject": {
     "text": "Zresetuj swoje hasło (%{display_domain})",

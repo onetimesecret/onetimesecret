@@ -12,11 +12,11 @@
   import StatusBadge from '@/apps/secret/components/receipt/StatusBadge.vue';
   import TimelineDisplay from '@/apps/secret/components/receipt/TimelineDisplay.vue';
   import { useReceipt } from '@/shared/composables/useReceipt';
-  import { useSecretExpiration, EXPIRATION_EVENTS } from '@/shared/composables/useSecretExpiration';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useUnrecoverableContent } from '@/shared/composables/useUnrecoverableContent';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { storeToRefs } from 'pinia';
-  import { onMounted, onUnmounted, watch, computed, ref } from 'vue';
+  import { onMounted, onUnmounted, computed, ref } from 'vue';
 
   import UnknownReceipt from './UnknownReceipt.vue';
 
@@ -32,7 +32,22 @@
   const showWarning = ref(false);
   const warningMessage = ref<HTMLElement | null>(null);
 
-  const { record, details, isLoading, fetch, reset } = useReceipt(props.receiptIdentifier);
+  // A failed request can leave a previous receipt in the shared store.
+  // Only an explicit missing or gone response (isUnavailable) warrants the
+  // unavailable view; any other failure shows the load error with a retry.
+  const { record, details, isLoading, error, isUnavailable, fetch, refreshOutcome, reset } =
+    useReceipt(props.receiptIdentifier);
+  const started = ref(false);
+
+  // The loading state replaces the retry button, and focus with it. Once the
+  // read settles, focus goes to the button again or to what replaced it.
+  const retryButton = ref<HTMLElement | null>(null);
+  const result = ref<HTMLElement | null>(null);
+  const focusResult = useRestoreFocus(() => retryButton.value ?? result.value);
+  const retry = async () => {
+    await fetch();
+    await focusResult();
+  };
 
   // A generated value is shown here once: the receipt fetch itself consumes
   // that one-time display server-side, so from the request going out until the
@@ -40,15 +55,45 @@
   // to load, an ended session; see src/utils/forcedPageLoad.ts) must stand
   // down. isLoading covers the fetch in flight.
   useUnrecoverableContent(
-    () => isLoading.value || !!(details.value?.show_secret && details.value?.secret_value)
+    () => isLoading.value || (!error.value && !!(details.value?.show_secret && details.value?.secret_value))
   );
 
-  const { onExpirationEvent } = useSecretExpiration(
-    record.value?.created ?? new Date(),
-    record.value?.expiration_in_seconds ?? 0
+  const linkExpired = ref(false);
+  const checking = ref(false);
+  const active = computed(
+    () =>
+      !record.value?.is_expired &&
+      !record.value?.is_destroyed &&
+      !record.value?.is_burned &&
+      !record.value?.is_revealed
   );
 
-  const isAvailable = computed(() => !(record.value?.is_destroyed || record.value?.is_burned || record.value?.is_revealed));
+  const isAvailable = computed(() => active.value && !linkExpired.value);
+  const unconfirmed = computed(() => active.value && linkExpired.value);
+
+  const checkOutcome = async (options: { passive: boolean }) => {
+    if (!unconfirmed.value || checking.value) return;
+    checking.value = true;
+    try {
+      await refreshOutcome(options);
+    } finally {
+      checking.value = false;
+    }
+  };
+
+  const timeline = ref<HTMLElement | null>(null);
+  const outcomeRetry = ref<HTMLButtonElement | null>(null);
+  const focusOutcome = useRestoreFocus(() => outcomeRetry.value ?? timeline.value);
+  const retryOutcome = async () => {
+    await checkOutcome({ passive: false });
+    await focusOutcome();
+  };
+
+  const onDeadline = (elapsedWhileOpen: boolean) => {
+    linkExpired.value = true;
+    // If the clock was already past the deadline, we just read the receipt.
+    if (elapsedWhileOpen) void checkOutcome({ passive: true });
+  };
 
   // The receipt-page Burn action is shown unless ui.capabilities.burn is
   // explicitly disabled. An unset flag (undefined) is treated as enabled,
@@ -58,32 +103,20 @@
   const showBurn = computed(() => uiCapabilities.value?.burn !== false);
   const helpEnabled = computed(() => bootstrapStore.ui?.help?.enabled ?? true);
 
-  const goBack = () => {
-    window.history.back();
-  };
+  // A new tab can have a blank history entry. Only offer Back when Vue
+  // Router recorded a previous route on the way to this receipt.
+  const hasPreviousRoute = Boolean(window.history.state?.back);
+  const returnClasses = [
+    'mb-4 mt-2 inline-flex items-center gap-2 text-lg font-medium',
+    'text-gray-600 hover:text-gray-800 dark:text-gray-300 dark:hover:text-gray-200',
+  ];
 
-  // Watch for route parameter changes to refetch data
-  watch(
-    () => props.receiptIdentifier,
-    (newKey) => {
-      reset();
-      if (newKey) {
-        fetch();
-      }
-    }
-  );
-
+  // No watcher on the identifier: the router mounts a new instance of this
+  // view for another receipt (routeViewKey), and useReceipt is bound to the
+  // identifier it was created with.
   onMounted(() => {
+    started.value = true;
     fetch();
-
-    // Handle expiration events at page level
-    onExpirationEvent(EXPIRATION_EVENTS.EXPIRED, () => {
-      // Update UI state, show notifications etc
-    });
-
-    onExpirationEvent(EXPIRATION_EVENTS.WARNING, () => {
-      // Show warning notification
-    });
 
     // Delay showing the warning message for better screen reader experience
     // This ensures the page has loaded and user has context before the warning is announced
@@ -101,30 +134,63 @@
 <template>
   <div class="flex flex-col">
     <div class="container mx-auto px-4">
-      <!--  Add Back navigation link -->
-      <!-- prettier-ignore-attribute class -->
       <button
+        v-if="hasPreviousRoute"
         type="button"
-        @click="goBack"
-        class="mb-4 mt-2 inline-flex items-center gap-2 text-lg font-medium
-        text-gray-600 hover:text-gray-800
-        dark:text-gray-300 dark:hover:text-gray-200">
+        :class="returnClasses"
+        @click="$router.back()">
         <OIcon
           collection="heroicons"
           name="arrow-left"
           size="6" />
         {{ t('web.COMMON.back') }}
       </button>
+      <!-- UnknownReceipt already provides its own home link. -->
+      <router-link
+        v-else-if="!isUnavailable"
+        to="/"
+        :class="returnClasses">
+        <OIcon
+          collection="heroicons"
+          name="arrow-left"
+          size="6" />
+        {{ t('web.layout.return_to_home') }}
+      </router-link>
 
-      <ReceiptSkeleton v-if="isLoading" />
+      <ReceiptSkeleton v-if="!started || isLoading" />
 
-      <div v-else-if="!record || !details">
+      <div
+        v-else-if="isUnavailable"
+        ref="result"
+        tabindex="-1"
+        class="focus:outline-none">
         <UnknownReceipt />
       </div>
 
       <div
+        v-else-if="error || !record || !details"
+        class="mx-auto my-14 max-w-3xl space-y-6 text-center">
+        <p
+          role="alert"
+          data-testid="receipt-load-error"
+          class="text-gray-800 dark:text-gray-200">
+          {{ t('web.dashboard.fetch_error_description') }}
+        </p>
+        <button
+          ref="retryButton"
+          type="button"
+          data-testid="receipt-load-retry"
+          class="btn-secondary"
+          @click="retry">
+          {{ t('web.secrets.receipt_load_retry') }}
+        </button>
+      </div>
+
+      <div
         v-else-if="record && details"
-        class="mx-auto max-w-3xl space-y-10">
+        ref="result"
+        tabindex="-1"
+        class="mx-auto max-w-3xl space-y-10 focus:outline-none">
         <!-- Main Card with Enhanced Styling -->
         <!-- prettier-ignore-attribute class -->
         <div
@@ -136,11 +202,11 @@
           dark:shadow-none">
           <!-- Secret Link Header -->
           <section
+            v-if="isAvailable"
             class="relative"
             aria-labelledby="secret-header"
             data-testid="receipt-secret-link">
             <SecretLink
-              v-if="isAvailable"
               :record="record"
               :details="details"
               :is-initial-view="!record.is_previewed" />
@@ -219,7 +285,7 @@
           <!-- Encrypted Content Placeholder -->
           <!-- prettier-ignore-attribute class -->
           <section
-            v-if="(!details.show_secret || !details.secret_value) && !record.is_destroyed"
+            v-if="isAvailable && (!details.show_secret || !details.secret_value)"
             class="border-y border-gray-200/60 bg-gradient-to-r from-gray-200 to-gray-100 p-4 sm:p-6
             dark:border-gray-700/60 dark:from-gray-800/80 dark:to-gray-800/30">
             <!-- prettier-ignore-attribute class -->
@@ -248,6 +314,8 @@
           <!-- Status & Timeline with Improved Layout -->
           <section
             class="p-4 sm:p-6"
+            ref="timeline"
+            tabindex="-1"
             aria-labelledby="section-status"
             data-testid="receipt-status">
             <div class="mb-3 flex items-center justify-between">
@@ -261,14 +329,32 @@
                   size="5" />
                 {{ t('web.LABELS.timeline') }}
               </h2>
+              <div
+                v-if="unconfirmed"
+                class="flex flex-wrap items-center justify-end gap-2 text-sm">
+                <span role="status">
+                  {{ t('web.COMMON.status') }} ·
+                  {{ checking ? t('web.COMMON.loading') : t('web.COMMON.unknown') }}
+                </span>
+                <button
+                  v-if="!checking"
+                  ref="outcomeRetry"
+                  type="button"
+                  class="btn-secondary"
+                  @click="retryOutcome">
+                  {{ t('web.secrets.receipt_load_retry') }}
+                </button>
+              </div>
               <StatusBadge
+                v-else
                 :record="record"
                 :expires-in="details?.secret_realttl ?? undefined" />
             </div>
 
             <TimelineDisplay
               :record="record"
-              :details="details" />
+              :details="details"
+              @expired="onDeadline" />
           </section>
 
           <!-- Actions Section with Improved Layout -->

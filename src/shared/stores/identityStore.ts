@@ -201,8 +201,14 @@ export const useProductIdentity = defineStore('productIdentity', () => {
   /** Whether the backend positively classified this as an operator host */
   const isOperatorHost = computed(() => isCanonical.value || isSubdomain.value);
 
-  /** Display name for current domain context */
-  const displayName = computed(() => state.brand?.description || state.displayDomain);
+  /**
+   * The name of the current domain: its brand description, else the domain
+   * itself. Empty when it has neither. Every surface that names a tenant uses
+   * this, so that one page does not show two names for it.
+   */
+  const displayName = computed(
+    () => state.brand?.description?.trim() || state.displayDomain?.trim() || ''
+  );
 
   /**
    * Install product name, neutral-safe. Never the hardcoded OTS literal.
@@ -235,6 +241,14 @@ export const useProductIdentity = defineStore('productIdentity', () => {
    * onto a tenant host. A tenant logo is an independent veto.
    */
   const showPlatformIdentity = computed(() => isOperatorHost.value && !logoUri.value);
+
+  // Use the same identity for the header wordmark, accessible name and
+  // sign-in tooltip. A tenant without a name gets the neutral one.
+  const productNameForHeader = computed(() =>
+    showPlatformIdentity.value
+      ? productName.value
+      : displayName.value || NEUTRAL_BRAND_DEFAULTS.product_name
+  );
 
   /**
    * Operator-configured install-wide logo asset (BRAND_LOGO_URL /
@@ -373,6 +387,7 @@ export const useProductIdentity = defineStore('productIdentity', () => {
     isSubdomain,
     displayName,
     productName,
+    productNameForHeader,
     showPlatformIdentity,
     installLogoUri,
     installLogoDarkUri,

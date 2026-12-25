@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Ĉi tio modifos la staton de posedo/rilato por {domain}. Retajpu la eksteran ID de la domajno por konfirmi.",
-    "source_hash": "426d267b"
+    "text": "Ĉi tio modifos la staton de posedo/rilato por {domain}. Retajpu la domajnan nomon por konfirmi.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Rekontroli",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Ĉi tio reasignas la posedon de {domain} al alia organizo. Retajpu la eksteran ID de la domajno por konfirmi.",
-    "source_hash": "edefd97c"
+    "text": "Ĉi tio reasignas la posedon de {domain} al alia organizo. Retajpu la domajnan nomon por konfirmi.",
+    "source_hash": "74c2d164"
   }
 }

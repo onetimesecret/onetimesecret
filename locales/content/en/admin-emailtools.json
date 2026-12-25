@@ -147,6 +147,14 @@
     "text": "Test email sent to {to}.",
     "content_hash": "daa61a62"
   },
+  "web.admin.emailtools.test.queued": {
+    "text": "Test email to {to} is queued, not sent yet. Check the worker log for the result.",
+    "content_hash": "60252d11"
+  },
+  "web.admin.emailtools.test.logged": {
+    "text": "Test email to {to} was written to the server log, not mailed. This server's mail transport only logs messages.",
+    "content_hash": "7468d0ed"
+  },
   "web.admin.emailtools.deliverability.title": {
     "text": "Deliverability",
     "content_hash": "66b4d300"

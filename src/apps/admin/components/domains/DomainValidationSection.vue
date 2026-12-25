@@ -252,7 +252,7 @@
 
   // ---- Validation steps ------------------------------------------------------
 
-  type StepState = 'passed' | 'override' | 'pending' | 'failed' | 'warning';
+  type StepState = 'passed' | 'override' | 'pending' | 'failed' | 'warning' | 'unknown';
 
   interface Step {
     key: 'ownership' | 'routing' | 'certificate';
@@ -267,6 +267,7 @@
     pending: { icon: 'clock', className: 'text-gray-500 dark:text-gray-400' },
     failed: { icon: 'x-circle', className: 'text-red-600 dark:text-red-400' },
     warning: { icon: 'exclamation-triangle', className: 'text-amber-600 dark:text-amber-400' },
+    unknown: { icon: 'question-mark-circle', className: 'text-gray-500 dark:text-gray-400' },
   };
 
   /** The TXT record name as the operator would publish it. */
@@ -366,20 +367,42 @@
     return { key: 'routing', title: t(`${root}.title`), state, lines };
   }
 
+  /**
+   * What the last stored edge status saw: a certificate, none, or nothing
+   * either way (null, or absent from an older server). `certificate.ready` is
+   * the domain's lifecycle state and is not read here: a domain can be ready
+   * with no certificate.
+   */
+  const CERTIFICATE_SEEN: { line: string; state: StepState } = { line: 'ready', state: 'passed' };
+  const CERTIFICATE_NOT_SEEN: { line: string; state: StepState } = {
+    line: 'notReady',
+    state: 'pending',
+  };
+  const CERTIFICATE_NOT_OBSERVED: { line: string; state: StepState } = {
+    line: 'notObserved',
+    state: 'unknown',
+  };
+
+  function certificateObservation(hasSsl: boolean | null | undefined) {
+    if (hasSsl === true) return CERTIFICATE_SEEN;
+    return hasSsl === false ? CERTIFICATE_NOT_SEEN : CERTIFICATE_NOT_OBSERVED;
+  }
+
   function certificateStep(v: ColonelDomainValidation): Step {
     const c = v.certificate;
     const root = 'web.admin.domains.validation.steps.certificate';
     const failure = props.record.certificate_issuance_failure;
-    const lines: string[] = [c.ready ? t(`${root}.ready`) : t(`${root}.notReady`)];
+    const observed = certificateObservation(c.has_ssl);
+    const lines: string[] = [t(`${root}.${observed.line}`)];
     if (failure) lines.push(t(`${root}.failure`));
     if (c.certificate_obtained_since_probe) lines.push(t(`${root}.obtainedSinceProbe`));
     const stale = staleUntilVerify(v);
     if (stale) lines.push(earlierObservationLine(v));
 
-    let state: StepState = c.ready ? 'passed' : 'pending';
+    let state: StepState = observed.state;
     if (stale && state === 'passed') state = 'warning';
     // A failed renewal leaves the certificate in service: check, not failed.
-    if (failure) state = c.ready && failure.renewal ? 'warning' : 'failed';
+    if (failure) state = c.has_ssl === true && failure.renewal ? 'warning' : 'failed';
     return { key: 'certificate', title: t(`${root}.title`), state, lines };
   }
 
@@ -398,6 +421,13 @@
     return value ? t('web.admin.domains.detail.yes') : t('web.admin.domains.detail.no');
   }
 
+  // Why "Certificate ready" says no without a handshake having been made.
+  function tlsSkippedText(check: ColonelDomainVerifyDetails): string {
+    if (!check.tls_probe_skipped || !check.tls_probe_retry_at) return '';
+    const time = formatDisplayDateTime(new Date(check.tls_probe_retry_at * 1000));
+    return t('web.admin.domains.validation.lastCheck.tlsSkipped', { time });
+  }
+
   const lastCheckFields = computed(() => {
     const check = props.lastVerify;
     if (!check) return [];
@@ -406,6 +436,7 @@
       { key: 'outcome', label: t(`${root}.outcome`), value: check.dns_outcome ?? '', mono: true },
       { key: 'message', label: t(`${root}.message`), value: check.dns_message ?? '', mono: false },
       { key: 'ssl', label: t(`${root}.ssl`), value: yesNoUnknown(check.ssl_ready), mono: false },
+      { key: 'tls', label: t(`${root}.tls`), value: tlsSkippedText(check), mono: false },
       {
         key: 'resolving',
         label: t(`${root}.resolving`),

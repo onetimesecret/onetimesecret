@@ -1,4 +1,20 @@
 {
+  "web.COMMON.demo_minute": {
+    "text": "For testing and demos only. Secrets and receipts are purged every %{period} minute.",
+    "content_hash": "d6c83524"
+  },
+  "web.COMMON.demo_minutes": {
+    "text": "For testing and demos only. Secrets and receipts are purged every %{period} minutes.",
+    "content_hash": "6a286296"
+  },
+  "web.COMMON.demo_second": {
+    "text": "For testing and demos only. Secrets and receipts are purged every %{period} second.",
+    "content_hash": "9b384688"
+  },
+  "web.COMMON.demo_seconds": {
+    "text": "For testing and demos only. Secrets and receipts are purged every %{period} seconds.",
+    "content_hash": "f5c15eff"
+  },
   "web.COMMON.broadcast": {
     "text": "",
     "skip": true,
@@ -680,14 +696,6 @@
     "text": "An error occurred",
     "content_hash": "ddf785b7"
   },
-  "web.COMMON.copy_secret_to_clipboard": {
-    "text": "Copy secret to clipboard",
-    "content_hash": "a2ceff6d"
-  },
-  "web.COMMON.secret_copied_to_clipboard": {
-    "text": "Secret copied to clipboard",
-    "content_hash": "da84ff02"
-  },
   "web.COMMON.double_check_that_passphrase": {
     "text": "Double check that passphrase",
     "content_hash": "b582f3a6"
@@ -845,8 +853,8 @@
     "content_hash": "96d2098c"
   },
   "web.LABELS.items_count": {
-    "text": "{count} Items",
-    "content_hash": "63e0dea7"
+    "text": "{count} Item | {count} Items",
+    "content_hash": "23d3c9ed"
   },
   "web.LABELS.recipients_count": {
     "text": "{count} Recipients",
@@ -901,12 +909,22 @@
     "content_hash": "83b12c22"
   },
   "web.LABELS.caption_recent_secrets": {
-    "text": "Secrets links created in this session",
-    "content_hash": "6c7ceab8"
+    "text": "Secret links created in this session",
+    "content_hash": "408be81f"
   },
   "web.LABELS.create_link_short": {
     "text": "Create Link",
     "content_hash": "cac74fdb"
+  },
+  "web.LABELS.show_more_actions": {
+    "text": "Show more actions",
+    "context": "Screen reader name of the small arrow button beside the main button of the secret creation form. It opens a short list where the user picks what the main button does: Create Link or Generate Password.",
+    "content_hash": "ba4b3690"
+  },
+  "web.LABELS.action_mode_activated": {
+    "text": "{action} mode activated",
+    "context": "Read aloud by screen readers after the user picks an action for the main button of the secret creation form. {action} is the translated name of the action, for example Create Link or Generate Password.",
+    "content_hash": "6f01ad66"
   },
   "web.LABELS.create_link": {
     "text": "Create Secret Link",
@@ -1539,14 +1557,6 @@
   "web.COMMON.success": {
     "text": "Success",
     "content_hash": "c88a0b90"
-  },
-  "web.COMMON.need_help": {
-    "text": "Need help",
-    "content_hash": "4ca0ca38"
-  },
-  "web.COMMON.open_help_dialog": {
-    "text": "Open help dialog",
-    "content_hash": "55cd1515"
   },
   "web.COMMON.focus_is_now_in_the_main_text_area": {
     "text": "Focus is now in the main text area",

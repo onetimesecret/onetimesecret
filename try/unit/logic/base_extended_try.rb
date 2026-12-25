@@ -100,38 +100,55 @@ ensure
 end
 #=> ['true', 'true', 'true']
 
-## send_verification_email returns false when mail delivery fails (DX-6)
+## send_verification_email returns false when the email cannot be handed over (DX-6)
 sess = {}
 strategy_result = MockStrategyResult.new(session: sess, user: nil)
 logic = AccountAPI::Logic::Account::CreateAccount.new strategy_result, @valid_params.call, 'en'
 logic.raise_concerns
 logic.process
 # process already sent this address its one verification email for the
-# window; clear the window so the call below reaches the Mailer.
+# window; clear the window so the call below reaches the publisher.
 Onetime::Security::VerificationEmailWindow.reset!(logic.cust.email)
-original_deliver = Onetime::Mail::Mailer.method(:deliver)
-Onetime::Mail::Mailer.define_singleton_method(:deliver) do |*_args, **_kwargs|
-  raise StandardError, 'SMTP unreachable (tryout stub)'
+original_enqueue = Onetime::Jobs::Publisher.method(:enqueue_email)
+Onetime::Jobs::Publisher.define_singleton_method(:enqueue_email) do |*_args, **_kwargs|
+  raise StandardError, "can't create Thread (tryout stub)"
 end
 ret = logic.send(:send_verification_email, customer: logic.cust)
-Onetime::Mail::Mailer.define_singleton_method(:deliver, original_deliver)
+Onetime::Jobs::Publisher.define_singleton_method(:enqueue_email, original_enqueue)
 ret
 #=> false
 
-## send_verification_email returns true when mail delivery succeeds (DX-6)
+## send_verification_email returns :throttled, and sends nothing, when the address already got its email for the window
+sess = {}
+strategy_result = MockStrategyResult.new(session: sess, user: nil)
+logic = AccountAPI::Logic::Account::CreateAccount.new strategy_result, @valid_params.call, 'en'
+logic.raise_concerns
+logic.process
+# process sent this address its one verification email for the window.
+deliveries = 0
+original_enqueue = Onetime::Jobs::Publisher.method(:enqueue_email)
+Onetime::Jobs::Publisher.define_singleton_method(:enqueue_email) do |*_args, **_kwargs|
+  deliveries += 1
+end
+ret = logic.send(:send_verification_email, customer: logic.cust)
+Onetime::Jobs::Publisher.define_singleton_method(:enqueue_email, original_enqueue)
+[ret, deliveries]
+#=> [:throttled, 0]
+
+## send_verification_email returns true when the email is handed over, whatever the publisher answers (DX-6)
 sess = {}
 strategy_result = MockStrategyResult.new(session: sess, user: nil)
 logic = AccountAPI::Logic::Account::CreateAccount.new strategy_result, @valid_params.call, 'en'
 logic.raise_concerns
 logic.process
 # process already sent this address its one verification email for the
-# window; clear the window so the call below reaches the Mailer.
+# window; clear the window so the call below reaches the publisher.
 Onetime::Security::VerificationEmailWindow.reset!(logic.cust.email)
-original_deliver = Onetime::Mail::Mailer.method(:deliver)
-Onetime::Mail::Mailer.define_singleton_method(:deliver) do |*_args, **_kwargs|
-  :delivered
+original_enqueue = Onetime::Jobs::Publisher.method(:enqueue_email)
+Onetime::Jobs::Publisher.define_singleton_method(:enqueue_email) do |*_args, **_kwargs|
+  false # jobs are off, and the publisher sends from a thread
 end
 ret = logic.send(:send_verification_email, customer: logic.cust)
-Onetime::Mail::Mailer.define_singleton_method(:deliver, original_deliver)
+Onetime::Jobs::Publisher.define_singleton_method(:enqueue_email, original_enqueue)
 ret
 #=> true

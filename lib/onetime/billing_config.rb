@@ -12,6 +12,7 @@
 require 'yaml'
 require 'erb'
 require 'singleton'
+require_relative 'demo_mode'
 require_relative 'utils/config_resolver'
 require_relative 'utils/enumerables'
 
@@ -40,7 +41,7 @@ module Onetime
 
     # Whether billing is enabled
     # Returns false if file doesn't exist or enabled is not set.
-    # ENV['BILLING_ENABLED'] overrides config whenever it is present —
+    # Outside demo mode, ENV['BILLING_ENABLED'] overrides config when present —
     # including when it is blank, which resolves to false (billing off)
     # rather than falling back to the config file. Only an absent variable
     # reaches the config key. Accepts the shared boolean token vocabulary
@@ -48,6 +49,8 @@ module Onetime
     # other set value raises Onetime::ConfigError rather than silently
     # disabling billing (BILLING_ENABLED=1 used to mean "off").
     def enabled?
+      return false if Onetime.demo_mode.enabled?
+
       env_val = ENV.fetch('BILLING_ENABLED', nil)
       return Onetime::Utils::Strings.strict_bool!('BILLING_ENABLED', env_val, default: false) unless env_val.nil?
 
@@ -58,10 +61,19 @@ module Onetime
     #
     # Checks ENV['STRIPE_API_KEY'] first, then falls back to config file.
     # This allows environment-based configuration to override file config.
+    #
+    # Returns nil when the resolved value is blank or a placeholder (see
+    # PLACEHOLDER_VALUES), as webhook_signing_secret does. Most readers (the
+    # worker, the catalog jobs, Billing::Plan) only test for a blank key, so
+    # a placeholder has to stop here: returned as is, it would be set as the
+    # Stripe API key after the boot check had treated it as no key. A set
+    # ENV value still decides: a placeholder there is not replaced by the
+    # file's key.
     def stripe_key
       env_key    = ENV.fetch('STRIPE_API_KEY', nil)
       config_key = config['stripe_key']
       result     = env_key || config_key
+      result     = nil if self.class.placeholder?(result)
 
       # Debug logging on first access only (avoid log spam)
       unless @stripe_key_logged
@@ -82,12 +94,14 @@ module Onetime
       result
     end
 
-    # Values that mean "not configured" wherever a Stripe credential is read:
-    # the fallbacks older copies of etc/examples/billing.example.yaml evaluated
-    # to when STRIPE_API_KEY or STRIPE_WEBHOOK_SIGNING_SECRET was unset, and the
-    # generic placeholder the other example files use. They are public, so a
-    # signature made with one proves nothing. Shared by the accessor below, the
-    # boot check, Billing::WebhookValidator and the billing config CLI.
+    # Values that mean "not configured" wherever a Stripe credential is read.
+    # 'nostripekey' is what etc/examples/billing.example.yaml evaluates to when
+    # STRIPE_API_KEY is unset, 'nosigningsecret' is what older copies of it
+    # evaluated to when STRIPE_WEBHOOK_SIGNING_SECRET was unset, and 'CHANGEME'
+    # is the generic placeholder the other example files use. They are public,
+    # so a signature made with one proves nothing. Shared by stripe_key, the
+    # accessor below, the boot check, Billing::WebhookValidator and the
+    # billing config CLI.
     PLACEHOLDER_VALUES = %w[CHANGEME nosigningsecret nostripekey].freeze
 
     # True for nil, blank, or any PLACEHOLDER_VALUES entry.

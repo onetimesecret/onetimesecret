@@ -69,7 +69,7 @@
     </template>
 
     <!-- Confirmation slot -->
-    <template #confirmation="{ record, details, error, isLoading, onConfirm }">
+    <template #confirmation="{ record, details, error, errorCode, isLoading, onConfirm }">
       <div :class="[cornerClass, 'mx-auto max-w-2xl']">
         <!-- Brand logo above the case, matching homepage/create/receipt. Logo
              only — the case owns its own "You have a message" heading. -->
@@ -82,6 +82,7 @@
           :details="details"
           :domain-id="domainId"
           :error="error"
+          :error-code="errorCode"
           :is-submitting="isLoading"
           @user-confirmed="onConfirm" />
       </div>

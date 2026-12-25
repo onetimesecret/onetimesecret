@@ -71,6 +71,20 @@ describe('useAuth — auth-completion caller contract (ADR-046#auth-completion-c
     router.reset();
   });
 
+  it('routes a pending simple-mode login to check email without seeking authenticated state', async () => {
+    axiosMock.onPost('/auth/login').reply(200, {
+      success: 'Check your email to verify your account',
+      next_action: 'verify_email',
+    });
+    const authenticated = vi.spyOn(authStore, 'setAuthenticated');
+    const { login, error } = useAuth();
+
+    expect(await login('pending@example.com', 'password')).toBe(false);
+    expect(authenticated).not.toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledWith(expect.objectContaining({ path: '/check-email' }));
+    expect(error.value).toBeNull();
+  });
+
   it.each([
     ['login', '/auth/login', 'Sign-in is unavailable on this site.'],
     ['signup', '/auth/create-account', 'Sign-up is unavailable on this site.'],

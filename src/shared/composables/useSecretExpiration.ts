@@ -1,6 +1,6 @@
 // src/shared/composables/useSecretExpiration.ts
 
-import { formatDistance } from 'date-fns';
+import { useReceiptTime } from '@/shared/composables/useReceiptTime';
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 
 export const EXPIRATION_EVENTS = {
@@ -11,15 +11,19 @@ export const EXPIRATION_EVENTS = {
 
 export function useSecretExpiration(created: Date, ttlSeconds: number) {
   const progress = ref(0);
-  const timeRemaining = ref('');
+  const { formatRelativeTime } = useReceiptTime();
+  const currentTime = ref(new Date());
   const expirationState = ref<'active' | 'warning' | 'expired'>('active');
   const expirationDate = computed(() => new Date(created.getTime() + ttlSeconds * 1000));
 
+  const remainingSeconds = computed(() =>
+    Math.max(0, (expirationDate.value.getTime() - currentTime.value.getTime()) / 1000)
+  );
+  const timeRemaining = computed(() => formatRelativeTime(expirationDate.value, currentTime.value));
   const emitter = new EventTarget();
 
   const updateExpiration = () => {
     const now = new Date();
-    const end = expirationDate.value;
     const elapsed = now.getTime() - created.getTime();
     const total = ttlSeconds * 1000;
     const remaining = total - elapsed;
@@ -40,10 +44,7 @@ export function useSecretExpiration(created: Date, ttlSeconds: number) {
     }
 
     progress.value = newProgress;
-    timeRemaining.value = formatDistance(end, now, {
-      addSuffix: true,
-      includeSeconds: elapsed < 60000,
-    });
+    currentTime.value = now;
 
     emitter.dispatchEvent(
       new CustomEvent(EXPIRATION_EVENTS.UPDATED, {
@@ -66,7 +67,9 @@ export function useSecretExpiration(created: Date, ttlSeconds: number) {
     updateExpiration();
     // Update every second for smooth progress
     // TODO: Update less often when time remaining is large
-    timer = window.setInterval(updateExpiration, 1000);
+    if (expirationState.value !== 'expired') {
+      timer = window.setInterval(updateExpiration, 1000);
+    }
   });
 
   onUnmounted(() => clearInterval(timer));
@@ -74,7 +77,8 @@ export function useSecretExpiration(created: Date, ttlSeconds: number) {
   return {
     progress,
     timeRemaining,
-    expirationDate: computed(() => new Date(created.getTime() + ttlSeconds * 1000)),
+    remainingSeconds,
+    expirationDate,
     expirationState,
     onExpirationEvent,
   };

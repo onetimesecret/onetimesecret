@@ -183,6 +183,8 @@ Onetime::CustomDomain.find_by_identifier(@fail_domain_id)
 # Partial-failure recovery depends on this ordering: if super ran first, a
 # mid-cascade failure would orphan siblings with no recovery path. Capture
 # the primary record's existence at sibling-cleanup time to prove the order.
+# The cleanup then runs a second time, after the primary record is gone, for
+# a config written in between (GuardedConfigWrites.for_domain).
 
 ## Setup: ordering-path domain with HomepageConfig present (unique name avoids stale display_domain_index)
 @order_owner        = Onetime::Customer.create!(email: generate_unique_test_email('cascade_order'))
@@ -195,13 +197,13 @@ Onetime::CustomDomain::HomepageConfig.upsert(domain_id: @order_domain_id, enable
 Onetime::CustomDomain::HomepageConfig.exists_for_domain?(@order_domain_id)
 #=> true
 
-## Sibling cleanup fires while primary record still exists in Redis
+## Sibling cleanup fires while primary record still exists in Redis, and again after it is gone
 hp_class                = Onetime::CustomDomain::HomepageConfig
 original_delete         = hp_class.method(:delete_for_domain!)
 captured_dbkey          = @order_domain_dbkey
-captured_primary_exists = nil
+captured_primary_exists = []
 hp_class.define_singleton_method(:delete_for_domain!) do |domain_id|
-  captured_primary_exists = Familia.dbclient.exists?(captured_dbkey)
+  captured_primary_exists << Familia.dbclient.exists?(captured_dbkey)
   original_delete.call(domain_id)
 end
 begin
@@ -210,7 +212,7 @@ ensure
   hp_class.define_singleton_method(:delete_for_domain!, original_delete)
 end
 captured_primary_exists
-#=> true
+#=> [true, false]
 
 ## After destroy: primary record is gone
 Onetime::CustomDomain.find_by_identifier(@order_domain_id)

@@ -6,10 +6,10 @@
   import SecretDisplayHelpContent from '@/apps/secret/components/SecretDisplayHelpContent.vue';
   import SecretMarkdownContent from '@/apps/secret/components/SecretMarkdownContent.vue';
   import { SecretDisplayType } from '@/schemas/contracts/secret';
-  import { useClipboard } from '@/shared/composables/useClipboard';
+  import { useSecretCopy } from '@/apps/secret/composables/useSecretCopy';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import type { Secret, SecretDetails } from '@/schemas/shapes/v3/secret';
-  import { computed } from 'vue';
+  import { computed, useId } from 'vue';
 
   import BaseSecretDisplay from './BaseSecretDisplay.vue';
 
@@ -48,28 +48,18 @@
       props.submissionStatus?.status === 'success',
   }));
 
-  const { isCopied, copyToClipboard } = useClipboard();
-
-  // Use different translation keys for copy button text based on state
-  const copyButtonText = computed(() =>
-    isCopied.value ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard')
-  );
-
-  const copySecretContent = async () => {
-    if (props.record?.secret_value === undefined) {
-      return;
-    }
-
-    await copyToClipboard(props.record?.secret_value);
-
-    // Announce copy success to screen readers
-    const announcement = document.createElement('div');
-    announcement.setAttribute('role', 'status');
-    announcement.setAttribute('aria-live', 'polite');
-    announcement.textContent = t('web.secrets.secret_content_copied_to_clipboard');
-    document.body.appendChild(announcement);
-    setTimeout(() => announcement.remove(), 1000);
-  };
+  const instructionsId = useId();
+  const {
+    isCopied,
+    writing,
+    copyButtonText,
+    copyFailed,
+    copyStatus,
+    copyStatusId,
+    contentDescriptionId,
+    statusEl,
+    copySecretContent,
+  } = useSecretCopy(isMarkdown, instructionsId);
 </script>
 
 <template>
@@ -89,11 +79,6 @@
           v-if="helpEnabled"
           link-icon-name="question-mark-circle-16-solid"
           link-text-label="">
-          <button
-            type="button"
-            class="ml-4 text-sm font-medium text-brand-600 hover:text-brand-500 focus:underline focus:outline-none dark:text-brand-400 dark:hover:text-brand-300">
-            {{ t('web.COMMON.need_help') }}?
-          </button>
           <template #content>
             <SecretDisplayHelpContent />
           </template>
@@ -150,7 +135,7 @@
           v-if="record?.secret_value && isMarkdown"
           :content="record.secret_value"
           :content-id="secretContentId"
-          described-by="copy-instructions"
+          :described-by="contentDescriptionId"
           :rows="details?.display_lines ?? 4" />
         <template v-else-if="record?.secret_value">
           <label
@@ -165,10 +150,11 @@
               border border-gray-300 bg-gray-100 px-3 py-2 font-mono text-base leading-[1.2] tracking-wider
               focus:outline-none focus:ring-2 focus:ring-brand-500
               dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+            dir="auto"
             readonly
             :rows="details?.display_lines ?? 4"
             :value="record?.secret_value"
-            aria-describedby="copy-instructions"
+            :aria-describedby="contentDescriptionId"
             :aria-label="t('web.secrets.secret_content')"
             data-testid="secret-content"></textarea>
         </template>
@@ -179,7 +165,8 @@
           {{ t('web.secrets.secret_value_not_available') }}
         </div>
         <p
-          id="copy-instructions"
+          v-if="!copyFailed"
+          :id="instructionsId"
           class="sr-only">
           {{ t('web.COMMON.press_copy_button_below') }}
         </p>
@@ -196,7 +183,10 @@
       <div class="mt-4">
         <!-- prettier-ignore-attribute class -->
         <button
-          @click="copySecretContent"
+          @click="copySecretContent(record?.secret_value)"
+          :aria-disabled="writing"
+          :aria-busy="writing"
+          :class="{ 'cursor-wait opacity-60': writing }"
           :title="copyButtonText"
           class="inline-flex items-center justify-center rounded-md
             bg-brand-500 px-4 py-2.5 text-sm font-medium
@@ -205,8 +195,7 @@
             focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2
             disabled:cursor-not-allowed disabled:opacity-50
             dark:bg-brand-700 dark:text-brand-100 dark:hover:bg-brand-600"
-          :aria-label="copyButtonText"
-          :aria-pressed="isCopied">
+          :aria-label="copyButtonText">
           <svg
             v-if="!isCopied"
             xmlns="http://www.w3.org/2000/svg"
@@ -243,6 +232,14 @@
           </svg>
           <span>{{ copyButtonText }}</span>
         </button>
+        <p
+          ref="statusEl"
+          :id="copyStatusId"
+          role="status"
+          aria-live="polite"
+          :class="copyFailed ? 'mt-2 text-sm text-red-700 dark:text-red-300' : 'sr-only'">
+          {{ copyStatus }}
+        </p>
 
         <!-- Navigation -->
         <div

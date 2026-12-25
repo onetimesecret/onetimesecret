@@ -44,6 +44,14 @@ module Onetime
       # load (Result#refusal is :unreadable_records): such a record may have a
       # name that a claim would then give to another record.
       #
+      # ## The index's former key
+      #
+      # #call raises LegacyIndexKeys, before the audit and in a dry run too,
+      # while AsciiIndexAudit.legacy_index_keys finds a key under the index's
+      # former name. Such an install has not run the rename migration. An
+      # apply would create the key that migration refuses to overwrite, and an
+      # audit of the not yet renamed index reports every record as missing.
+      #
       # ## Run it with the application stopped
       #
       # The writes take no lock shared with create!, destroy! or
@@ -79,6 +87,17 @@ module Onetime
         # Why an apply wrote nothing.
         #   :unreadable_records  the audit found records it could not load
         REFUSALS = [:unreadable_records].freeze
+
+        # Raised by #call while a key is left under the index's former name.
+        class LegacyIndexKeys < StandardError
+          # @return [Array<String>] the keys found
+          attr_reader :keys
+
+          def initialize(keys)
+            @keys = keys
+            super("Legacy ASCII index key(s) present: #{keys.join(', ')}. #{AsciiIndexAudit::LEGACY_KEYS_ACTION}")
+          end
+        end
 
         # @!attribute audit [r] AsciiIndexAudit::Result the actions were
         #   planned from, read before any write
@@ -124,7 +143,12 @@ module Onetime
         end
 
         # @return [Result]
+        # @raise [LegacyIndexKeys] while a key is left under the index's
+        #   former name; nothing was read or written
         def call
+          legacy_keys = AsciiIndexAudit.legacy_index_keys
+          raise LegacyIndexKeys.new(legacy_keys) unless legacy_keys.empty?
+
           audit   = AsciiIndexAudit.new.call
           planned = plan(audit)
           return unapplied(audit, planned, nil) if @dry_run

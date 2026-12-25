@@ -19,6 +19,7 @@ export const AUTHENTICATION_SERIALIZER_FIELDS = [
   'awaiting_mfa',
   'has_password',
   'password_auth_permitted',
+  'colonel_authority',
   'custid',
   'cust',
   'email',

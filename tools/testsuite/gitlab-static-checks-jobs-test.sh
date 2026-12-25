@@ -7,7 +7,8 @@
 # both sides as text; it starts no job.
 #
 #   GitLab job            from
-#   typescript-lint       ci.yml, typescript-lint
+#   typescript-lint       ci.yml, typescript-lint, and the test type check of
+#                         typescript-unit
 #   i18n-validate         ci.yml, i18n-validate
 #   hygiene               ci.yml, hygiene
 #   drift-guards          drift-guards.yml, drift-guards (not envref-macos),
@@ -205,18 +206,36 @@ assert_eq "typescript-checks: the typescript list, or a change to the pipeline" 
     - !reference [.rules, not-weekly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, typescript]" "$(rule_set typescript-checks)"
+# The locale checks take one list more. `bin/locale validate hashes` reads
+# locales/content/en, and the typescript list, like GitHub's filter, names
+# the locale tooling and not the content it checks. Without the list, a merge
+# request that edits a source string and leaves its content_hash stale runs
+# no job that reports it. The list is not added to the typescript list: a
+# translation would then start the type checks and the Vitest job.
+assert_eq "locale-checks: the typescript-checks set, and the locale content" "\
+    - !reference [.rules, not-weekly]
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, typescript]
+    - changes: !reference [.changes, locale-content]" "$(rule_set locale-checks)"
+assert_eq "rules.yml locale-content is every file under locales/content" \
+  'locales/content/**/*' "$(gitlab_list locale-content)"
+assert_not_contains "the typescript list names no locale content" "locales/content" "$(gitlab_list typescript)"
+assert_at_least "the English source files the hash check reads are under locales/content" 1 \
+  "$(git -C "$REPO_ROOT" ls-files -- 'locales/content/en/*.json' | grep -c '')" "files"
 # shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
 {
   assert_eq "merge-requests: merge request pipelines only" '    - !reference [.rules, not-weekly]
     - if: '\''$CI_PIPELINE_SOURCE == "merge_request_event"'\''' "$(rule_set merge-requests)"
   assert_eq "merge-requests-and-manual: merge request, web and API pipelines" '    - !reference [.rules, not-weekly]
     - if: '\''$CI_PIPELINE_SOURCE =~ /^(merge_request_event|web|api)$/'\''' "$(rule_set merge-requests-and-manual)"
-  assert_eq "api-docs-diff: merge requests into main or develop, on the api-docs list or a pipeline change" \
+  assert_eq "api-docs-diff: merge requests into main or develop, on the api-docs list, a pipeline change or release.yml" \
     '    - !reference [.rules, not-weekly]
     - if: '\''$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop)$/'\''
       changes: !reference [.changes, ci]
     - if: '\''$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop)$/'\''
-      changes: !reference [.changes, api-docs]' "$(rule_set api-docs-diff)"
+      changes: !reference [.changes, api-docs]
+    - if: '\''$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop)$/'\''
+      changes: !reference [.changes, release-jobs]' "$(rule_set api-docs-diff)"
 }
 for name in config-validate validate-register resolved-derive-gate; do
   assert_eq "${name}: its own list, or a change to the pipeline, outside the scheduled pipelines" "\
@@ -226,10 +245,10 @@ for name in config-validate validate-register resolved-derive-gate; do
     - changes: !reference [.changes, ${name}]" "$(rule_set "$name")"
 done
 
-protects "each job uses the rule set of its GitHub job"
+protects "each job uses the rule set of its GitHub job, and i18n-validate also runs for a change to locale content"
 for row in \
   "typescript-lint|!reference [.rules, typescript-checks]" \
-  "i18n-validate|!reference [.rules, typescript-checks]" \
+  "i18n-validate|!reference [.rules, locale-checks]" \
   "hygiene|!reference [.rules, merge-requests]" \
   "drift-guards|!reference [.rules, merge-requests-and-manual]" \
   "config-validate|!reference [.rules, config-validate]" \
@@ -262,11 +281,32 @@ assert_contains "bump-api-docs.yml's diff job names main and develop" \
 # --- steps --------------------------------------------------------------------
 
 protects "typescript-lint and i18n-validate run the steps of their GitHub jobs"
-assert_eq "typescript-lint script is ci.yml's three steps" \
-  "$(workflow_runs ci.yml typescript-lint)" "$(job_list "$FRONTEND_JOBS" typescript-lint script)"
+# typescript-lint also type-checks the test code. tsconfig.json leaves
+# src/tests out, so `pnpm type-check` does not read it, and the other run of
+# `pnpm type-check:tests` is in typescript-pilot, which is not in every
+# merge request pipeline (full-suite in rules.yml). The test code imports
+# generated/locales/en.json, which is not committed, so the locale files are
+# generated first, as in ci.yml's typescript-unit job. The heap size is the
+# one typescript-pilot gives the same check.
+typecheck_heap="$(jq -r '.typecheck_heap_mib' "${REPO_ROOT}/ci/typescript-pilot/toolchain.json")"
+assert_eq "typescript-lint script: ci.yml's four steps, then the locale files and the test type check" "\
+$(workflow_runs ci.yml typescript-lint)
+pnpm run locales:sync
+NODE_OPTIONS=--max-old-space-size=${typecheck_heap} pnpm type-check:tests" \
+  "$(job_list "$FRONTEND_JOBS" typescript-lint script)"
+assert_matches "the test type check's heap size is a number of MiB" '^[0-9]+$' "$typecheck_heap"
+unit_steps="$(workflow_runs ci.yml typescript-unit)"
+assert_contains "ci.yml's typescript-unit generates the locale files" "pnpm run locales:sync" "$unit_steps"
+assert_contains "ci.yml's typescript-unit type-checks the test code" "pnpm type-check:tests" "$unit_steps"
+assert_eq "package.json's type-check:tests reads the test configuration" \
+  "pnpm run type-check:base -p ./tsconfig.test.json" \
+  "$(jq -r '.scripts["type-check:tests"]' "${REPO_ROOT}/package.json")"
+assert_contains "tsconfig.json leaves the test code out of pnpm type-check" '"src/tests/**"' \
+  "$(grep -F '"exclude":' "${REPO_ROOT}/tsconfig.json")"
 assert_eq "ci.yml's typescript-lint steps" "\
 pnpm type-check
-pnpm lint
+pnpm lint:ci
+pnpm lint:tests
 bin/openapi test" "$(workflow_runs ci.yml typescript-lint)"
 assert_eq "typescript-lint installs Node and the node modules first" "\
 bin/ci toolchain
@@ -284,6 +324,27 @@ uv run --locked --project tools/locale python -m unittest discover -s tools/loca
 # shellcheck disable=SC2016 # a GitLab CI variable, matched as frontend.yml writes it
 assert_contains "i18n-validate installs the pinned uv that bin/locale starts" '"uv==${LOCALE_UV_VERSION}"' \
   "$(job_list "$FRONTEND_JOBS" i18n-validate before_script)"
+
+protects "the lint step fails on an error ESLint could fix: it does not rewrite the job's checkout and pass"
+# `pnpm lint` is ESLint with --fix. In a job, a fixable error is rewritten in
+# a checkout that is then thrown away, and the command exits 0: the error
+# merges. lint:ci is the same command over the same files, without --fix and
+# without the cache, which a job does not keep.
+package_script() { jq -r --arg name "$1" '.scripts[$name] // empty' "${REPO_ROOT}/package.json"; }
+lint_files="'src/**/*.{mjs,ts,d.ts,vue}' './*.{mjs,ts,js}'"
+assert_eq "package.json's lint:ci is lint:base over the files pnpm lint covers" \
+  "pnpm run lint:base ${lint_files}" "$(package_script lint:ci)"
+assert_eq "pnpm lint covers those files, with --fix and a cache" \
+  "pnpm run lint:base --fix --cache-location ./node_modules/.cache/eslint --cache ${lint_files}" "$(package_script lint)"
+assert_not_contains "lint:base itself fixes nothing" "--fix" "$(package_script lint:base)"
+# lint:base leaves src/tests out, so the test code has a command of its own.
+assert_contains "lint:base leaves the test code out" "--ignore-pattern 'src/tests/**'" "$(package_script lint:base)"
+assert_eq "package.json's lint:tests lints the test code and fixes nothing" \
+  "eslint --quiet 'src/tests/**/*.{mjs,ts,vue}'" "$(package_script lint:tests)"
+assert_eq "no GitLab job runs a lint script that fixes" "" \
+  "$(grep -nE '^ +- pnpm (run )?lint(:[a-z:]*fix)?( |$)' "$ROOT_CONFIG" "${REPO_ROOT}"/.gitlab/ci/*.yml || true)"
+assert_eq "no GitHub job runs a lint script that fixes" "" \
+  "$(grep -nE '^ +(- )?run: pnpm (run )?lint(:[a-z:]*fix)?( |$)' "${WORKFLOWS}"/*.yml || true)"
 
 protects "hygiene runs pre-commit over the merge request's change"
 assert_eq "hygiene script" "bin/ci hygiene" "$(job_list "$LINT_JOBS" hygiene script)"

@@ -85,6 +85,18 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       expect(customer).not_to have_received(:save)
     end
 
+    # The row could still be Verified, so "already unverified" is not an
+    # answer this can give.
+    it 'raises NoAuthDatabase for a repeated unverify in full mode with no connection' do
+      allow(auth_config).to receive(:mode).and_return('full')
+      allow(Auth::Database).to receive(:connection).and_return(nil)
+
+      op = described_class.new(customer: customer, verified: false, verified_by: nil)
+
+      expect { op.call }.to raise_error(described_class::NoAuthDatabase)
+      expect(customer).not_to have_received(:save)
+    end
+
     it 'does not touch the SQL database when no-op even in full mode' do
       allow(auth_config).to receive(:mode).and_return('full')
       allow(customer).to receive_messages(account_verified?: true, verified_by: 'cli_provision')
@@ -305,6 +317,101 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
         expect(stamp_record).to eq(:not_verified)
         expect(Onetime::Customer.load(@record.identifier).verified?).to be(false)
+      end
+    end
+  end
+
+  # An SSO sign-in stamps the customer after steps that take time, with a copy
+  # it loaded before them (review finding R3-03).
+  describe '.record_sso_verification', :datastore do
+    let(:address) { "sso_stamp_#{Familia.now.to_i}_#{SecureRandom.hex(4)}@onetimesecret.com" }
+
+    before do
+      allow(Onetime).to receive(:get_logger).and_call_original
+      @record = Onetime::Customer.create!(email: address)
+    end
+
+    after { Onetime::Customer.load(@record.identifier)&.destroy! }
+
+    def stamp(to = address) = described_class.record_sso_verification(@record, to)
+
+    def stored = Onetime::Customer.load(@record.identifier)
+
+    # What another process does with its own copy.
+    def elsewhere
+      other = stored
+      yield other
+      other.save
+    end
+
+    it 'marks an unverified customer verified by sso', :aggregate_failures do
+      expect(stamp).to eq(:success)
+      expect(stored).to have_attributes(account_verified?: true, verified_by: 'sso', mailbox_verified?: false)
+      expect(@record).to have_attributes(account_verified?: true, verified_by: 'sso')
+      expect(@record.dbclient.hmget(@record.dbkey, 'verified', 'verified_by')).to eq(['"true"', '"sso"'])
+      expect(workspace_op).not_to have_received(:claim_pending_federation_for)
+    end
+
+    it 'takes an address in another letter case for the same one' do
+      expect(stamp(address.capitalize)).to eq(:success)
+    end
+
+    it 'marks a customer whose record has no verified field' do
+      @record.dbclient.hdel(@record.dbkey, 'verified')
+
+      expect(stamp).to eq(:success)
+      expect(stored.account_verified?).to be(true)
+    end
+
+    it 'keeps mailbox proof recorded after the copy was loaded', :aggregate_failures do
+      elsewhere { |other| other.verified, other.verified_by = true, 'email' }
+
+      expect(stamp).to eq(:no_change)
+      expect(stored).to have_attributes(account_verified?: true, verified_by: 'email')
+    end
+
+    it 'reads the bare value an older release stored as verified', :aggregate_failures do
+      @record.dbclient.hset(@record.dbkey, 'verified', 'true', 'verified_by', 'email')
+
+      expect(stamp).to eq(:no_change)
+      expect(@record.dbclient.hget(@record.dbkey, 'verified_by')).to eq('email')
+    end
+
+    it 'keeps a suspension made after the copy was loaded', :aggregate_failures do
+      elsewhere { |other| other.suspended = true }
+
+      expect(stamp).to eq(:success)
+      expect(stored).to have_attributes(account_verified?: true, suspended?: true)
+    end
+
+    it 'does not create a customer again that was deleted after the copy was loaded', :aggregate_failures do
+      stored.destroy!
+
+      expect(stamp).to eq(:stale)
+      expect(@record.dbclient.exists(@record.dbkey)).to eq(0)
+    end
+
+    it 'leaves a customer with another address as it is', :aggregate_failures do
+      expect(stamp("other_#{address}")).to eq(:stale)
+      expect(stored.account_verified?).to be(false)
+    end
+
+    {
+      'verified by email' => [{ 'verified' => '"true"', 'verified_by' => '"email"' }, true, 'email'],
+      'given another address' => [{ 'email' => '"elsewhere@example.com"' }, false, nil],
+    }.each do |change, (fields, verified, verified_by)|
+      it "writes nothing when the customer is #{change} between its read and its write", :aggregate_failures do
+        client = @record.dbclient
+        allow(@record).to receive(:dbclient).and_return(client)
+        allow(client).to receive(:eval).and_wrap_original do |original, *args, **options|
+          client.hset(@record.dbkey, *fields.flatten)
+          original.call(*args, **options)
+        end
+
+        expect(stamp).to eq(:stale)
+        expect(stored.account_verified?).to be(verified)
+        expect(stored.verified_by.to_s).to eq(verified_by.to_s)
+        client.hset(@record.dbkey, 'email', @record.serialize_value(address))
       end
     end
   end
@@ -694,6 +801,24 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       allow(described_class).to receive(:new).and_call_original
       # A spy, never consulted in simple mode (no SQL there).
       allow(Auth::Database).to receive(:connection).and_return(db)
+      # A seam here; it runs against real records in
+      # spec/integration/simple/verify_account_from_email_link_spec.rb.
+      allow(Auth::Operations::DiscardUnprovenApiKey).to receive(:call)
+    end
+
+    # Review finding G26-C4.
+    it 'removes the API key of an unverified customer before it stamps' do
+      described_class.record_mailbox_proof(customer, link)
+
+      expect(Auth::Operations::DiscardUnprovenApiKey).to have_received(:call).with(customer: customer).ordered
+      expect(customer).to have_received(:save).ordered
+    end
+
+    it 'leaves the API key of a verified customer alone' do
+      allow(customer).to receive_messages(account_verified?: true, verified_by: 'stripe_payment', mailbox_verified?: false)
+
+      expect(described_class.record_mailbox_proof(customer, link)).to eq(:success)
+      expect(Auth::Operations::DiscardUnprovenApiKey).not_to have_received(:call)
     end
 
     it 'stamps verified with the email provenance and runs the own-address claim, touching no SQL' do

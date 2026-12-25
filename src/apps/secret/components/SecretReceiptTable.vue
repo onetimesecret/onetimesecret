@@ -11,8 +11,10 @@ import { useI18n } from 'vue-i18n';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import SecretReceiptTableItem from '@/apps/secret/components/SecretReceiptTableItem.vue';
 import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
+import { useId } from 'vue';
 
 const { t } = useI18n();
+const revealedHeadingId = `revealed-receipts-heading-${useId()}`;
 
 interface Props {
   pendingReceipts: ReceiptList[];
@@ -39,7 +41,7 @@ defineProps<Props>();
       <!-- Pending Receipts Section (not yet revealed) -->
       <section
         class="mb-8"
-        aria-labelledby="pending-receipts-heading">
+        :aria-label="t('web.dashboard.title_not_received')">
         <!-- Console-style list with pending receipts -->
         <!-- prettier-ignore-attribute class -->
         <div
@@ -86,9 +88,9 @@ defineProps<Props>();
       <!-- Revealed Receipts Section -->
       <section
         class="mb-8"
-        aria-labelledby="revealed-receipts-heading">
+        :aria-labelledby="revealedHeadingId">
         <h3
-          id="revealed-receipts-heading"
+          :id="revealedHeadingId"
           class="mb-4 text-lg font-medium text-gray-600 dark:text-gray-300">
           {{ t('web.dashboard.title_received') }}
         </h3>

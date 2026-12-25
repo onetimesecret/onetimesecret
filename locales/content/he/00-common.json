@@ -612,14 +612,6 @@
     "text": "אירעה שגיאה",
     "source_hash": "ddf785b7"
   },
-  "web.COMMON.copy_secret_to_clipboard": {
-    "text": "העתק סוד ללוח",
-    "source_hash": "a2ceff6d"
-  },
-  "web.COMMON.secret_copied_to_clipboard": {
-    "text": "הסוד הועתק ללוח",
-    "source_hash": "da84ff02"
-  },
   "web.COMMON.double_check_that_passphrase": {
     "text": "בדוק שוב את ביטוי הסיסמה",
     "source_hash": "b582f3a6"
@@ -1427,14 +1419,6 @@
   "web.COMMON.success": {
     "text": "הצלחה",
     "source_hash": "c88a0b90"
-  },
-  "web.COMMON.need_help": {
-    "text": "צריך עזרה",
-    "source_hash": "4ca0ca38"
-  },
-  "web.COMMON.open_help_dialog": {
-    "text": "פתח את חלון העזרה",
-    "source_hash": "55cd1515"
   },
   "web.COMMON.focus_is_now_in_the_main_text_area": {
     "text": "המיקוד נמצא כעת באזור הטקסט הראשי",

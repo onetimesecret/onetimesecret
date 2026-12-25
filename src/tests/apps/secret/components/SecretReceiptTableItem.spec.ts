@@ -2,7 +2,7 @@
 
 import { mount, VueWrapper } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ComponentPublicInstance } from 'vue';
+import { nextTick, type ComponentPublicInstance } from 'vue';
 import { ReceiptState } from '@/schemas/shapes/v3/receipt';
 import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
 
@@ -11,16 +11,6 @@ vi.mock('vue-i18n', () => ({
   useI18n: vi.fn(() => ({
     t: vi.fn((key: string) => key),
   })),
-}));
-
-// Mock formatters
-vi.mock('@/utils/formatters', () => ({
-  formatTTL: vi.fn((seconds: number) => `${Math.floor(seconds / 86400)} days`),
-}));
-
-// Mock date-fns
-vi.mock('date-fns', () => ({
-  formatDistanceToNow: vi.fn(() => '2 hours ago'),
 }));
 
 // Mock bootstrap store
@@ -35,6 +25,12 @@ vi.mock('pinia', () => ({
   storeToRefs: vi.fn((store) => ({
     site_host: { value: store.site_host },
   })),
+}));
+
+// The copy button reports a refused copy through the notifications store.
+// The pinia mock above has no defineStore, so the store module is replaced.
+vi.mock('@/shared/stores/notificationsStore', () => ({
+  useNotificationsStore: vi.fn(() => ({ show: vi.fn() })),
 }));
 
 // Mock vue-router
@@ -96,6 +92,7 @@ type SecretReceiptTableItemModule =
 describe('SecretReceiptTableItem', () => {
   let SecretReceiptTableItem: SecretReceiptTableItemModule['default'];
   let uiCapabilities: Record<string, boolean> | undefined;
+  let push: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -105,14 +102,6 @@ describe('SecretReceiptTableItem', () => {
       useI18n: vi.fn(() => ({
         t: vi.fn((key: string) => key),
       })),
-    }));
-
-    vi.doMock('@/utils/formatters', () => ({
-      formatTTL: vi.fn((seconds: number) => `${Math.floor(seconds / 86400)} days`),
-    }));
-
-    vi.doMock('date-fns', () => ({
-      formatDistanceToNow: vi.fn(() => '2 hours ago'),
     }));
 
     vi.doMock('@/shared/stores/bootstrapStore', () => ({
@@ -128,10 +117,13 @@ describe('SecretReceiptTableItem', () => {
       })),
     }));
 
+    vi.doMock('@/shared/stores/notificationsStore', () => ({
+      useNotificationsStore: vi.fn(() => ({ show: vi.fn() })),
+    }));
+
+    push = vi.fn();
     vi.doMock('vue-router', () => ({
-      useRouter: vi.fn(() => ({
-        push: vi.fn(),
-      })),
+      useRouter: vi.fn(() => ({ push })),
     }));
 
     const mod = await import(
@@ -160,6 +152,26 @@ describe('SecretReceiptTableItem', () => {
       },
     });
   }
+
+  it.each(['focus', 'mouseenter'])('dismisses the encryption hint after %s on Escape', async (event) => {
+    const wrapper = mountComponent({ has_passphrase: true });
+    try {
+      const badge = wrapper.get('[role="img"][tabindex="0"]');
+      const tooltip = '[role="img"][tabindex="0"] > div';
+      await badge.trigger(event);
+      expect(wrapper.get(tooltip).text()).toContain('web.LABELS.passphrase_protected');
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true }));
+      await nextTick();
+      expect(wrapper.find(tooltip).exists()).toBe(true);
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await vi.waitFor(() => expect(wrapper.find(tooltip).exists()).toBe(false));
+      expect(badge.attributes('aria-label')).toContain('web.LABELS.passphrase_protected');
+    } finally {
+      wrapper.unmount();
+    }
+  });
 
   describe('display key rendering', () => {
     it('displays truncated secret_shortid when present', () => {
@@ -243,6 +255,18 @@ describe('SecretReceiptTableItem', () => {
       expect(wrapper.text()).not.toContain('[ BURN ]');
     });
 
+    // The burn page has the receipt page's guard, so both are Not Found then.
+    it('offers no way to the receipt or burn page when ui.capabilities.receipt is false', async () => {
+      uiCapabilities = { receipt: false };
+      const wrapper = mountComponent({ is_revealed: false, is_burned: false });
+      expect(wrapper.text()).toContain('[ COPY ]');
+      expect(wrapper.text()).not.toContain('[ BURN ]');
+      expect(wrapper.findAll('a')).toHaveLength(1);
+      expect(wrapper.get('a').attributes('target')).toBe('_blank');
+      await wrapper.get('li').trigger('click');
+      expect(push).not.toHaveBeenCalled();
+    });
+
     it('shows action buttons for previewed secrets', () => {
       const wrapper = mountComponent({ is_previewed: true });
       expect(wrapper.text()).toContain('[ COPY ]');
@@ -302,6 +326,21 @@ describe('SecretReceiptTableItem', () => {
       expect(wrapper.text()).not.toContain('[ OPEN');
       expect(wrapper.text()).toContain('[ BURN ]');
     });
+
+    // The list sends the short id as the identifier for a receipt the viewer
+    // may not open; it resolves neither the receipt page nor the burn page.
+    it('renders no links when the receipt identifier is withheld too', async () => {
+      const wrapper = mountComponent({
+        identifier: 'rcpt1234',
+        shortid: 'rcpt1234',
+        secret_identifier: null,
+      });
+      expect(wrapper.text()).toContain('#1');
+      expect(wrapper.findAll('a')).toHaveLength(0);
+
+      await wrapper.get('li').trigger('click');
+      expect(push).not.toHaveBeenCalled();
+    });
   });
 
   describe('encryption indicator', () => {
@@ -325,13 +364,14 @@ describe('SecretReceiptTableItem', () => {
   });
 
   describe('metadata tree', () => {
-    it('shows expires line for active secrets', () => {
+    it('labels the original lifetime for active secrets', () => {
       const wrapper = mountComponent({
         secret_ttl: 604800, // 7 days
         is_previewed: false,
         is_revealed: false,
       });
-      expect(wrapper.text()).toContain('expires:');
+      expect(wrapper.text()).toContain('web.LABELS.lifespan');
+      expect(wrapper.text()).not.toContain('web.secrets.expiresIn');
     });
 
     it('shows domain line when share_domain differs from site_host', () => {

@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/session/impersonation'
+
 module V2::Logic
   module Secrets
     using Familia::Refinements::TimeLiterals
@@ -167,7 +169,10 @@ module V2::Logic
               # unshowable. Gate the claim on verifier state (it is last in the
               # &&, so a mismatch short-circuits before the slot is consumed),
               # keeping the reveal intact per the non-destructive contract.
-              if is_generated && within_window &&
+              #
+              # An impersonating colonel must neither see the value nor use up
+              # the customer's one display of it (ADR-041).
+              if is_generated && within_window && !impersonating? &&
                  Onetime.secret_verifier_state != :mismatch &&
                  receipt.claim_secret_value_display!
                 OT.ld "[show_receipt] m:#{receipt.shortid} One-time reveal of generated secret to creator (age: #{receipt_age}s)"
@@ -282,6 +287,10 @@ module V2::Logic
         { 'actor' => actor, 'actor_id' => cust.objid }
       end
 
+      def impersonating?
+        Onetime::Session::Impersonation.active_context?
+      end
+
       def _receipt_attributes
         # Start with safe receipt attributes
         attributes = receipt.safe_dump
@@ -291,7 +300,8 @@ module V2::Logic
         # withholds secret_identifier for these; keep the re-add and the
         # share_url/share_path merge below consistent with it. A consumed
         # receipt has no secret left to link to, so it gets no link either.
-        link_visible = receipt.share_link_available?
+        # An impersonating colonel gets no link: it works without the session.
+        link_visible = receipt.share_link_available? && !impersonating?
 
         # Only include the secret's identifying key when necessary
         # Remove it from safe_dump and only add it back if show_secret is true

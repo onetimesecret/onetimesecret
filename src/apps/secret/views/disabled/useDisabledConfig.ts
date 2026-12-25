@@ -239,7 +239,7 @@ export function useDisabledConfig(): DisabledHomepageBindings {
     installLogoUri,
     logoDarkSource,
     installLogoAlt,
-    displayName,
+    displayName: workspaceName,
     displayDomain,
     brand,
     siteHost,
@@ -263,10 +263,8 @@ export function useDisabledConfig(): DisabledHomepageBindings {
   // branding is set (free tier with a custom domain).
   const isBranded = computed(() => isCustom.value && !!brand.value?.description);
 
-  const workspaceName = computed(() => brand.value?.description?.trim() || displayName.value);
-
   const monogramInitial = computed(() =>
-    (workspaceName.value || displayDomain.value || 'A').trim().charAt(0).toUpperCase()
+    (workspaceName.value || 'A').charAt(0).toUpperCase()
   );
 
   const { fontFamilyClass, headingFontClass, cornerClass } = useBrandStyleClasses(

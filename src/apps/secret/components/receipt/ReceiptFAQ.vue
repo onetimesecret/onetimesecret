@@ -4,6 +4,8 @@
   import { useI18n } from 'vue-i18n';
   import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
   import { useContactUrl } from '@/shared/composables/useFooterConfig';
+  import { useReceiptTime } from '@/shared/composables/useReceiptTime';
+  import { useSecretExpiration } from '@/shared/composables/useSecretExpiration';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { storeToRefs } from 'pinia';
   import { computed } from 'vue';
@@ -20,7 +22,18 @@
     details: ReceiptDetails;
   }
 
-  defineProps<Props>();
+  const props = defineProps<Props>();
+  const { formatRemainingDuration } = useReceiptTime();
+  const { remainingSeconds } = useSecretExpiration(
+    props.record.created,
+    props.record.expiration_in_seconds
+  );
+  const duration = computed(() =>
+    remainingSeconds.value > 0 ? formatRemainingDuration(remainingSeconds.value) : ''
+  );
+  const expiryLabel = computed(() =>
+    duration.value ? t('web.secrets.expiresIn', { duration: duration.value }) : t('web.STATUS.expired')
+  );
 </script>
 
 <template>
@@ -34,7 +47,7 @@
           F.A.Q.
         </h3>
         <div class="rounded-md bg-blue-50 px-3 py-1 dark:bg-blue-900/20">
-          {{ t('web.receipt.expires_in_record_natural_expiration', [record.natural_expiration]) }}
+          {{ expiryLabel }}
         </div>
       </div>
 
@@ -102,9 +115,7 @@
           F.A.Q.
         </h3>
         <div class="rounded-md bg-blue-50 px-3 py-1 dark:bg-blue-900/20">
-          {{
-            t('web.receipt.expires_in_record_natural_expiration_0', [record.natural_expiration])
-          }}
+          {{ expiryLabel }}
         </div>
       </div>
 
@@ -127,12 +138,11 @@
             t('web.receipt.how_does_secret_expiration_work')
           }}
         </h5>
-        <p>
-          {{
-            t('web.receipt.your_secret_will_remain_available_for_record_nat', [
-              record.natural_expiration,
-            ])
-          }}
+        <p v-if="duration">
+          {{ t('web.receipt.your_secret_will_remain_available_for_record_nat', [duration]) }}
+        </p>
+        <p v-else>
+          {{ t('web.STATUS.expired') }}
         </p>
       </div>
 

@@ -21,7 +21,7 @@ vi.mock('@/shared/stores/csrfStore', () => ({
  *
  * Verifies the GET challenge-context fetch and POST password verify, plus the
  * typed error classification the view branches on:
- * - invalid_password (retryable) vs invalid_token / link_conflict (dead-end)
+ * - invalid_password / invalid_token / link_conflict (dead-end)
  *   vs link_rate_limited (throttled; token still live — wait and retry)
  * - distinguished by an explicit backend { error_code } first, then the HTTP
  *   status family as defence (so a specific code on a shared status is never
@@ -89,6 +89,16 @@ describe('useLinkSso', () => {
       expect(errorCode.value).toBe('invalid_token');
     });
 
+    it.each([401, 403, 422, 500])('keeps an unclassified GET %i generic', async (status) => {
+      axiosMock.onGet('/auth/link-sso/tok123').reply(status, { error: 'Request failed' });
+
+      const { fetchChallenge, challenge, error, errorCode } = useLinkSso();
+      expect(await fetchChallenge('tok123')).toBeNull();
+      expect(challenge.value).toBeNull();
+      expect(errorCode.value).toBeNull();
+      expect(error.value).toBe('web.link_sso.errors.generic');
+    });
+
     it('treats a 200 error body as a spent token', async () => {
       axiosMock.onGet('/auth/link-sso/weird').reply(200, { error: 'expired' });
 
@@ -133,15 +143,17 @@ describe('useLinkSso', () => {
       expect(body).toEqual({ token: 'tok123', password: 'sekret', shrimp: 'test-shrimp' });
     });
 
-    it('classifies a wrong password (403) as invalid_password (retryable)', async () => {
-      axiosMock.onPost('/auth/link-sso').reply(403, { error: 'invalid credentials' });
+    it.each([
+      [401, {}],
+      [403, '<html>Forbidden</html>'],
+      [422, { error: 'Unprocessable request' }],
+    ] as const)('uses the generic message for a code-less %i', async (status, body) => {
+      axiosMock.onPost('/auth/link-sso').reply(status, body);
 
       const { verifyLink, error, errorCode } = useLinkSso();
-      const result = await verifyLink('tok123', 'wrong');
-
-      expect(result).toBeNull();
-      expect(errorCode.value).toBe('invalid_password');
-      expect(error.value).toBe('web.link_sso.errors.invalid_password');
+      expect(await verifyLink('tok123', 'test-only')).toBeNull();
+      expect(errorCode.value).toBeNull();
+      expect(error.value).toBe('web.link_sso.errors.generic');
     });
 
     it('honors an explicit error_code (invalid_password) over the status', async () => {
@@ -156,6 +168,26 @@ describe('useLinkSso', () => {
       expect(errorCode.value).toBe('invalid_password');
     });
 
+    // The code is a lookup key. Names every object inherits are not codes:
+    // read through the map they came back as a function or an object, and the
+    // status that does say something was never looked at.
+    it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__'])(
+      'treats the inherited name %s as an unknown code and reads the status',
+      async (code) => {
+        axiosMock.onPost('/auth/link-sso').replyOnce(410, { error: 'gone', error_code: code });
+        axiosMock.onPost('/auth/link-sso').replyOnce(401, { error: 'nope', error_code: code });
+        const { verifyLink, error, errorCode } = useLinkSso();
+
+        await verifyLink('tok123', 'pw');
+        expect(errorCode.value).toBe('invalid_token');
+        expect(error.value).toBe('web.link_sso.errors.invalid_token');
+
+        await verifyLink('tok123', 'pw');
+        expect(errorCode.value).toBeNull();
+        expect(error.value).toBe('web.link_sso.errors.generic');
+      }
+    );
+
     it('classifies an expired token (410) as invalid_token (dead-end)', async () => {
       axiosMock.onPost('/auth/link-sso').reply(410, { error: 'expired' });
 
@@ -167,10 +199,8 @@ describe('useLinkSso', () => {
       expect(error.value).toBe('web.link_sso.errors.invalid_token');
     });
 
-    // Backend returns 401 (not 404/410) with error_code 'link_expired' for a
-    // consumed/expired token. Without the explicit code mapping the 401 would
-    // fall through to invalid_password (retryable) — but the token is single-use,
-    // so a retry can never succeed. It MUST dead-end.
+    // Both wrong passwords and expired challenges arrive on 401.
+    // The error code distinguishes them.
     it('classifies a spent token (401 link_expired) as invalid_token (dead-end)', async () => {
       axiosMock
         .onPost('/auth/link-sso')
@@ -341,7 +371,7 @@ describe('useLinkSso', () => {
 
   describe('clearError', () => {
     it('resets both error and errorCode', async () => {
-      axiosMock.onPost('/auth/link-sso').reply(403, { error: 'nope' });
+      axiosMock.onPost('/auth/link-sso').reply(401, { error_code: 'invalid_password' });
 
       const { verifyLink, clearError, error, errorCode } = useLinkSso();
       await verifyLink('tok123', 'wrong');

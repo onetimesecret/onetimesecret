@@ -487,6 +487,21 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
           .to eq([['failed', 'Onetime::Jobs::Workers::BaseWorker::LeaseTakeoverLimitReached']])
       end
 
+      # In the DLQ the refused message looks like any rejected one. The
+      # record is what DlqEmailConsumerJob reads to keep it there instead of
+      # discarding it as mail the worker tried and gave up on.
+      it 'records that the fourth redelivery was refused, for as long as the DLQ keeps it', :aggregate_failures do
+        refusal_key = Onetime::Jobs::QueueConfig.lease_refusal_key(message_id)
+        kill_four_deliveries
+        expect(Familia.dbclient.exists?(refusal_key)).to be_falsey
+
+        test_worker_class.new.work_with_params(message, redelivered_info, metadata)
+
+        expect(Familia.dbclient.ttl(refusal_key)).to be > Onetime::Jobs::QueueConfig::DLQ_MESSAGE_TTL / 1000
+      ensure
+        Familia.dbclient.del(refusal_key)
+      end
+
       def claim_key
         Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
       end
@@ -1375,6 +1390,51 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         end
       end
 
+      # R4-02: a recipient the demo mail policy refuses is a message
+      # deliberately not sent. It used to raise DeliveryError, which the
+      # worker recorded as failed/permanent and rejected to the DLQ.
+      context 'with a recipient outside the demo mail list' do
+        let(:backend) { Onetime::Mail::Delivery::SMTP.new(host: 'localhost') }
+        let(:message) do
+          JSON.generate(
+            raw: true,
+            correlation_id: 'notif-msg-1',
+            email: { to: 'user@example.com', from: 'noreply@example.com', subject: 'Hello', body: 'Body' },
+          )
+        end
+
+        before do
+          # Run the real mail path; only the backend's own send is stubbed.
+          allow(Onetime::Mail).to receive(:deliver_raw).and_call_original
+          allow(Onetime).to receive(:demo_mode).and_return(
+            Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'MAIL_ALLOWED_DOMAINS' => 'example.org'),
+          )
+          allow(Onetime::Mail::Mailer).to receive(:delivery_backend).and_return(backend)
+          allow(backend).to receive(:deliver_with_settings)
+        end
+
+        it 'acks and records one skipped not_dispatched event, with nothing sent' do
+          settled = worker.work_with_params(message, delivery_info, metadata)
+
+          expect(settled).to eq(:ack)
+          expect(worker.rejected?).to be_falsey
+          expect(backend).not_to have_received(:deliver_with_settings)
+          expect(recorded.size).to eq(1)
+          expect(recorded.first).to include('outcome' => 'skipped', 'reason' => 'not_dispatched')
+        end
+
+        it 'sends to a recipient on the list' do
+          allowed = JSON.generate(
+            raw: true,
+            email: { to: 'user@example.org', from: 'noreply@example.com', subject: 'Hello', body: 'Body' },
+          )
+
+          expect(worker.work_with_params(allowed, delivery_info, metadata)).to eq(:ack)
+          expect(backend).to have_received(:deliver_with_settings).once
+          expect(recorded.first).to include('outcome' => 'sent')
+        end
+      end
+
       context 'with the Mailkube backend' do
         let(:endpoint) { 'https://api.mailkube.com/mta/v1/emails' }
         let(:message) do
@@ -1484,13 +1544,23 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
           expect(retry_delays).to eq([10])
         end
 
+        # Declares one test cooldown queue, with the options of the given
+        # bucket, and routes every bucket to it.
+        #
+        # The worker picks the bucket for a redelivered message from the
+        # seconds left on its cooldown key (reschedule_mailkube_delivery),
+        # and TTL rounds to the nearest second: 3600 becomes 3599 half a
+        # second after the key is written, and the worker then picks the
+        # 600-second bucket. With only one bucket routed here, a slow run
+        # published to a queue the example never declared, and the worker
+        # requeued the message instead of acking it.
         def declare_cooldown_queue(channel, delivery_queue, ttl: nil, bucket: 3600)
           queues    = Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES
           options   = Onetime::Jobs::QueueDeclarator.queue_options_for(queues.fetch(bucket))
           arguments = options.fetch(:arguments).merge('x-dead-letter-routing-key' => delivery_queue)
           arguments['x-message-ttl'] = ttl if ttl
           name = "#{delivery_queue}.cooldown"
-          stub_const('Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES', queues.merge(bucket => name))
+          stub_const('Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES', queues.transform_values { name })
           channel.queue(name, **options.merge(arguments: arguments))
         end
 

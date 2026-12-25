@@ -1,6 +1,7 @@
 // src/router/index.ts
 
 import NotFound from '@/shared/components/errors/ErrorNotFound.vue';
+import TransactionalLayout from '@/shared/layouts/TransactionalLayout.vue';
 import type { Router, RouteRecordRaw } from 'vue-router';
 import { createRouter, createWebHistory } from 'vue-router';
 
@@ -10,7 +11,10 @@ import sessionRoutes from '@/apps/session/routes';
 import workspaceRoutes from '@/apps/workspace/routes';
 
 // Cross-cutting routes
+import { apiUnavailableRoute } from '@/utils/apiAvailability';
 import { watchRouteLoads } from '@/utils/routeLoadFailure';
+
+import { watchNavigationAttempts } from './navigationAttempts';
 import { installPiiQueryDevWarning } from './piiQueryGuard';
 import publicRoutes from './public.routes';
 import { keepsRoutedView } from './viewKey';
@@ -124,6 +128,10 @@ export function createAppRouter(): Router {
           requiresAuth: false,
         },
       },
+      apiUnavailableRoute({
+        layout: TransactionalLayout,
+        layoutProps: { displayNavigation: false, displayVersion: false },
+      }),
     ],
     scrollBehavior(to, from, savedPosition) {
       if (savedPosition) {
@@ -149,6 +157,7 @@ export function createAppRouter(): Router {
    * exists: route guards via setupRouterGuards(), the global error boundary
    * (globalErrorBoundary.ts) and useAsyncHandler in navigation guards.
    */
+  watchNavigationAttempts(router);
   watchRouteLoads(router);
 
   // Dev-only: warn when PII rides in a URL query. Registered here (not in

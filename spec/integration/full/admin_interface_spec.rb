@@ -114,6 +114,48 @@ RSpec.describe 'Admin Interface', type: :integration do
     token.empty? ? pair[:receipt].shortid.to_s : token
   end
 
+  # The console page and the admin API answer to one rule: the role, and
+  # mailbox proof (has_system_role?). The page used to read the role alone.
+  describe 'GET /colonel' do
+    let(:unproven_colonel) do
+      # Verified by an identity provider: the address is not mailbox proof.
+      Onetime::Customer.create!(
+        email: 'sso-colonel@example.com',
+        role: 'colonel',
+        verified: 'true', verified_by: 'sso'
+      )
+    end
+
+    %w[/colonel /colonel/users].each do |path|
+      it "serves #{path} to a colonel with mailbox proof" do
+        create_session_for(colonel_user)
+        get path, {}, 'HTTP_ACCEPT' => 'text/html'
+
+        expect(last_response.status).to eq(200), last_response.body
+        expect(last_response.body).to include('<html')
+      end
+
+      it "refuses #{path} to a colonel without mailbox proof, as the API does", :aggregate_failures do
+        create_session_for(unproven_colonel)
+        get '/api/colonel/info'
+        expect(last_response.status).to eq(403)
+
+        get path, {}, 'HTTP_ACCEPT' => 'text/html'
+        expect(last_response.status).to eq(403)
+        expect(last_response.body).not_to include('<html')
+        expect(last_response.body).to include('bin/ots customers verify')
+      end
+
+      it "refuses #{path} to a customer", :aggregate_failures do
+        create_session_for(regular_user)
+        get path, {}, 'HTTP_ACCEPT' => 'text/html'
+
+        expect(last_response.status).to eq(403)
+        expect(last_response.body).not_to include('<html')
+      end
+    end
+  end
+
   describe 'Authentication & Authorization' do
     context 'when not authenticated' do
       it 'returns 401 for colonel endpoints' do

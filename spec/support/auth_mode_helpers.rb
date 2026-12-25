@@ -130,7 +130,13 @@ module AuthModeHelpers
     # them on this mock (allow(Onetime.auth_config).to receive(...)) is seen
     # here as well.
     def verify_account_loaded?
-      !!(verify_account_enabled? || (webauthn_enabled? && webauthn_verify_account_enabled?))
+      !!(verify_account_enabled? || webauthn_verify_account_loaded?)
+    end
+
+    # Mirrors Onetime::AuthConfig#webauthn_verify_account_loaded?, through
+    # the predicates for the same reason.
+    def webauthn_verify_account_loaded?
+      !!(webauthn_enabled? && webauthn_verify_account_enabled?)
     end
 
     def mfa_enabled?
@@ -200,6 +206,17 @@ module AuthModeHelpers
     # Defaults to false; specs that need a non-canonical host to reach
     # downstream auth hooks must stub this to true.
     def allow_platform_fallback_for_tenants?
+      false
+    end
+
+    # #4734: the install-wide switch for the verified-email-domain rule on
+    # tenant SSO account creation. Mirrors
+    # Onetime::AuthConfig#sso_require_verified_email_domain?. Default OFF in
+    # tests (matches the real default). The tenant create-account and login
+    # hooks and the SSO config serializer all read it, so without it every
+    # tenant SSO flow and every SSO config response raises NoMethodError.
+    # Specs that need the install setting ON stub it per example.
+    def sso_require_verified_email_domain?
       false
     end
 

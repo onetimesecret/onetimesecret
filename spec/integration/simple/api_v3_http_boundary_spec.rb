@@ -160,6 +160,15 @@ RSpec.describe 'V2/V3 HTTP method and parser boundaries', :aggregate_failures, t
       expect(Onetime::Secret.load(identifier).decrypted_secret_value).to eq('body')
     end
 
+    # src/schemas/api/v3/requests/generate-secret.ts publishes both bodies.
+    [{}, { secret: nil }].each do |body|
+      it "generates with the server defaults for #{body.to_json}" do
+        anonymous_post '/api/v3/guest/secret/generate', body
+        expect(last_response.status).to eq(200), last_response.body
+        expect(Onetime::Secret.load(json_response.dig('record', 'secret', 'identifier'))).not_to be_nil
+      end
+    end
+
     it 'preserves current scalar generation coercion rather than deciding a new body contract' do
       anonymous_post '/api/v3/guest/secret/generate', false
       expect(last_response.status).to eq(200), last_response.body

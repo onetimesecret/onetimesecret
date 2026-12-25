@@ -5,9 +5,8 @@
 // disturbing terminal states, legacy states, or time-based overrides.
 //
 // Precedence under test (StatusBadge `status` computed):
-//   1. terminal display states 'revealed'/'burned' (the secret is gone, so
-//      the TTL clock no longer applies)  (highest)
-//   2. composable expirationState 'expired'/'warning'
+//   1. confirmed terminal states take precedence over the clock
+//   2. the clock can warn or hide the badge pending confirmation
 //   3. getDisplayStatus(state, expiresIn) — 'expiring_soon' when state is
 //      NEW and server-authoritative expiresIn < 1800
 //   4. is_previewed override — only when the display status is 'new'
@@ -159,12 +158,12 @@ describe('StatusBadge — #3829 previewed display state', () => {
     expect(wrapper.text().trim()).toBe('web.STATUS.previewed');
   });
 
-  it('composable expired state wins regardless of is_previewed', () => {
+  it('does not announce an unread expiry before the timeline can check the outcome', () => {
     expirationStateRef.value = 'expired';
     const wrapper = mountBadge(
       makeRecord({ state: 'new', is_previewed: true, previewed: PREVIEWED_AT })
     );
-    expect(wrapper.text().trim()).toBe('web.STATUS.expired');
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
   });
 
   // The receipt lives twice as long as the secret, so it is routinely opened
@@ -190,9 +189,9 @@ describe('StatusBadge — #3829 previewed display state', () => {
       expect(wrapper.text().trim()).toBe('web.STATUS.revealed');
     });
 
-    it('still reports expired for a secret that was never revealed', () => {
+    it('reports a confirmed expiry', () => {
       expirationStateRef.value = 'expired';
-      const wrapper = mountBadge(makeRecord({ state: 'new' }));
+      const wrapper = mountBadge(makeRecord({ state: 'expired', is_expired: true }));
       expect(wrapper.text().trim()).toBe('web.STATUS.expired');
     });
   });

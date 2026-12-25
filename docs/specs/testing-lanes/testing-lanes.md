@@ -129,7 +129,7 @@ index range is `1..65535`; Valkey is configured with 65536 databases (1024*64).
 | Datastore | Shared mode | Isolated mode | Per worker |
 | --- | --- | --- | --- |
 | Valkey | database `0` | database index `1..65535` | one index per worker (below) |
-| PostgreSQL | `onetime_auth_test` | `onetime_auth_test_w<index>` | shared by the lane's workers |
+| PostgreSQL | `onetime_auth_test` | `onetime_auth_test_w<index>` | one database per worker (below) |
 | RabbitMQ | vhost `/` | vhost `w<index>` | shared by the lane's workers |
 
 The index is exported as `LANES_DATASTORE_DB`. `spec/config.test.yaml` uses it
@@ -143,18 +143,19 @@ permissions through the management API on port 12156.
 
 A lane may run its tasks over `n` workers (`LANES_WORKERS` in the lane `env`
 file, overridden by `--workers <n>`; absent or `1` is serial). Workers are
-isolated on the Valkey axis only: worker `k` (1-based) uses index
+isolated on the Valkey and PostgreSQL axes: worker `k` (1-based) uses index
 `1 + ((index - 1 + (k - 1)) mod 65535)`, so worker 1 is the lane's own index
 and the list wraps inside `1..65535`, never onto `0`; in shared mode (index
-`0`) the workers use `0..n-1`. The PostgreSQL database and the RabbitMQ vhost
-stay one per lane, so the runner refuses more than one worker for a lane whose
-`AUTH_DATABASE_URL` is the test PostgreSQL, and for `smoke`. `--only` and
-`--console` run one process and use one worker.
+`0`) the workers use `0..n-1`. In a lane whose `AUTH_DATABASE_URL` is the test
+PostgreSQL, each worker uses the database of its index (index `0` is the
+unsuffixed one), and the runner provisions them before the tasks start. The
+RabbitMQ vhost stays one per lane. The runner refuses more than one worker for
+`smoke`. `--only` and `--console` run one process and use one worker.
 
 The runner claims every worker index (owner marker and liveness token) and
 reports the list through `--print-key` (`workers=<n> worker_dbs=<list>`).
 `tests/lanes/support/worker-env <k|auto> <command>` derives one worker's
-`LANES_DATASTORE_DB`, `REDIS_URL`/`VALKEY_URL`, a per-worker
+`LANES_DATASTORE_DB`, `REDIS_URL`/`VALKEY_URL`, auth database URLs, a per-worker
 `LANES_RSPEC_STATUS_FILE` (`rspec-status.w<k>.txt`) and results path
 (`--out <stem>_w<k>.json`) from the lane's, exports `LANES_WORKER`, and
 executes the command; `auto` reads `TEST_ENV_NUMBER`, which `parallel_tests`

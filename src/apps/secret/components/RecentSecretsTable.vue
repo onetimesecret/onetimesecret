@@ -4,25 +4,33 @@
   import { useI18n } from 'vue-i18n';
   import SecretLinksTable from '@/apps/secret/components/SecretLinksTable.vue';
   import { useBackgroundRefresh } from '@/shared/composables/useBackgroundRefresh';
+  import { useListCountAnnouncement } from '@/shared/composables/useListCountAnnouncement';
   import { useRecentSecrets } from '@/shared/composables/useRecentSecrets';
-  import { ref, onMounted, computed } from 'vue';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
+  import { receiptPageEnabled } from '@/shared/utils/receiptPage';
+  import { ref, onMounted, computed, watch } from 'vue';
 
   export interface Props {
     /** Whether to show the workspace mode toggle checkbox. Default true. */
     showWorkspaceModeToggle?: boolean;
+    /** Share a pending receipt read with WorkspaceLayout. */
+    shareWorkspaceEntryRead?: boolean;
   }
 
   const props = withDefaults(defineProps<Props>(), {
     showWorkspaceModeToggle: true,
+    shareWorkspaceEntryRead: false,
   });
 
   const { t } = useI18n();
   const {
     records,
     hasRecords,
+    listLoadFailed,
     workspaceMode,
     toggleWorkspaceMode,
     fetch,
+    fetchOnWorkspaceEntry,
     refreshStatuses,
     refreshInBackground,
     clear,
@@ -47,7 +55,45 @@
     return key ? t(key, { name: scopeLabel.value }) : '';
   });
 
+  // Without the receipt page creators always stay on the page (staysOnPage),
+  // so there is no choice to offer.
+  const showStayToggle = computed(() => props.showWorkspaceModeToggle && receiptPageEnabled());
+
   const tableId = ref(`recent-secrets-${Math.random().toString(36).substring(2, 9)}`);
+
+  // Screen readers hear a changed item count, not every change inside a row.
+  const initialLoadDone = ref(false);
+  const countAnnouncement = useListCountAnnouncement(
+    () => records.value.length,
+    () => initialLoadDone.value
+  );
+
+  const showRetry = computed(
+    () =>
+      isAuthenticated.value && initialLoadDone.value && !hasRecords.value && listLoadFailed.value
+  );
+  const retrying = ref(false);
+  const retry = async () => {
+    if (retrying.value) return;
+    retrying.value = true;
+    try {
+      // The panel already reports failure. A late toast could otherwise
+      // ask for another retry after a background read restored the list.
+      await fetch({ silent: true });
+    } finally {
+      retrying.value = false;
+    }
+  };
+
+  // A successful retry or a background read can remove the focused button.
+  const retryButton = ref<HTMLButtonElement | null>(null);
+  const heading = ref<HTMLElement | null>(null);
+  const focusHeading = useRestoreFocus(heading);
+  watch(showRetry, async (visible) => {
+    if (visible || !retryButton.value?.matches(':focus')) return;
+    await focusHeading();
+    if (heading.value?.matches(':focus')) heading.value.scrollIntoView({ block: 'center' });
+  });
 
   // Background refresh: every 5 minutes while the tab is visible, and when the
   // tab becomes visible again (throttled against rapid tab switching).
@@ -59,9 +105,14 @@
   // The load on arrival is navigation: an ordinary, active request.
   // For guest users, also refresh statuses from server to sync with actual state
   onMounted(async () => {
-    await fetch();
-    if (!isAuthenticated.value) {
-      await refreshStatuses();
+    const loadInitialRecords = props.shareWorkspaceEntryRead ? fetchOnWorkspaceEntry : fetch;
+    try {
+      await loadInitialRecords();
+      if (!isAuthenticated.value) {
+        await refreshStatuses();
+      }
+    } finally {
+      initialLoadDone.value = true;
     }
     backgroundRefresh.start();
   });
@@ -90,6 +141,8 @@
       <div>
         <h2
           id="recent-secrets-heading"
+          ref="heading"
+          tabindex="-1"
           class="text-lg font-medium text-gray-600 dark:text-gray-300">
           {{ t('web.LABELS.receipts') }}
         </h2>
@@ -102,7 +155,7 @@
 
       <div class="flex items-center gap-3">
         <!-- Workspace mode toggle (hideable via prop for dashboard chip control) -->
-        <template v-if="props.showWorkspaceModeToggle">
+        <template v-if="showStayToggle">
           <label
             class="flex cursor-pointer items-center gap-2"
             :title="t('web.secrets.workspace_mode_description')">
@@ -153,11 +206,41 @@
       </div>
     </div>
 
-    <div
-      :id="tableId"
-      role="region"
-      aria-live="polite">
+    <!-- Exists from the first render: a status element is announced when its text changes -->
+    <p
+      class="sr-only"
+      role="status"
+      data-testid="recent-count-status">
+      {{ countAnnouncement }}
+    </p>
+
+    <div :id="tableId">
+      <p
+        v-if="isAuthenticated && !initialLoadDone && !hasRecords"
+        role="status"
+        class="py-6 text-center text-sm text-gray-600 dark:text-gray-300">
+        {{ t('web.COMMON.loading') }}
+      </p>
+      <div
+        v-else-if="showRetry"
+        class="space-y-3 rounded-lg border border-gray-200 p-4 text-center dark:border-gray-700">
+        <p
+          role="status"
+          class="text-sm text-gray-700 dark:text-gray-200">
+          {{ retrying ? t('web.COMMON.loading') : t('web.dashboard.fetch_error_description') }}
+        </p>
+        <button
+          ref="retryButton"
+          type="button"
+          class="btn-secondary"
+          data-testid="receipt-list-retry"
+          :aria-disabled="retrying"
+          @click="retry">
+          {{ t('web.secrets.receipt_load_retry') }}
+        </button>
+      </div>
       <SecretLinksTable
+        v-else
         :records="records"
         :aria-labelledby="'recent-secrets-heading'"
         @update:memo="handleUpdateMemo" />

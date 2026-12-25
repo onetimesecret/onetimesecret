@@ -131,6 +131,7 @@ module Core
           'display_domain' => view_vars['display_domain'],
           'page_url' => view_vars['page_url'],
           'is_secret_page' => view_vars['is_secret_page'],
+          'demo_notice' => view_vars['demo_notice'],
           'og_title' => view_vars['og_title'],
           'og_description' => view_vars['og_description'],
           'site_host' => view_vars['site_host'],
@@ -151,6 +152,7 @@ module Core
             nonce: view_vars['nonce'],
             development: view_vars['frontend_development'],
             entry: vite_entry,
+            path: req.path,
           ),
         }
 

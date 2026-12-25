@@ -57,6 +57,10 @@ RSpec.describe 'Org Doctor Command owner repair' do
       rescue StandardError => ex
         warn "[org doctor spec] customer cleanup failed: #{ex.class}: #{ex.message}"
       end
+
+      # A warning does not fail the example, and the datastore is shared: an
+      # organization left behind is there for every later spec.
+      expect(@orgs.select(&:exists?).map(&:extid)).to be_empty
     end
 
     def track_customer(cust)
@@ -105,11 +109,19 @@ RSpec.describe 'Org Doctor Command owner repair' do
         allow(owner).to receive(:anonymous?).and_return(true)
       end
 
+      # The scan reads org.members in score order, and a check that takes the
+      # first owner record would stop at this customer. Its score is set here
+      # because two members who joined in the same second have no fixed order.
+      def list_first(org, customer)
+        org.members.add(customer, 0)
+        expect(org.members.first).to eq(customer.objid)
+      end
+
       it 'skips the anonymous candidate in both the report and the repair' do
         eligible = track_customer(Onetime::Customer.create!(email: "eligible_#{suffix}@onetimesecret.com"))
         Onetime::OrganizationMembership.ensure_membership(org, eligible, role: 'owner')
         break_org_to_legacy_shape(org, owner)
-        allow(org).to receive(:members).and_return([owner.objid, eligible.objid])
+        list_first(org, owner)
 
         issues = run_owner_repair(org)
 
@@ -134,6 +146,50 @@ RSpec.describe 'Org Doctor Command owner repair' do
 
         expect(issues).to contain_exactly(hash_including(repairable: false, message: /anonymous/))
         expect(report[:repaired]).to be_empty
+      end
+
+      it 'names the transfer command when no member can take over from an anonymous owner' do
+        issue = run_owner_repair(org).first
+
+        expect(issue[:repairable]).to be(false)
+        expect(issue[:repair_action]).to include("organizations transfer-ownership #{org.extid}")
+        expect(Onetime::Organization.load(org.objid).owner_id).to eq(owner.objid)
+      end
+
+      context 'when another member is recorded as an owner' do
+        let(:eligible) do
+          track_customer(Onetime::Customer.create!(email: "doctor_anon_peer_#{suffix}@onetimesecret.com"))
+        end
+
+        before do
+          Onetime::OrganizationMembership.ensure_membership(org, eligible, role: 'owner')
+          list_first(org, owner)
+        end
+
+        it 'offers that member as the repair and writes nothing without --repair' do
+          issues = []
+          command.send(:check_owner_exists, org, issues, report, repair: false)
+
+          expect(issues).to contain_exactly(
+            hash_including(
+              repairable: true,
+              message: /anonymous/,
+              candidate: hash_including(extid: eligible.extid),
+            ),
+          )
+          expect(issues.first[:repair_action]).to include(eligible.extid)
+          expect(report[:repaired]).to be_empty
+          expect(Onetime::Organization.load(org.objid).owner_id).to eq(owner.objid)
+        end
+
+        it 'promotes that member in place of the anonymous owner with --repair' do
+          run_owner_repair(org)
+
+          expect(Onetime::Organization.load(org.objid).owner_id).to eq(eligible.objid)
+          expect(report[:repaired]).to contain_exactly(
+            hash_including(action: :owner_promoted, new_owner_extid: eligible.extid),
+          )
+        end
       end
     end
 

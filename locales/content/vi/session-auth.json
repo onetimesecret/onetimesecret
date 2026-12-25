@@ -138,18 +138,6 @@
     "text": "Tài khoản của bạn đã được xác minh thành công",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Khóa xác minh không hợp lệ hoặc đã hết hạn",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Liên kết xác minh này đã hết hạn. Vui lòng yêu cầu liên kết mới.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Tài khoản này đã được xác minh. Bạn có thể đăng nhập ngay.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Không thể xác minh tài khoản. Vui lòng thử lại hoặc liên hệ hỗ trợ.",
     "source_hash": "c0df463f"

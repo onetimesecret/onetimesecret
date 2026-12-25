@@ -140,4 +140,85 @@ RSpec.describe 'RemoveAuthenticationData against a concurrent child insert',
 
     expect_insert_waited_for_the_commit(writer, committed_at)
   end
+
+  # keep_status: (review finding G04-V1-1). Customers::ExpireUnverified
+  # deletes an account only while its row is not Verified, and the owner can
+  # follow the verification link at the same moment. Rodauth's verify_account
+  # is one UPDATE of the row, filtered on the Unverified status, inside its
+  # own transaction; a second connection plays it. The status is read under
+  # the row lock, so the two cannot both win: whichever commits first decides.
+  describe 'keep_status against a concurrent verification' do
+    let(:account) { create_unverified_account(db: db) }
+
+    def verify_account_update(db, account_id)
+      db[:accounts]
+        .where(id: account_id, status_id: Auth::AccountStatuses::UNVERIFIED)
+        .update(status_id: Auth::AccountStatuses::VERIFIED)
+    end
+
+    it 'a verification that commits first: the deletion waits for it, then keeps the account' do
+      updated   = Queue.new
+      committed = nil
+      # rubocop:disable-next ThreadSafety/NewThread -- the second connection is the subject
+      verifier  = Thread.new do
+        db.transaction do
+          verify_account_update(db, account_id)
+          updated.push(true)
+          sleep 0.5
+        end
+        committed = monotonic_now
+      end
+
+      updated.pop
+      started = monotonic_now
+      result  = operation.call(
+        extid: account[:external_id],
+        db: db,
+        revoke_sessions: false,
+        keep_status: Auth::AccountStatuses::VERIFIED,
+      )
+      waited  = monotonic_now - started
+      verifier.join
+
+      expect(result).to include(success: false, kept: true, account_id: account_id)
+      expect(waited).to be >= 0.3
+      expect(committed).not_to be_nil
+      expect(db[:accounts].where(id: account_id).get(:status_id)).to eq(Auth::AccountStatuses::VERIFIED)
+      expect(db[:account_authentication_audit_logs].where(account_id: account_id).count).to eq(1)
+    end
+
+    it 'a verification that comes after the lock: it waits for the commit, then finds no account' do
+      go         = Queue.new
+      attempting = Queue.new
+      # rubocop:disable-next ThreadSafety/NewThread -- the second connection is the subject
+      verifier   = Thread.new do
+        go.pop
+        attempting.push(true)
+        started = monotonic_now
+        rows    = verify_account_update(db, account_id)
+        { started: started, blocked_for: monotonic_now - started, rows: rows }
+      end
+
+      allow(operation).to receive(:delete_dependent_rows).and_wrap_original do |original, *args, **kwargs|
+        deleted = original.call(*args, **kwargs)
+        release_writer(go, attempting)
+        deleted
+      end
+
+      result       = operation.call(
+        extid: account[:external_id],
+        db: db,
+        revoke_sessions: false,
+        keep_status: Auth::AccountStatuses::VERIFIED,
+      )
+      committed_at = monotonic_now
+      report       = verifier.value
+
+      expect(result).to include(success: true, account_id: account_id)
+      expect(report[:rows]).to eq(0)
+      expect(report[:started]).to be < committed_at
+      expect(report[:blocked_for]).to be >= 0.3
+      expect(db[:accounts].where(id: account_id).count).to eq(0)
+    end
+  end
 end

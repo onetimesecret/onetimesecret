@@ -853,10 +853,6 @@
     "text": "Weiter zur Anmeldung",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Dieses Passwort passt nicht zu diesem Konto. Bitte versuche es erneut.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Diese Verknüpfungsanfrage ist abgelaufen oder wurde bereits verwendet. Melde dich mit deinem vorhandenen Passwort an und verbinde diesen Anbieter dann in deinen Kontoeinstellungen.",
     "source_hash": "541f9127"

@@ -59,7 +59,6 @@
 require_relative '../../spec_helper'
 require_relative '../../support/domains_enabled_context'
 require 'rack/test'
-require 'cgi'
 require 'webauthn'
 require 'webauthn/fake_client'
 
@@ -72,7 +71,6 @@ RSpec.describe 'Passkey verify-account with recovery codes auto-added', :full_au
   # server offers there (Auth::PublicHost.webauthn_host).
   include_context 'domains enabled'
 
-  let(:password) { 'WebauthnRecovery-Password123!' }
   let(:codes_limit) { Auth::Config::Features::MFA::RECOVERY_CODES_LIMIT }
 
   before do
@@ -155,19 +153,20 @@ RSpec.describe 'Passkey verify-account with recovery codes auto-added', :full_au
     expect(mails.size).to eq(1), "expected one email to #{email}, got #{mails.size}"
     link  = mails.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
     expect(link).not_to be_nil, 'missing /verify-account link in the delivered email'
-    CGI.parse(URI.parse(link).query).fetch('key').first
+    Rack::Utils.parse_query(URI.parse(link).query).fetch('key')
   end
 
   # Signs up +email+ in the current browser session and returns the account row.
   def sign_up!(email)
     @emails << email
     header 'Host', canonical_host
-    csrf_json_post('/auth/create-account', login: email, password: password)
+    csrf_json_post('/auth/create-account', login: email)
     expect(last_response.status).to eq(200), last_response.body
     expect(json_body['next_action']).to eq('verify_email')
 
     account = auth_db[:accounts].where(email: OT::Utils.normalize_email(email)).first
     expect(account[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+    expect(auth_db[:account_password_hashes].where(id: account[:id]).count).to eq(0)
     account
   end
 

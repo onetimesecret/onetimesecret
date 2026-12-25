@@ -5,7 +5,7 @@
 //
 // Ruby model safe_dump_fields:
 //   id (objid), organization_id (org.extid), email (invited_email),
-//   role, status, invited_by, invited_at, expires_at, expired, resend_count, token
+//   role, status, invited_by, invited_at, expires_at, expired, resend_count
 
 import type { OrganizationMembershipCanonical } from '@/schemas/contracts/organization-membership';
 import {
@@ -81,9 +81,6 @@ export function createCanonicalOrganizationMembership(
     // Resend tracking
     resend_count: 0,
 
-    // Token (cleared for active, present for pending)
-    token: null,
-
     ...overrides,
   };
 }
@@ -94,7 +91,7 @@ export function createCanonicalOrganizationMembership(
 
 /**
  * Creates a pending invitation (not yet accepted).
- * Has token, expires_at.
+ * Has expires_at.
  */
 export function createPendingMembership(
   overrides?: Partial<OrganizationMembershipCanonical>
@@ -102,7 +99,6 @@ export function createPendingMembership(
   return createCanonicalOrganizationMembership({
     id: 'orgmem_pend12',
     status: 'pending',
-    token: 'abcd1234efgh5678ijkl9012mnop3456qrst7890',
     invited_at: BASE_TIMESTAMP,
     expires_at: ONE_WEEK_LATER,
     expired: false,
@@ -112,7 +108,7 @@ export function createPendingMembership(
 
 /**
  * Creates an active membership (invitation accepted).
- * No token, no expires_at.
+ * No expires_at.
  */
 export function createActiveMembership(
   overrides?: Partial<OrganizationMembershipCanonical>
@@ -120,7 +116,6 @@ export function createActiveMembership(
   return createCanonicalOrganizationMembership({
     id: 'orgmem_act123',
     status: 'active',
-    token: null,
     expires_at: null,
     expired: false,
     ...overrides,
@@ -129,7 +124,7 @@ export function createActiveMembership(
 
 /**
  * Creates a declined membership (invitation rejected).
- * No token, no expires_at.
+ * No expires_at.
  */
 export function createDeclinedMembership(
   overrides?: Partial<OrganizationMembershipCanonical>
@@ -137,7 +132,6 @@ export function createDeclinedMembership(
   return createCanonicalOrganizationMembership({
     id: 'orgmem_dec123',
     status: 'declined',
-    token: null,
     invited_at: ONE_DAY_EARLIER,
     expires_at: null,
     expired: false,
@@ -147,7 +141,7 @@ export function createDeclinedMembership(
 
 /**
  * Creates an expired membership (invitation timed out).
- * Has expired=true, may still have token for reference.
+ * Has expired=true and a past expiration timestamp.
  */
 export function createExpiredMembership(
   overrides?: Partial<OrganizationMembershipCanonical>
@@ -155,7 +149,6 @@ export function createExpiredMembership(
   return createCanonicalOrganizationMembership({
     id: 'orgmem_exp123',
     status: 'expired',
-    token: 'expired_token_still_present_1234567890',
     invited_at: ONE_DAY_EARLIER,
     expires_at: BASE_TIMESTAMP, // Expiration passed
     expired: true,
@@ -246,7 +239,6 @@ export function createMinimalMembership(
     expires_at: null,
     expired: false,
     resend_count: 0,
-    token: null,
     ...overrides,
   });
 }
@@ -301,7 +293,6 @@ export function compareCanonicalOrganizationMembership(
     'invited_by',
     'expired',
     'resend_count',
-    'token',
   ] as const;
 
   for (const field of primitiveFields) {

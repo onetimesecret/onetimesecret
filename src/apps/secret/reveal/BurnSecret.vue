@@ -4,7 +4,8 @@
   import { useI18n } from 'vue-i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useReceipt } from '@/shared/composables/useReceipt';
-  import { onMounted } from 'vue';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
+  import { computed, onMounted, onUnmounted, ref } from 'vue';
 
   interface Props {
     receiptIdentifier: string;
@@ -12,18 +13,46 @@
   const props = defineProps<Props>();
 
   const { t } = useI18n();
-  const { record, details, isLoading, passphrase, fetch, burn } = useReceipt(props.receiptIdentifier);
+  const { record, details, isLoading, isUnavailable, passphrase, fetch, burn, reset } =
+    useReceipt(props.receiptIdentifier);
 
-  onMounted(() => {
-    fetch();
-  });
+  // A failed GET can leave an earlier receipt in the store. Capture this
+  // load separately because later form errors use the same error ref.
+  const loadState = ref<'pending' | 'ready' | 'unavailable' | 'failed'>('pending');
+  const hasReceipt = computed(() =>
+    loadState.value === 'ready' && !!record.value && (record.value.is_destroyed || !!details.value)
+  );
+
+  // Runs on arrival, and again when the user asks after a failed load (retry).
+  const load = async () => {
+    loadState.value = 'pending';
+    if (await fetch()) {
+      loadState.value = 'ready';
+      return;
+    }
+    loadState.value = isUnavailable.value ? 'unavailable' : 'failed';
+  };
+
+  // The loading state replaces the retry button, and focus with it. Once the
+  // read settles, focus goes to the button again or to what replaced it.
+  const retryButton = ref<HTMLElement | null>(null);
+  const result = ref<HTMLElement | null>(null);
+  const focusResult = useRestoreFocus(() => retryButton.value ?? result.value);
+  const retry = async () => {
+    await load();
+    await focusResult();
+  };
+
+  onMounted(load);
+
+  onUnmounted(reset);
 </script>
 
 <template>
   <div>
     <!-- Loading State -->
     <div
-      v-if="isLoading"
+      v-if="loadState === 'pending' || isLoading"
       class="animate-pulse motion-reduce:animate-none space-y-4"
       role="status"
       aria-live="polite"
@@ -36,11 +65,13 @@
     <!-- Destroyed/Invalid State -->
     <!-- prettier-ignore-attribute class -->
     <div
-      v-else-if="!record || record?.is_destroyed"
+      v-else-if="!hasReceipt || record?.is_destroyed"
+      ref="result"
+      tabindex="-1"
       role="alert"
       class="space-y-4 rounded-lg
         border-l-4 border-red-500
-        bg-red-50 p-5 shadow-sm
+        bg-red-50 p-5 shadow-sm focus:outline-none
         dark:border-red-600 dark:bg-red-900/30">
       <!-- Status Message -->
       <div class="flex items-center space-x-3">
@@ -49,7 +80,13 @@
           name="exclamation-circle-16-solid"
           class="size-6 text-red-500 dark:text-red-400" />
         <p class="text-base font-medium text-red-800 dark:text-red-200">
-          <template v-if="record?.is_revealed">
+          <template v-if="loadState === 'unavailable'">
+            {{ t('web.secrets.information_no_longer_available') }}
+          </template>
+          <template v-else-if="!hasReceipt">
+            {{ t('web.dashboard.fetch_error_description') }}
+          </template>
+          <template v-else-if="record?.is_revealed">
             {{ t('web.secrets.viewed_on_record_received', [record?.revealed]) }}
           </template>
           <template v-else-if="record?.is_burned">
@@ -65,7 +102,7 @@
       <div class="flex flex-col gap-3 sm:flex-row">
         <!-- prettier-ignore-attribute class -->
         <router-link
-          v-if="record?.receipt_path"
+          v-if="hasReceipt && record?.receipt_path"
           :to="{ name: 'Receipt link', params: { receiptIdentifier: record.identifier } }"
           class="flex-1 rounded-lg
             bg-white px-4 py-2.5 text-center font-brand font-medium
@@ -76,6 +113,21 @@
           :aria-label="t('web.account.back_to_details')">
           {{ t('web.account.back_to_details') }}
         </router-link>
+        <!-- prettier-ignore-attribute class -->
+        <button
+          v-if="loadState !== 'unavailable' && !hasReceipt"
+          ref="retryButton"
+          type="button"
+          data-testid="receipt-load-retry"
+          class="flex-1 rounded-lg
+            bg-white px-4 py-2.5 text-center font-brand font-medium
+            text-gray-700 shadow-sm transition
+            hover:bg-gray-200
+            focus:outline-none focus:ring-2 focus:ring-red-500 dark:bg-gray-700
+            dark:text-gray-200 dark:hover:bg-gray-600"
+          @click="retry">
+          {{ t('web.secrets.receipt_load_retry') }}
+        </button>
         <!-- prettier-ignore-attribute class -->
         <router-link
           to="/"
@@ -91,7 +143,11 @@
     </div>
 
     <!-- Active Secret State -->
-    <div v-else>
+    <div
+      v-else
+      ref="result"
+      tabindex="-1"
+      class="focus:outline-none">
       <div class="mb-6">
         <h1
           v-if="details?.has_passphrase"

@@ -141,7 +141,7 @@ RSpec.describe 'Customers Command', type: :cli do
   before do
     allow(OT::Utils).to receive(:normalize_email).and_call_original
     allow(OT::Utils).to receive(:obscure_email).and_return('t***@example.com')
-    allow(verification_op).to receive(:federation_claimed?).and_return(false)
+    allow(verification_op).to receive_messages(federation_claimed?: false, sign_up_password_removed?: false)
   end
 
   describe 'verify subcommand' do
@@ -149,13 +149,22 @@ RSpec.describe 'Customers Command', type: :cli do
       allow(Onetime::Customer).to receive(:load_by_extid_or_email)
         .and_return(target_customer)
       allow(Auth::Operations::SetCustomerVerification).to receive(:new)
-        .with(customer: target_customer, verified: true, verified_by: 'cli_provision', db: nil)
+        .with(customer: target_customer, verified: true, verified_by: 'cli_provision', db: nil, discard_sign_up_password: true)
         .and_return(verification_op)
       allow(verification_op).to receive(:call).and_return(:success)
 
       output = run_cli_command_quietly('customers', 'verify', 'target@example.com')
       expect(output[:stdout]).to include('Verified:')
       expect(last_exit_code).to eq(0)
+    end
+
+    it 'says so when the op removed the password of a pending sign-up' do
+      allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
+      allow(Auth::Operations::SetCustomerVerification).to receive(:new).and_return(verification_op)
+      allow(verification_op).to receive_messages(call: :success, sign_up_password_removed?: true)
+
+      output = run_cli_command_quietly('customers', 'verify', 'target@example.com')
+      expect(output[:stdout]).to include('Removed the password the account had before this verification.')
     end
 
     it 'reports already-verified and exits 0 when the op returns :no_change' do
@@ -186,6 +195,111 @@ RSpec.describe 'Customers Command', type: :cli do
       expect(output[:stdout]).to include('already verified')
       expect(output[:stdout]).to include('Applied the pending federated subscription')
       expect(last_exit_code).to eq(0)
+    end
+
+    # An operator verification skips the emailed link, where the owner of a
+    # sign-up chooses the password. The account can be open with nothing to
+    # sign in with, and the operator is the only one who can pass that on.
+    it 'says so when the verified account has no way to sign in' do
+      allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
+      allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
+        instance_double(Auth::Operations::Customers::SetVerification,
+          call: :success, federation_claimed?: false, sign_up_password_removed?: false, no_sign_in_method?: true, missing_sign_in_method: :any),
+      )
+
+      output = run_cli_command_quietly('customers', 'verify', 'target@example.com')
+
+      expect(output[:stdout]).to include('Verified:')
+      expect(output[:stdout]).to include('no password, passkey or linked SSO identity')
+      expect(output[:stdout]).to include('password reset')
+      expect(last_exit_code).to eq(0)
+    end
+
+    # Review finding G05-V1-2: what is missing, and whether the password reset
+    # helps, depends on the methods the install accepts.
+    {
+      password: ['accepts only passwords', true],
+      webauthn: ['accepts only passkeys', false],
+      sso: ['accepts only SSO', false],
+    }.each do |missing, (reason, reset)|
+      it "names what is missing on an install restricted to #{missing}", :aggregate_failures do
+        allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
+        allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
+          instance_double(Auth::Operations::Customers::SetVerification,
+            call: :success, federation_claimed?: false, sign_up_password_removed?: false, no_sign_in_method?: true, missing_sign_in_method: missing),
+        )
+
+        stdout = run_cli_command_quietly('customers', 'verify', 'target@example.com')[:stdout]
+
+        expect(stdout).to include(reason)
+        expect(stdout).not_to include('no password, passkey or linked SSO identity')
+        expect(stdout.include?('password reset')).to be(reset)
+        expect(stdout.include?('reset link')).to be(reset)
+      end
+    end
+
+    # G12-Q2: in demo mode the reset link reaches only a listed domain, so
+    # telling the operator that it is emailed was untrue for any other address.
+    context 'with no way to sign in, in demo mode' do
+      before do
+        allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
+        allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
+          instance_double(Auth::Operations::Customers::SetVerification,
+            call: :success, federation_claimed?: false, sign_up_password_removed?: false, no_sign_in_method?: true, missing_sign_in_method: :any),
+        )
+      end
+
+      def verify_output(mail_domains)
+        allow(Onetime).to receive(:demo_mode).and_return(
+          Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'MAIL_ALLOWED_DOMAINS' => mail_domains),
+        )
+        run_cli_command_quietly('customers', 'verify', 'target@example.com')[:stdout]
+      end
+
+      it 'says that no mail goes to an address outside the list, and what to change', :aggregate_failures do
+        ['', 'other.example'].each do |mail_domains|
+          output = verify_output(mail_domains)
+
+          expect(output).not_to include('is emailed to')
+          expect(output).to include('In demo mode no mail is sent to')
+          expect(output).to include('MAIL_ALLOWED_DOMAINS')
+          expect(last_exit_code).to eq(0)
+        end
+      end
+
+      # Sign-up accepts characters before the @ that the mail policy does not.
+      # Listing the domain, which is listed already, would change nothing.
+      it 'does not blame the list when the policy refuses the address itself', :aggregate_failures do
+        address = 'jörg@example.com'
+        expect(Truemail.validate(address, with: :regex).result).to be_valid
+        allow(target_customer).to receive(:email).and_return(address)
+
+        output = verify_output('example.com')
+
+        expect(output).to include('In demo mode no mail is sent to')
+        expect(output).to include('plain ASCII addresses')
+        expect(output).to include('If the domain is not listed, add it')
+      end
+
+      it 'says that the link is emailed to an address on the list', :aggregate_failures do
+        output = verify_output('example.com')
+
+        expect(output).to include('The reset link is emailed to')
+        expect(output).not_to include('MAIL_ALLOWED_DOMAINS')
+      end
+    end
+
+    it 'says nothing about sign-in when the account has a way to sign in' do
+      allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
+      allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
+        instance_double(Auth::Operations::Customers::SetVerification,
+          call: :success, federation_claimed?: false, sign_up_password_removed?: false, no_sign_in_method?: false, missing_sign_in_method: nil),
+      )
+
+      output = run_cli_command_quietly('customers', 'verify', 'target@example.com')
+
+      expect(output[:stdout]).to include('Verified:')
+      expect(output[:stdout]).not_to include('password reset')
     end
 
     it 'exits 1 with a friendly message when customer is not found' do
@@ -289,7 +403,7 @@ RSpec.describe 'Customers Command', type: :cli do
       allow(Onetime::Customer).to receive(:load_by_extid_or_email)
         .and_return(target_customer)
       allow(Auth::Operations::SetCustomerVerification).to receive(:new)
-        .with(customer: target_customer, verified: false, verified_by: nil, db: nil)
+        .with(customer: target_customer, verified: false, verified_by: nil, db: nil, discard_sign_up_password: false)
         .and_return(verification_op)
       allow(verification_op).to receive(:call).and_return(:success)
 
@@ -380,7 +494,7 @@ RSpec.describe 'Customers Command', type: :cli do
     it 'verifies a customer addressed by objid' do
       allow(Onetime::Customer).to receive(:load).with(objid).and_return(target_customer)
       allow(Auth::Operations::SetCustomerVerification).to receive(:new)
-        .with(customer: target_customer, verified: true, verified_by: 'cli_provision', db: nil)
+        .with(customer: target_customer, verified: true, verified_by: 'cli_provision', db: nil, discard_sign_up_password: true)
         .and_return(verification_op)
       allow(verification_op).to receive(:call).and_return(:success)
 

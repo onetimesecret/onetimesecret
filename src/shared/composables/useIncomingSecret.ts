@@ -1,12 +1,18 @@
 // src/shared/composables/useIncomingSecret.ts
 
-import { AsyncHandlerOptions, createError, useAsyncHandler } from '@/shared/composables/useAsyncHandler';
+import { navigationAttempt } from '@/router/navigationAttempts';
 import { IncomingSecretPayload, IncomingSecretResponse } from '@/schemas/api/incoming';
+import { AsyncHandlerOptions, createError, useAsyncHandler } from '@/shared/composables/useAsyncHandler';
 import { reportedPassphraseIssue } from '@/shared/composables/usePassphraseRules';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useIncomingStore } from '@/shared/stores/incomingStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
-import { ref, computed } from 'vue';
+import { openConfirmationPage } from '@/shared/utils/confirmationPage';
+import { secretSize } from '@/shared/utils/secretSize';
+import { incomingMemoHasMarkup, incomingMemoLength } from '@/shared/utils/incomingMemo';
+import { refocus } from '@/shared/utils/refocus';
+import axios from 'axios';
+import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -18,7 +24,15 @@ interface IncomingSecretForm {
 }
 
 interface IncomingSecretOptions {
+  /** Replaces the default after a submission: clear the form, open the confirmation page. */
   onSuccess?: (response: IncomingSecretResponse) => Promise<void> | void;
+  /** Runs when a submitted secret is cleared from `form`, for a copy the view keeps itself. */
+  onClear?: () => void;
+  /**
+   * Finds the field marked invalid. It gets the focus after a failed
+   * submission when the control the sender used cannot have it back.
+   */
+  invalidField?: () => Element | null | undefined;
 }
 
 interface ValidationErrors {
@@ -59,8 +73,62 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const errors = ref<ValidationErrors>({});
   const isSubmitting = ref(false);
 
+  // The last secret was submitted and its confirmation page did not open. The
+  // form says so until the sender starts a new secret: the corner notice hides
+  // after a few seconds, and an empty form would invite them to send it again.
+  const justSubmitted = ref(false);
+  watch(
+    () => Object.values(form.value).some(Boolean),
+    (started) => {
+      if (started) justSubmitted.value = false;
+    }
+  );
+
   // Computed
+  const bootstrap = useBootstrapStore();
   const memoMaxLength = computed(() => incomingStore.memoMaxLength);
+  const customDomain = computed(() => bootstrap.domain_strategy === 'custom');
+  const memoLabel = computed(() =>
+    customDomain.value ? incomingStore.config?.memo_label : undefined
+  );
+  const memoPrompt = computed(() =>
+    customDomain.value ? incomingStore.config?.memo_prompt : undefined
+  );
+  // A domain owner can turn on the requirement after the sender opens the
+  // form. A memo_required rejection is newer than the loaded settings, so it
+  // applies until the settings are read again; they then say what is required.
+  const requiredByServer = ref(false);
+  watch(
+    () => incomingStore.config,
+    () => (requiredByServer.value = false)
+  );
+  const rejectedMemo = ref<{ value: string; message: string }>();
+  const memoRequired = computed(
+    () => customDomain.value && (requiredByServer.value || !!incomingStore.config?.memo_required)
+  );
+  const memoLength = computed(() =>
+    customDomain.value ? incomingMemoLength(form.value.memo) : form.value.memo.length
+  );
+  const memoIssue = computed(() => {
+    if (rejectedMemo.value?.value === form.value.memo) {
+      return rejectedMemo.value.message;
+    }
+    // Checked before the blank and length checks, which count the text
+    // without its markup: `<CASE-246>` counts as empty.
+    if (incomingMemoHasMarkup(form.value.memo)) {
+      return t('incoming.validation_reference_plain_text');
+    }
+    if (memoRequired.value && memoLength.value === 0) {
+      return t('incoming.validation_reference_required');
+    }
+    if (memoLength.value > memoMaxLength.value && form.value.memo.trim()) {
+      const max = memoMaxLength.value;
+      return customDomain.value
+        ? t('incoming.validation_reference_too_long', { max })
+        : t('incoming.validation_memo_too_long', { max });
+    }
+    return undefined;
+  });
   const secretMaxLength = computed(() => incomingStore.secretMaxLength);
   const isFeatureEnabled = computed(() => incomingStore.isFeatureEnabled);
   const recipients = computed(() => incomingStore.recipients);
@@ -71,7 +139,6 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   // The server checks a required passphrase against the instance rules
   // (length, complexity); check the same rules here so the sender sees why
   // instead of a refused submit.
-  const bootstrap = useBootstrapStore();
   const passphraseValid = computed(
     () =>
       !passphraseRequired.value ||
@@ -81,7 +148,13 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       })
   );
   const isFormValid = computed(() =>
-    Boolean(form.value.secret.trim() && form.value.recipientId && passphraseValid.value)
+    Boolean(
+      form.value.secret.trim() &&
+      !secretSize(form.value.secret, secretMaxLength.value).overLimit &&
+      form.value.recipientId &&
+      passphraseValid.value &&
+      !memoIssue.value
+    )
   );
 
   // Two separate handlers because useAsyncHandler doesn't support per-call
@@ -109,14 +182,8 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
 
   // Validation
   const validateMemo = (): boolean => {
-    // Memo is optional, only validate if provided
-    if (form.value.memo.trim() && form.value.memo.length > memoMaxLength.value) {
-      errors.value.memo = t('incoming.validation_memo_too_long', { max: memoMaxLength.value });
-      return false;
-    }
-
-    errors.value.memo = undefined;
-    return true;
+    errors.value.memo = memoIssue.value;
+    return !memoIssue.value;
   };
 
   const validateSecret = (): boolean => {
@@ -139,6 +206,16 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     return true;
   };
 
+  // A settings refresh can remove the selected recipient. The dropdown then
+  // shows its placeholder, so clear the old choice before the sender retries.
+  watch(recipients, (available) => {
+    const { recipientId } = form.value;
+    if (recipientId && !available.some((recipient) => recipient.digest === recipientId)) {
+      form.value.recipientId = '';
+      validateRecipient();
+    }
+  });
+
   const validateForm = (): boolean => {
     const memoValid = validateMemo();
     const secretValid = validateSecret();
@@ -149,6 +226,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
 
   const clearValidation = () => {
     errors.value = {};
+    rejectedMemo.value = undefined;
   };
 
   /**
@@ -161,11 +239,61 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     recipient: form.value.recipientId,
   });
 
+  // Reads the domain's settings again for a form that is already open. The
+  // store is called directly, without the loading and error states of
+  // loadConfig below: a failed read must not replace the form, and what the
+  // sender typed, with the config error state. The loaded settings stay in use.
+  const refreshSettings = () => incomingStore.loadConfig().catch(() => undefined);
+
+  // The server can reject text that looked valid to the browser. Keep its
+  // localized message next to that value until the sender corrects it.
+  const handleSubmissionError = async (error: unknown): Promise<never> => {
+    if (!customDomain.value || !axios.isAxiosError(error) || error.response?.status !== 422) {
+      throw error;
+    }
+    const data = error.response.data;
+    if (data?.field !== 'memo' || typeof data.error !== 'string') throw error;
+    if (data.error_key === 'api.incoming.errors.memo_required') {
+      requiredByServer.value = true;
+      // Read the settings again so the label, the prompt and the requirement
+      // match what the server applies now. If the read fails, the rejection
+      // alone keeps the memo required.
+      await refreshSettings();
+    }
+    rejectedMemo.value = { value: form.value.memo, message: data.error };
+    errors.value.memo = data.error;
+    throw createError(data.error, 'human');
+  };
+
+  const clearForm = () => {
+    form.value = {
+      memo: '',
+      passphrase: '',
+      secret: '',
+      recipientId: '',
+    };
+    clearValidation();
+  };
+
   /**
-   * Handles form submission
+   * Opens the confirmation page of a submitted secret. `attempt` is
+   * navigationAttempt(router) from before the request left. A sender who went
+   * to another page meanwhile, or is on the way to one, stays there: the rule
+   * useSecretConcealer applies. Without the confirmation page, for this reason
+   * or because it did not open, a corner notice says that the secret was
+   * submitted, and so does the form while the sender is still on it.
    */
-  const submit = () =>
-    wrapSubmit(async () => {
+  const openConfirmation = async (receiptKey: string, attempt: number | null) => {
+    const stayed = attempt !== null && attempt === navigationAttempt(router);
+    const page = { name: 'IncomingSuccess', params: { receiptKey } };
+    if (stayed && (await openConfirmationPage(router, page))) return;
+    justSubmitted.value = true;
+    notifications.show(t('incoming.submitted_title'), 'success', 'top');
+  };
+
+  const submit = async () => {
+    const focused = document.activeElement;
+    const result = await wrapSubmit(async () => {
       if (!isFeatureEnabled.value) {
         throw createError(t('incoming.validation_feature_disabled'), 'human');
       }
@@ -175,32 +303,38 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       }
 
       const payload = createPayload();
-      const response = await incomingStore.createIncomingSecret(payload);
+      const attempt = navigationAttempt(router);
+      const response = await incomingStore
+        .createIncomingSecret(payload)
+        .catch(handleSubmissionError);
 
       if (options?.onSuccess) {
         await options.onSuccess(response);
       } else if (response.success && response.record?.receipt?.key) {
-        // Default navigation to success view
-        await router.push({
-          name: 'IncomingSuccess',
-          params: { receiptKey: response.record.receipt.key },
-        });
+        // Cleared first, as in the creation forms: a sender who is still on
+        // the form must not find a submitted secret there to send again.
+        clearForm();
+        options?.onClear?.();
+        await openConfirmation(response.record.receipt.key, attempt);
       }
 
       return response;
     });
 
+    // wrapSubmit has reported the failure and answers it with undefined. A
+    // rejected memo can keep the submit button disabled, or be replaced by
+    // the required one, so the focus then goes to the memo.
+    if (result === undefined) await refocus(focused, options?.invalidField);
+    return result;
+  };
+
   /**
-   * Resets form to initial state
+   * Resets form to initial state. On a custom domain it also reads the
+   * domain's settings again, so a cleared form starts from the current ones.
    */
   const resetForm = () => {
-    form.value = {
-      memo: '',
-      passphrase: '',
-      secret: '',
-      recipientId: '',
-    };
-    clearValidation();
+    clearForm();
+    if (customDomain.value) void refreshSettings();
   };
 
   /**
@@ -217,8 +351,14 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     form,
     errors,
     isSubmitting,
+    justSubmitted,
 
     // Computed
+    customDomain,
+    memoLabel,
+    memoPrompt,
+    memoRequired,
+    memoLength,
     memoMaxLength,
     secretMaxLength,
     isFeatureEnabled,

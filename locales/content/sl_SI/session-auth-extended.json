@@ -851,10 +851,6 @@
     "text": "Nadaljuj na prijavo",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "To geslo se ne ujema s tem računom. Prosimo, poskusite znova.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Ta zahteva za povezavo je potekla ali je bila že uporabljena. Prijavite se z obstoječim geslom, nato povežite tega ponudnika v nastavitvah računa.",
     "source_hash": "541f9127"

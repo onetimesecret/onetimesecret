@@ -84,7 +84,12 @@ function validation(
       vhost_fetch_failed_at: null,
       ...parts.routing,
     },
-    certificate: { ready: true, certificate_obtained_since_probe: null, ...parts.certificate },
+    certificate: {
+      ready: true,
+      has_ssl: true,
+      certificate_obtained_since_probe: null,
+      ...parts.certificate,
+    },
   };
 }
 
@@ -641,13 +646,49 @@ describe('DomainValidationSection', () => {
         validation: validation({
           ownership: { verified: false, txt_pass_at: null },
           routing: { resolving: false },
-          certificate: { ready: false },
+          certificate: { ready: false, has_ssl: false },
         }),
       });
 
       expect(find('validation-step-ownership').attributes('data-state')).toBe('pending');
       expect(find('validation-step-routing').attributes('data-state')).toBe('pending');
       expect(find('validation-step-certificate').attributes('data-state')).toBe('pending');
+    });
+
+    // `ready` is the domain's lifecycle state (ownership and resolving). The
+    // certificate step reads `has_ssl`, the last stored edge observation.
+    it('waits on the certificate when a ready domain was last seen without one', () => {
+      wrapper = mountSection({
+        validation: validation({ certificate: { ready: true, has_ssl: false } }),
+      });
+
+      const step = find('validation-step-certificate');
+      expect(step.attributes('data-state')).toBe('pending');
+      expect(step.text()).toContain('web.admin.domains.validation.steps.certificate.notReady');
+      expect(step.text()).not.toContain('web.admin.domains.validation.steps.certificate.ready');
+    });
+
+    it.each([
+      ['null', { ready: true, has_ssl: null }],
+      ['absent (an older server)', { ready: true, has_ssl: undefined }],
+    ])('shows the certificate as unknown when has_ssl is %s', (_label, certificate) => {
+      wrapper = mountSection({ validation: validation({ certificate }) });
+
+      const step = find('validation-step-certificate');
+      expect(step.attributes('data-state')).toBe('unknown');
+      expect(step.text()).toContain('web.admin.domains.validation.status.unknown');
+      expect(step.text()).toContain('web.admin.domains.validation.steps.certificate.notObserved');
+      expect(step.text()).not.toContain('web.admin.domains.validation.steps.certificate.ready');
+    });
+
+    it('says a certificate is in place only when one was seen', () => {
+      wrapper = mountSection({
+        validation: validation({ certificate: { ready: false, has_ssl: true } }),
+      });
+
+      const step = find('validation-step-certificate');
+      expect(step.attributes('data-state')).toBe('passed');
+      expect(step.text()).toContain('web.admin.domains.validation.steps.certificate.ready');
     });
 
     it('fails the certificate step on a current issuance failure', () => {
@@ -660,7 +701,7 @@ describe('DomainValidationSection', () => {
             failures: 1,
           },
         }),
-        validation: validation({ certificate: { ready: false } }),
+        validation: validation({ certificate: { ready: false, has_ssl: false } }),
       });
 
       expect(find('validation-step-certificate').attributes('data-state')).toBe('failed');
@@ -685,6 +726,22 @@ describe('DomainValidationSection', () => {
       expect(find('validation-step-certificate').text()).toContain(
         'web.admin.domains.validation.steps.certificate.ready'
       );
+    });
+
+    it('fails a failed renewal on a ready domain last seen without a certificate', () => {
+      wrapper = mountSection({
+        record: record({
+          certificate_issuance_failure: {
+            reason: 'rate_limited',
+            failed_at: 1700000000,
+            renewal: true,
+            failures: 2,
+          },
+        }),
+        validation: validation({ certificate: { ready: true, has_ssl: false } }),
+      });
+
+      expect(find('validation-step-certificate').attributes('data-state')).toBe('failed');
     });
   });
 
@@ -719,6 +776,29 @@ describe('DomainValidationSection', () => {
         'web.admin.domains.validation.lastCheck.unknown'
       );
       expect(find('validation-last-check-error').exists()).toBe(false);
+      expect(find('validation-last-check-tls').exists()).toBe(false);
+    });
+
+    it('says that the TLS check was left out after a failed certificate request', () => {
+      wrapper = mountSection({
+        lastVerify: {
+          previous_state: 'verified',
+          current_state: 'verified',
+          changed: false,
+          dns_validated: true,
+          dns_outcome: 'validated',
+          ssl_ready: false,
+          tls_probe_skipped: true,
+          tls_probe_retry_at: 1_800_000_720,
+          is_resolving: true,
+          error: null,
+          message: 'Domain verification completed',
+        },
+      });
+
+      expect(find('validation-last-check-tls').text()).toContain(
+        'web.admin.domains.validation.lastCheck.tlsSkipped'
+      );
     });
   });
 });

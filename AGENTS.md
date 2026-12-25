@@ -23,6 +23,28 @@ For normative claims concerning security, privacy, compatibility, persistence, o
 
 ## Working
 
+### Choose the repository before editing or delegating
+
+- Use independent clones. Check `git remote get-url origin` and
+  `git remote get-url --push <remote>` before work starts. Recheck the
+  destination and MR target before pushing. Include the project and base
+  branch in each handoff. An issue's location does not decide where to fix it.
+- Implement every application bug and vulnerability fix, including tests
+  and changelog fragments, in `onetimesecret/onetimesecret`. Use a branch
+  from `develop` unless another release branch is requested. Run CI and
+  review the code in that project. For undisclosed work, keep changes
+  local until public disclosure is authorized. Draft MRs are public too.
+- In `onetimesecret/internal/onetimesecret-internal`, keep private reports,
+  audit evidence, and review tooling. Use audit branches targeting `main`.
+  Record the application MR and reviewed commit there. Keep private issue
+  links and audit details out of public commits and MRs. Downstream syncs
+  import published code. If asked to fix the application while in this
+  clone, switch to the application clone before editing.
+- Install the pre-push guard once per clone, including temporary clones.
+  From each clone run `/path/to/onetimesecret/tools/setup/guard-internal-push.sh --install`
+  using the application checkout. If blocked, check the remote and outgoing
+  commits. Never skip the hook to send a fix to the audit project.
+
 Default to executing the next obvious step instead of asking permission each
 turn; ask only when irreversible.
 
@@ -180,16 +202,35 @@ shell in the checkout runs with the test environment.
 - When authorized to post, publish the first substantive review promptly
   and save its GitLab note link. Keep private reviews private. Record
   owner evidence for exceptional full runs in the session.
-- Check the target before requesting full CI and again before queueing.
-  Use the two-slot train for routine full runs. Coordinate at most one
-  queued or running pre-train `ci:full` pipeline per batch. Continue
-  local work in parallel. Follow replacements when the target advances.
-  Leave a queued source alone unless it needs a fix.
+- Merge trains are a project setting that can be on or off. Read
+  `merge_trains_enabled` before requesting full CI and before merging
+  (`CONTRIBUTING.md`, "Review rounds and the GitLab merge train"). With
+  trains off, a ready MR's own pipeline is the full run. With trains on,
+  use the two-slot train for routine full runs and coordinate at most one
+  queued or running pre-train `ci:full` pipeline per batch.
+- Check the target before requesting full CI and again before merging or
+  queueing. Continue local work in parallel. With trains on, follow
+  GitLab's replacement train pipelines. Leave a queued source alone unless
+  it needs a fix.
+- Reuse passing full MR CI when the reviewed source SHA is unchanged and
+  intervening target changes are compatible. Do not rerun full CI or merge
+  `develop` into the source solely because `develop` advanced. Review the
+  intervening changes and record the tested source and base, current target
+  and compatibility conclusion. Use focused checks to resolve a specific
+  concern. Request another full run only when the source changes, required
+  coverage is missing or invalid, or a concrete integration risk needs it.
+  Record the reason. Queued or running target jobs with no known failure
+  are not an additional merge gate. Do not wait for every historical target
+  pipeline to finish. Preserve required GitLab checks and the broken-target
+  rule below. See the merge skill's
+  [CI reuse procedure](.agents/skills/merge/SKILL.md#ci-reuse-when-the-target-advances).
 - When `develop` fails because of a merge, revert first: open a revert
-  MR for that merge and queue it before anything else
-  (`CONTRIBUTING.md`, "When `develop` fails"). Fix the change in a new MR
-  after the revert merges. A runner or outside-service failure gets a job
-  retry, not a revert.
+  MR for that merge and merge it before anything else
+  (`CONTRIBUTING.md`, "When `develop` fails"). A newer merge cancels an
+  older `develop` run, so first find the merge at fault among those since
+  the failed job last passed there. Fix the change in a new MR after the
+  revert merges. A runner or outside-service failure gets a job retry, not
+  a revert.
 - Compare the failing example and log with the target at the revision
   tested. Distinguish inherited failures, new failures, runner problems
   and unknowns. A matching job name alone is insufficient.
@@ -197,10 +238,14 @@ shell in the checkout runs with the test environment.
   for ten-MR measurements. The coordinator collects GitLab evidence,
   including nightly jobs, retries and runner incidents. Count only
   confirmed agent runs. Keep missing evidence unknown.
-- For an authorized merge, follow the [merge skill](.agents/skills/merge/SKILL.md).
-  Use auto-merge pinned to the reviewed SHA and follow the train. GitLab
-  enforces the train for every user, so an immediate merge is refused;
-  never ask for an override. Keep unrelated changes off queued branches.
+- For an authorized merge, follow the [merge skill](.agents/skills/merge/SKILL.md)
+  and pin the merge to the reviewed SHA. With trains on, use auto-merge
+  and follow the train: never merge immediately or ask for an override,
+  whether or not GitLab refuses it. With trains off there is no train
+  run: once a pipeline created after the MR became ready has the `test`
+  and `e2e` jobs on the reviewed SHA, set auto-merge pinned to that SHA
+  and move on. Do not wait for CI. Keep unrelated changes off queued
+  branches.
 
 ## Terms and phrases to avoid
 

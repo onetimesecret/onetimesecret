@@ -18,7 +18,7 @@
    * form tracks the domain's brand color; without them the form renders
    * exactly as the /incoming route page always has.
    */
-  import { ref } from 'vue';
+  import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useDurationFormat } from '@/shared/composables/useDurationFormat';
   import { useIncomingSecret } from '@/shared/composables/useIncomingSecret';
@@ -39,10 +39,21 @@
 
   const { t } = useI18n();
   const { formatDuration } = useDurationFormat();
+  // The content area keeps its own copy of the text, so clearing `form` does
+  // not empty it.
+  const secretContentRef = ref<InstanceType<typeof SecretContentInputArea> | null>(null);
+  const clearSecretContent = () => secretContentRef.value?.clearTextarea();
+  const formRef = ref<HTMLFormElement | null>(null);
   const {
     form,
     errors,
     isSubmitting,
+    justSubmitted,
+    customDomain,
+    memoLabel,
+    memoPrompt,
+    memoRequired,
+    memoLength,
     memoMaxLength,
     secretMaxLength,
     passphraseRequired,
@@ -54,11 +65,14 @@
     validateRecipient,
     submit,
     resetForm,
-  } = useIncomingSecret();
+  } = useIncomingSecret({
+    onClear: clearSecretContent,
+    invalidField: () => formRef.value?.querySelector('[aria-invalid="true"]'),
+  });
 
   // Ask before the page unloads while secret content is unsubmitted (ADR-046
   // "Forced page load"). Registered only while there is content; a successful
-  // submit navigates in-app and unmounts this component, which removes it.
+  // submit clears the form before it navigates, which removes it.
   useUnsavedInputGuard(() => form.value.secret.trim().length > 0);
 
   // The same passphrase rules, hints and messages as the secret forms.
@@ -73,9 +87,21 @@
     markPassphraseInteracted((event.target as HTMLInputElement).value);
   };
 
-  const secretContentRef = ref<InstanceType<typeof SecretContentInputArea> | null>(null);
+  // Place required references first in both the visual and keyboard order.
+  const memoProps = computed(() => ({
+    customDomain: customDomain.value,
+    label: memoLabel.value,
+    placeholder: memoPrompt.value,
+    required: memoRequired.value,
+    charCount: memoLength.value,
+    maxLength: memoMaxLength.value,
+    modelValue: form.value.memo,
+    error: errors.value.memo,
+    disabled: isSubmitting.value,
+  }));
 
-  const handleTitleBlur = () => {
+  const handleMemoUpdate = (value: string) => {
+    form.value.memo = value;
     validateMemo();
   };
 
@@ -96,13 +122,25 @@
 
   const handleReset = () => {
     resetForm();
-    secretContentRef.value?.clearTextarea();
+    clearSecretContent();
   };
 </script>
 
 <template>
   <div class="overflow-hidden rounded-2xl bg-white shadow-lg dark:bg-slate-800">
+    <!-- Exists from the first render: a status element is announced when its text changes -->
+    <div
+      role="status"
+      data-testid="incoming-submitted-status">
+      <p
+        v-if="justSubmitted"
+        class="border-b border-green-200 bg-green-50 px-8 py-4 text-sm font-medium text-green-800 sm:px-10 dark:border-green-800 dark:bg-green-900 dark:text-green-100">
+        {{ t('incoming.submitted_title') }}
+      </p>
+    </div>
+
     <form
+      ref="formRef"
       @submit.prevent="handleSubmit"
       class="space-y-8 p-8 sm:p-10"
       data-testid="incoming-form">
@@ -114,7 +152,12 @@
         :disabled="isSubmitting"
         @blur="handleRecipientBlur" />
 
-      <!-- Secret Content (Second) -->
+      <IncomingMemoInput
+        v-if="memoRequired"
+        v-bind="memoProps"
+        @update:model-value="handleMemoUpdate"
+        @blur="validateMemo" />
+
       <div>
         <label
           for="secret-content"
@@ -142,7 +185,6 @@
         </span>
       </div>
 
-      <!-- Memo Input (Last - optional, like e-transfer) -->
       <label v-if="passphraseRequired" class="block text-sm font-medium">
         {{ t('incoming.required_passphrase') }}
         <input
@@ -180,11 +222,10 @@
       </label>
 
       <IncomingMemoInput
-        v-model="form.memo"
-        :max-length="memoMaxLength"
-        :error="errors.memo"
-        :disabled="isSubmitting"
-        @blur="handleTitleBlur" />
+        v-if="!memoRequired"
+        v-bind="memoProps"
+        @update:model-value="handleMemoUpdate"
+        @blur="validateMemo" />
 
       <!-- Action Buttons -->
       <p v-if="defaultTtl" class="text-sm text-gray-600 dark:text-gray-300">

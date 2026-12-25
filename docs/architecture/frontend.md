@@ -395,8 +395,11 @@ pnpm run dev
 pnpm run type-check
 pnpm run type-check:watch
 
-# Linting
+# Linting (lint and lint:fix rewrite files; lint:ci and lint:tests report only,
+# as CI runs them, and lint:tests covers src/tests, which the others leave out)
 pnpm run lint
+pnpm run lint:ci
+pnpm run lint:tests
 pnpm run lint:fix
 
 # Build

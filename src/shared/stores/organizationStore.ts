@@ -227,7 +227,10 @@ export const useOrganizationStore = defineStore('organization', () => {
    *
    * @param extid - The external ID for API calls (e.g., "on1234abc")
    */
-  async function fetchOrganization(extid: string): Promise<Organization> {
+  async function fetchOrganization(
+    extid: string,
+    isCurrent: () => boolean = () => true
+  ): Promise<Organization> {
     // No abort() call here - single-org fetches are fast and shouldn't
     // cancel in-flight list fetches (which would break the org dropdown)
     loading.value = true;
@@ -239,6 +242,8 @@ export const useOrganizationStore = defineStore('organization', () => {
       if (!result.ok) {
         throw new Error('Unable to load organization. Please try again.');
       }
+      // A settings view may have been replaced while its detail request was pending.
+      if (!isCurrent()) return result.data.record;
       currentOrganization.value = result.data.record;
 
       // Update in organizations array if exists (use returned objid for matching)
@@ -295,39 +300,58 @@ export const useOrganizationStore = defineStore('organization', () => {
   ): Promise<Organization> {
     const result = gracefulParse(updateOrganizationPayloadSchema, payload, 'UpdateOrganizationPayload');
     if (!result.ok) throw new Error('Invalid organization update data.');
-    return putOrganization(`/api/organizations/${extid}`, result.data);
+    return putOrganization(extid, result.data);
   }
 
   async function updateSharingPolicy(extid: string, policy: SharingPolicy): Promise<Organization> {
     const payload = updateSharingPolicyRequestSchema.parse({ sharing_policy: policy });
-    return putOrganization(`/api/organizations/${extid}/sharing-policy`, payload);
+    return putOrganization(extid, payload);
   }
 
-  async function putOrganization(path: string, payload: object): Promise<Organization> {
+  // Both forms return a full organization. A response can predate a save
+  // on the other tab, so carry its confirmed fields into overlapping writes.
+  interface PendingUpdate {
+    extid: string;
+    sharing: boolean;
+    confirmed?: Partial<Organization>;
+  }
+  const pendingUpdates = new Set<PendingUpdate>();
+
+  function applyUpdate(request: PendingUpdate, record: Organization): Organization {
+    if (!pendingUpdates.has(request)) return record; // Store reset while awaiting the response.
+    for (const other of pendingUpdates) {
+      if (other.extid !== request.extid || other.sharing === request.sharing) continue;
+      other.confirmed = request.sharing
+        ? {
+            sharing_policy: record.sharing_policy,
+            sharing_policy_invalid: record.sharing_policy_invalid,
+          }
+        : { display_name: record.display_name, description: record.description };
+    }
+
+    const updated = { ...record, ...request.confirmed };
+    const index = organizations.value.findIndex((o) => o.objid === updated.objid);
+    if (index !== -1) organizations.value[index] = updated;
+    if (currentOrganization.value?.objid === updated.objid) currentOrganization.value = updated;
+    return updated;
+  }
+
+  async function putOrganization(extid: string, payload: object): Promise<Organization> {
+    const request: PendingUpdate = { extid, sharing: 'sharing_policy' in payload };
+    pendingUpdates.add(request);
     loading.value = true;
 
     try {
+      const path = `/api/organizations/${extid}${request.sharing ? '/sharing-policy' : ''}`;
       const response = await $api.put(path, payload);
-
-      const orgResult = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
-      if (!orgResult.ok) {
+      const result = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
+      if (!result.ok || result.data.record.extid !== extid) {
         throw new Error('Unable to update organization. Please try again.');
       }
 
-      // Update in organizations array (use returned objid for matching)
-      const index = organizations.value.findIndex((o) => o.objid === orgResult.data.record.objid);
-      if (index !== -1) {
-        organizations.value[index] = orgResult.data.record;
-      }
-
-      // Update currentOrganization if it's the same organization
-      if (currentOrganization.value?.objid === orgResult.data.record.objid) {
-        currentOrganization.value = orgResult.data.record;
-      }
-
-      return orgResult.data.record;
+      return applyUpdate(request, result.data.record);
     } finally {
-      loading.value = false;
+      if (pendingUpdates.delete(request)) loading.value = pendingUpdates.size > 0;
     }
   }
 
@@ -757,11 +781,11 @@ export const useOrganizationStore = defineStore('organization', () => {
    *
    * @param extid - The external ID for API calls
    */
-  async function resendInvitation(extid: string, token: string): Promise<void> {
+  async function resendInvitation(extid: string, id: string): Promise<void> {
     loading.value = true;
 
     try {
-      await $api.post(`/api/organizations/${extid}/invitations/${token}/resend`);
+      await $api.post(`/api/organizations/${extid}/invitations/${id}/resend`);
 
       // Refresh invitations to get updated resend count
       await fetchInvitations(extid);
@@ -775,14 +799,14 @@ export const useOrganizationStore = defineStore('organization', () => {
    *
    * @param extid - The external ID for API calls
    */
-  async function revokeInvitation(extid: string, token: string): Promise<void> {
+  async function revokeInvitation(extid: string, id: string): Promise<void> {
     loading.value = true;
 
     try {
-      await $api.delete(`/api/organizations/${extid}/invitations/${token}`);
+      await $api.delete(`/api/organizations/${extid}/invitations/${id}`);
 
       // Remove from invitations array
-      invitations.value = invitations.value.filter((inv) => inv.token !== token);
+      invitations.value = invitations.value.filter((inv) => inv.id !== id);
     } finally {
       loading.value = false;
     }
@@ -792,6 +816,7 @@ export const useOrganizationStore = defineStore('organization', () => {
    * Reset the store
    */
   function $reset() {
+    pendingUpdates.clear();
     abort();
     syncGeneration += 1;
     queuedSelection = null;

@@ -82,6 +82,7 @@ describe('OrganizationsSettings', () => {
 
   const mountPage = async () => {
     wrapper = mount(OrganizationsSettings, {
+      attachTo: document.body,
       global: {
         plugins: [i18n],
         provide: { api: createSharedApiInstance() },
@@ -127,9 +128,12 @@ describe('OrganizationsSettings', () => {
     });
     await mountPage();
 
-    await makeDefault('on_company').trigger('click');
+    const action = makeDefault('on_company');
+    (action.element as HTMLButtonElement).focus();
+    await action.trigger('click');
     await flushPromises();
 
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="org-link-on_company"]').element);
     expect(JSON.parse(axiosMock.history.post[0].data)).toEqual({
       organization_id: 'org-company',
     });
@@ -137,6 +141,59 @@ describe('OrganizationsSettings', () => {
     expect(badge('on_own').exists()).toBe(false);
     expect(makeDefault('on_own').exists()).toBe(true);
     expect(useOrganizationStore().currentOrganization?.objid).toBe('org-company');
+    expect(showMock).toHaveBeenCalledWith(
+      'web.organizations.make_default_success',
+      'success',
+      'top'
+    );
+  });
+
+  it('does not announce a superseded default when the list refreshes', async () => {
+    const axiosMock = getGlobalAxiosMock();
+    // Another session chose the original workspace again before the refetch.
+    axiosMock.onGet(LIST_URL).reply(200, { records: [own, company], count: 2 });
+    axiosMock.onPost(DEFAULT_URL).reply(200, { organization_id: company.objid });
+    await mountPage();
+
+    await makeDefault('on_company').trigger('click');
+    await flushPromises();
+
+    expect(axiosMock.history.get).toHaveLength(2);
+    expect(badge('on_own').exists()).toBe(true);
+    expect(showMock).not.toHaveBeenCalled();
+    expect(makeDefault('on_company').exists()).toBe(true);
+  });
+
+  it('does not mistake the first workspace for a saved default when the flag is absent', async () => {
+    const axiosMock = getGlobalAxiosMock();
+    axiosMock.onGet(LIST_URL).replyOnce(200, { records: [company, own], count: 2 });
+    axiosMock.onPost(DEFAULT_URL).reply(200, { organization_id: company.objid });
+    axiosMock.onGet(LIST_URL).reply(200, {
+      records: [company, { ...own, is_current_user_default: false }],
+      count: 2,
+    });
+    await mountPage();
+
+    await makeDefault('on_company').trigger('click');
+    await flushPromises();
+
+    expect(badge('on_company').exists()).toBe(false);
+    expect(showMock).not.toHaveBeenCalled();
+  });
+
+  it('still confirms an accepted default when only the list refresh fails', async () => {
+    const axiosMock = getGlobalAxiosMock();
+    axiosMock.onGet(LIST_URL).replyOnce(200, { records: [own, company], count: 2 });
+    axiosMock.onPost(DEFAULT_URL).reply(200, { organization_id: company.objid });
+    axiosMock.onGet(LIST_URL).reply(500);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await mountPage();
+
+    await makeDefault('on_company').trigger('click');
+    await flushPromises();
+    warn.mockRestore();
+
+    expect(badge('on_company').exists()).toBe(true);
     expect(showMock).toHaveBeenCalledWith(
       'web.organizations.make_default_success',
       'success',
@@ -157,7 +214,7 @@ describe('OrganizationsSettings', () => {
     expect(showMock).toHaveBeenCalledWith('web.organizations.make_default_error', 'error', 'top');
     expect(badge('on_own').exists()).toBe(true);
     expect(makeDefault('on_company').exists()).toBe(true);
-    expect(makeDefault('on_company').attributes('disabled')).toBeUndefined();
+    expect(makeDefault('on_company').attributes('aria-disabled')).toBe('false');
     errorSpy.mockRestore();
   });
 

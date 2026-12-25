@@ -66,13 +66,16 @@ const i18n = createTestI18n();
 
 const ORPHAN_URL = '/api/colonel/domains/orphaned';
 const EXTID = 'cd_ext_1';
+const HOSTNAME = 'orphan.example.com';
 /**
  * The hostname the server gates the applying toolbox verbs on (#4326). The
  * toolbox is driven by extid alone, so it carries the hostname off the
  * PREVIEW's record — which is why the apply is only reachable behind a preview.
+ * The typed-confirm dialog asks the operator for the same hostname, and the
+ * header carries what they typed.
  */
 const CONFIRM_HEADERS = {
-  headers: { 'X-OTS-Confirm': encodeURIComponent('orphan.example.com') },
+  headers: { 'X-OTS-Confirm': encodeURIComponent(HOSTNAME) },
 };
 
 function orphanedPayload(rows = [orphanRow()]) {
@@ -141,6 +144,21 @@ const mountView = (pinia: ReturnType<typeof createPinia>) =>
 
 const dialogInput = (w: VueWrapper) => w.find('#admin-confirm-input');
 const dialogSubmit = (w: VueWrapper) => w.find('[data-testid="admin-confirm-submit"]');
+
+/**
+ * Fill the typed-confirm input as an operator has to. The dialog asks for the
+ * hostname. The extid the operator typed into the form a moment ago does not
+ * pass; the hostname does. What passes here is what the request sends in
+ * X-OTS-Confirm.
+ */
+async function typeHostname(w: VueWrapper): Promise<void> {
+  expect(dialogInput(w).attributes('placeholder')).toBe(HOSTNAME);
+  expect(dialogSubmit(w).attributes('disabled')).toBeDefined();
+  await dialogInput(w).setValue(EXTID);
+  expect(dialogSubmit(w).attributes('disabled')).toBeDefined();
+  await dialogInput(w).setValue(HOSTNAME);
+  expect(dialogSubmit(w).attributes('disabled')).toBeUndefined();
+}
 
 describe('AdminDomainToolbox (orphaned + probe + repair + transfer — ticket #43)', () => {
   let wrapper: VueWrapper;
@@ -275,6 +293,18 @@ describe('AdminDomainToolbox (orphaned + probe + repair + transfer — ticket #4
       expect(showMock.mock.calls[0][1]).toBe('warning');
     });
 
+    // This page lists the domains without an organization, and a check of one
+    // looks nothing up and saves nothing.
+    it('says that a domain without an organization was not checked', async () => {
+      await reverify(
+        verifyAck('verified', { dns_outcome: 'skipped', dns_validated: false, persisted: false, ssl_ready: null })
+      );
+
+      expect(showMock).toHaveBeenCalledTimes(1);
+      expect(showMock.mock.calls[0][0]).toContain('web.admin.domains.verify.success.skipped');
+      expect(showMock.mock.calls[0][1]).toBe('warning');
+    });
+
     it('does not claim success for a domain that could not be verified', async () => {
       await reverify(verifyAck('unverified', { dns_outcome: 'failed', is_resolving: false }));
 
@@ -317,13 +347,11 @@ describe('AdminDomainToolbox (orphaned + probe + repair + transfer — ticket #4
       await wrapper.find('[data-testid="repair-preview"]').trigger('click');
       await flushPromises();
 
-      // Open the confirm dialog; submit is gated until the extid is retyped.
+      // Open the confirm dialog; submit is gated until the hostname is typed.
       await wrapper.find('[data-testid="repair-apply"]').trigger('click');
-      expect(dialogSubmit(wrapper).attributes('disabled')).toBeDefined();
       await dialogInput(wrapper).setValue('wrong');
       expect(dialogSubmit(wrapper).attributes('disabled')).toBeDefined();
-      await dialogInput(wrapper).setValue(EXTID);
-      expect(dialogSubmit(wrapper).attributes('disabled')).toBeUndefined();
+      await typeHostname(wrapper);
 
       mockApi.post.mockResolvedValueOnce({ data: repairPlanPayload('repaired', []) });
       await wrapper.find('form').trigger('submit');
@@ -348,7 +376,7 @@ describe('AdminDomainToolbox (orphaned + probe + repair + transfer — ticket #4
       await flushPromises();
 
       await wrapper.find('[data-testid="repair-apply"]').trigger('click');
-      await dialogInput(wrapper).setValue(EXTID);
+      await typeHostname(wrapper);
       mockApi.post.mockRejectedValueOnce(axiosError(404, { error: 'Domain not found' }));
       await wrapper.find('form').trigger('submit');
       await flushPromises();
@@ -389,9 +417,7 @@ describe('AdminDomainToolbox (orphaned + probe + repair + transfer — ticket #4
       await preview(wrapper);
 
       await wrapper.find('[data-testid="transfer-apply"]').trigger('click');
-      expect(dialogSubmit(wrapper).attributes('disabled')).toBeDefined();
-      await dialogInput(wrapper).setValue(EXTID);
-      expect(dialogSubmit(wrapper).attributes('disabled')).toBeUndefined();
+      await typeHostname(wrapper);
 
       mockApi.post.mockResolvedValueOnce({ data: transferPlanPayload('transferred') });
       await wrapper.find('form').trigger('submit');

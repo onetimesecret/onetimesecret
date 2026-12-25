@@ -11,14 +11,21 @@ module DomainsAPI
     module IncomingConfig
       # Create/Replace Domain Incoming Configuration
       #
-      # @api Creates or replaces the incoming secrets configuration for a custom domain.
-      #   Sets the full list of recipients, replacing any existing configuration.
-      #   Requires the requesting user to be an organization owner with incoming_secrets.
+      # @api Creates or updates the incoming secrets configuration for a custom domain.
+      #   A recipients list, when sent, replaces the stored list. Settings left
+      #   out of the request keep their stored values.
+      #   Requires the manage_org capability in the organization that owns the
+      #   domain, access to that domain, and the incoming_secrets entitlement on
+      #   that organization.
       #
       # Request body:
-      # - enabled: Boolean (optional, default false)
-      # - recipients: Array of {email, name} objects
+      # - enabled: Boolean (optional, default false). On an existing
+      #   configuration, a request that sends settings and omits enabled
+      #   leaves it as stored.
+      # - recipients: Array of {email, name} objects. Omit to keep the stored list.
       # - passphrase_required: Require passphrase protection for Incoming submissions.
+      # - memo_label, memo_prompt: Optional plain text. Blank restores the translated default.
+      # - memo_required: Require a memo on submissions to this domain.
       # - max_ttl: Optional lifetime ceiling in seconds, at least 60. Null clears it.
       # - email_disabled: Reserved delivery setting. Delivery continues by email.
       #
@@ -26,6 +33,9 @@ module DomainsAPI
       # - domain_id: The domain identifier
       # - enabled: Whether incoming secrets is active
       # - recipients: Array of {email, name}
+      # - passphrase_required, max_ttl, email_disabled: The stored settings
+      # - memo_label, memo_prompt, memo_required: The stored memo settings.
+      #   A null label or prompt means the translated default is shown.
       # - max_recipients: Maximum allowed recipients (20)
       # - created_at: Unix timestamp
       # - updated_at: Unix timestamp
@@ -155,7 +165,9 @@ module DomainsAPI
           model       = Onetime::CustomDomain::IncomingConfig
           keys        = model::SETTING_DEFAULTS.keys
           settings    = params.slice(*keys.map(&:to_s)).transform_keys(&:to_sym)
-          if (invalid = model.invalid_setting(settings))
+          # Validate the normalized length, but pass original inputs to the
+          # model so the write sanitizes the same source as a direct create.
+          if (invalid = model.invalid_setting(model.normalize_settings(settings)))
             raise_form_error 'Invalid Incoming Secrets setting',
               error_key: 'api.domains.errors.invalid_incoming_setting',
               field: invalid,

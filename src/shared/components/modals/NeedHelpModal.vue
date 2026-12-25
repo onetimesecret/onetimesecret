@@ -3,6 +3,7 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import {
     Dialog,
     DialogPanel,
@@ -10,50 +11,24 @@
     TransitionChild,
     TransitionRoot,
   } from '@headlessui/vue';
-  import { ref, watch, nextTick } from 'vue';
+  import { ref } from 'vue';
 
   const showHelp = ref(false);
   const { t } = useI18n();
 
-  // Track the trigger button element and modal element for focus management
   const triggerRef = ref<HTMLButtonElement | null>(null);
-  // The ref for DialogPanel will hold the underlying HTMLDivElement
-  const modalRef = ref<HTMLDivElement | null>(null);
-
-  // Handle focus management
-  watch(showHelp, (newVal) => {
-    if (newVal) {
-      // Set focus to the modal when opened
-      nextTick(() => {
-        // Access the underlying DOM element directly via .value (No $el
-        // needed for native elements).
-        const panelElement = modalRef.value;
-        if (panelElement instanceof HTMLElement) {
-          // Find the first focusable element within the panel
-          const firstFocusable = panelElement.querySelector<HTMLElement>(
-            'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-          );
-          if (firstFocusable) {
-            firstFocusable.focus();
-          }
-        }
-      });
-    } else {
-      // Return focus to trigger button when closed
-      nextTick(() => {
-        triggerRef.value?.focus();
-      });
-    }
-  });
+  const restoreTriggerFocus = useRestoreFocus(triggerRef, showHelp);
 
   interface Props {
     linkTextLabel?: string;
     linkIconName?: string;
+    triggerTestId?: string;
   };
 
   withDefaults(defineProps<Props>(), {
     linkTextLabel: 'web.LABELS.need_help',
     linkIconName: 'information-circle-20-solid',
+    triggerTestId: undefined,
   });
 
 </script>
@@ -63,6 +38,8 @@
     <button
       ref="triggerRef"
       type="button"
+      aria-haspopup="dialog"
+      :data-testid="triggerTestId"
       @click="showHelp = !showHelp"
       class="flex items-center gap-2 rounded-md p-1
         text-sm text-gray-500 hover:text-gray-700
@@ -80,15 +57,14 @@
     <TransitionRoot
       appear
       :show="showHelp"
-      as="template">
+      as="template"
+      @after-leave="restoreTriggerFocus">
       <Dialog
         as="div"
         @close="showHelp = false"
         class="relative z-50"
         role="dialog"
-        aria-modal="true"
-        aria-labelledby="modal-title"
-        aria-describedby="modal-content">
+        aria-modal="true">
         <!-- Backdrop -->
         <TransitionChild
           enter="ease-out duration-300"
@@ -110,14 +86,11 @@
               leave="ease-in duration-200"
               leave-from="opacity-100 scale-100"
               leave-to="opacity-0 scale-95">
-              <!-- Attach the ref directly to the DialogPanel -->
               <DialogPanel
-                ref="modalRef"
                 class="w-full max-w-md overflow-hidden rounded-2xl bg-white p-6 dark:bg-gray-800">
                 <!-- Header with close button -->
                 <div class="mb-4 flex items-center justify-between">
                   <DialogTitle
-                    id="modal-title"
                     class="text-lg font-medium text-gray-900 dark:text-gray-100">
                     {{ t('web.LABELS.help_section') }}
                   </DialogTitle>
@@ -136,8 +109,9 @@
                   </button>
                 </div>
 
-                <!-- Content -->
-                <div id="modal-content" class="text-gray-700 dark:text-gray-300">
+                <!-- Content. Not the dialog's description: a screen reader would
+                     read all the questions out as one string on open. -->
+                <div class="text-gray-700 dark:text-gray-300">
                   <slot name="content">
                     {{ t('web.help.default_content', 'Please contact support for assistance') }}
                   </slot>

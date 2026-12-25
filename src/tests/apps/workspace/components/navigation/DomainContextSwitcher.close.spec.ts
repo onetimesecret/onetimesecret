@@ -121,7 +121,7 @@ describe('DomainContextSwitcher real-HeadlessUI close behaviour', () => {
     await openMenu(wrapper);
 
     await wrapper
-      .get('[aria-label="web.domains.domain_settings"]')
+      .get('[aria-label="web.domains.domain_settings – acme.example.com"]')
       .trigger('click');
     await nextTick();
     await flushPromises();

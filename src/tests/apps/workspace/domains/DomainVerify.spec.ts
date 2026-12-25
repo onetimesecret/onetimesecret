@@ -4,7 +4,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import DomainVerify from '@/apps/workspace/domains/DomainVerify.vue';
-import { ref, computed } from 'vue';
+import { ref } from 'vue';
 import { createTestI18n } from '@tests/setup';
 import { setDomainValidationStrategy } from '@tests/support/domainValidationStrategy';
 
@@ -59,7 +59,14 @@ vi.mock('@/apps/workspace/components/domains/VerifyDomainDetails.vue', () => ({
   default: {
     name: 'VerifyDomainDetails',
     template: '<div class="verify-domain-details" data-testid="verify-domain-details" />',
-    props: ['domain', 'cluster', 'withVerifyCTA'],
+    props: [
+      'domain',
+      'cluster',
+      'withVerifyCTA',
+      'txtOwnershipConfirmedAt',
+      'verifyResult',
+      'checkInProgress',
+    ],
     emits: ['domain-verify'],
   },
 }));
@@ -80,7 +87,6 @@ vi.mock('@/shared/composables/useDomain', () => ({
     isLoading: mockUseDomainIsLoading,
     isInitialized: ref(true),
     error: ref(null),
-    canVerify: computed(() => true),
   }),
 }));
 
@@ -299,6 +305,63 @@ describe('DomainVerify', () => {
       expect(mockVerifyDomain).not.toHaveBeenCalled();
     });
 
+    // The written steps show what a check learned (the inline notice). The
+    // first check runs here, not from their button, so its result is handed
+    // to them.
+    describe('the result of the first check', () => {
+      const details = () => wrapper.findComponent({ name: 'VerifyDomainDetails' });
+      let wrapper: Awaited<ReturnType<typeof mountComponent>>;
+
+      beforeEach(() => {
+        // caddy_on_demand: the written steps are shown, not the DNS widget.
+        mockDetails.value = { cluster: createCaddyCluster() };
+      });
+
+      it('is passed to the written steps', async () => {
+        const result = {
+          record: createMockDomain({ verified: true, vhost: { status: 'DNS_INCORRECT' } }),
+          details: { dns_outcome: 'validated', dns_indeterminate: false },
+        };
+        mockVerifyDomain.mockResolvedValue(result);
+
+        wrapper = await mountComponent();
+
+        expect(mockVerifyDomain).toHaveBeenCalledTimes(1);
+        expect(details().props('verifyResult')).toEqual(result);
+      });
+
+      it('is absent when the check did not complete', async () => {
+        mockVerifyDomain.mockResolvedValue(undefined);
+
+        wrapper = await mountComponent();
+
+        expect(mockVerifyDomain).toHaveBeenCalledTimes(1);
+        expect(details().props('verifyResult')).toBeNull();
+      });
+
+      it('is absent when no check ran on arrival', async () => {
+        mockDomain.value = createMockDomain({ vhost: { last_monitored_unix: 1704067200 } });
+
+        wrapper = await mountComponent();
+
+        expect(mockVerifyDomain).not.toHaveBeenCalled();
+        expect(details().props('verifyResult')).toBeNull();
+      });
+
+      // Their button starts a check too. Until this one is done, it must not.
+      it('is announced to the written steps while the check runs', async () => {
+        let finishCheck!: (result: unknown) => void;
+        mockVerifyDomain.mockReturnValueOnce(new Promise((r) => (finishCheck = r)));
+
+        wrapper = await mountComponent();
+        expect(details().props('checkInProgress')).toBe(true);
+
+        finishCheck({ record: createMockDomain(), details: { dns_outcome: 'failed' } });
+        await flushPromises();
+        expect(details().props('checkInProgress')).toBe(false);
+      });
+    });
+
     describe('with no cluster in the response', () => {
       // The strategy then comes from the bootstrap snapshot.
       beforeEach(() => {
@@ -415,6 +478,32 @@ describe('DomainVerify', () => {
       wrapper.unmount();
     });
 
+    // RISK-2026-09-19-04: nobody asked for the timer's reads, so they must
+    // not count as session activity. useDomain.refresh declares its own read
+    // passive; the picker re-read is declared here.
+    it('reads on the timer with passive requests only', async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const wrapper = await mountComponent();
+      expect(mockInitialize).toHaveBeenCalledTimes(1);
+      mockRefreshDomains.mockClear();
+      mockRefresh.mockImplementationOnce(async () => {
+        mockDomain.value = createMockDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: 1704067201, status: 'PENDING_SSL' },
+        });
+        return true;
+      });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(mockRefreshDomains.mock.calls).toEqual([[{ passive: true }]]);
+      // The foreground load ran once, on arrival, and not again from the timer.
+      expect(mockInitialize).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    });
+
     it('retries a failed picker refresh even after the domain has active TLS', async () => {
       vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
       const wrapper = await mountComponent();
@@ -497,6 +586,91 @@ describe('DomainVerify', () => {
       expect(mockRefresh).toHaveBeenCalledTimes(1);
       expect(mockRefreshDomains).not.toHaveBeenCalled();
       wrapper.unmount();
+    });
+
+    // A page left open should not keep asking at the starting rate.
+    describe('poll rate', () => {
+      it('slows down the longer setup stays pending', async () => {
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        const wrapper = await mountComponent();
+
+        // Every 10 seconds for the first two minutes.
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(12);
+
+        // Then every 30 seconds until ten minutes.
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(12);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(13);
+        await vi.advanceTimersByTimeAsync(450_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(28);
+
+        // Then once a minute.
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(28);
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(29);
+        await vi.advanceTimersByTimeAsync(3_600_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(89);
+        wrapper.unmount();
+      });
+
+      it('returns to the starting rate when the tab becomes visible again', async () => {
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        const wrapper = await mountComponent();
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(12);
+
+        visibility.mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await flushPromises();
+        visibility.mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await flushPromises();
+
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(13);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(14);
+        wrapper.unmount();
+      });
+
+      it('returns to the starting rate after a check made from this page', async () => {
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        const wrapper = await mountComponent();
+        await vi.advanceTimersByTimeAsync(125_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(12);
+
+        await wrapper.findComponent({ name: 'VerifyDomainDetails' }).vm.$emit('domain-verify', {});
+        await flushPromises();
+
+        // Ten seconds after the check, not at the next 30-second mark.
+        await vi.advanceTimersByTimeAsync(9_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(12);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(13);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(14);
+        wrapper.unmount();
+      });
+
+      // The restart follows an awaited refetch. Leaving the page during it
+      // must not start a timer that nothing stops any more.
+      it('does not start again when the page is left during the refetch after a check', async () => {
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        const wrapper = await mountComponent();
+        let finishRefetch!: () => void;
+        mockInitialize.mockReturnValueOnce(new Promise<void>((r) => (finishRefetch = r)));
+        await wrapper.findComponent({ name: 'VerifyDomainDetails' }).vm.$emit('domain-verify', {});
+
+        wrapper.unmount();
+        finishRefetch();
+        await flushPromises();
+
+        await vi.advanceTimersByTimeAsync(600_000);
+        expect(mockRefresh).not.toHaveBeenCalled();
+      });
     });
 
     it('pauses reads in a hidden tab and cancels them on unmount', async () => {

@@ -167,10 +167,15 @@ module DomainsAPI
               config.reply_to     = @reply_to         # Empty string clears the field
               config.enabled      = @enabled.to_s
 
-              # Reset verification if from_address changed
+              # Reset verification if from_address changed. The two check
+              # outcomes are the old address's; a check that closes later
+              # derives verification_status from them, so they go back to
+              # unknown (as MailerConfig#update_from_address).
               if @from_address != original_from_address
                 config.verified_at         = nil
                 config.verification_status = VERIFICATION_STATUS_PENDING
+                config.dns_verified        = nil
+                config.provider_verified   = nil
               end
 
               # Update timestamp for replacement

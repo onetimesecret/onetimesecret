@@ -59,6 +59,23 @@ describe('useDomain background refresh', () => {
     vi.clearAllMocks();
   });
 
+  // RISK-2026-09-19-04: the poll is a timer, not a person. The first load is
+  // navigation and stays an ordinary request.
+  it('declares a refresh passive and the first load ordinary', async () => {
+    const { api } = mountWithDomain();
+    mockGetDomain.mockResolvedValue({ record, details: {} });
+
+    await api().initialize();
+    await api().refresh();
+    await api().initialize();
+
+    expect(mockGetDomain.mock.calls).toEqual([
+      ['dm-test-extid', undefined],
+      ['dm-test-extid', { passive: true }],
+      ['dm-test-extid', undefined],
+    ]);
+  });
+
   it.each([404, 403, 422])('leaves the page when the domain is unavailable (%s)', async (status) => {
     const { api } = mountWithDomain();
     mockGetDomain.mockResolvedValueOnce({ record, details: {} });
@@ -87,6 +104,70 @@ describe('useDomain background refresh', () => {
     expect(mockShow).not.toHaveBeenCalled();
     expect(api().domain.value).toEqual(record);
     expect(logs.error).toHaveBeenCalledTimes(1);
+  });
+
+  // The verify page refetches after a check while a poll may still be in
+  // flight. The poll was asked first, so its answer is the older one.
+  describe('reads that finish out of order', () => {
+    const deferred = () => {
+      let resolve!: (value: unknown) => void;
+      const promise = new Promise((r) => (resolve = r));
+      return { promise, resolve };
+    };
+    const stale = { record: { ...record, verified: false }, details: { from: 'poll' } };
+    const fresh = { record: { ...record, verified: true }, details: { from: 'refetch' } };
+
+    it('keeps the newer read when the older one resolves last', async () => {
+      const { api } = mountWithDomain();
+      const poll = deferred();
+      const refetch = deferred();
+      mockGetDomain.mockReturnValueOnce(poll.promise).mockReturnValueOnce(refetch.promise);
+
+      const polled = api().refresh();
+      const refetched = api().initialize();
+
+      refetch.resolve(fresh);
+      expect(await refetched).toBe(true);
+      expect(api().domain.value).toEqual(fresh.record);
+
+      poll.resolve(stale);
+      expect(await polled).toBe(false);
+      expect(api().domain.value).toEqual(fresh.record);
+      expect(api().details.value).toEqual(fresh.details);
+    });
+
+    it('keeps the newer read when the two resolve in the order asked', async () => {
+      const { api } = mountWithDomain();
+      const poll = deferred();
+      const refetch = deferred();
+      mockGetDomain.mockReturnValueOnce(poll.promise).mockReturnValueOnce(refetch.promise);
+
+      const polled = api().refresh();
+      const refetched = api().initialize();
+
+      poll.resolve(stale);
+      expect(await polled).toBe(false);
+      expect(api().domain.value).toBeNull();
+      expect(api().isInitialized.value).toBe(false);
+
+      refetch.resolve(fresh);
+      expect(await refetched).toBe(true);
+      expect(api().domain.value).toEqual(fresh.record);
+    });
+
+    it('drops a read that resolves after the page is gone', async () => {
+      const { wrapper, api } = mountWithDomain();
+      const poll = deferred();
+      mockGetDomain.mockReturnValueOnce(poll.promise);
+      const polled = api().refresh();
+
+      wrapper.unmount();
+      poll.resolve(fresh);
+
+      expect(await polled).toBe(false);
+      expect(api().domain.value).toBeNull();
+      expect(api().isInitialized.value).toBe(false);
+    });
   });
 
   it('does not navigate for a read that outlives the page', async () => {

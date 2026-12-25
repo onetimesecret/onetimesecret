@@ -124,8 +124,8 @@
     "content_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "This will modify ownership/relationship state for {domain}. Retype the domain external ID to confirm.",
-    "content_hash": "426d267b"
+    "text": "This will modify ownership/relationship state for {domain}. Retype the domain name to confirm.",
+    "content_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.transfer.title": {
     "text": "Transfer ownership",
@@ -172,7 +172,7 @@
     "content_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "This reassigns ownership of {domain} to another organization. Retype the domain external ID to confirm.",
-    "content_hash": "edefd97c"
+    "text": "This reassigns ownership of {domain} to another organization. Retype the domain name to confirm.",
+    "content_hash": "74c2d164"
   }
 }

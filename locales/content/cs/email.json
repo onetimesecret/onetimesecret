@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Vítejte v %{product_name} - Prosím ověř svůj e-mail",
+    "text": "Potvrď svou e-mailovou adresu pro %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "a2f9dae9"
   },
   "email.welcome.title": {
-    "text": "Vítejte v %{product_name}!",
+    "text": "Potvrď svou e-mailovou adresu",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "8796b97b"
+  },
+  "email.welcome.not_you": {
+    "text": "Pokud ses neregistroval/a, můžeš tento e-mail ignorovat. Nemusíš nic dělat.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "8c8e562a"
   },
   "email.welcome.verify_prompt": {
     "text": "Prosím ověř svou e-mailovou adresu kliknutím na odkaz níže:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. Tento e-mail byl odeslán na %{email_address}. Pokud sis účet nevytvořil/a, můžeš tuto zprávu klidně ignorovat.",
+    "text": "P. S. Tento e-mail byl odeslán na adresu %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "d88fc854"
   },
   "email.password_request.subject": {
     "text": "Obnovení hesla (%{display_domain})",

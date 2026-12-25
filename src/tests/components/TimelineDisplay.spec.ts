@@ -16,6 +16,7 @@ import { mockReceiptRecord, mockReceiptDetails } from '../fixtures/receipt.fixtu
 const expirationStateRef = ref<'active' | 'warning' | 'expired'>('active');
 
 vi.mock('@/shared/composables/useSecretExpiration', () => ({
+  EXPIRATION_EVENTS: { EXPIRED: 'expired' },
   useSecretExpiration: vi.fn(() => ({
     progress: ref(42),
     timeRemaining: ref('12 hours'),

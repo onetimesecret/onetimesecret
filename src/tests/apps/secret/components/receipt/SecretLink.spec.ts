@@ -14,11 +14,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const mountReceipt = () =>
+const mountReceipt = (share_url: string | null = shareUrl) =>
   mount(SecretLink, {
     attachTo: document.body,
     props: {
-      record: { ...mockReceiptRecord, share_url: shareUrl },
+      record: { ...mockReceiptRecord, share_url },
       details: { ...mockReceiptDetails, show_recipients: false },
       isInitialView: true,
     },
@@ -102,5 +102,15 @@ describe('Receipt link copy', () => {
     expect(writeText.mock.calls).toEqual([[shareUrl], [shareUrl]]);
     expect(receipt.get('[role="status"]').text()).toBe('');
     expect(button.attributes('aria-label')).toBe('web.STATUS.copied');
+  });
+});
+
+describe('Receipt with a withheld link', () => {
+  it('shows no link field, copy button or sharing notice', () => {
+    const receipt = mountReceipt(null);
+
+    expect(receipt.find('textarea').exists()).toBe(false);
+    expect(receipt.find('button').exists()).toBe(false);
+    expect(receipt.text()).not.toContain('web.COMMON.share_link_securely');
   });
 });

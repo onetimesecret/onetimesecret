@@ -29,26 +29,30 @@ module Auth
       # Owned here so there is one authoritative list (folded from the former CLI
       # copy in customers/purge_inactive_command.rb).
       CUSTOMER_SUB_KEYS = %w[object metadata receipts reset_secret
-                             pending_email_change pending_email_delivery_status
+                             pending_email_change pending_email_delivery_status email_change_generation
                              feature_flags].freeze
 
       # @param account [Hash, nil] Rodauth account hash containing :external_id
       #   (account-closure path)
       # @param customer [Onetime::Customer, nil] a pre-resolved customer to delete
       #   (admin purge path). Takes precedence over account.
-      def initialize(account: nil, customer: nil)
-        @account  = account
-        @customer = customer
+      # @param unless_verified [Boolean] delete the record only while the stored
+      #   one is not verified, read in the same atomic step
+      #   (Customer#destroy_unless_verified!)
+      def initialize(account: nil, customer: nil, unless_verified: false)
+        @account         = account
+        @customer        = customer
+        @unless_verified = unless_verified
       end
 
       # Executes the customer deletion.
-      # @return [Boolean] true if a customer was deleted, false if none was found
+      # @return [Boolean] true if a customer was deleted, false if none was
+      #   found or unless_verified kept it
       def call
         customer = @customer || find_by_account
         return false unless customer
 
         delete_customer(customer)
-        true
       end
 
       # Delete a customer's Redis keys directly on the given client, without
@@ -84,13 +88,22 @@ module Auth
 
       # Deletes the customer record.
       # @param customer [Onetime::Customer]
+      # @return [Boolean] false when unless_verified kept the record
       def delete_customer(customer)
         custid = customer.custid
         extid  = customer.extid
 
-        customer.destroy!
+        if @unless_verified
+          unless customer.destroy_unless_verified!
+            OT.info "[delete-customer] Kept customer: #{custid} (extid: #{extid}): verified, or changed during every attempt"
+            return false
+          end
+        else
+          customer.destroy!
+        end
 
         OT.info "[delete-customer] Deleted customer: #{custid} (extid: #{extid})"
+        true
       end
     end
   end

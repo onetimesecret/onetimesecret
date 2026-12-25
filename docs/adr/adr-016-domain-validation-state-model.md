@@ -330,6 +330,20 @@ for `indeterminate` / `confirmation_expired`, and "record not found" for
 customer just ran; it is not stored, so a page load between checks still
 shows the badge alone.
 
+Both responses also carry `details.persisted`: whether the record carries this
+result. When it does not, the outcome does not say how the domain is stored:
+the save failed, or the result of a later TXT lookup was stored first and says
+something else (see "Overlapping checks" in
+`docs/specs/domain-validation/ownership-verification.md`). A failed save stores
+nothing, with two exceptions. For a record whose name the index gives to another
+record, `ownership_verified` is stored and the rest is not. For a check that
+passed and lost its lock, only a read that the domain does not resolve is stored.
+The customer response answers an unsaved result as `indeterminate`, the Colonel
+response keeps the outcome of the lookup, both return the record as stored, and both pages say that the
+result was not saved and ask for another check. A domain without an
+organization is not checked: the Colonel response answers `skipped`, and the
+admin console says so instead of asking for another check.
+
 ### Caddy `ask` deprecation — confirmed in the app itself, not just the example file (2026-06-30)
 
 Caddy's live config-docs API (`GET https://caddyserver.com/api/docs/config/apps/tls/automation/on_demand/`,

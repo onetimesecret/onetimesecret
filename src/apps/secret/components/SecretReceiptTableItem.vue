@@ -23,14 +23,19 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
-import OIcon from '@/shared/components/icons/OIcon.vue';
+import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
+import EncryptionBadge from '@/apps/secret/components/EncryptionBadge.vue';
 import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
-import { formatTTL } from '@/utils/formatters';
+import OIcon from '@/shared/components/icons/OIcon.vue';
+import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
+import { useReceiptTime } from '@/shared/composables/useReceiptTime';
+import { receiptEventTime } from '@/shared/utils/receiptEventTime';
+import { receiptPageEnabled } from '@/shared/utils/receiptPage';
+import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
 import { ttlPercentage } from '@/utils/ttlUrgency';
-import { formatDistanceToNow } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { useRouter } from 'vue-router';
-import { ref, computed } from 'vue';
+import { computed } from 'vue';
 
 const router = useRouter();
 const { t } = useI18n();
@@ -49,11 +54,8 @@ const emit = defineEmits<{
   copy: [];
 }>();
 
-// Track if this row's content was copied
-const isCopied = ref(false);
-
-// Layer 3: Encryption tooltip visibility
-const showEncryptionTooltip = ref(false);
+// Copy button: failure message, status text for screen readers, timer cleanup
+const { isCopied, copyStatus, copyShareLink } = useShareLinkCopy();
 
 const bootstrapStore = useBootstrapStore();
 // The Burn link follows ui.capabilities.burn, like the receipt page.
@@ -66,8 +68,8 @@ const { site_host } = storeToRefs(bootstrapStore);
  * `secret_identifier` is the bearer key and is withheld by safe_dump for
  * provenance that must not expose the link (incoming secrets — see
  * Receipt#shows_share_link?), and is empty once the secret is consumed.
- * COPY/OPEN are gated on it; BURN is not, since it routes on the receipt
- * identifier, which is always present.
+ * COPY/OPEN are gated on it; BURN is gated on the receipt identifier, which
+ * it routes on.
  */
 const canShare = computed(() => !!props.secretReceipt.secret_identifier);
 
@@ -81,26 +83,15 @@ const shareLink = computed(() => {
 
 const handleCopy = async () => {
   if (!isActive.value || !canShare.value) return;
-  try {
-    await navigator.clipboard.writeText(shareLink.value);
-    isCopied.value = true;
-    emit('copy');
-    setTimeout(() => {
-      isCopied.value = false;
-    }, 1500);
-  } catch (err) {
-    console.error('Failed to copy text: ', err);
-  }
+  if (await copyShareLink(shareLink.value)) emit('copy');
 };
 
-// Format creation date
-const formattedDate = computed(() =>
-  formatDistanceToNow(props.secretReceipt.created, { addSuffix: true })
-);
+const { formatLifespan, formatRelativeTime } = useReceiptTime();
+const formattedDate = computed(() => formatRelativeTime(props.secretReceipt.created));
 
 // Compute security status and time remaining
 const hasPassphrase = computed(() => props.secretReceipt.has_passphrase);
-const timeRemaining = computed(() => formatTTL(props.secretReceipt.secret_ttl));
+const lifespan = computed(() => formatLifespan(props.secretReceipt.secret_ttl));
 
 // Secret state computations
 const isExpired = computed(() => props.secretReceipt.is_expired || props.secretReceipt.secret_ttl <= 0);
@@ -181,20 +172,7 @@ const isActive = computed(() => itemState.value === 'new' || itemState.value ===
 // Check if this is a terminal state (no actions available)
 const isTerminal = computed(() => !isActive.value);
 
-// Terminal state timestamp: use action-specific date when available
-const terminalActionDate = computed(() => {
-  if (itemState.value === 'revealed' && props.secretReceipt.revealed) {
-    return props.secretReceipt.revealed;
-  }
-  if (itemState.value === 'burned' && props.secretReceipt.burned) {
-    return props.secretReceipt.burned;
-  }
-  return props.secretReceipt.created;
-});
-
-const formattedTerminalDate = computed(() =>
-  formatDistanceToNow(terminalActionDate.value, { addSuffix: true })
-);
+const terminalAt = computed(() => receiptEventTime(props.secretReceipt));
 
 // Time remaining urgency
 const isUrgent = computed(() => getTtlPercentage.value <= 25 && isActive.value);
@@ -204,24 +182,35 @@ const hasDifferentDomain = computed(
   () => !!props.secretReceipt.share_domain && props.secretReceipt.share_domain !== site_host.value
 );
 
+// Null when the server withheld the receipt identifier, or the receipt page is
+// turned off: the burn page has the same guard (routes/receipt.ts)
+const receiptParams = computed(() => {
+  if (!receiptPageEnabled()) return null;
+  const receiptIdentifier = usableReceiptIdentifier(props.secretReceipt);
+  return receiptIdentifier ? { receiptIdentifier } : null;
+});
+
 // Receipt route for this record
-const receiptRoute = computed(() => ({
-  name: 'Receipt link',
-  params: { receiptIdentifier: props.secretReceipt.identifier }
-}));
+const receiptRoute = computed(() =>
+  receiptParams.value ? { name: 'Receipt link', params: receiptParams.value } : null
+);
 
 // Navigate to receipt when clicking the row background
 const handleRowClick = () => {
-  router.push(receiptRoute.value);
+  if (receiptRoute.value) router.push(receiptRoute.value);
 };
 
-const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opacity-60']);
+const rowClasses = computed(() => [
+  'font-mono text-sm',
+  receiptRoute.value && 'cursor-pointer',
+  isTerminal.value && 'opacity-60',
+]);
 </script>
 
 <template>
   <li
     :class="rowClasses"
-    class="group/row relative cursor-pointer transition-all duration-150 hover:shadow-sm"
+    class="group/row relative transition-all duration-150 hover:shadow-sm"
     @click="handleRowClick">
     <!-- Content wrapper: contains everything except separator, for watermark positioning -->
     <div class="relative">
@@ -241,71 +230,23 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
       </div>
 
       <!-- Header line: #N  padlock  SYMBOL STATUS  Memo/ID -->
-      <div class="relative flex items-start gap-2">
+      <div class="relative flex flex-wrap items-start gap-2">
         <!-- Index prefix (links to receipt) -->
-        <router-link
+        <ReceiptRowLink
           :to="receiptRoute"
-          :aria-label="`${t('web.receipt.view_receipt')} #${index}`"
-          class="cursor-pointer select-none px-1 py-0.5 text-gray-400 no-underline hover:underline dark:text-gray-500"
+          :label="`${t('web.receipt.view_receipt')} #${index}`"
+          :class="receiptRoute && 'cursor-pointer hover:underline'"
+          class="select-none px-1 py-0.5 text-gray-400 no-underline dark:text-gray-500"
           @click.stop>
           #{{ index }}
-        </router-link>
+        </ReceiptRowLink>
 
         <!--
           LAYER 1 & 2: Encryption iconography
           - All items show padlock (EO baseline)
           - EAP items add lock-check icon
         -->
-        <div
-          class="group/encrypt relative flex-shrink-0"
-          @mouseenter="showEncryptionTooltip = true"
-          @mouseleave="showEncryptionTooltip = false"
-          @focus="showEncryptionTooltip = true"
-          @blur="showEncryptionTooltip = false"
-          tabindex="0"
-          role="img"
-          :aria-label="
-            hasPassphrase
-              ? `${t('web.LABELS.encrypted')} + ${t('web.LABELS.passphrase_protected')}`
-              : t('web.LABELS.encrypted')
-          ">
-          <!-- Padlock icon (always shown, mid-gray, same saturation for EO and EAP) -->
-          <OIcon
-            v-if="hasPassphrase"
-            collection="tabler"
-            name="lock-check"
-            size="5" />
-          <OIcon
-            v-else
-            collection="tabler"
-            name="lock"
-            size="5" />
-
-          <!-- LAYER 3: Tooltip on hover/focus -->
-          <Transition
-            enter-active-class="transition duration-150 ease-out"
-            enter-from-class="opacity-0 translate-y-1"
-            enter-to-class="opacity-100 translate-y-0"
-            leave-active-class="transition duration-100 ease-in"
-            leave-from-class="opacity-100 translate-y-0"
-            leave-to-class="opacity-0 translate-y-1">
-            <div
-              v-if="showEncryptionTooltip"
-              class="absolute -top-8 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded bg-gray-800 px-2 py-1 text-xs font-medium text-white shadow-lg dark:bg-gray-700">
-              <template v-if="hasPassphrase">
-                {{ t('web.LABELS.encrypted') }}
-                <span class="text-teal-300"> + {{ t('web.LABELS.passphrase_protected') }}</span>
-              </template>
-              <template v-else>
-                {{ t('web.LABELS.encrypted') }}
-              </template>
-              <!-- Tooltip arrow -->
-              <div
-                class="absolute -bottom-1 left-1/2 size-2 -translate-x-1/2 rotate-45 bg-gray-800 dark:bg-gray-700"
-                aria-hidden="true"></div>
-            </div>
-          </Transition>
-        </div>
+        <EncryptionBadge :has-passphrase="hasPassphrase" />
 
         <!-- Status label -->
         <span :class="['font-semibold tracking-wide', statusConfig.colorClass]">
@@ -317,7 +258,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
           <span
             v-if="secretReceipt.memo"
             :class="[
-              'truncate',
+              'block truncate',
               isActive
                 ? 'text-gray-900 dark:text-gray-100'
                 : 'text-gray-600 dark:text-gray-400',
@@ -334,7 +275,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
         <!-- Actions (header line, right side) — stop propagation to prevent row click -->
         <div
           v-if="isActive"
-          class="flex flex-shrink-0 items-center gap-1 sm:gap-2"
+          class="ml-auto flex flex-shrink-0 items-center gap-1 sm:gap-2"
           @click.stop>
           <!-- Copy button: icon-only on mobile, text on sm+ -->
           <button
@@ -365,6 +306,10 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
               {{ isCopied ? '[ COPIED ]' : '[ COPY ]' }}
             </span>
           </button>
+          <span
+            v-if="canShare"
+            class="sr-only"
+            role="status">{{ copyStatus }}</span>
 
           <!-- Open link button: icon-only on mobile, text on sm+ -->
           <a
@@ -386,8 +331,8 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
 
           <!-- Burn button: icon-only on mobile, text on sm+ -->
           <router-link
-            v-if="burnEnabled"
-            :to="{ name: 'Burn secret', params: { receiptIdentifier: secretReceipt.identifier } }"
+            v-if="burnEnabled && receiptParams"
+            :to="{ name: 'Burn secret', params: receiptParams }"
             class="rounded border border-red-300 bg-red-50 p-1.5 text-red-700 transition-colors hover:bg-red-100 dark:border-red-700 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50 sm:px-2 sm:py-0.5"
             :title="t('web.COMMON.burn')"
             @click.stop>
@@ -415,7 +360,9 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
               >&#9500;&#9472;</span
             >
             <span class="text-gray-400 dark:text-gray-500">via:</span>
-            <span class="ml-1 text-gray-500 dark:text-gray-400">{{ secretReceipt.share_domain }}</span>
+            <span class="ml-1 min-w-0 wrap-anywhere text-gray-500 dark:text-gray-400">
+              {{ secretReceipt.share_domain }}
+            </span>
           </div>
 
           <!-- Recipients line (if shown) -->
@@ -428,10 +375,12 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
               >&#9500;&#9472;</span
             >
             <span class="text-gray-400 dark:text-gray-500">to:</span>
-            <span class="ml-1 text-gray-500 dark:text-gray-400">{{ secretReceipt.recipients }}</span>
+            <span class="ml-1 min-w-0 wrap-anywhere text-gray-500 dark:text-gray-400">
+              {{ secretReceipt.recipients }}
+            </span>
           </div>
 
-          <!-- Expires line with timestamp on right -->
+          <!-- Original lifetime and creation time -->
           <div class="flex items-center justify-between">
             <div class="flex items-center">
               <span
@@ -439,7 +388,6 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
                 aria-hidden="true"
                 >&#9492;&#9472;</span
               >
-              <span>expires:</span>
               <span
                 :class="[
                   'ml-1',
@@ -447,7 +395,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
                     ? 'font-semibold text-amber-600 dark:text-amber-400'
                     : 'text-gray-700 dark:text-gray-300',
                 ]">
-                {{ timeRemaining }}
+                {{ lifespan }}
               </span>
             </div>
 
@@ -476,10 +424,14 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
               >&#9500;&#9472;</span
             >
             <span class="text-gray-400 dark:text-gray-500">via:</span>
-            <span class="ml-1 text-gray-500 dark:text-gray-400">{{ secretReceipt.share_domain }}</span>
+            <span class="ml-1 min-w-0 wrap-anywhere text-gray-500 dark:text-gray-400">
+              {{ secretReceipt.share_domain }}
+            </span>
           </div>
 
-          <div class="flex items-center justify-between">
+          <div
+            v-if="terminalAt"
+            class="flex items-center justify-between">
             <div class="flex items-center">
               <span
                 class="mr-2 select-none text-gray-300 dark:text-gray-600"
@@ -488,10 +440,10 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
               >
               <span v-if="itemState === 'revealed'">viewed:</span>
               <span v-else-if="itemState === 'burned'">destroyed:</span>
-              <span v-else>expired:</span>
+              <span v-else>{{ t('web.STATUS.expired') }}:</span>
               <span class="ml-1 text-gray-500 dark:text-gray-400">
-                <time :datetime="terminalActionDate.toISOString()">
-                  {{ formattedTerminalDate }}
+                <time :datetime="terminalAt.toISOString()">
+                  {{ formatRelativeTime(terminalAt) }}
                 </time>
               </span>
             </div>

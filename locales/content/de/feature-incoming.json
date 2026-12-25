@@ -31,10 +31,6 @@
     "text": "Kurze Beschreibung (z. B. Anfrage zur Passwortzurücksetzung)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Hilf uns, deine Nachricht an die richtige Person weiterzuleiten",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "Senden an",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "Formular leeren",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "Erfolgreich gesendet",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Deine sichere Nachricht wurde zugestellt.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "Referenz-ID",

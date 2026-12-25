@@ -40,6 +40,7 @@
 
   const emit = defineEmits<{
     (e: 'update:modelValue', value: boolean): void;
+    (e: 'afterLeave'): void;
     (e: 'update:ttl', value: number): void;
     (e: 'update:passphrase', value: string): void;
   }>();
@@ -88,7 +89,8 @@
 <template>
   <TransitionRoot
     :show="modelValue"
-    as="template">
+    as="template"
+    @after-leave="emit('afterLeave')">
     <Dialog
       @close="closeSheet"
       class="relative z-50">
@@ -117,7 +119,8 @@
           leave-from="translate-y-0"
           leave-to="translate-y-full">
           <DialogPanel
-            class="w-full rounded-t-2xl bg-white p-6 pb-safe dark:bg-gray-800">
+            class="max-h-dvh w-full overflow-y-auto overscroll-contain rounded-t-2xl
+              bg-white p-6 pb-safe dark:bg-gray-800">
             <!-- Drag handle indicator -->
             <div class="mb-4 flex justify-center">
               <div

@@ -6,9 +6,13 @@ import { useAuthStore } from '@/shared/stores/authStore';
 import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useReceiptListStore, type FetchListOptions } from '@/shared/stores/receiptListStore';
+import { receiptEventTime } from '@/shared/utils/receiptEventTime';
+import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import type { LocalReceipt } from '@/types/ui/local-receipt';
+import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
+import { useDocumentVisibility } from '@vueuse/core';
 import { storeToRefs } from 'pinia';
-import { computed, ref, type ComputedRef, type Ref } from 'vue';
+import { computed, getCurrentScope, ref, watchEffect, type ComputedRef, type Ref } from 'vue';
 
 import { AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
 
@@ -24,19 +28,24 @@ import { AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
 export interface RecentSecretRecord {
   /** Unique identifier for the record */
   id: string;
-  /** External ID for URL routing (receipt identifier) */
-  extid: string;
+  /**
+   * Receipt identifier for URL routing. Absent when the server withheld it
+   * (another member's receipt, or any receipt while impersonating); use
+   * receiptRouteFor(), and show no link when it returns null.
+   */
+  extid?: string;
   /** Short ID for display (truncated version) */
   shortid: string;
   /**
    * Secret identifier for the secret link. Absent for guest records restored
-   * from sessionStorage, which does not persist it (RISK-2026-08-14-M10); use
-   * shareLinkFor(), and fall back to the receipt page when it returns null.
+   * from sessionStorage, which does not persist it (RISK-2026-08-14-M10), and
+   * when the server withheld it; use shareLinkFor(), and fall back to the
+   * receipt page when it returns null.
    */
   secretExtid?: string;
   /** Whether the secret has a passphrase */
   hasPassphrase: boolean;
-  /** TTL in seconds */
+  /** Remaining seconds for active guest receipts, server TTL for API records. */
   ttl: number;
   /** Creation timestamp */
   createdAt: Date;
@@ -50,6 +59,8 @@ export interface RecentSecretRecord {
   isBurned: boolean;
   /** Whether the secret has expired */
   isExpired: boolean;
+  /** Time of the reveal, burn or expiry, when known. */
+  terminalAt?: Date;
   /** Whether any of revealed, burned, expired are true (no longer accessible) */
   isDestroyed: boolean;
   /** Original source data for advanced usage */
@@ -58,6 +69,10 @@ export interface RecentSecretRecord {
   originalRecord: LocalReceipt | ReceiptList;
   /** Optional user-defined memo for identifying the secret */
   memo?: string;
+  /** Latest submitted memo for reopening the editor while a save is pending. */
+  pendingMemo?: string;
+  /** What was typed in the latest memo save that failed, until the next save. */
+  failedMemo?: string;
 }
 
 /**
@@ -70,10 +85,14 @@ export interface UseRecentSecretsReturn {
   isLoading: Ref<boolean>;
   /** Error state */
   error: Ref<ApplicationError | null>;
+  /** The signed-in list could not be loaded, independent of memo saves. */
+  listLoadFailed: Ref<boolean>;
   /** Whether any records exist */
   hasRecords: ComputedRef<boolean>;
   /** Fetch/refresh records from source */
   fetch: (options?: FetchListOptions) => Promise<void>;
+  /** Load the workspace dashboard, sharing a pending layout entry read. */
+  fetchOnWorkspaceEntry: () => Promise<void>;
   /** Refresh receipt statuses from server (local mode only, updates isReceived/isBurned) */
   refreshStatuses: (options?: { silent?: boolean }) => Promise<void>;
   /**
@@ -100,8 +119,8 @@ export interface UseRecentSecretsReturn {
 
 /**
  * The share link for a record, or null when the record has no secret
- * identifier (a guest record restored from sessionStorage). The receipt page
- * at /receipt/{extid} shows the link in that case.
+ * identifier (a guest record restored from sessionStorage, or an identifier
+ * the server withheld). Offer receiptRouteFor() in that case.
  */
 export function shareLinkFor(
   record: Pick<RecentSecretRecord, 'secretExtid' | 'shareDomain'>,
@@ -113,13 +132,25 @@ export function shareLinkFor(
 }
 
 /**
+ * The receipt page for a record, or null when its identifier was withheld or
+ * the receipt page is turned off (ui.capabilities.receipt).
+ */
+export function receiptRouteFor(record: Pick<RecentSecretRecord, 'extid'>): string | null {
+  return record.extid && receiptPageEnabled() ? `/receipt/${record.extid}` : null;
+}
+
+/**
  * Transform a LocalReceipt (local storage) to unified RecentSecretRecord
  */
-function transformLocalRecord(receipt: LocalReceipt): RecentSecretRecord {
+function transformLocalRecord(receipt: LocalReceipt, now: number): RecentSecretRecord {
   const isPreviewed = receipt.isPreviewed ?? false;
   const isRevealed = receipt.isRevealed ?? false;
   const isBurned = receipt.isBurned ?? false;
-  const isExpired = receipt.createdAt + receipt.ttl * 1000 < Date.now();
+  const deadline = receipt.createdAt + receipt.ttl * 1000;
+  // A known reveal or burn remains the outcome after the original deadline.
+  const ttl =
+    isRevealed || isBurned ? receipt.ttl : Math.max(0, Math.ceil((deadline - now) / 1000));
+  const isExpired = !isRevealed && !isBurned && ttl === 0;
   // isDestroyed means the secret is no longer accessible (revealed, burned, or expired)
   const isDestroyed = isRevealed || isBurned || isExpired;
 
@@ -132,7 +163,8 @@ function transformLocalRecord(receipt: LocalReceipt): RecentSecretRecord {
     shortid: receipt.secretShortid,
     secretExtid: receipt.secretExtid,
     hasPassphrase: receipt.hasPassphrase,
-    ttl: receipt.ttl,
+    ttl,
+    terminalAt: isExpired ? new Date(deadline) : undefined,
     createdAt: new Date(receipt.createdAt),
     shareDomain: receipt.shareDomain ?? undefined,
     isPreviewed,
@@ -152,8 +184,10 @@ function transformLocalRecord(receipt: LocalReceipt): RecentSecretRecord {
 function extractApiRecordIds(record: ReceiptList) {
   // Use full identifier for API operations, shortid for display
   const id = record.identifier ?? record.shortid ?? '';
-  const secretId = record.secret_identifier ?? record.secret_shortid ?? '';
-  const extid = record.identifier ?? id;
+  // A short id opens neither the secret nor the receipt, so a withheld
+  // identifier stays absent instead of falling back to one.
+  const secretId = record.secret_identifier || undefined;
+  const extid = usableReceiptIdentifier(record);
   const shortid = record.secret_shortid ?? '';
   return { id, secretId, extid, shortid };
 }
@@ -177,6 +211,7 @@ function transformApiRecord(record: ReceiptList): RecentSecretRecord {
     hasPassphrase: record.has_passphrase ?? false,
     ttl: record.secret_ttl ?? 0,
     createdAt,
+    terminalAt: receiptEventTime(record),
     shareDomain: record.share_domain ?? undefined,
     isPreviewed: record.is_previewed ?? false,
     isRevealed: record.is_revealed ?? false,
@@ -189,6 +224,35 @@ function transformApiRecord(record: ReceiptList): RecentSecretRecord {
   };
 }
 
+// One timer for the guest list. Update by the minute, then by the second in
+// the last minute. Re-read wall time after a sleeping tab becomes visible.
+function useGuestReceiptClock(receipts: Ref<LocalReceipt[]>) {
+  const now = ref(Date.now());
+  if (!getCurrentScope()) return now;
+
+  const visibility = useDocumentVisibility();
+  watchEffect((onCleanup) => {
+    if (visibility.value === 'hidden') return;
+    const deadlines = receipts.value
+      .filter((receipt) => !receipt.isRevealed && !receipt.isBurned)
+      .map((receipt) => receipt.createdAt + receipt.ttl * 1000);
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const time = Date.now();
+      now.value = time;
+      const next = Math.min(...deadlines.filter((deadline) => deadline > time));
+      if (!Number.isFinite(next)) return;
+
+      const remaining = next - time;
+      const interval = remaining <= 60_000 ? 1000 : 60_000;
+      timer = setTimeout(tick, remaining % interval || interval);
+    };
+    tick();
+    onCleanup(() => clearTimeout(timer));
+  });
+  return now;
+}
+
 /**
  * Internal composable for local storage source (guests/unauthenticated users)
  */
@@ -196,9 +260,9 @@ function useLocalRecentSecrets() {
   const store = useLocalReceiptStore();
   const { localReceipts, workspaceMode, hasReceipts } = storeToRefs(store);
 
-  // Transform local messages to unified format
+  const now = useGuestReceiptClock(localReceipts);
   const records = computed<RecentSecretRecord[]>(() =>
-    localReceipts.value.map(transformLocalRecord)
+    localReceipts.value.map((receipt) => transformLocalRecord(receipt, now.value))
   );
 
   const hasRecords = computed(() => hasReceipts.value);
@@ -251,14 +315,21 @@ function useApiRecentSecrets(
 ) {
   const store = useReceiptListStore();
   const localStore = useLocalReceiptStore();
-  const { records: storeRecords, currentScope, scopeLabel } = storeToRefs(store);
+  const { records: storeRecords, listLoadFailed, currentScope, scopeLabel } = storeToRefs(store);
   const { workspaceMode } = storeToRefs(localStore);
 
   // Transform API records to unified format
   // Filter out records with missing secret_shortid to prevent broken share links
   const records = computed<RecentSecretRecord[]>(() => {
     if (!storeRecords.value) return [];
-    return storeRecords.value.filter((record) => !!record.secret_shortid).map(transformApiRecord);
+    return storeRecords.value
+      .filter((record) => !!record.secret_shortid)
+      .map((record) => {
+        const recent = transformApiRecord(record);
+        recent.pendingMemo = store.pendingMemoFor(recent.id);
+        recent.failedMemo = store.failedMemoFor(recent.id);
+        return recent;
+      });
   });
 
   const hasRecords = computed(() => records.value.length > 0);
@@ -268,6 +339,10 @@ function useApiRecentSecrets(
     await wrapper(async () => {
       await store.fetchList(options);
     });
+  };
+
+  const fetchOnWorkspaceEntry = async () => {
+    await wrap(() => store.refreshOnWorkspaceEntry(true));
   };
 
   const clear = () => {
@@ -294,10 +369,12 @@ function useApiRecentSecrets(
     hasRecords,
     workspaceMode,
     fetch,
+    fetchOnWorkspaceEntry,
     refreshStatuses,
     clear,
     toggleWorkspaceMode,
     updateMemo,
+    listLoadFailed,
     currentScope,
     scopeLabel,
   };
@@ -394,6 +471,12 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
     }
   };
 
+  const fetchOnWorkspaceEntry = async () => {
+    if (!isAuthenticated.value) return fetch();
+    error.value = null;
+    await api.fetchOnWorkspaceEntry();
+  };
+
   const clear = () => {
     if (isAuthenticated.value) {
       api.clear();
@@ -451,8 +534,10 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
     records,
     isLoading,
     error,
+    listLoadFailed: api.listLoadFailed,
     hasRecords,
     fetch,
+    fetchOnWorkspaceEntry,
     refreshStatuses,
     refreshInBackground,
     clear,

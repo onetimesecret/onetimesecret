@@ -187,8 +187,8 @@ jobs:
           set -euo pipefail
           shellcheck --version
           actionlint --version
-          shellcheck --version | grep -qx "version: ${SHELLCHECK_VERSION}"
-          actionlint --version | head -n1 | grep -qx "${ACTIONLINT_VERSION}"
+          shellcheck --version | grep -x "version: ${SHELLCHECK_VERSION}" > /dev/null
+          actionlint --version | grep -x "${ACTIONLINT_VERSION}" > /dev/null
 
       # The verdict, and the same command a developer runs locally.
       - name: Assert no findings beyond the recorded baseline

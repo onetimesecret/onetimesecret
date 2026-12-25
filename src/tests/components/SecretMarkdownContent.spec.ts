@@ -52,6 +52,7 @@ describe('SecretMarkdownContent', () => {
     expect(textarea.exists()).toBe(true);
     expect((textarea.element as HTMLTextAreaElement).value).toBe('# Hello');
     expect(textarea.attributes('id')).toBe('secret-content-abc123');
+    expect(textarea.attributes('dir')).toBe('auto');
     expect(textarea.attributes('readonly')).toBeDefined();
     expect(wrapper.find(RENDERED).exists()).toBe(false);
 

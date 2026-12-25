@@ -4,6 +4,7 @@
 import { useI18n } from 'vue-i18n';
 import { TabGroup, TabList, Tab, TabPanels, TabPanel } from '@headlessui/vue';
 import LockoutAlert from '@/apps/session/components/LockoutAlert.vue';
+import { focusSignInError } from '@/apps/session/logic/focusSignInError';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import { useAuth } from '@/shared/composables/useAuth';
 import { useMagicLink } from '@/shared/composables/useMagicLink';
@@ -232,9 +233,15 @@ const handleTabChange = (index: number) => {
   emit('mode-change', mode);
 };
 
-const handlePasswordSubmit = async () => {
+const handlePasswordSubmit = async (event: SubmitEvent) => {
+  const form = event.currentTarget as HTMLFormElement;
+  const submittedFrom = form.ownerDocument.activeElement;
   clearErrors();
   await login(email.value, password.value, rememberMe.value);
+
+  if (passwordError.value && !lockoutStatus.value) {
+    await focusSignInError(form, submittedFrom);
+  }
 };
 
 const handleMagicLinkSubmit = async () => {
@@ -613,10 +620,10 @@ data-testid="passkey-panel">
                 :disabled="isLoading"
                 :aria-invalid="currentError && !lockoutStatus ? 'true' : undefined"
                 :aria-describedby="currentError && !lockoutStatus ? 'signin-error' : undefined"
-                class="block w-full appearance-none rounded-md
+                class="block w-full scroll-my-2 appearance-none rounded-md
                        border border-gray-300 px-3 py-2 text-lg
                        text-gray-900 placeholder:text-gray-500
-                       focus:border-brand-500 focus:outline-none focus:ring-brand-500
+                       focus:border-brand-500 focus:ring-2 focus:ring-brand-500 focus:outline-none
                        disabled:cursor-not-allowed disabled:opacity-50
                        dark:border-gray-600 dark:bg-gray-700 dark:text-white
                        dark:placeholder:text-gray-400 dark:focus:border-brand-500
@@ -715,11 +722,10 @@ data-testid="passkey-panel">
             </button>
             <!-- Loading state announcement (screen reader only) -->
             <div
-              v-if="isLoading"
               aria-live="polite"
               aria-atomic="true"
               class="sr-only">
-              {{ t('web.COMMON.form_processing') }}
+              {{ isLoading ? t('web.COMMON.form_processing') : '' }}
             </div>
           </div>
         </form>

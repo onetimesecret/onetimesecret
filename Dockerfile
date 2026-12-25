@@ -137,6 +137,9 @@ WORKDIR ${APP_DIR}
 # Copy application source
 COPY public ./public
 COPY src ./src
+# src/assets/style.css reads the class names in these views (Tailwind @source).
+# Without them, the consent page's styles are missing from the built stylesheet.
+COPY apps/web/auth/views ./apps/web/auth/views
 COPY locales ./locales
 # `pnpm run build` compiles the locales (prebuild -> locales:sync) through
 # locales/scripts/i18n, which runs this package on the base image's python3.

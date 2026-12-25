@@ -743,10 +743,6 @@
     "text": "Gairebé fet — confirma a sota per unir-te a l'organització.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Vés a Organitzacions",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Ja ets membre d'aquesta organització",
     "source_hash": "f56ad547"
@@ -856,8 +852,20 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Només els usuaris amb adreces de correu electrònic d'aquests dominis poden iniciar la sessió. Deixa-ho buit per permetre qualsevol domini. Només es creen comptes nous per a adreces de dominis que la teva organització ha demostrat que són seus.",
-    "source_hash": "fcf7c6d9"
+    "text": "Només els usuaris amb adreces de correu d'aquests dominis poden iniciar la sessió. Deixa-ho buit per permetre tots els dominis.",
+    "source_hash": "1775e874"
+  },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "Exigeix dominis de correu amb propietat demostrada",
+    "source_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "Crea comptes nous només per a adreces de correu electrònic de dominis que la teva organització ha demostrat que són seus. Quan està desactivat (per defecte), es crea un compte nou per a qualsevol adreça que enviï el teu proveïdor d'identitat i que la llista anterior permeti.",
+    "source_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "Obligatori per a tots els dominis d'aquesta instal·lació. Només es creen comptes nous per a adreces de correu electrònic de dominis que la teva organització ha demostrat que són seus.",
+    "source_hash": "83d57002"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "p. ex. acme.com",

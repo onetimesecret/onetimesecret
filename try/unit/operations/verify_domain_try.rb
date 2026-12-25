@@ -181,7 +181,7 @@ Onetime::Operations::VerifyDomain::BulkResult.ancestors.include?(Data)
 #=> true
 
 ## Error handling - strategy exception in validate_ownership is caught
-class FailingOwnershipStrategy
+class FailingOwnershipStrategy < Onetime::DomainValidation::BaseStrategy
   def validate_ownership(_domain)
     raise StandardError, 'API connection failed'
   end
@@ -285,7 +285,7 @@ end
 
 ## Result to_h - produces hash representation
 @result1.to_h.keys.sort
-#=> [:confirmation_expired, :current_state, :dns_indeterminate, :dns_message, :dns_outcome, :dns_validated, :domain, :error, :is_resolving, :override_held, :persisted, :previous_state, :skipped, :ssl_ready]
+#=> [:confirmation_expired, :current_state, :dns_indeterminate, :dns_message, :dns_outcome, :dns_validated, :domain, :error, :is_resolving, :override_held, :persisted, :previous_state, :skipped, :ssl_ready, :tls_probe_retry_at, :tls_probe_skipped, :vhost_check_skipped]
 
 ## Result changed? - detects state change
 # Reset domain and verify with different outcome

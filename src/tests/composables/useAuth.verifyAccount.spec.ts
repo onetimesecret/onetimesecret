@@ -28,11 +28,15 @@
 import { SIGNIN_VERIFIED_STATE_KEY } from '@/shared/constants/signin';
 import { useAuth } from '@/shared/composables/useAuth';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios';
 import type AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRoute, useRouter } from 'vue-router';
 import { getRouter } from 'vue-router-mock';
 import { setupTestPinia } from '../setup';
+import { startRegistration } from '@simplewebauthn/browser';
+
+vi.mock('@simplewebauthn/browser', () => ({ startRegistration: vi.fn() }));
 
 // Mock vue-router - must be before any imports that use it
 vi.mock('vue-router');
@@ -52,6 +56,49 @@ vi.mock('@/services/logging.service', () => ({
     error: vi.fn(),
   },
 }));
+
+// The bodies POST /auth/verify-account really answers a failure with, as
+// asserted against the server in apps/web/auth/spec/integration/full/
+// verify_account_autologin_session_rotation_spec.rb ('failure responses') and,
+// for the passkey request, integration/full_webauthn_verify/. Every failure
+// carries the same message; the rest of the body says which one it was.
+const invalidKeyBody = {
+  error: 'Unable to verify account',
+  reason: 'invalid_verify_account_key',
+};
+const passwordRuleBody = {
+  error: 'Unable to verify account',
+  'field-error': ['password', 'invalid password, does not meet requirements (minimum 8 characters)'],
+};
+/** The first passkey request for a valid key: a 422 that carries the options. */
+const passkeyChallengeBody = (options: Record<string, unknown>) => ({
+  error: 'Unable to verify account',
+  'field-error': ['webauthn_setup', 'Invalid registration data'],
+  webauthn_setup: options,
+  webauthn_setup_challenge: 'challenge',
+  webauthn_setup_challenge_hmac: 'hmac',
+});
+
+/**
+ * A handler that refuses the request the way the app receives a refusal: as
+ * an AxiosError of the class the error classifier checks for. The adapter's
+ * own `.reply(4xx, body)` builds its error from another copy of axios, which
+ * the classifier does not recognise, so the body would never reach useAuth.
+ */
+function refuseWith(status: number, data: Record<string, unknown>) {
+  return (requestConfig: AxiosRequestConfig) => {
+    const config = requestConfig as InternalAxiosRequestConfig;
+    return Promise.reject(
+      new AxiosError(
+        `Request failed with status code ${status}`,
+        AxiosError.ERR_BAD_REQUEST,
+        config,
+        undefined,
+        { status, statusText: '', headers: {}, config, data }
+      )
+    );
+  };
+}
 
 describe('useAuth - verifyAccount redirect preservation', () => {
   let axiosMock: AxiosMockAdapter;
@@ -77,6 +124,7 @@ describe('useAuth - verifyAccount redirect preservation', () => {
   afterEach(() => {
     axiosMock.restore();
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
     router.reset();
   });
 
@@ -84,6 +132,57 @@ describe('useAuth - verifyAccount redirect preservation', () => {
   function replyWith(body: Record<string, unknown>) {
     axiosMock.onPost('/auth/verify-account').reply(200, body);
   }
+
+  describe('passkey verification ceremony', () => {
+    beforeEach(() => {
+      vi.stubGlobal('PublicKeyCredential', class PublicKeyCredential {});
+    });
+
+    it('sends the challenge, attestation, key and HMAC in two requests', async () => {
+      const options = { challenge: 'challenge', rp: { id: 'example.com', name: 'Example' } };
+      vi.mocked(startRegistration).mockResolvedValue({ id: 'credential' } as never);
+      axiosMock.onPost('/auth/verify-account').replyOnce(422, passkeyChallengeBody(options));
+      axiosMock.onPost('/auth/verify-account').replyOnce(200, { success: 'Verified' });
+
+      const { verifyAccountWithPasskey } = useAuth();
+      expect(await verifyAccountWithPasskey('verify-key')).toBe(true);
+      expect(startRegistration).toHaveBeenCalledWith({ optionsJSON: options });
+      expect(axiosMock.history.post).toHaveLength(2);
+      expect(JSON.parse(axiosMock.history.post[0].data)).toMatchObject({ key: 'verify-key' });
+      expect(JSON.parse(axiosMock.history.post[1].data)).toMatchObject({
+        key: 'verify-key',
+        webauthn_setup: { id: 'credential' },
+        webauthn_setup_challenge: 'challenge',
+        webauthn_setup_challenge_hmac: 'hmac',
+      });
+      expect(router.push).toHaveBeenCalledWith({ path: '/signin', ...verifiedState });
+    });
+
+    it('does not start a browser ceremony for a key the server refuses as invalid', async () => {
+      axiosMock.onPost('/auth/verify-account').replyOnce(refuseWith(401, invalidKeyBody));
+      const { verifyAccountWithPasskey, error, errorReason } = useAuth();
+      expect(await verifyAccountWithPasskey('used-key')).toBe(false);
+      expect(axiosMock.history.post).toHaveLength(1);
+      expect(startRegistration).not.toHaveBeenCalled();
+      expect(error.value).toBe('Unable to verify account');
+      expect(errorReason.value).toBe('invalid_verify_account_key');
+    });
+
+    it('does not submit an attestation when the browser ceremony is cancelled', async () => {
+      axiosMock
+        .onPost('/auth/verify-account')
+        .replyOnce(422, passkeyChallengeBody({ challenge: 'challenge' }));
+      vi.mocked(startRegistration).mockRejectedValue(
+        new DOMException('Cancelled', 'NotAllowedError')
+      );
+      const { verifyAccountWithPasskey, error, errorReason } = useAuth();
+      expect(await verifyAccountWithPasskey('verify-key')).toBe(false);
+      expect(axiosMock.history.post).toHaveLength(1);
+      expect(router.push).not.toHaveBeenCalled();
+      expect(error.value).toBe('web.auth.webauthn.cancelled');
+      expect(errorReason.value).toBeNull();
+    });
+  });
 
   describe('response-supplied redirect (the signup → email → verify journey)', () => {
     it('carries the response redirect into the /signin query', async () => {
@@ -228,17 +327,56 @@ describe('useAuth - verifyAccount redirect preservation', () => {
     });
   });
 
-  describe('failure', () => {
-    it('does not navigate when verification fails', async () => {
-      axiosMock.onPost('/auth/verify-account').reply(200, {
-        error: 'invalid verification key',
-      });
+  describe('failure bodies', () => {
+    it('exposes the reason of a key the server refuses as invalid', async () => {
+      axiosMock.onPost('/auth/verify-account').reply(refuseWith(401, invalidKeyBody));
 
-      const { verifyAccount, error } = useAuth();
-      expect(await verifyAccount('bad-key')).toBe(false);
+      const { verifyAccount, error, errorReason, fieldError } = useAuth();
+      expect(await verifyAccount('used-key', 'NewPassword123!')).toBe(false);
+
+      expect(error.value).toBe('Unable to verify account');
+      expect(errorReason.value).toBe('invalid_verify_account_key');
+      expect(fieldError.value).toBeNull();
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it('exposes no reason when a password fails the rules, only the field error', async () => {
+      axiosMock.onPost('/auth/verify-account').reply(refuseWith(422, passwordRuleBody));
+
+      const { verifyAccount, error, errorReason, fieldError } = useAuth();
+      expect(await verifyAccount('good-key', 'short')).toBe(false);
+
+      expect(error.value).toBe('Unable to verify account');
+      expect(errorReason.value).toBeNull();
+      expect(fieldError.value).toEqual(passwordRuleBody['field-error']);
+    });
+
+    it('forgets the reason when the next attempt starts', async () => {
+      axiosMock.onPost('/auth/verify-account').replyOnce(refuseWith(401, invalidKeyBody));
+      axiosMock.onPost('/auth/verify-account').replyOnce(refuseWith(422, passwordRuleBody));
+
+      const { verifyAccount, errorReason } = useAuth();
+      await verifyAccount('used-key', 'NewPassword123!');
+      expect(errorReason.value).toBe('invalid_verify_account_key');
+
+      await verifyAccount('good-key', 'short');
+      expect(errorReason.value).toBeNull();
+    });
+  });
+
+  describe('failure', () => {
+    it('reads an error body on a 200 as a failure and does not navigate (defensive)', async () => {
+      // The route answers a failure with a 401 or a 422 (see 'failure bodies'),
+      // never a 200. The composable still treats an { error } body on a 200 as
+      // a failure, like the other useAuth methods.
+      axiosMock.onPost('/auth/verify-account').reply(200, invalidKeyBody);
+
+      const { verifyAccount, error, errorReason } = useAuth();
+      expect(await verifyAccount('used-key')).toBe(false);
 
       expect(router.push).not.toHaveBeenCalled();
-      expect(error.value).toBe('invalid verification key');
+      expect(error.value).toBe('Unable to verify account');
+      expect(errorReason.value).toBe('invalid_verify_account_key');
     });
   });
 });

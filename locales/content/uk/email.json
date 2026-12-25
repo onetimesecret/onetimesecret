@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Ласкаво просимо до %{product_name} - Будь ласка, підтвердіть Вашу електронну адресу",
+    "text": "Підтвердьте адресу електронної пошти для %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "7b71bcf7"
   },
   "email.welcome.title": {
-    "text": "Ласкаво просимо до %{product_name}!",
+    "text": "Підтвердьте адресу електронної пошти",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "b0cdbc4b"
+  },
+  "email.welcome.not_you": {
+    "text": "Якщо Ви не реєструвалися, можете проігнорувати цей електронний лист. Нічого робити не потрібно.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "b6cb0432"
   },
   "email.welcome.verify_prompt": {
     "text": "Будь ласка, підтвердіть Вашу електронну адресу, натиснувши на посилання нижче:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. Цей лист було надіслано на %{email_address}. Якщо Ви не створювали обліковий запис, Ви можете спокійно проігнорувати це повідомлення.",
+    "text": "P.S. Цей електронний лист надіслано на адресу %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "47db13fc"
   },
   "email.password_request.subject": {
     "text": "Скидання пароля (%{display_domain})",

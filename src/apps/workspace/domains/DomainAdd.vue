@@ -6,7 +6,6 @@
   import { storeToRefs } from 'pinia';
   import { useRoute } from 'vue-router';
   import DomainForm from '@/apps/workspace/components/domains/DomainForm.vue';
-  import ErrorDisplay from '@/shared/components/ui/ErrorDisplay.vue';
   import { useDomainsManager } from '@/shared/composables/useDomainsManager';
   import { useOrgPermissions } from '@/shared/composables/useOrgPermissions';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
@@ -68,9 +67,8 @@
     </div>
 
     <template v-else>
-      <ErrorDisplay v-if="error" :error="error" />
-
       <DomainForm
+        :submit-error="error"
         :is-submitting="isLoading"
         @submit="handleAddDomain"
         @back="goBack" />

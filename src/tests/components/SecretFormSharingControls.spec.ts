@@ -1,14 +1,17 @@
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { readFileSync } from 'node:fs';
 import { setActivePinia } from 'pinia';
-import { nextTick } from 'vue';
+import { nextTick, type Plugin } from 'vue';
+import { createI18n } from 'vue-i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SecretForm from '@/apps/secret/components/form/SecretForm.vue';
 import type { SharingPolicy } from '@/schemas/contracts/sharing-policy';
 import { __resetDomainContextForTesting, useDomainContext } from '@/shared/composables/useDomainContext';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { useSecretStore } from '@/shared/stores/secretStore';
 import type { Organization } from '@/types/organization';
@@ -44,7 +47,7 @@ const recipient = '[data-testid="secret-recipient-input"]';
 const ttl = '[data-testid="secret-ttl-select"]';
 let wrapper: VueWrapper;
 
-function setup(org: Organization) {
+function setup(org: Organization, i18n: Plugin = createTestI18n()) {
   const pinia = createTestingPinia({ createSpy: vi.fn });
   setActivePinia(pinia);
   const bootstrap = useBootstrapStore();
@@ -54,10 +57,10 @@ function setup(org: Organization) {
   });
   const organizations = useOrganizationStore();
   organizations.currentOrganization = org;
-  const render = () => {
+  const render = (props: Record<string, unknown> = {}) => {
     wrapper = mount(SecretForm, {
-      props: { enabled: true, withRecipient: true },
-      global: { plugins: [pinia, createTestI18n()], provide: { api: {} } },
+      props: { enabled: true, withRecipient: true, ...props },
+      global: { plugins: [pinia, i18n], provide: { api: {} } },
     });
   };
   return { bootstrap, organizations, render };
@@ -89,7 +92,8 @@ describe('sharing controls in the creation form', () => {
 
   it('keeps the error banner below page menus and never raises the card over it', async () => {
     const { render } = setup(organization('org'));
-    render();
+    // The action menu exists only when Generate is offered.
+    render({ withGenerate: true });
     await flushPromises();
     // jsdom has no layout, so this pins the classes the stacking order relies on.
     const banner = wrapper.get('[data-testid="secret-form-alerts"]');
@@ -124,6 +128,44 @@ describe('sharing controls in the creation form', () => {
     expect(useSecretStore().conceal).not.toHaveBeenCalled();
   });
 
+  it.each(['fr_FR', 'fr_CA'])(
+    'shows the length error, hint and notification in %s for a short passphrase',
+    async (locale) => {
+      const bundle = (code: string) =>
+        JSON.parse(readFileSync(`generated/locales/${code}.json`, 'utf-8'));
+      const i18n = createI18n({
+        legacy: false,
+        locale,
+        fallbackLocale: 'en',
+        missingWarn: false,
+        fallbackWarn: false,
+        messages: { en: bundle('en'), [locale]: bundle(locale) },
+      });
+      const { bootstrap, render } = setup(organization('org'), i18n);
+      bootstrap.$patch({ secret_options: { passphrase: { minimum_length: 8 } } });
+      render();
+      await flushPromises();
+
+      await wrapper.get('textarea').setValue('draft');
+      await wrapper.get(passphrase).setValue('short');
+      await wrapper.get('form').trigger('submit');
+      await flushPromises();
+
+      expect(wrapper.get('[data-testid="secret-form-alerts"]').text()).toContain(
+        'La phrase secrète doit contenir au moins 8 caractères'
+      );
+      expect(wrapper.get('[data-testid="secret-passphrase-minimum-hint"]').text()).toBe(
+        'Minimum 8 caractères'
+      );
+      expect(useNotificationsStore().show).toHaveBeenCalledWith(
+        expect.stringContaining('formulaire'),
+        'error',
+        'top'
+      );
+      expect(useSecretStore().conceal).not.toHaveBeenCalled();
+    }
+  );
+
   it('labels the required marker and the passphrase toggle from locale keys', async () => {
     const { render } = setup(organization('org', { ...unrestricted, passphrase_required: true }));
     render();
@@ -135,6 +177,29 @@ describe('sharing controls in the creation form', () => {
     expect(toggle.attributes('aria-label')).toBe('web.LABELS.show_passphrase');
     await toggle.trigger('click');
     expect(toggle.attributes('aria-label')).toBe('web.LABELS.hide_passphrase');
+  });
+
+  it('pairs Arabic expiry labels with their exact lifetimes', async () => {
+    const i18n = createI18n({
+      legacy: false,
+      locale: 'ar',
+      missingWarn: false,
+      messages: { ar: JSON.parse(readFileSync('generated/locales/ar.json', 'utf-8')) },
+    });
+    const { bootstrap, render } = setup(organization('org'), i18n);
+    bootstrap.$patch({
+      secret_options: { default_ttl: 1800, ttl_options: [300, 1800, 14400, 43200] },
+    });
+    render();
+    await flushPromises();
+
+    const options = wrapper.get(ttl).findAll('option:enabled');
+    expect(options.map((option) => [option.attributes('value'), option.text()])).toEqual([
+      ['300', 'ينتهي خلال 5 دقائق'],
+      ['1800', 'ينتهي خلال 30 دقيقة'],
+      ['14400', 'ينتهي خلال 4 ساعات'],
+      ['43200', 'ينتهي خلال 12 ساعة'],
+    ]);
   });
 
   it.each([true, false])('replaces an edited host policy and keeps domain passphrase=%s', async required => {
@@ -186,6 +251,56 @@ describe('sharing controls in the creation form', () => {
     organizations.currentOrganization = organization('first');
     await nextTick();
     expect(wrapper.get<HTMLInputElement>(recipient).element.value).toBe('');
+  });
+
+  it('links each invalid field to its own message as other errors clear', async () => {
+    const { bootstrap, render } = setup(
+      organization('org', {
+        ...unrestricted,
+        max_ttl: 30,
+        recipient_email_mode: 'restricted',
+        recipient_email_domains: ['allowed.example'],
+      })
+    );
+    bootstrap.$patch({ secret_options: { passphrase: { minimum_length: 8 } } });
+    render();
+    await flushPromises();
+
+    const banner = wrapper.get('[data-testid="secret-form-alerts"]');
+    const messageFor = (selector: string, attribute = 'aria-errormessage') => {
+      const field = wrapper.get(selector);
+      expect(field.attributes('aria-invalid')).toBe('true');
+      const id = field.attributes(attribute);
+      expect(id).toBeTruthy();
+      const messages = banner.findAll(`li[id="${id}"]`);
+      expect(messages).toHaveLength(1);
+      return messages[0].text();
+    };
+
+    await wrapper.get('textarea').setValue('draft');
+    await wrapper.get(passphrase).setValue('short');
+    await wrapper.get(recipient).setValue('person@other.example');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(messageFor(passphrase)).toBe('web.secrets.error_passphrase_too_short');
+    expect(messageFor(recipient)).toBe('web.secrets.error_recipient_restricted');
+    expect(messageFor(ttl, 'aria-describedby')).toBe('web.secrets.error_ttl_below_minimum');
+
+    await wrapper.get(recipient).setValue('person@allowed.example');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.get(recipient).attributes('aria-errormessage')).toBeUndefined();
+    expect(banner.findAll('li')).toHaveLength(2);
+    expect(messageFor(passphrase)).toBe('web.secrets.error_passphrase_too_short');
+    expect(messageFor(ttl, 'aria-describedby')).toBe('web.secrets.error_ttl_below_minimum');
+
+    await wrapper.get(passphrase).setValue('x'.repeat(8));
+    expect(wrapper.get(passphrase).attributes('aria-invalid')).toBe('false');
+    expect(wrapper.get(passphrase).attributes('aria-errormessage')).toBeUndefined();
+    expect(banner.findAll('li')).toHaveLength(1);
+    expect(messageFor(ttl, 'aria-describedby')).toBe('web.secrets.error_ttl_below_minimum');
+    expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('draft');
+    expect(useSecretStore().conceal).not.toHaveBeenCalled();
   });
 
   it('retires a selected domain before submitting during delayed and failed organization switches', async () => {

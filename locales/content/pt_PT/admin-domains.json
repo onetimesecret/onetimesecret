@@ -219,10 +219,6 @@
     "text": "Remover domínio?",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "Isto elimina permanentemente {domain} e os seus registos de marca, DNS e configuração. Não pode ser desfeito. Reescreve o ID público do domínio para continuar.",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "Domínio removido.",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "Aplicar reparação?",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "Isto reescreve a ligação da organização para {domain}. Reescreve o ID público do domínio para continuar.",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "Reparação aplicada.",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "Transferir domínio?",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "Isto move {domain} para a organização {org}. Reescreve o ID público do domínio para continuar.",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Domínio transferido.",
@@ -534,6 +522,10 @@
   "web.admin.domains.configs.fields.grant_org_scope": {
     "text": "Conceder âmbito da organização",
     "source_hash": "698ea5de"
+  },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Exigir domínios de e-mail com propriedade comprovada",
+    "source_hash": "b0d0b22b"
   },
   "web.admin.domains.configs.fields.provider": {
     "text": "Fornecedor",

@@ -73,6 +73,12 @@ module Onetime
     #                     is DERIVED from persisted auth state, not observed.
     PROVISIONING_ORIGINS = %w[canonical_signup domain_signup invite sso_jit login_recovery].freeze
 
+    # Seconds an email_index entry with no customer record is left alone
+    # before Customer.release_stale_email_index treats it as stale. Creation
+    # writes the entry first and the record milliseconds later; this is far
+    # longer than that takes.
+    STALE_EMAIL_INDEX_GRACE = 60
+
     # Reasons and operator-facing wording for the verification_hold field: WHY
     # an sso_jit customer was deliberately left unverified at JIT provisioning,
     # even though Rodauth opened its accounts row at Verified. nil on every
@@ -103,6 +109,8 @@ module Onetime
     #   autoverify     - autoverify-mode account creation
     #                    (apps/api/account/logic/account/create_account.rb)
     #   sso            - OmniAuth JIT provisioning (apps/web/auth/config/hooks/
+    #                    omniauth.rb), an SSO sign-in that verifies an
+    #                    unverified account (apps/web/auth/config/features/
     #                    omniauth.rb), the doctor's :sso_customer_unverified
     #                    repair, and the login-recovery path for accounts
     #                    with an account_identities row
@@ -132,10 +140,15 @@ module Onetime
     #   autoverify     - the deployment skips verification entirely.
     #   legacy         - verified before provenance was recorded; unknown how.
     #   invite_token   - the invitee followed the emailed invitation link,
-    #                    but the inviter holds the same token (the
-    #                    invitations API returns it to manage the invite),
-    #                    so anyone with manage_members could sign up as the
-    #                    invited address without its mailbox. The account
+    #                    but release 0.27.0 and earlier returned the same
+    #                    token to whoever managed the invitation, so anyone
+    #                    with manage_members could sign up as the invited
+    #                    address without its mailbox. The management API
+    #                    now takes the membership id and returns no token,
+    #                    but the stamp does not record which tokens the
+    #                    inviter could read: those issued before, and
+    #                    pending ones until `bin/ots migrations
+    #                    rotate-pending-invitations` replaces them. The account
     #                    opens verified; authority that needs mailbox proof
     #                    waits for an emailed link
     #                    (password reset, a verification secret) or an
@@ -224,6 +237,10 @@ module Onetime
 
     # Used to track a pending email change verification secret.
     string :pending_email_change, default_expiration: 24.hours
+
+    # Shared by requests checking a password. Cancellation deletes it even
+    # when none of them has written a confirmation link yet.
+    string :email_change_generation, default_expiration: 5.minutes
 
     # Tracks delivery status of the pending email change confirmation email.
     # Values: queued, sent, failed. Expires with the pending change.
@@ -448,6 +465,94 @@ module Onetime
       pending_plan_intent.delete!.to_i.positive?
     end
 
+    # Serialize publishing and redeeming a link with credential changes. A
+    # password check can be slow, so sample a generation before it and check
+    # again under the lock when publishing. Never use a seconds timestamp
+    # here: two password changes can complete in the same second.
+    def begin_email_change
+      with_email_change_lock do
+        generation = email_change_generation.value
+        if generation
+          email_change_generation.update_expiration
+          generation
+        else
+          self.email_change_generation = SecureRandom.hex(16)
+        end
+      end
+    end
+
+    # Even if the lock expires during secret creation, a cancelled request
+    # must never publish its token. Check and write on one connection.
+    def publish_email_change(generation, identifier)
+      Onetime.with_pinned_dbclient do |client|
+        client.watch(email_change_generation.dbkey)
+        next false unless generation && email_change_generation.value == generation
+
+        transaction do
+          self.pending_email_change          = identifier
+          self.pending_email_delivery_status = 'queued'
+        end.successful?
+      ensure
+        client.unwatch
+      end
+    end
+
+    # Rodauth invokes its hooks *inside* the password transaction. Until it
+    # commits, another connection can still authenticate the old password.
+    # In simple mode the block writes the password before releasing the lock.
+    def cancel_email_change_for_credentials!(db: nil)
+      with_email_change_lock(db: db) do
+        cancel_pending_email_change!
+        yield if block_given?
+      end
+    end
+
+    def with_email_change_lock(db: nil)
+      lock  = Familia::Lock.new("customer:#{objid}:email_change_lock")
+      token = lock.acquire(ttl: 60)
+      unless token
+        raise Onetime::TemporarilyUnavailable.new('Please try again shortly.', reason: :concurrent_write)
+      end
+
+      release = proc do
+        lock.release(token)
+      rescue StandardError => ex
+        auth_logger.error '[customer] Email change lock release failed', exception: ex
+      end
+      if db&.in_transaction?
+        db.after_commit(&release)
+        db.after_rollback(&release)
+        deferred = true
+      end
+      yield
+    ensure
+      release&.call unless deferred
+    end
+
+    # Cancels an email change that waits for its confirmation. The confirmation
+    # needs the mailed link and no sign-in, so the change has to go when
+    # whoever asked for it may no longer use the account.
+    #
+    # Raises when Redis fails. The secret goes first: the change is then still
+    # recorded, and calling this again finishes the work.
+    #
+    # @return [Boolean] true when a change was waiting
+    def cancel_pending_email_change!
+      email_change_generation.delete!
+
+      # `.value`, not `.to_s`: Familia::StringKey#to_s returns the object's
+      # inspect string when the value is empty, which reads as a live token.
+      token = pending_email_change.value.to_s
+      Onetime::Secret.find_by_identifier(token)&.destroy! unless token.empty?
+
+      pending_email_change.delete!
+      pending_email_delivery_status.delete!
+      return false if token.empty?
+
+      auth_logger.info '[customer] Pending email change cancelled', { customer: extid }
+      true
+    end
+
     # Allowlist of fields accessible via hash-like [] access.
     # This restricts access to prevent arbitrary method invocation.
     # See Otto's RouteAuthWrapper#extract_user_roles for usage context.
@@ -530,7 +635,11 @@ module Onetime
         loggable_email = OT::Utils.obscure_email(email)
         raise Familia::Problem, 'email is required' if email.empty?
 
-        raise Familia::RecordExistsError, "Customer exists #{loggable_email}" if email_exists?(email)
+        # An entry whose record is gone does not hold the address (see
+        # release_stale_email_index); any other entry does.
+        if email_exists?(email) && !release_stale_email_index(email)
+          raise Familia::RecordExistsError, "Customer exists #{loggable_email}"
+        end
 
         Onetime.auth_logger.info 'Creating customer',
           {
@@ -573,6 +682,58 @@ module Onetime
 
       def email_exists?(email)
         Customer.email_index.key?(email)
+      end
+
+      # Remove the email_index entry for +email+ when the customer it names
+      # no longer exists, so the address can be used again.
+      #
+      # The index is a class-level hash with no TTL. A customer hash that
+      # expired by key TTL (0.27.0 gave unverified sign-ups one) or was
+      # deleted without destroy! leaves its entry behind, and create!
+      # refused that address from then on.
+      #
+      # Two checks keep this from removing an entry that is in use:
+      #
+      #   - Familia writes the index entry before it writes the hash, so a
+      #     sign-up still being written also reads as an entry with no
+      #     record. The objid is a UUIDv7 and carries its creation time; an
+      #     entry younger than STALE_EMAIL_INDEX_GRACE is left alone, and so
+      #     is one whose objid has no readable time.
+      #   - The delete is conditional on the entry still naming the objid
+      #     read here (Familia::HashKey#release_field), so an entry another
+      #     sign-up wrote in the meantime is not touched.
+      #
+      # @param email [String] normalized address
+      # @param now [Numeric] epoch seconds the entry's age is measured from
+      # @return [Boolean] true when a stale entry was removed
+      def release_stale_email_index(email, now: Familia.now.to_f)
+        objid = email_index[email].to_s
+        return false if objid.empty? || exists?(objid)
+
+        claimed_at = objid_timestamp(objid)
+        return false if claimed_at.nil? || now.to_f - claimed_at < STALE_EMAIL_INDEX_GRACE
+
+        released = email_index.release_field(email, objid).to_i == 1
+        if released
+          Onetime.auth_logger.warn 'Released a stale email index entry',
+            {
+              email: OT::Utils.obscure_email(email),
+              stale_objid: objid,
+              action: 'release_stale_email_index',
+            }
+        end
+        released
+      end
+
+      # The creation time a UUIDv7 objid carries (its first 48 bits are
+      # Unix milliseconds).
+      #
+      # @return [Float, nil] epoch seconds; nil for any other identifier form
+      def objid_timestamp(objid)
+        hex = objid.to_s.delete('-')
+        return nil unless hex.match?(/\A\h{32}\z/) && hex[12] == '7'
+
+        hex[0, 12].to_i(16) / 1000.0
       end
 
       def count

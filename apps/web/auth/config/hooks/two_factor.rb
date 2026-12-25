@@ -74,6 +74,9 @@ module Auth::Config::Hooks
               session: session,
               request: request,
               correlation_id: correlation_id,
+              # As in after_login (hooks/login.rb): a session that an SSO
+              # sign-in began is not linked by address.
+              link_by_address: !Array(authenticated_by).include?('omniauth'),
             )
           end
         end

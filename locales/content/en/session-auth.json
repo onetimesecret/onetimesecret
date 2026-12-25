@@ -188,6 +188,16 @@
     "context": "Shown on signin page when an SSO sign-in finds an earlier account with this address whose closure stopped part-way (#4830) and cannot be finished yet: the closure started under 15 minutes ago, or its cleanup is blocked. Nothing is created. A retry after 15 minutes finishes the closure; a blocked one needs an operator.",
     "content_hash": "aeb5fd6a"
   },
+  "web.login.errors.account_needs_administrator": {
+    "text": "Your account needs attention from an administrator before you can sign in this way. Please contact your administrator.",
+    "context": "Shown on signin page when an install-wide SSO sign-in meets a customer record that has no sign-in account yet, for example after the install changed its authentication mode, or whose sign-in account is no longer connected to it. Nothing is created. The person has no other sign-in method to fall back on, so do not suggest one; an operator has to create the sign-in account (the command is in the server log, not shown here).",
+    "content_hash": "2df42212"
+  },
+  "web.login.errors.account_unverified": {
+    "text": "Your account's email address is not verified, and this sign-in did not confirm it. Please contact your administrator.",
+    "context": "Shown on signin page when an SSO sign-in reaches an account whose email address is not verified and does not verify it: the identity provider sent a different address or none, did not verify the address, or had not verified it when the account was created. An operator un-verified the account or changed its address, so there may be no verification email to point to.",
+    "content_hash": "a4687fee"
+  },
   "web.login.errors.link_sso_failed": {
     "text": "We couldn't link that sign-in method. Sign in with your existing password, then connect this provider under Security settings → Connected identities.",
     "context": "Shown on /signin after the #3840 Phase 3 sign-in interstitial is cancelled, its challenge token expires/is spent, or password linking otherwise dead-ends. Points the user at the Phase 2 Connected Identities flow; the interstitial routes here with ?redirect=/account/settings/security/connections so the panel opens after they sign in.",
@@ -233,6 +243,10 @@
     "text": "Password",
     "content_hash": "e7cf3ef4"
   },
+  "web.signup.passkey_unsupported": {
+    "text": "Accounts here are set up with a passkey, and this browser does not support passkeys. You can still sign up: open the verification link in a browser that does.",
+    "content_hash": "5cbc1acb"
+  },
   "web.signup.email_error": {
     "text": "Email",
     "content_hash": "969ccbd3"
@@ -244,21 +258,14 @@
     "text": "Verify Your Account",
     "content_hash": "3e2303ab"
   },
+  "web.auth.verify.choose_password": {
+    "text": "Choose a password to finish verifying your account.",
+    "context": "Shown to the mailbox holder before submitting a verification link.",
+    "content_hash": "6435c5cd"
+  },
   "web.auth.verify.success": {
     "text": "Your account has been verified successfully",
     "content_hash": "902d0f47"
-  },
-  "web.auth.verify.invalid_key": {
-    "text": "Invalid or expired verification key",
-    "content_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "This verification link has expired. Please request a new one.",
-    "content_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "This account has already been verified. You can sign in now.",
-    "content_hash": "cec1312b"
   },
   "web.auth.verify.unable_to_verify": {
     "text": "Unable to verify account. Please try again or contact support.",

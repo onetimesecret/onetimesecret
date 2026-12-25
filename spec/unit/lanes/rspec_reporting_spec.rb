@@ -145,6 +145,7 @@ module LaneReportingProbe
   # LANES_WORKERS says, because its task does not split.
   WORKER_RESULTS = {
     'api' => %w[_w1 _w2 _w3 _w4],
+    'full-pg-agnostic' => %w[_w1 _w2 _w3 _w4],
     'full-sqlite' => %w[_w1 _w2 _w3 _w4],
     'simple' => %w[_w1 _w2 _w3 _w4],
   }.freeze

@@ -853,10 +853,6 @@
     "text": "Przejdź do logowania",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "To hasło nie pasuje do tego konta. Spróbuj ponownie.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "To żądanie powiązania wygasło lub zostało już użyte. Zaloguj się dotychczasowym hasłem, a następnie połącz tego dostawcę w ustawieniach konta.",
     "source_hash": "541f9127"

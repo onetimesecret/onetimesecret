@@ -46,6 +46,10 @@ const READERS: Record<string, Reader> = {
     marks: true,
     why: 'marks during the receipt fetch and while details.secret_value is shown',
   },
+  'src/shared/composables/useGeneratedPassword.ts': {
+    marks: true,
+    why: 'marks from the receipt request going out until the password is dismissed or the form leaves the page',
+  },
   'src/apps/secret/components/canonical/SecretDisplayCase.vue': {
     marks: false,
     why: "rendered only in BaseShowSecret's #reveal slot",

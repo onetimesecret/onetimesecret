@@ -3,6 +3,7 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
 import LockoutAlert from '@/apps/session/components/LockoutAlert.vue';
+import { focusSignInError } from '@/apps/session/logic/focusSignInError';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import { useAuth } from '@/shared/composables/useAuth';
 import { useAuthStore } from '@/shared/stores/authStore';
@@ -40,7 +41,9 @@ const togglePasswordVisibility = () => {
 
 const isSubmitting = ref(false);
 
-const handleSubmit = async () => {
+const handleSubmit = async (event: SubmitEvent) => {
+  const form = event.currentTarget as HTMLFormElement;
+  const submittedFrom = form.ownerDocument.activeElement;
   if (isSubmitting.value) return;
   isSubmitting.value = true;
   try {
@@ -52,6 +55,10 @@ const handleSubmit = async () => {
     // Navigation handled by useAuth composable
   } finally {
     isSubmitting.value = false;
+  }
+
+  if (error.value && !lockoutStatus.value) {
+    await focusSignInError(form, submittedFrom);
   }
 };
 </script>
@@ -95,12 +102,12 @@ const handleSubmit = async () => {
           :disabled="isSubmitting || isLoading"
           :aria-invalid="error && !lockoutStatus ? 'true' : undefined"
           :aria-describedby="error && !lockoutStatus ? 'signin-error' : undefined"
-          class="block w-full appearance-none rounded-md
+          class="block w-full scroll-my-2 appearance-none rounded-md
                       border
                       border-gray-300 px-3
                       py-2 text-lg
                       text-gray-900 placeholder:text-gray-500
-                      focus:border-brand-500 focus:outline-none focus:ring-brand-500
+                      focus:border-brand-500 focus:ring-2 focus:ring-brand-500 focus:outline-none
                       disabled:cursor-not-allowed disabled:opacity-50
                       dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400
                       dark:focus:border-brand-500 dark:focus:ring-brand-500"
@@ -216,11 +223,10 @@ const handleSubmit = async () => {
       </button>
       <!-- Loading state announcement (screen reader only) -->
       <div
-        v-if="isSubmitting || isLoading"
         aria-live="polite"
         aria-atomic="true"
         class="sr-only">
-        {{ t('web.COMMON.form_processing') }}
+        {{ isSubmitting || isLoading ? t('web.COMMON.form_processing') : '' }}
       </div>
     </div>
   </form>

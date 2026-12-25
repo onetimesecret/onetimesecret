@@ -743,10 +743,6 @@
     "text": "Fast geschafft — bestätigen Sie unten, um der Organisation beizutreten.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Zu den Organisationen",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Sie sind bereits Mitglied dieser Organisation",
     "source_hash": "f56ad547"
@@ -856,8 +852,20 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Nur Benutzer mit E-Mail-Adressen aus diesen Bereichen können sich eintragen. Leer lassen, um alle Bereiche zu erlauben. Neue Konten werden nur für Adressen aus Bereichen angelegt, deren Inhaberschaft Ihre Organisation nachgewiesen hat.",
-    "source_hash": "fcf7c6d9"
+    "text": "Nur Benutzer mit E-Mail-Adressen aus diesen Bereichen können sich eintragen. Leer lassen, um alle Bereiche zu erlauben.",
+    "source_hash": "1775e874"
+  },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "E-Mail-Bereiche mit Inhaberschaftsnachweis verlangen",
+    "source_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "Neue Konten nur für E-Mail-Adressen aus Bereichen anlegen, deren Inhaberschaft Ihre Organisation nachgewiesen hat. Wenn deaktiviert (Standard), wird für jede Adresse ein neues Konto angelegt, die Ihr Identitätsanbieter sendet und die von der obigen Liste zugelassen wird.",
+    "source_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "Für jeden Bereich auf dieser Installation vorgeschrieben. Neue Konten werden nur für E-Mail-Adressen aus Bereichen angelegt, deren Inhaberschaft Ihre Organisation nachgewiesen hat.",
+    "source_hash": "83d57002"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "z. B. acme.com",

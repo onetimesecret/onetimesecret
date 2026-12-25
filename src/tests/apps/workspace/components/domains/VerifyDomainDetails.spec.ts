@@ -4,7 +4,7 @@ import VerifyDomainDetails from '@/apps/workspace/components/domains/VerifyDomai
 import { createTestI18n } from '@tests/setup';
 import { setDomainValidationStrategy } from '@tests/support/domainValidationStrategy';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 
 const mockVerifyDomain = vi.fn();
@@ -371,11 +371,120 @@ describe('VerifyDomainDetails', () => {
       expect(wrapper.text()).not.toContain('web.domains.verify_outcome.indeterminate');
     });
 
+    it('validated, TLS check left out after a failed certificate request: says so', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'validated', tls_probe_skipped: true, tls_probe_retry_at: 1_800_000_720 },
+        {
+          verified: true,
+          vhost: { status: 'PENDING_SSL' },
+          certificate_issuance_failure: { reason: 'caa', failed_at: 1_800_000_000 },
+        }
+      );
+      const alert = wrapper.find(outcomeAlert);
+
+      expect(alert.text()).toContain('web.domains.verify_outcome.certificate_check_skipped');
+      expect(alert.attributes('data-severity')).toBe('info');
+    });
+
+    it('not saved: a warning that says so, and the button is there to check again', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'indeterminate', dns_indeterminate: true, persisted: false },
+        live
+      );
+      const alert = wrapper.find(outcomeAlert);
+
+      expect(alert.text()).toBe('web.domains.verify_outcome.not_saved');
+      expect(alert.attributes('data-severity')).toBe('warning');
+      expect(wrapper.text()).not.toContain('web.domains.verify_outcome.active');
+      expect(wrapper.find('[data-testid="verify-domain-details-button"]').exists()).toBe(true);
+    });
+
     it('a response without an outcome keeps the neutral success text', async () => {
       const wrapper = await verifyWith(undefined);
 
       expect(wrapper.text()).toContain('web.domains.verify_outcome.check_complete');
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    // The page runs the first check itself, on arrival. Its result comes in
+    // as a prop and is shown as this component's own check would be.
+    describe('a check made by the page (verifyResult)', () => {
+      const validated = { dns_outcome: 'validated', dns_indeterminate: false };
+      const routingPending = {
+        record: { extid: 'dm-test-extid', ...dnsIncorrect },
+        details: validated,
+      };
+
+      it('shows the outcome without the button being used', () => {
+        const wrapper = mountComponent({ verifyResult: routingPending });
+        const alert = wrapper.find(outcomeAlert);
+
+        expect(alert.text()).toBe('web.domains.verify_outcome.routing_pending');
+        expect(alert.attributes('data-severity')).toBe('info');
+        expect(mockVerifyDomain).not.toHaveBeenCalled();
+        expect(wrapper.emitted('domainVerify')).toBeUndefined();
+      });
+
+      it('shows no alert while the page has no result', () => {
+        expect(mountComponent({ verifyResult: null }).find(outcomeAlert).exists()).toBe(false);
+        expect(mountComponent().find(outcomeAlert).exists()).toBe(false);
+      });
+
+      it('shows a result that arrives after mount', async () => {
+        const wrapper = mountComponent();
+
+        await wrapper.setProps({
+          verifyResult: { record: { extid: 'dm-test-extid' }, details: { dns_outcome: 'failed' } },
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).text()).toBe(
+          'web.domains.verify_outcome.record_not_found'
+        );
+      });
+
+      it('shows the success text for a live domain', () => {
+        const wrapper = mountComponent({
+          verifyResult: { record: { extid: 'dm-test-extid', ...live }, details: validated },
+        });
+
+        expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+      });
+
+      it('is replaced by a check made with the button', async () => {
+        mockVerifyDomain.mockResolvedValueOnce({
+          record: { extid: 'dm-test-extid', ...live },
+          details: validated,
+        });
+        const wrapper = mountComponent({ verifyResult: routingPending });
+
+        await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+        await flushPromises();
+
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+        expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
+      });
+
+      // Two checks at once could finish in either order, and the older result
+      // would then replace the newer one, or sit beside the newer one's error.
+      it('keeps the button from starting a second check while the page\'s runs', async () => {
+        const wrapper = mountComponent({ checkInProgress: true });
+        const button = wrapper.find('[data-testid="verify-domain-details-button"]');
+
+        expect(button.attributes('disabled')).toBeDefined();
+        expect(button.attributes('aria-busy')).toBe('true');
+        expect(button.text()).toBe('web.COMMON.processing');
+        await button.trigger('click');
+        expect(mockVerifyDomain).not.toHaveBeenCalled();
+
+        await wrapper.setProps({ checkInProgress: false, verifyResult: routingPending } as never);
+
+        expect(button.attributes('disabled')).toBeUndefined();
+        expect(button.attributes('aria-busy')).toBe('false');
+        expect(button.text()).toBe('web.domains.verify_domain');
+        await button.trigger('click');
+        expect(mockVerifyDomain).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('a later check replaces the earlier alert', async () => {
@@ -400,6 +509,65 @@ describe('VerifyDomainDetails', () => {
         vi.useRealTimers();
       }
     });
+
+    // A check that fails (a rate limit, a network error) returns nothing and
+    // sets the error. The outcome of the check before it must not stay on
+    // screen beside that error.
+    describe('a new check after an earlier outcome', () => {
+      const recheck = async (wrapper: VueWrapper) => {
+        // The button re-enables 3 seconds after a check.
+        await vi.advanceTimersByTimeAsync(3000);
+        await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+        await flushPromises();
+      };
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('removes the earlier alert when the new check fails', async () => {
+        const wrapper = await verifyWith({ dns_outcome: 'indeterminate', dns_indeterminate: true });
+        expect(wrapper.find(outcomeAlert).exists()).toBe(true);
+
+        mockVerifyDomain.mockImplementationOnce(async () => {
+          mockError.value = { message: 'Too many checks. Try again later.' };
+          return undefined;
+        });
+        await recheck(wrapper);
+
+        expect(mockVerifyDomain).toHaveBeenCalledTimes(2);
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+        expect(wrapper.text()).toContain('Too many checks. Try again later.');
+      });
+
+      it('removes the earlier success text when the new check fails', async () => {
+        const wrapper = await verifyWith({ dns_outcome: 'validated', dns_indeterminate: false }, live);
+        expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
+
+        mockVerifyDomain.mockImplementationOnce(async () => {
+          mockError.value = { message: 'Too many checks. Try again later.' };
+          return undefined;
+        });
+        await recheck(wrapper);
+
+        expect(wrapper.text()).not.toContain('web.domains.verify_outcome.active');
+        expect(wrapper.text()).toContain('Too many checks. Try again later.');
+      });
+
+      it('removes the earlier alert as soon as the new check starts', async () => {
+        const wrapper = await verifyWith({ dns_outcome: 'failed', dns_indeterminate: false });
+        expect(wrapper.find(outcomeAlert).exists()).toBe(true);
+
+        mockVerifyDomain.mockReturnValueOnce(new Promise(() => {}));
+        await recheck(wrapper);
+
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+      });
+    });
   });
 
   // The page keeps reading the stored status after a manual check. Caddy or
@@ -422,18 +590,30 @@ describe('VerifyDomainDetails', () => {
       return wrapper;
     };
 
-    it('clears the alert once a later check shows the domain verified', async () => {
+    it('clears the alert without scrolling back to the focused button on a passive check', async () => {
       const wrapper = await failedCheck();
+      const button = wrapper.get<HTMLButtonElement>(
+        '[data-testid="verify-domain-details-button"]'
+      ).element;
+      button.scrollIntoView = vi.fn();
+      document.body.appendChild(wrapper.element);
+      try {
+        // PageDown leaves focus on Verify Domain while the reader moves on.
+        button.focus();
+        expect(document.activeElement).toBe(button);
+        await wrapper.setProps({
+          domain: createDomain({
+            verified: true,
+            resolving: true,
+            vhost: { last_monitored_unix: laterCheck, has_ssl: true, status: 'ACTIVE_SSL' },
+          }),
+        } as never);
 
-      await wrapper.setProps({
-        domain: createDomain({
-          verified: true,
-          resolving: true,
-          vhost: { last_monitored_unix: laterCheck, has_ssl: true, status: 'ACTIVE_SSL' },
-        }),
-      } as never);
-
-      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+        expect(button.scrollIntoView).not.toHaveBeenCalled();
+      } finally {
+        wrapper.unmount();
+      }
     });
 
     it('clears the alert when ownership passes and the status probe keeps the old timestamp', async () => {
@@ -529,6 +709,85 @@ describe('VerifyDomainDetails', () => {
       expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.routing_pending');
     });
 
+    describe('a check that left the certificate check out', () => {
+      const failedAt = 1_800_000_000;
+      const failedCertificate = {
+        verified: true,
+        resolving: true,
+        vhost: { last_monitored_unix: manualCheck, status: 'PENDING_SSL', has_ssl: false },
+        certificate_issuance_failure: {
+          failed_at: failedAt,
+          reason: 'caa',
+          renewal: false,
+          failures: 1,
+        },
+      };
+
+      const skippedCheck = async () => {
+        mockVerifyDomain.mockResolvedValueOnce({
+          record: createDomain(failedCertificate),
+          details: {
+            dns_outcome: 'validated',
+            tls_probe_skipped: true,
+            tls_probe_retry_at: failedAt + 720,
+          },
+        });
+        const wrapper = mountComponent();
+        await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+        await flushPromises();
+        expect(wrapper.find(outcomeAlert).text()).toContain(
+          'web.domains.verify_outcome.certificate_check_skipped'
+        );
+        return wrapper;
+      };
+
+      // The scheduled checks go on during the wait. One that finds the same
+      // failed certificate must not take away the time to check again.
+      it('keeps the notice while a later check finds the same failed certificate', async () => {
+        const wrapper = await skippedCheck();
+
+        await wrapper.setProps({
+          domain: createDomain({
+            ...failedCertificate,
+            vhost: { ...failedCertificate.vhost, last_monitored_unix: laterCheck },
+          }),
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).text()).toContain(
+          'web.domains.verify_outcome.certificate_check_skipped'
+        );
+      });
+
+      // Caddy's events move neither the probe timestamp nor `updated`. The wait
+      // counts from the last failure, so a later one makes the time shown wrong.
+      it('clears the notice when a later certificate request failed', async () => {
+        const wrapper = await skippedCheck();
+
+        await wrapper.setProps({
+          domain: createDomain({
+            ...failedCertificate,
+            certificate_issuance_failure: {
+              ...failedCertificate.certificate_issuance_failure,
+              failed_at: failedAt + 300,
+              failures: 2,
+            },
+          }),
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+      });
+
+      it('clears the notice when the certificate was issued', async () => {
+        const wrapper = await skippedCheck();
+
+        await wrapper.setProps({
+          domain: createDomain({ ...failedCertificate, certificate_issuance_failure: null }),
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+      });
+    });
+
     it('clears "ownership verified" once a later check shows the domain live', async () => {
       mockVerifyDomain.mockResolvedValueOnce({
         record: createDomain({ verified: true, vhost: null }),
@@ -549,6 +808,106 @@ describe('VerifyDomainDetails', () => {
         }),
       } as never);
 
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    // Caddy reports a failed issuance through its own event. It is stored
+    // apart from the domain record, so neither the probe timestamp nor
+    // `updated` moves when it arrives.
+    describe('a certificate issuance failure reported after the check', () => {
+      const awaitingCertificate = {
+        verified: true,
+        resolving: true,
+        vhost: { last_monitored_unix: manualCheck, status: 'PENDING_SSL', has_ssl: false },
+      };
+      const issuanceFailure = {
+        failed_at: manualCheck.getTime() / 1000 + 5,
+        reason: 'caa',
+        renewal: false,
+        failures: 1,
+      };
+
+      const certificatePendingCheck = async () => {
+        mockVerifyDomain.mockResolvedValueOnce({
+          record: createDomain(awaitingCertificate),
+          details: { dns_outcome: 'validated', dns_indeterminate: false },
+        });
+        const wrapper = mountComponent();
+        await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+        await flushPromises();
+        expect(wrapper.find(outcomeAlert).text()).toBe(
+          'web.domains.verify_outcome.certificate_pending'
+        );
+        return wrapper;
+      };
+
+      it('clears "certificate pending" although the probe timestamp is unchanged', async () => {
+        const wrapper = await certificatePendingCheck();
+
+        await wrapper.setProps({
+          domain: createDomain({
+            ...awaitingCertificate,
+            certificate_issuance_failure: issuanceFailure,
+          }),
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+      });
+
+      it('keeps "certificate pending" for a re-read that reports no failure', async () => {
+        const wrapper = await certificatePendingCheck();
+
+        await wrapper.setProps({
+          domain: createDomain({ ...awaitingCertificate, certificate_issuance_failure: null }),
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).text()).toBe(
+          'web.domains.verify_outcome.certificate_pending'
+        );
+      });
+
+      it('keeps "routing pending": a failure says nothing about where the domain points', async () => {
+        const wrapper = await routingPendingCheck();
+
+        await wrapper.setProps({
+          domain: createDomain({
+            verified: true,
+            resolving: false,
+            vhost: { last_monitored_unix: manualCheck, status: 'DNS_INCORRECT' },
+            certificate_issuance_failure: issuanceFailure,
+          }),
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).text()).toBe(
+          'web.domains.verify_outcome.routing_pending'
+        );
+      });
+    });
+
+    // The same rules apply to a result the page passed in (verifyResult).
+    it('keeps the page\'s result for the refetch of that check, and clears it on a newer one', async () => {
+      const checked = {
+        verified: true,
+        resolving: false,
+        vhost: { last_monitored_unix: manualCheck, status: 'DNS_INCORRECT' },
+      };
+      const wrapper = mountComponent({
+        verifyResult: {
+          record: createDomain(checked),
+          details: { dns_outcome: 'validated', dns_indeterminate: false },
+        },
+      });
+
+      await wrapper.setProps({ domain: createDomain(checked) } as never);
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.routing_pending');
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: laterCheck, status: 'PENDING_SSL' },
+        }),
+      } as never);
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
     });
 
@@ -625,13 +984,45 @@ describe('VerifyDomainDetails', () => {
       expect(button.find('.o-icon').exists()).toBe(true);
     });
 
-    it('is disabled, busy and relabelled while the check runs', async () => {
+    it('keeps the manual action focusable without accepting another check while busy', async () => {
+      const wrapper = mountComponent();
+      const button = wrapper.get('[data-testid="verify-domain-details-button"]');
       mockIsLoading.value = true;
-      const button = mountComponent().find('[data-testid="verify-domain-details-button"]');
+      await wrapper.vm.$nextTick();
 
-      expect(button.attributes('disabled')).toBeDefined();
+      expect(button.attributes('disabled')).toBeUndefined();
       expect(button.attributes('aria-busy')).toBe('true');
       expect(button.text()).toBe('web.COMMON.processing');
+      expect(button.attributes('aria-disabled')).toBe('true');
+      await button.trigger('click');
+      expect(mockVerifyDomain).not.toHaveBeenCalled();
+    });
+
+    it('a failed attempt cannot shorten the cooldown of a successful retry', async () => {
+      vi.useFakeTimers();
+      try {
+        mockVerifyDomain.mockResolvedValueOnce(undefined).mockResolvedValueOnce({
+          record: createDomain(),
+          details: { dns_outcome: 'failed' },
+        });
+        const wrapper = mountComponent();
+        const button = wrapper.get('[data-testid="verify-domain-details-button"]');
+
+        await button.trigger('click');
+        await vi.advanceTimersByTimeAsync(1000);
+        await button.trigger('click');
+        await vi.advanceTimersByTimeAsync(2000);
+        await button.trigger('click');
+        expect(mockVerifyDomain).toHaveBeenCalledTimes(2);
+        expect(button.attributes('aria-disabled')).toBe('true');
+        expect(wrapper.get('[data-testid="verify-outcome-alert"]').text()).toContain('record_not_found');
+
+        await vi.advanceTimersByTimeAsync(1000);
+        await button.trigger('click');
+        expect(mockVerifyDomain).toHaveBeenCalledTimes(3);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('every record row keeps a labelled copy button', () => {

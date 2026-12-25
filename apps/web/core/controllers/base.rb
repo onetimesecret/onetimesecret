@@ -180,7 +180,8 @@ module Core
       end
 
       # JSON clients display the error inline. For HTML, write the redirect
-      # directly because Otto treats a raised Onetime::Redirect as a 500.
+      # onto the response: Otto's router answers an exception it has no
+      # handler for with a 500, so a redirect cannot be raised from here.
       def closed_auth_gate_response(message)
         return json_error(message, status: 403) if json_requested?
 
@@ -513,9 +514,12 @@ module Core
         yield if block_given?
 
         if json_requested?
-          json_success(success_message, data: success_data)
+          message = success_message.respond_to?(:call) ? success_message.call : success_message
+          data    = success_data.respond_to?(:call) ? success_data.call : success_data
+          json_success(message, data: data)
         else
-          res.redirect success_redirect
+          destination = success_redirect.respond_to?(:call) ? success_redirect.call : success_redirect
+          res.redirect destination
           nil
         end
       rescue OT::FormError => ex

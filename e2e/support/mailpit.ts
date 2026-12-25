@@ -62,6 +62,8 @@ export interface PollOptions {
   timeoutMs?: number;
   /** Gap between attempts. Default 500ms. */
   intervalMs?: number;
+  /** Ignore the initial delivery while waiting for a resend to the same address. */
+  ignoreMessageId?: string;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -158,7 +160,7 @@ export async function waitForMessage(
   while (Date.now() < deadline) {
     try {
       const summary = await findLatestMessage(recipient);
-      if (summary) return await fetchMessage(summary.ID);
+      if (summary && summary.ID !== options.ignoreMessageId) return await fetchMessage(summary.ID);
     } catch (error) {
       // A transient network blip should not end the poll; remember it so the
       // timeout message can name it if the blip turns out to be permanent.

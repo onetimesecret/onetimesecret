@@ -1,6 +1,7 @@
 // src/tests/apps/workspace/account/OrganizationSettings.spec.ts
 
 import OrganizationSettings from '@/apps/workspace/account/settings/OrganizationSettings.vue';
+import { captureConsole } from '@/tests/utils/appLogs';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,7 +23,14 @@ const mockRoute = {
   path: '/org/on1abc123',
   params: mockRouteParams,
   query: {},
+  hash: '',
 };
+const tabNavigation = (tab: string) => ({
+  params: { extid: 'on1abc123', orgid: 'on1abc123', tab },
+  query: mockRoute.query,
+  hash: mockRoute.hash,
+});
+const mockBeforeLeave = vi.hoisted(() => vi.fn<(guard: () => boolean) => void>());
 const mockRouter = {
   push: vi.fn(),
   replace: vi.fn(),
@@ -31,6 +39,8 @@ const mockRouter = {
 vi.mock('vue-router', () => ({
   useRoute: () => mockRoute,
   useRouter: () => mockRouter,
+  onBeforeRouteLeave: mockBeforeLeave,
+  onBeforeRouteUpdate: vi.fn(),
   RouterLink: {
     name: 'RouterLink',
     template: '<a :href="to"><slot /></a>',
@@ -206,13 +216,16 @@ vi.mock('@/shared/stores/organizationStore', () => ({
   }),
 }));
 
+const mockMembers: { extid: string; is_current_user: boolean }[] = [];
+const mockRemoveMember = vi.fn();
 vi.mock('@/shared/stores/membersStore', () => ({
   useMembersStore: () => ({
-    members: [],
+    members: mockMembers,
+    removeMember: mockRemoveMember,
     memberCount: 0,
     loading: false,
-    isInitialized: false,
-    currentOrgExtid: null,
+    isInitialized: true,
+    currentOrgExtid: mockRouteParams.extid,
     fetchMembers: vi.fn().mockResolvedValue([]),
   }),
 }));
@@ -260,6 +273,7 @@ describe('OrganizationSettings', () => {
     mockFetchOrganization.mockResolvedValue(mockOrganization);
     mockUpdateOrganization.mockResolvedValue(mockOrganization);
     mockDeleteOrganization.mockResolvedValue(undefined);
+    mockMembers.length = 0;
     mockFetchInvitations.mockResolvedValue([]);
     mockGetPermissions.mockResolvedValue({ data: { organizations: [permissionRecord(true)] } });
     mockEntitlements.value = ['manage_members'];
@@ -267,6 +281,8 @@ describe('OrganizationSettings', () => {
     mockCanCreateDomain.value = true;
     mockOrgsSsoEnabled.value = false;
     mockOrgsAuditLogsEnabled.value = true;
+    mockRoute.query = {};
+    mockRoute.hash = '';
     delete mockRouteParams.tab;
     mockRouteParams.extid = 'on1abc123';
   });
@@ -305,6 +321,7 @@ describe('OrganizationSettings', () => {
         provide: { api: { get: mockGetPermissions } },
         stubs: {
           RouterLink: routerLinkStub,
+          ConfirmDialog: true,
         },
       },
     });
@@ -344,6 +361,143 @@ describe('OrganizationSettings', () => {
    * Helper to find the Edit link for billing email (navigates to billing overview)
    */
   const findEditLink = (w: VueWrapper) => w.find('[data-testid="org-billing-email-edit-link"]');
+
+  describe('unsaved organization name', () => {
+    const canLeave = () => mockBeforeLeave.mock.calls[0]?.[0]() ?? true;
+    const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+    beforeEach(() => {
+      mockRouteParams.tab = 'settings';
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('keeps the edit across tabs and asks before discarding it, even from another tab', async () => {
+      mockRoute.query = { source: 'email' };
+      mockRoute.hash = '#display-name';
+      await mountComponent();
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      expect(canLeave()).toBe(true);
+      expect(confirm).not.toHaveBeenCalled();
+
+      await wrapper.get('#display-name').setValue('Renamed');
+      await wrapper.get('#org-tab-domains').trigger('click');
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('domains'));
+      mockRouteParams.tab = 'domains';
+      await flushPromises();
+      expect(canLeave()).toBe(false);
+      expect(confirm).toHaveBeenCalledOnce();
+
+      mockRouteParams.tab = 'settings';
+      await flushPromises();
+      expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe('Renamed');
+      confirm.mockReturnValue(true);
+      expect(canLeave()).toBe(true);
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(mockUpdateOrganization).not.toHaveBeenCalled();
+    });
+
+    it('guards reload only until the edit is cancelled', async () => {
+      await mountComponent();
+      expect(canReload()).toBe(true);
+      await wrapper.get('#display-name').setValue('Renamed');
+      expect(canReload()).toBe(false);
+      const cancel = wrapper.findAll('#org-panel-general form button')
+        .find(button => button.text() === 'web.COMMON.word_cancel')!;
+      await cancel.trigger('click');
+      expect(canReload()).toBe(true);
+    });
+
+    it.each(['delete', 'leave'])('allows the dashboard redirect after a confirmed %s', async action => {
+      mockFetchOrganization.mockResolvedValue({
+        ...mockOrganization,
+        is_default: false,
+        current_user_role: action === 'delete' ? 'owner' : 'admin',
+      });
+      mockMembers.push({ extid: 'member-1', is_current_user: true });
+      await mountComponent();
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await wrapper.get('#display-name').setValue('Renamed');
+      await wrapper.get(`[data-testid="org-${action}-button"]`).trigger('click');
+      expect(canReload()).toBe(false);
+      wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm');
+      await flushPromises();
+
+      expect(action === 'delete' ? mockDeleteOrganization : mockRemoveMember).toHaveBeenCalledOnce();
+      expect(mockRouter.push).toHaveBeenCalledWith('/dashboard');
+      expect(canLeave()).toBe(true);
+      expect(canReload()).toBe(true);
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it.each(['Corrected', mockOrganization.display_name])(
+      'keeps a newer draft of "%s" when an earlier rename finishes',
+      async draft => {
+        await mountComponent();
+        const saved = { ...mockOrganization, display_name: 'Submitted', description: 'Latest' };
+        let finish!: () => void;
+        mockUpdateOrganization.mockReturnValueOnce(
+          new Promise(resolve => { finish = () => resolve(saved); })
+        );
+        await wrapper.get('#display-name').setValue('Submitted');
+        await wrapper.get('#org-panel-general form').trigger('submit');
+        await wrapper.get('#display-name').setValue(draft);
+        expect(canReload()).toBe(false);
+        finish();
+        await flushPromises();
+
+        expect(wrapper.get('h1').text()).toBe('Submitted');
+        expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe(draft);
+        expect(wrapper.text()).not.toContain('web.organizations.update_success');
+        expect(canReload()).toBe(false);
+        expect(mockUpdateOrganization).toHaveBeenCalledOnce();
+        expect(mockFetchOrganization).toHaveBeenCalledOnce();
+
+        const cancel = wrapper.findAll('#org-panel-general form button')
+          .find(button => button.text() === 'web.COMMON.word_cancel')!;
+        await cancel.trigger('click');
+        expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe('Submitted');
+        expect(canReload()).toBe(true);
+      }
+    );
+
+    it('keeps the draft if a save returns a different workspace', async () => {
+      await mountComponent();
+      mockUpdateOrganization.mockResolvedValueOnce({
+        ...mockOrganization, extid: 'another', display_name: 'Other workspace',
+      });
+      await wrapper.get('#display-name').setValue('Renamed');
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+
+      expect(wrapper.get('h1').text()).toBe(mockOrganization.display_name);
+      expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe('Renamed');
+      expect(wrapper.text()).toContain('web.organizations.update_error');
+      expect(canReload()).toBe(false);
+    });
+
+    it('keeps the guard after a failed save and clears it after a successful retry', async () => {
+      await mountComponent();
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const errors = captureConsole('error');
+      const failure = new Error('Save failed');
+      mockUpdateOrganization.mockRejectedValueOnce(failure);
+      await wrapper.get('#display-name').setValue('Renamed');
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+      expect(errors).toHaveBeenCalledWith('[OrganizationSettings] Error updating organization:', failure);
+      expect(canLeave()).toBe(false);
+
+      mockUpdateOrganization.mockResolvedValueOnce({ ...mockOrganization, display_name: 'Renamed' });
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+      expect(canLeave()).toBe(true);
+      expect(canReload()).toBe(true);
+      expect(confirm).toHaveBeenCalledOnce();
+    });
+  });
 
   describe('invitation permissions', () => {
     const pending = {
@@ -871,9 +1025,7 @@ describe('OrganizationSettings', () => {
       await wrapper.get('#org-tab-sharing').trigger('click');
       await flushPromises();
       expect(wrapper.get('#org-tab-sharing').attributes('aria-selected')).toBe('true');
-      expect(mockRouter.replace).toHaveBeenLastCalledWith({
-        params: { extid: 'on1abc123', orgid: 'on1abc123', tab: 'sharing' },
-      });
+      expect(mockRouter.replace).toHaveBeenLastCalledWith(tabNavigation('sharing'));
       const panel = wrapper.get('[data-testid="org-section-sharing"]');
       expect(panel.attributes()).toMatchObject({
         id: 'org-panel-sharing', role: 'tabpanel', 'aria-labelledby': 'org-tab-sharing', tabindex: '0',
@@ -888,6 +1040,87 @@ describe('OrganizationSettings', () => {
       expect(wrapper.get('#org-tab-sharing').attributes('aria-selected')).toBe('true');
       expect(wrapper.findComponent({ name: 'SharingPolicyForm' }).exists()).toBe(true);
       expect(mockRouter.replace).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])('refreshes the name after saving Sharing unless edited (edited=%s)', async edited => {
+      const org = signInAs('owner');
+      mockRouteParams.tab = 'settings';
+      await mountComponent();
+      if (edited) await wrapper.get('#display-name').setValue('My edit');
+
+      await wrapper.get('#org-tab-sharing').trigger('click');
+      wrapper.getComponent({ name: 'SharingPolicyForm' }).vm.$emit('saved', {
+        ...org,
+        display_name: 'Renamed elsewhere',
+        description: 'Updated elsewhere',
+      });
+      await switchToSettingsTab(wrapper);
+      const field = wrapper.get<HTMLInputElement>('#display-name');
+      expect(field.element.value).toBe(edited ? 'My edit' : 'Renamed elsewhere');
+      expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(!edited);
+
+      // Reverting a local edit to the latest name leaves no stale hidden fields.
+      await field.setValue('Renamed elsewhere');
+      expect(wrapper.get('#org-panel-general button[type="submit"]').attributes('disabled')).toBeDefined();
+    });
+
+    it.each([false, true])('keeps both edits when a rename finishes on Sharing (saved=%s)', async saved => {
+      const org = signInAs('owner');
+      mockRouteParams.tab = 'settings';
+      await mountComponent();
+      const renamed = { ...org, display_name: 'Submitted', sharing_policy: { ...initial } };
+      let finish!: () => void;
+      mockUpdateOrganization.mockReturnValueOnce(
+        new Promise(resolve => { finish = () => resolve(renamed); })
+      );
+      await wrapper.get('#display-name').setValue('Submitted');
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await wrapper.get('#display-name').setValue(org.display_name);
+      await wrapper.get('#org-tab-sharing').trigger('click');
+      const form = wrapper.getComponent({ name: 'SharingPolicyForm' });
+      const ttl = form.get<HTMLInputElement>('input[type="number"]');
+      await ttl.setValue('86400');
+      const latest = saved ? { ...renamed, sharing_policy: { ...initial, max_ttl: 86400 } } : renamed;
+      if (saved) {
+        mockUpdateSharingPolicy.mockResolvedValueOnce(latest);
+        await form.get('form').trigger('submit');
+        await flushPromises();
+      }
+
+      finish();
+      await flushPromises();
+      expect(mockFetchOrganization).toHaveBeenCalledOnce();
+      expect(ttl.element.value).toBe('86400');
+      expect(form.get('button').attributes('disabled') !== undefined).toBe(saved);
+      await switchToSettingsTab(wrapper);
+      expect(wrapper.get('h1').text()).toBe('Submitted');
+      expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe(org.display_name);
+    });
+
+    it('shows the confirmed policy after returning to Settings during a Sharing save', async () => {
+      const org = signInAs('owner');
+      mockRouteParams.tab = 'sharing';
+      await mountComponent();
+      const policy = { ...initial, max_ttl: 86400 };
+      let finish!: () => void;
+      mockUpdateSharingPolicy.mockReturnValueOnce(
+        new Promise(resolve => { finish = () => resolve({ ...org, sharing_policy: policy }); })
+      );
+      const form = wrapper.getComponent({ name: 'SharingPolicyForm' });
+      await form.get('input[type="number"]').setValue('86400');
+      await form.get('form').trigger('submit');
+      await switchToSettingsTab(wrapper);
+      expect(wrapper.get('#org-panel-sharing').isVisible()).toBe(false);
+      await wrapper.get('#display-name').setValue('New draft');
+      finish();
+      await flushPromises();
+
+      expect(wrapper.find('#org-panel-sharing').exists()).toBe(false);
+      expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe('New draft');
+      await wrapper.get('#org-tab-sharing').trigger('click');
+      const panel = wrapper.get('#org-panel-sharing');
+      expect(panel.get<HTMLInputElement>('input[type="number"]').element.value).toBe('86400');
+      expect(panel.get('button').attributes('disabled')).toBeDefined();
     });
 
     it('lets the owner save all controls for the displayed organization', async () => {
@@ -936,9 +1169,7 @@ describe('OrganizationSettings', () => {
       signInAs('admin');
       mockRouteParams.tab = 'sharing';
       wrapper = await mountComponent();
-      expect(mockRouter.replace).toHaveBeenCalledWith({
-        params: { extid: 'on1abc123', orgid: 'on1abc123', tab: 'domains' },
-      });
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('domains'));
       expect(wrapper.get('#org-tab-domains').attributes('aria-selected')).toBe('true');
       expect(wrapper.findComponent({ name: 'SharingPolicyForm' }).exists()).toBe(false);
     });
@@ -969,9 +1200,7 @@ describe('OrganizationSettings', () => {
 
     it('sends an admin to Domains when the route names the Sharing tab before the page has loaded', async () => {
       await followSharingLinkWhileLoading('admin');
-      expect(mockRouter.replace).toHaveBeenCalledWith({
-        params: { extid: 'on1abc123', orgid: 'on1abc123', tab: 'domains' },
-      });
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('domains'));
       expect(wrapper.get('#org-tab-domains').attributes('aria-selected')).toBe('true');
       expect(wrapper.findComponent({ name: 'SharingPolicyForm' }).exists()).toBe(false);
     });
@@ -991,22 +1220,18 @@ describe('OrganizationSettings', () => {
       wrapper = await mountComponent();
       mockRouteParams.tab = 'sharing';
       await flushPromises();
-      expect(mockRouter.replace).toHaveBeenCalledWith({
-        params: { extid: 'on1abc123', orgid: 'on1abc123', tab: 'domains' },
-      });
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('domains'));
       expect(wrapper.get('#org-tab-domains').attributes('aria-selected')).toBe('true');
     });
 
-    // Saving the organization's details reloads it. The organization on
-    // screen is already known then, so the gate applies during that reload.
-    it('sends an admin to Domains when the route names the Sharing tab while a save reloads the page', async () => {
+    it('sends an admin to Domains when the route names the Sharing tab during a save', async () => {
       const org = signInAs('admin');
       wrapper = await mountComponent();
       await switchToSettingsTab(wrapper);
       mockRouter.replace.mockClear();
-      let finishReload!: () => void;
-      mockFetchOrganization.mockReturnValue(
-        new Promise((resolve) => { finishReload = () => resolve(org); })
+      let finishSave!: () => void;
+      mockUpdateOrganization.mockReturnValueOnce(
+        new Promise((resolve) => { finishSave = () => resolve({ ...org, display_name: 'Renamed' }); })
       );
       await wrapper.get('#display-name').setValue('Renamed');
       const form = wrapper.findAll('form').find((candidate) => candidate.find('#display-name').exists());
@@ -1016,11 +1241,9 @@ describe('OrganizationSettings', () => {
 
       mockRouteParams.tab = 'sharing';
       await nextTick();
-      finishReload();
+      finishSave();
       await flushPromises();
-      expect(mockRouter.replace).toHaveBeenCalledWith({
-        params: { extid: 'on1abc123', orgid: 'on1abc123', tab: 'domains' },
-      });
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('domains'));
       expect(wrapper.get('#org-tab-domains').attributes('aria-selected')).toBe('true');
       expect(wrapper.findComponent({ name: 'SharingPolicyForm' }).exists()).toBe(false);
     });
@@ -1515,10 +1738,6 @@ describe('OrganizationSettings', () => {
       await flushPromises();
       await nextTick();
     };
-
-    const tabNavigation = (tab: string) => ({
-      params: { extid: 'on1abc123', orgid: 'on1abc123', tab },
-    });
 
     it('navigates a clicked tab with router.replace, changing only :tab', async () => {
       wrapper = await mountComponent();

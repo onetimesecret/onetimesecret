@@ -40,10 +40,21 @@ export function useReceiptList() {
   // refresh leaves the list the person was looking at in place).
   const { wrap: wrapBackground } = useAsyncHandler({ notify: false });
 
+  // A view shows its error panel in place of the list for as long as `error`
+  // is set, so an error from an earlier attempt must not outlive a later
+  // success. Each attempt the user asked for starts without one.
+  const clearError = () => {
+    error.value = null;
+  };
+
   /**
    * Fetch receipt list
    */
-  const fetch = async () => wrap(async () => await store.fetchList());
+  const fetch = async () =>
+    wrap(async () => {
+      clearError();
+      return await store.fetchList();
+    });
 
   /**
    * Refresh receipt records
@@ -51,7 +62,14 @@ export function useReceiptList() {
    */
   const refreshRecords = (force = false) =>
     wrap(async () => {
+      clearError();
       await store.refreshRecords(force);
+    });
+
+  const refreshOnWorkspaceEntry = () =>
+    wrap(() => {
+      clearError();
+      return store.refreshOnWorkspaceEntry();
     });
 
   /**
@@ -59,10 +77,15 @@ export function useReceiptList() {
    * it, so it is declared passive (it does not count as session activity) and
    * it fails silently. Never call this from a click or from navigation; use
    * {@link refreshRecords}.
+   *
+   * A failed background refresh changes nothing, including an error that is
+   * already shown. One that returns a valid list clears that error: the list
+   * is loaded now.
    */
   const refreshInBackground = () =>
     wrapBackground(async () => {
-      await store.refreshRecords(true, { passive: true, silent: true });
+      const list = await store.fetchList({ passive: true, silent: true });
+      if (list) clearError();
     });
 
   /**
@@ -91,6 +114,7 @@ export function useReceiptList() {
     // Actions
     fetch,
     refreshRecords,
+    refreshOnWorkspaceEntry,
     refreshInBackground,
     reset,
   };

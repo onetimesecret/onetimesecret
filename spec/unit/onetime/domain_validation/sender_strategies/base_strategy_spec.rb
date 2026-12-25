@@ -15,7 +15,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
       public :fetch_cache_bulk, :store_cache_bulk
       public :record_matches?, :txt_record_matches?, :spf_record_matches?
       public :verify_record_with_cache, :evaluate_record_set, :select_txt_record_set
-      public :with_retry
+      public :with_retry, :verify_all_records
 
       def required_dns_records(_mailer_config)
         []
@@ -148,6 +148,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
     before do
       allow(Resolv::DNS).to receive(:new).and_return(mock_dns)
       allow(mock_dns).to receive(:close)
+      allow(mock_dns).to receive(:timeouts=)
     end
 
     context 'with cache hit' do
@@ -227,7 +228,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
     context 'with DNS error' do
       before do
         allow(mock_redis).to receive(:get).and_return(nil)
-        allow(mock_dns).to receive(:getresources).and_raise(Resolv::ResolvError, 'NXDOMAIN')
+        allow(mock_dns).to receive(:getresources).and_raise(Resolv::DNS::Config::NXDomain, hostname)
       end
 
       it 'returns empty array with not_found error_type' do
@@ -259,6 +260,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
     before do
       allow(Resolv::DNS).to receive(:new).and_return(mock_dns)
       allow(mock_dns).to receive(:close)
+      allow(mock_dns).to receive(:timeouts=)
     end
 
     context 'with cache hit' do
@@ -316,7 +318,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
     context 'with DNS error' do
       before do
         allow(mock_redis).to receive(:get).and_return(nil)
-        allow(mock_dns).to receive(:getresources).and_raise(Resolv::ResolvError, 'NXDOMAIN')
+        allow(mock_dns).to receive(:getresources).and_raise(Resolv::DNS::Config::NXDomain, hostname)
       end
 
       it 'returns empty array with not_found error_type' do
@@ -334,6 +336,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
     before do
       allow(Resolv::DNS).to receive(:new).and_return(mock_dns)
       allow(mock_dns).to receive(:close)
+      allow(mock_dns).to receive(:timeouts=)
     end
 
     context 'with cache hit' do
@@ -391,7 +394,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
     context 'with DNS error' do
       before do
         allow(mock_redis).to receive(:get).and_return(nil)
-        allow(mock_dns).to receive(:getresources).and_raise(Resolv::ResolvError, 'NXDOMAIN')
+        allow(mock_dns).to receive(:getresources).and_raise(Resolv::DNS::Config::NXDomain, hostname)
       end
 
       it 'returns empty array with not_found error_type' do
@@ -408,6 +411,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
     before do
       allow(Resolv::DNS).to receive(:new).and_return(mock_dns)
       allow(mock_dns).to receive(:close)
+      allow(mock_dns).to receive(:timeouts=)
       allow(mock_redis).to receive(:get).and_return(nil)
     end
 
@@ -450,9 +454,9 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
       expect(predicate.call(Resolv::ResolvTimeout.new('timeout'))).to be true
     end
 
-    it 'defines DNS_RETRIABLE predicate that rejects Resolv::ResolvError' do
+    it 'defines DNS_RETRIABLE predicate that rejects NXDOMAIN' do
       predicate = described_class::DNS_RETRIABLE
-      expect(predicate.call(Resolv::ResolvError.new('NXDOMAIN'))).to be false
+      expect(predicate.call(Resolv::DNS::Config::NXDomain.new('missing.example.com'))).to be false
     end
 
     it 'defines DNS_RETRIABLE predicate that rejects other errors' do
@@ -468,6 +472,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
     before do
       allow(Resolv::DNS).to receive(:new).and_return(mock_dns)
       allow(mock_dns).to receive(:close)
+      allow(mock_dns).to receive(:timeouts=)
       allow(mock_redis).to receive(:get).and_return(nil)
       allow(mock_redis).to receive(:setex)
       # Stub sleep on the strategy instance to avoid test delays
@@ -491,11 +496,11 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
         expect(call_count).to eq(2)
       end
 
-      it 'does not retry on Resolv::ResolvError' do
+      it 'does not retry on NXDOMAIN' do
         call_count = 0
         allow(mock_dns).to receive(:getresources) do
           call_count += 1
-          raise Resolv::ResolvError, 'NXDOMAIN'
+          raise Resolv::DNS::Config::NXDomain, hostname
         end
 
         values, error_type = strategy.lookup_txt_records(hostname)
@@ -549,11 +554,11 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
         expect(call_count).to eq(2)
       end
 
-      it 'does not retry on Resolv::ResolvError' do
+      it 'does not retry on NXDOMAIN' do
         call_count = 0
         allow(mock_dns).to receive(:getresources) do
           call_count += 1
-          raise Resolv::ResolvError, 'NXDOMAIN'
+          raise Resolv::DNS::Config::NXDomain, hostname
         end
 
         values, error_type = strategy.lookup_cname_records(hostname)
@@ -581,11 +586,11 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
         expect(call_count).to eq(2)
       end
 
-      it 'does not retry on Resolv::ResolvError' do
+      it 'does not retry on NXDOMAIN' do
         call_count = 0
         allow(mock_dns).to receive(:getresources) do
           call_count += 1
-          raise Resolv::ResolvError, 'NXDOMAIN'
+          raise Resolv::DNS::Config::NXDomain, hostname
         end
 
         values, error_type = strategy.lookup_mx_records(hostname)
@@ -593,6 +598,190 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
         expect(error_type).to eq('not_found')
         expect(call_count).to eq(1)
       end
+    end
+  end
+
+  # No stubbed resolver here: the lookups run through Resolv against a local
+  # UDP socket that takes the query and never replies.
+  describe 'lookups when no nameserver answers' do
+    let(:silent_nameserver) { UDPSocket.new.tap { |socket| socket.bind('127.0.0.1', 0) } }
+    let(:cache_writes) { [] }
+    let(:records) do
+      [
+        { type: 'TXT', host: '_dmarc.example.com', value: 'v=DMARC1;p=none', purpose: 'DMARC' },
+        { type: 'CNAME', host: 'sel1._domainkey.example.com', value: 'sel1.example.net', purpose: 'DKIM' },
+        { type: 'MX', host: 'mail.example.com', value: 'mx.example.net', purpose: 'MX' },
+      ]
+    end
+
+    before do
+      allow(Resolv::DNS::Config).to receive(:default_config_hash).and_return(
+        nameserver_port: [['127.0.0.1', silent_nameserver.addr[1]]], search: [], ndots: 1,
+      )
+      stub_const("#{described_class}::DNS_LOOKUP_TIMEOUT", 0.05)
+      allow(strategy).to receive(:sleep) # Skip retry delays
+      allow(strategy).to receive(:required_dns_records).and_return(records)
+      # Nothing is cached, and every write to the cache is recorded.
+      allow(mock_redis).to receive(:get).and_return(nil)
+      allow(mock_redis).to receive(:setex) { |key, _ttl, value| cache_writes << [key, value] }
+      allow(mock_redis).to receive(:pipelined) do |&block|
+        block.call(mock_redis)
+        []
+      end
+    end
+
+    after { silent_nameserver.close }
+
+    [:lookup_txt_records, :lookup_cname_records, :lookup_mx_records].each do |lookup|
+      it "report a timeout from ##{lookup}, and do not cache it" do
+        expect(strategy.public_send(lookup, hostname)).to eq([[], 'timeout'])
+        expect(cache_writes).to be_empty
+      end
+
+      it "are retried by ##{lookup}" do
+        strategy.public_send(lookup, hostname)
+
+        expect(strategy).to have_received(:sleep).exactly(described_class::DNS_RETRY_MAX).times
+      end
+    end
+
+    it 'report a timeout on each record of a verification' do
+      results = strategy.verify_all_records(nil)
+
+      expect(results).to all(include(verified: false, actual: [], error_type: 'timeout'))
+    end
+
+    it 'are not cached by a verification as names with no records' do
+      strategy.verify_all_records(nil)
+
+      expect(cache_writes).to be_empty
+    end
+
+    # Resolv refuses such a name with a ResolvError before it asks a
+    # nameserver, so no lookup was left unanswered.
+    it 'still report a name over the DNS size limits as not found, without a retry' do
+      over_long_label = "#{'a' * 64}.example.com"
+      over_long_name  = "#{Array.new(5) { 'a' * 50 }.join('.')}.example.com"
+
+      expect(strategy.lookup_txt_records(over_long_label)).to eq([[], 'not_found'])
+      expect(strategy.lookup_cname_records(over_long_name)).to eq([[], 'not_found'])
+      expect(strategy.lookup_mx_records(over_long_label)).to eq([[], 'not_found'])
+      expect(strategy).not_to have_received(:sleep)
+    end
+  end
+
+  # A server failure is a nameserver's own trouble, not an answer about the
+  # name. It is reported as the timeout above is, but the lookup is not retried.
+  describe 'lookups a nameserver answers with a response code' do
+    include_context 'with a loopback DNS server'
+
+    rcode = Resolv::DNS::RCode
+
+    let(:cache_writes) { [] }
+    let(:record) { { type: 'TXT', host: '_dmarc.example.com', value: 'v=DMARC1;p=none', purpose: 'DMARC' } }
+
+    before do
+      stub_const("#{described_class}::DNS_LOOKUP_TIMEOUT", 0.2)
+      allow(strategy).to receive(:sleep) # Skip retry delays
+      allow(strategy).to receive(:required_dns_records).and_return([record])
+      allow(mock_redis).to receive(:get).and_return(nil)
+      allow(mock_redis).to receive(:setex) { |key, _ttl, value| cache_writes << [key, value] }
+      allow(mock_redis).to receive(:pipelined) do |&block|
+        block.call(mock_redis)
+        []
+      end
+    end
+
+    def ask(server)
+      allow(Resolv::DNS::Config).to receive(:default_config_hash).and_return(
+        nameserver_port: [['127.0.0.1', server.port]], search: [], ndots: 1,
+      )
+      strategy.verify_all_records(nil).first
+    end
+
+    { 'SERVFAIL' => rcode::ServFail, 'REFUSED' => rcode::Refused }.each do |name, code|
+      it "reports #{name} as a lookup without an answer, and does not cache it" do
+        server = start_server { |s, q, _| s.reply_to(q, rcode: code) }
+
+        expect(ask(server)).to include(verified: false, actual: [], error_type: 'timeout')
+        expect(server.queries.size).to eq(1)
+        expect(cache_writes).to be_empty
+      end
+    end
+
+    { 'NXDOMAIN' => rcode::NXDomain, 'an empty answer' => rcode::NoError }.each do |name, code|
+      it "reports #{name} as a missing record, and caches it" do
+        server = start_server { |s, q, _| s.reply_to(q, rcode: code) }
+        result = ask(server)
+
+        expect(result).to include(verified: false, actual: [])
+        expect(described_class::INCONCLUSIVE_DNS_ERRORS).not_to include(result[:error_type])
+        expect(cache_writes).to eq([['dns:cache:_dmarc.example.com:txt', '[]']])
+      end
+    end
+  end
+
+  describe 'the cache after a verification' do
+    let(:cache_writes) { [] }
+    let(:records) do
+      %w[missing duplicate broken].map do |name|
+        { type: 'TXT', host: "#{name}.example.com", value: 'v=DMARC1;p=none', purpose: 'DMARC' }
+      end
+    end
+
+    before do
+      mock_dns = instance_double('Resolv::DNS', close: nil, :timeouts= => nil)
+      allow(Resolv::DNS).to receive(:new).and_return(mock_dns)
+      allow(mock_dns).to receive(:getresources).with('missing.example.com', anything).and_return([])
+      allow(mock_dns).to receive(:getresources).with('duplicate.example.com', anything).and_return(
+        ['v=DMARC1; p=none', 'v=DMARC1; p=reject'].map { |value| double('TXT', strings: [value]) },
+      )
+      allow(mock_dns).to receive(:getresources).with('broken.example.com', anything).and_raise(IOError, 'stream closed')
+      allow(strategy).to receive(:required_dns_records).and_return(records)
+      allow(mock_redis).to receive(:get).and_return(nil)
+      allow(mock_redis).to receive(:setex) { |key, _ttl, value| cache_writes << [key, value] }
+      allow(mock_redis).to receive(:pipelined) do |&block|
+        block.call(mock_redis)
+        []
+      end
+    end
+
+    it 'has each answer DNS gave, and nothing for a lookup that failed' do
+      results = strategy.verify_all_records(nil)
+
+      expect(results.map { |r| r[:error_type] }).to eq([nil, 'ambiguous_record_set', 'network_error'])
+      expect(cache_writes).to contain_exactly(
+        ['dns:cache:missing.example.com:txt', '[]'],
+        ['dns:cache:duplicate.example.com:txt', '["v=DMARC1; p=none","v=DMARC1; p=reject"]'],
+      )
+    end
+  end
+
+  # The resolver of a lookup that was not given one, and of each record of a
+  # verification.
+  describe 'the resolver the strategy builds' do
+    let(:mock_dns) { instance_double('Resolv::DNS', close: nil, :timeouts= => nil, getresources: []) }
+    let(:system_config) { { nameserver: ['192.0.2.53'], search: nil, ndots: 1 }.freeze }
+
+    before do
+      allow(Resolv::DNS::Config).to receive(:default_config_hash).and_return(system_config)
+      allow(Resolv::DNS).to receive(:new).and_return(mock_dns)
+      allow(strategy).to receive(:required_dns_records).and_return(
+        [{ type: 'TXT', host: hostname, value: 'token', purpose: 'SPF' }],
+      )
+    end
+
+    # A config hash without the system's nameservers would send every query
+    # to 0.0.0.0.
+    it 'asks the system nameservers, raises on a timeout, and waits DNS_LOOKUP_TIMEOUT for each' do
+      strategy.lookup_txt_records(hostname, bypass_cache: true)
+      strategy.lookup_cname_records(hostname, bypass_cache: true)
+      strategy.lookup_mx_records(hostname, bypass_cache: true)
+      strategy.verify_all_records(nil, bypass_cache: true)
+
+      expect(Resolv::DNS).to have_received(:new).with(system_config.merge(raise_timeout_errors: true)).exactly(4).times
+      expect(mock_dns).to have_received(:timeouts=).with(described_class::DNS_LOOKUP_TIMEOUT).exactly(4).times
+      expect(mock_dns).to have_received(:close).exactly(4).times
     end
   end
 
@@ -1073,7 +1262,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
 
       it 'reports the DNS lookup error_type when the lookup itself fails' do
         allow(resolver).to receive(:getresources)
-          .and_raise(Resolv::ResolvError, 'NXDOMAIN')
+          .and_raise(Resolv::DNS::Config::NXDomain, hostname)
 
         result = strategy.verify_record_with_cache(
           dmarc_record,
@@ -1114,8 +1303,8 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
       expect(strategy.classify_dns_error(error)).to eq('timeout')
     end
 
-    it 'returns not_found for Resolv::ResolvError' do
-      error = Resolv::ResolvError.new('NXDOMAIN')
+    it 'returns not_found for NXDOMAIN' do
+      error = Resolv::DNS::Config::NXDomain.new('missing.example.com')
       expect(strategy.classify_dns_error(error)).to eq('not_found')
     end
 
@@ -1141,12 +1330,13 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
     before do
       allow(Resolv::DNS).to receive(:new).and_return(mock_dns)
       allow(mock_dns).to receive(:close)
+      allow(mock_dns).to receive(:timeouts=)
       allow(mock_redis).to receive(:get).and_return(nil)
     end
 
-    context 'when DNS lookup fails with ResolvError' do
+    context 'when DNS lookup fails with NXDOMAIN' do
       before do
-        allow(mock_dns).to receive(:getresources).and_raise(Resolv::ResolvError, 'NXDOMAIN')
+        allow(mock_dns).to receive(:getresources).and_raise(Resolv::DNS::Config::NXDomain, hostname)
       end
 
       it 'includes error_type in lookup result' do

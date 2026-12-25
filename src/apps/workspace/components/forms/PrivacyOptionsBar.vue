@@ -18,6 +18,7 @@
   import { useMediaQuery } from '@vueuse/core';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import TtlSelector from './privacy-options/TtlSelector.vue';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useSharingControls } from '@/shared/composables/useSharingControls';
   import PassphraseInput from './privacy-options/PassphraseInput.vue';
   import PrivacyOptionsSheet from './privacy-options/PrivacyOptionsSheet.vue';
@@ -52,6 +53,8 @@
   // Responsive breakpoint detection
   const isMobile = useMediaQuery('(max-width: 639px)');
   const showMobileSheet = ref(false);
+  const mobileTrigger = ref<HTMLButtonElement | null>(null);
+  const restoreMobileTriggerFocus = useRestoreFocus(mobileTrigger, showMobileSheet);
 
   const hasPassphrase = computed(() => !!props.currentPassphrase);
 
@@ -94,6 +97,7 @@
       <!-- Mobile: Summary button that opens bottom sheet -->
       <button
         v-else
+        ref="mobileTrigger"
         type="button"
         :disabled="isSubmitting"
         class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs
@@ -160,6 +164,7 @@
     :current-ttl="currentTtl"
     :current-passphrase="currentPassphrase"
     :disabled="isSubmitting"
+    @after-leave="restoreMobileTriggerFocus"
     @update:ttl="emit('update:ttl', $event)"
     @update:passphrase="emit('update:passphrase', $event)" />
 </template>

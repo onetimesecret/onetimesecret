@@ -4,7 +4,7 @@ import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
 import type { LocalReceipt } from '@/types/ui/local-receipt';
 import { createTestingPinia } from '@pinia/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, nextTick, ref } from 'vue';
+import { createApp, effectScope, nextTick, ref } from 'vue';
 
 // Mock useAsyncHandler before other mocks since it uses useI18n internally
 vi.mock('@/shared/composables/useAsyncHandler', () => ({
@@ -31,6 +31,8 @@ const mockConcealedMessages = ref<LocalReceipt[]>([]);
 const mockWorkspaceMode = ref(false);
 const mockHasMessages = ref(false);
 const mockIsInitialized = ref(false);
+const mockPendingMemos = ref(new Map<string, string>());
+const mockFailedMemos = ref(new Map<string, string>());
 
 vi.mock('@/shared/stores/localReceiptStore', () => ({
   useLocalReceiptStore: vi.fn(() => ({
@@ -53,19 +55,25 @@ vi.mock('@/shared/stores/localReceiptStore', () => ({
 }));
 
 const mockApiRecords = ref<ReceiptList[]>([]);
+const mockFetchList = vi.fn().mockResolvedValue(undefined);
+const mockRefreshOnWorkspaceEntry = vi.fn().mockResolvedValue(undefined);
 
 vi.mock('@/shared/stores/receiptListStore', () => ({
   useReceiptListStore: vi.fn(() => ({
     records: mockApiRecords,
-    fetchList: vi.fn(),
+    fetchList: mockFetchList,
+    refreshOnWorkspaceEntry: mockRefreshOnWorkspaceEntry,
     $reset: vi.fn(() => {
       mockApiRecords.value = [];
     }),
+    pendingMemoFor: (id: string) => mockPendingMemos.value.get(id),
+    failedMemoFor: (id: string) => mockFailedMemos.value.get(id),
   })),
 }));
 
 // Import the composable after mocks are set up
 import {
+  receiptRouteFor,
   shareLinkFor,
   useRecentSecrets,
   type RecentSecretRecord,
@@ -130,6 +138,8 @@ describe('useRecentSecrets', () => {
     mockHasMessages.value = false;
     mockIsInitialized.value = false;
     mockApiRecords.value = [];
+    mockPendingMemos.value.clear();
+    mockFailedMemos.value.clear();
 
     // Default to unauthenticated
     vi.mocked(useAuthStore).mockReturnValue({
@@ -143,6 +153,45 @@ describe('useRecentSecrets', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('workspace entry', () => {
+    it('waits for the forced entry read and keeps ordinary fetch independent', async () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as ReturnType<typeof useAuthStore>);
+      let release!: () => void;
+      mockRefreshOnWorkspaceEntry.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+      );
+      const { fetch, fetchOnWorkspaceEntry } = useRecentSecrets();
+
+      let entrySettled = false;
+      const entry = fetchOnWorkspaceEntry().then(() => {
+        entrySettled = true;
+      });
+
+      expect(mockRefreshOnWorkspaceEntry).toHaveBeenCalledExactlyOnceWith(true);
+      expect(mockFetchList).not.toHaveBeenCalled();
+
+      await fetch();
+      expect(mockFetchList).toHaveBeenCalledExactlyOnceWith({});
+      expect(entrySettled).toBe(false);
+      release();
+      await entry;
+    });
+
+    it('initializes the local source for guests without a receipt-list request', async () => {
+      const { fetchOnWorkspaceEntry } = useRecentSecrets();
+
+      await fetchOnWorkspaceEntry();
+
+      expect(mockIsInitialized.value).toBe(true);
+      expect(mockRefreshOnWorkspaceEntry).not.toHaveBeenCalled();
+      expect(mockFetchList).not.toHaveBeenCalled();
+    });
   });
 
   describe('transformLocalRecord', () => {
@@ -254,6 +303,111 @@ describe('useRecentSecrets', () => {
   });
 
   describe('expired detection for local records', () => {
+    it('counts down and expires untouched guest receipts without changing their stored TTL', async () => {
+      vi.useFakeTimers();
+      const scope = effectScope();
+      try {
+        const { records } = scope.run(useRecentSecrets)!;
+        expect(records.value).toEqual([]);
+        mockConcealedMessages.value = [
+          createMockLocalReceipt({ ttl: 60 }),
+          { ...createMockLocalReceipt({ ttl: 120 }), isPreviewed: true },
+        ];
+        await nextTick();
+        expect(records.value.map((record) => record.ttl)).toEqual([60, 120]);
+
+        await vi.advanceTimersByTimeAsync(59_000);
+        expect(records.value[0]).toMatchObject({ ttl: 1, isExpired: false, isDestroyed: false });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(records.value[0]).toMatchObject({ ttl: 0, isExpired: true, isDestroyed: true });
+        expect(records.value[0].terminalAt).toEqual(new Date());
+        expect(records.value[1]).toMatchObject({ ttl: 60, isPreviewed: true, isExpired: false });
+        expect(mockConcealedMessages.value.map((receipt) => receipt.ttl)).toEqual([60, 120]);
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(records.value[1]).toMatchObject({ ttl: 0, isExpired: true, isDestroyed: true });
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        scope.stop();
+        vi.useRealTimers();
+      }
+    });
+
+    it('catches up on return from a hidden tab without waiting for the network', async () => {
+      vi.useFakeTimers();
+      const scope = effectScope();
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      try {
+        mockConcealedMessages.value = [createMockLocalReceipt({ ttl: 300 })];
+        const { records } = scope.run(useRecentSecrets)!;
+        expect(records.value[0].ttl).toBe(300);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(records.value[0].ttl).toBe(240);
+
+        visibility.mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await nextTick();
+        expect(vi.getTimerCount()).toBe(0);
+        await vi.advanceTimersByTimeAsync(241_000);
+
+        visibility.mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await nextTick();
+        expect(records.value[0]).toMatchObject({ ttl: 0, isExpired: true, isDestroyed: true });
+      } finally {
+        visibility.mockRestore();
+        scope.stop();
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps revealed and burned outcomes when a later receipt expires', async () => {
+      vi.useFakeTimers();
+      const scope = effectScope();
+      try {
+        mockConcealedMessages.value = [
+          { ...createMockLocalReceipt({ ttl: 60 }), isRevealed: true },
+          { ...createMockLocalReceipt({ ttl: 60 }), isBurned: true },
+          createMockLocalReceipt({ ttl: 120 }),
+        ];
+        const { records } = scope.run(useRecentSecrets)!;
+        expect(records.value).toHaveLength(3);
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(records.value[0]).toMatchObject({ isRevealed: true, isExpired: false });
+        expect(records.value[1]).toMatchObject({ isBurned: true, isExpired: false });
+        expect(records.value[2].isExpired).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        scope.stop();
+        vi.useRealTimers();
+      }
+    });
+
+    it('cancels the guest timer on clear and disposal and resumes on a new receipt', async () => {
+      vi.useFakeTimers();
+      const scope = effectScope();
+      try {
+        mockConcealedMessages.value = [createMockLocalReceipt({ ttl: 60 })];
+        const { records, clear } = scope.run(useRecentSecrets)!;
+        expect(records.value).toHaveLength(1);
+        expect(vi.getTimerCount()).toBe(1);
+        clear();
+        await nextTick();
+        expect(vi.getTimerCount()).toBe(0);
+
+        await vi.advanceTimersByTimeAsync(120_000);
+        mockConcealedMessages.value = [createMockLocalReceipt({ ttl: 60 })];
+        await nextTick();
+        expect(records.value[0].ttl).toBe(60);
+        expect(vi.getTimerCount()).toBe(1);
+        scope.stop();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        scope.stop();
+        vi.useRealTimers();
+      }
+    });
+
     it('calculates isExpired=true when createdAt + ttl < now', async () => {
       const twoHoursAgo = Date.now() - 7200 * 1000;
       const expiredMessage = createMockLocalReceipt({
@@ -307,6 +461,62 @@ describe('useRecentSecrets', () => {
   });
 
   describe('transformApiRecord', () => {
+    it('uses the recorded action or the whole-second expiry for each API row', () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as ReturnType<typeof useAuthStore>);
+      const created = new Date('2026-05-01T10:00:00.876Z');
+      const revealed = new Date('2026-05-01T10:02:00Z');
+      const burned = new Date('2026-05-01T10:03:00Z');
+      const receipt = createMockApiRecord({ created, secret_ttl: 300 });
+      mockApiRecords.value = [
+        { ...receipt, is_revealed: true, revealed },
+        { ...receipt, is_burned: true, burned },
+        { ...receipt, is_expired: true },
+        { ...receipt, is_revealed: true, revealed: null },
+        receipt,
+      ];
+
+      const { records } = useRecentSecrets();
+      expect(records.value.map((row) => row.terminalAt)).toEqual([
+        revealed,
+        burned,
+        new Date('2026-05-01T10:05:00Z'),
+        undefined,
+        undefined,
+      ]);
+    });
+
+    it('projects a queued clear separately from the accepted memo', () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as ReturnType<typeof useAuthStore>);
+      const receipt = { ...createMockApiRecord(), memo: 'accepted memo' };
+      mockApiRecords.value = [receipt];
+      const { records } = useRecentSecrets();
+
+      mockPendingMemos.value.set(receipt.identifier, '');
+      expect(records.value[0]).toMatchObject({ memo: 'accepted memo', pendingMemo: '' });
+      mockPendingMemos.value.delete(receipt.identifier);
+      expect(records.value[0].pendingMemo).toBeUndefined();
+      expect(records.value[0].memo).toBe('accepted memo');
+    });
+
+    it('projects the text of a failed memo save separately from the accepted memo', () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as ReturnType<typeof useAuthStore>);
+      const receipt = { ...createMockApiRecord(), memo: 'accepted memo' };
+      mockApiRecords.value = [receipt];
+      const { records } = useRecentSecrets();
+      expect(records.value[0].failedMemo).toBeUndefined();
+
+      mockFailedMemos.value.set(receipt.identifier, 'typed memo');
+      expect(records.value[0]).toMatchObject({ memo: 'accepted memo', failedMemo: 'typed memo' });
+      mockFailedMemos.value.delete(receipt.identifier);
+      expect(records.value[0].failedMemo).toBeUndefined();
+    });
+
     it('uses secret_identifier when available (preferred over secret_shortid)', async () => {
       vi.mocked(useAuthStore).mockReturnValue({
         isFullyAuthenticated: true,
@@ -326,7 +536,7 @@ describe('useRecentSecrets', () => {
       expect(records.value[0].secretExtid).toBe('full-secret-identifier-abc123');
     });
 
-    it('falls back to secret_shortid when secret_identifier is missing', async () => {
+    it('leaves secretExtid absent when secret_identifier is withheld', async () => {
       vi.mocked(useAuthStore).mockReturnValue({
         isFullyAuthenticated: true,
       } as any);
@@ -335,7 +545,6 @@ describe('useRecentSecrets', () => {
       const apiRecord = createMockApiRecord({
         secret_shortid: 'fallback-shortid',
       });
-      // Explicitly set to null/undefined to trigger fallback
       (apiRecord as any).secret_identifier = null;
 
       mockApiRecords.value = [apiRecord];
@@ -343,7 +552,30 @@ describe('useRecentSecrets', () => {
       const { records } = useRecentSecrets();
       await nextTick();
 
-      expect(records.value[0].secretExtid).toBe('fallback-shortid');
+      // A short id does not open the secret, so no link may be built from it.
+      expect(records.value[0].secretExtid).toBeUndefined();
+      expect(records.value[0].shortid).toBe('fallback-shortid');
+      expect(shareLinkFor(records.value[0], 'onetimesecret.com')).toBeNull();
+    });
+
+    it('leaves extid absent when the server sent the short id as the identifier', async () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as any);
+
+      mockApiRecords.value = [
+        createMockApiRecord({ identifier: 'rcpt1234', shortid: 'rcpt1234' }),
+        createMockApiRecord({ identifier: 'rcpt5678-full', shortid: 'rcpt5678' }),
+      ];
+
+      const { records } = useRecentSecrets();
+      await nextTick();
+
+      const [withheld, own] = records.value;
+      expect(withheld.id).toBe('rcpt1234');
+      expect(withheld.extid).toBeUndefined();
+      expect(receiptRouteFor(withheld)).toBeNull();
+      expect(receiptRouteFor(own)).toBe('/receipt/rcpt5678-full');
     });
 
     it('correctly transforms API record boolean flags', async () => {

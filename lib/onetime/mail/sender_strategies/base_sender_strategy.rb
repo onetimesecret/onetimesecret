@@ -6,6 +6,7 @@ require 'resolv'
 require 'digest'
 
 require_relative '../../domain_validation/record_matcher'
+require_relative '../../domain_validation/record_resolver'
 
 module Onetime
   module Mail
@@ -37,6 +38,9 @@ module Onetime
       #   Lettermint: CNAME/TXT records for DKIM selectors and SPF
       #
       class BaseSenderStrategy
+        # Seconds a DNS record lookup waits for each nameserver.
+        DNS_LOOKUP_TIMEOUT = 5
+
         attr_reader :config
 
         # Initialize with provider configuration.
@@ -82,7 +86,8 @@ module Onetime
         #   false - the provider authoritatively says it is NOT verified
         #           (pending records, or the identity is absent at the provider)
         #   nil   - the answer could not be determined (missing/blank
-        #           credential, provider API error, transport failure).
+        #           credential, provider API error, transport failure, or the
+        #           provider answers that it cannot tell at the moment).
         #           Callers must NOT treat nil as a failed check — a rotated
         #           API key must never demote a verified domain.
         #
@@ -90,6 +95,10 @@ module Onetime
         # @param credentials [Hash] Provider credentials
         # @return [Hash] Verification status:
         #   - :verified [Boolean, nil] Tri-state, see above
+        #   - :undetermined [Boolean, nil] true when the provider itself
+        #     answers that it cannot tell (:verified is nil). An earlier
+        #     answer then no longer counts as a pass
+        #     (Operations::CheckProviderVerification)
         #   - :status [String] Provider-specific status code
         #   - :message [String] Human-readable status
         #   - :details [Hash, nil] Additional verification details
@@ -128,8 +137,10 @@ module Onetime
         #     - :value [String] Expected value from provisioning
         #     - :dns_exists [Boolean] Whether any DNS records exist for this name+type
         #     - :value_matches [Boolean] Whether provisioned value matches DNS
-        #     - :error [String, nil] Error message on lookup failure, or
-        #       'ambiguous_record_set' when duplicate DMARC/SPF records were found
+        #     - :error [String, nil] Error message on lookup failure ('timeout'
+        #       when no nameserver answered or one reported a server failure),
+        #       or 'ambiguous_record_set' when
+        #       duplicate DMARC/SPF records were found
         #     - :expected_digest [String] SHA256 hex digest of the expected value
         #       (reporting-only; does not gate matching)
         #     - :actual_digest [String, nil] SHA256 hex digest of the sorted,
@@ -140,8 +151,7 @@ module Onetime
           provisioned = mailer_config.dns_records&.value
           return { records: [], checked_at: Time.now } if provisioned.nil? || provisioned.empty?
 
-          resolver          = Resolv::DNS.new
-          resolver.timeouts = 5
+          resolver = Onetime::DomainValidation::RecordResolver.build(timeout: DNS_LOOKUP_TIMEOUT)
 
           # Skip optional/advisory records (e.g. DMARC) — they are
           # recommendations, not requirements for verification.
@@ -322,6 +332,8 @@ module Onetime
         # @return [Array] Tuple of [Array<String>, String|nil] — [values, error]
         #
         def lookup_dns_record(type, hostname, resolver)
+          return [[], nil] unless resolvable_name?(hostname)
+
           case type
           when 'TXT'
             resources = resolver.getresources(hostname, Resolv::DNS::Resource::IN::TXT)
@@ -335,13 +347,33 @@ module Onetime
           else
             [[], nil]
           end
-        rescue Resolv::ResolvError
-          # NXDOMAIN or similar authoritative "not found" — definitive answer, not an error
+        rescue Resolv::DNS::Config::NXDomain
+          # Authoritative "no such name": a definitive answer, not an error.
+          # Resolv normally turns this into an empty result itself.
           [[], nil]
-        rescue Resolv::ResolvTimeout
+        rescue Resolv::ResolvTimeout, Resolv::ResolvError
+          # No answer about the name: no nameserver answered, or one reported
+          # a server failure (see RecordResolver). The other ResolvError Resolv
+          # lets out of a lookup is for a name it refuses to send, which
+          # resolvable_name? has already answered.
           [[], 'timeout']
         rescue StandardError => ex
           [[], ex.message]
+        end
+
+        # False for a name over the DNS size limits (a label over 63
+        # octets, a name over 255). No such name can have a record, and
+        # Resolv raises a ResolvError for it before it asks a nameserver;
+        # the lookup would report that as a timeout.
+        #
+        # @param hostname [String]
+        # @return [Boolean]
+        #
+        def resolvable_name?(hostname)
+          Resolv::DNS::Name.create(hostname)
+          true
+        rescue Resolv::ResolvError
+          false
         end
       end
     end

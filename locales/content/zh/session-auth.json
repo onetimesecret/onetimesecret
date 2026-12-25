@@ -138,18 +138,6 @@
     "text": "您的账户已成功验证",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "验证密钥无效或已过期",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "此验证链接已过期。请申请新的链接。",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "此账户已验证。您现在可以登录。",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "无法验证账户。请重试或联系支持团队。",
     "source_hash": "c0df463f"

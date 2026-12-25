@@ -341,6 +341,40 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
           expect(record['verified']).to be false
         end
 
+        # The outcome fields are what verification_status is derived from
+        # when a check closes. Left as the old address's checks stored
+        # them, a later derivation could read the new address as verified.
+        it 'clears both check outcomes when from_address changes' do
+          existing = Onetime::CustomDomain::MailerConfig.load(test_custom_domain.identifier)
+          existing.verification_status   = 'verified'
+          existing.dns_verified          = 'true'
+          existing.provider_verified     = 'true'
+          existing.dns_check_status      = 'completed'
+          existing.provider_check_status = 'completed'
+          existing.save
+
+          csrf_put api_path(test_custom_domain.extid), valid_ses_params.merge(from_address: 'changed@acme-corp.example.com')
+
+          expect(last_response.status).to eq(200)
+          stored = Onetime::CustomDomain::MailerConfig.find_by_domain_id(test_custom_domain.identifier)
+          outcomes = [stored.dns_verified, stored.provider_verified].map { |value| stored.parse_boolean_field(value) }
+          expect(outcomes).to eq([nil, nil])
+          expect(stored.computed_verification_status).not_to eq('verified')
+        end
+
+        it 'keeps both check outcomes when from_address is unchanged' do
+          existing = Onetime::CustomDomain::MailerConfig.load(test_custom_domain.identifier)
+          existing.dns_verified      = 'true'
+          existing.provider_verified = 'true'
+          existing.save
+
+          csrf_put api_path(test_custom_domain.extid), valid_ses_params.merge(from_address: 'old@smtp.example.com')
+
+          expect(last_response.status).to eq(200)
+          stored = Onetime::CustomDomain::MailerConfig.find_by_domain_id(test_custom_domain.identifier)
+          expect([stored.dns_verified, stored.provider_verified]).to eq(%w[true true])
+        end
+
         it 'preserves verification status when from_address is unchanged' do
           # Mark the existing config as verified
           existing = Onetime::CustomDomain::MailerConfig.load(test_custom_domain.identifier)
@@ -529,7 +563,7 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         expect(record['updated_at']).to be_a(Integer)
       end
 
-      def check_ses(dkim_status, mail_status)
+      def check_ses(dkim_status, mail_status, identity_status: nil)
         require 'aws-sdk-sesv2'
         require 'onetime/operations/check_provider_verification'
         require 'onetime/mail/sender_strategies'
@@ -539,6 +573,7 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         client.stub_responses(
           :get_email_identity,
           identity_type: 'DOMAIN',
+          verification_status: identity_status,
           dkim_attributes: { status: dkim_status, tokens: ['abc'], signing_enabled: true },
           mail_from_attributes: {
             mail_from_domain: 'mail.acme-corp.example.com',
@@ -557,7 +592,7 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         Onetime::Operations::CheckProviderVerification.new(
           mailer_config: existing_config,
           domain_id: existing_config.domain_id,
-          dns_all_verified: true,
+          dns_outcome: true,
         ).call
       end
 
@@ -589,6 +624,48 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         end
       end
 
+      # SES says that it cannot determine the status. The provider detail of
+      # the last answer stays.
+      [
+        ['TEMPORARY_FAILURE', nil],
+        %w[TEMPORARY_FAILURE TEMPORARY_FAILURE],
+        %w[SUCCESS TEMPORARY_FAILURE],
+      ].each do |dkim_status, identity_status|
+        context "when SES reports DKIM #{dkim_status} and identity #{identity_status.inspect}" do
+          def recheck_ses(status_before, dkim_status, identity_status)
+            existing_config.dns_records.value = ses_display_records
+            check_ses('SUCCESS', 'SUCCESS')
+            Onetime::CustomDomain::MailerConfig.update_for_domain!(existing_config.domain_id) do |config|
+              config.verification_status   = status_before
+              config.dns_verified          = true
+              config.dns_check_status      = 'completed'
+              config.provider_verified     = nil
+              config.provider_check_status = 'queued'
+            end
+            check_ses(dkim_status, 'SUCCESS', identity_status: identity_status)
+            json_get api_path(test_custom_domain.extid)
+            json_body.fetch('record')
+          end
+
+          it 'keeps a verified sender verified, with the check not completed', :aggregate_failures do
+            record = recheck_ses('verified', dkim_status, identity_status)
+
+            expect(record['verification_status']).to eq('verified')
+            expect(record['last_check_inconclusive']).to be(true)
+            expect(record['last_error']).to include('could not be completed')
+            expect(record.dig('provider_dns_data', 'status')).to eq('success')
+            expect(record.fetch('dns_records').first['provider_verified']).to be(true)
+          end
+
+          it 'does not verify a sender that was never verified', :aggregate_failures do
+            record = recheck_ses('pending', dkim_status, identity_status)
+
+            expect(record['verification_status']).to eq('failed')
+            expect(record['last_check_inconclusive']).to be(false)
+          end
+        end
+      end
+
       it 'keeps the domain fallback when detailed results are absent' do
         existing_config.dns_records.value       = ses_display_records
         existing_config.provider_dns_data.value = { status: 'verified' }
@@ -607,6 +684,54 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         expect(record).to have_key('sending_mode')
         expect(record).to have_key('dns_records')
         expect(record).to have_key('provider_dns_data')
+      end
+
+      # A verified sender whose last check got no answer stays verified, and
+      # the page can say that the check could not be completed.
+      describe 'a verified sender that was checked again' do
+        let(:record) { { 'type' => 'CNAME', 'name' => 'a.example.com', 'value' => 'b.example.com' } }
+
+        def record_after(**checks)
+          existing_config.dns_records.value = [record]
+          Onetime::CustomDomain::MailerConfig.update_for_domain!(existing_config.domain_id) do |stored|
+            stored.verification_status = 'verified'
+            checks.each { |field, value| stored.public_send(:"#{field}=", value) }
+          end
+          json_get api_path(test_custom_domain.extid)
+          json_body.fetch('record')
+        end
+
+        it 'reports a check that got no answer', :aggregate_failures do
+          record = record_after(
+            dns_check_status: 'completed',
+            dns_verified: nil,
+            provider_check_status: 'completed',
+            provider_verified: true,
+          )
+
+          expect(record.values_at('verification_status', 'verified', 'last_check_inconclusive')).to eq(['verified', true, true])
+          # No result for the record: its mark does not say verified either
+          expect(record.dig('dns_records', 0, 'status')).to eq('pending')
+        end
+
+        it 'does not report a check that passed', :aggregate_failures do
+          record = record_after(
+            dns_check_status: 'completed',
+            dns_verified: true,
+            provider_check_status: 'completed',
+            provider_verified: true,
+          )
+
+          expect(record.values_at('verification_status', 'last_check_inconclusive')).to eq(['verified', false])
+          expect(record.dig('dns_records', 0, 'status')).to eq('verified')
+        end
+
+        it 'does not report a check that still runs', :aggregate_failures do
+          record = record_after(dns_check_status: 'processing', provider_check_status: 'queued')
+
+          expect(record.values_at('verification_status', 'last_check_inconclusive')).to eq(['verified', false])
+          expect(record.dig('dns_records', 0, 'status')).to eq('pending')
+        end
       end
 
       def read_dns_results(records, checks)
@@ -818,6 +943,36 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         expect(record['from_address']).to eq('changed@acme-corp.example.com')
         expect(record['verification_status']).to eq('pending')
         expect(record['verified']).to be false
+      end
+
+      # See the PUT example of the same name.
+      it 'clears both check outcomes when from_address changes' do
+        existing_config.verification_status   = 'verified'
+        existing_config.dns_verified          = 'true'
+        existing_config.provider_verified     = 'true'
+        existing_config.dns_check_status      = 'completed'
+        existing_config.provider_check_status = 'completed'
+        existing_config.save
+
+        csrf_patch api_path(test_custom_domain.extid), { from_address: 'changed@acme-corp.example.com' }
+
+        expect(last_response.status).to eq(200)
+        stored = Onetime::CustomDomain::MailerConfig.find_by_domain_id(test_custom_domain.identifier)
+        outcomes = [stored.dns_verified, stored.provider_verified].map { |value| stored.parse_boolean_field(value) }
+        expect(outcomes).to eq([nil, nil])
+        expect(stored.computed_verification_status).not_to eq('verified')
+      end
+
+      it 'keeps both check outcomes when from_address is not changed' do
+        existing_config.dns_verified      = 'true'
+        existing_config.provider_verified = 'true'
+        existing_config.save
+
+        csrf_patch api_path(test_custom_domain.extid), { from_name: 'New Name Only' }
+
+        expect(last_response.status).to eq(200)
+        stored = Onetime::CustomDomain::MailerConfig.find_by_domain_id(test_custom_domain.identifier)
+        expect([stored.dns_verified, stored.provider_verified]).to eq(%w[true true])
       end
 
       it 'preserves verification status when from_address is not changed' do

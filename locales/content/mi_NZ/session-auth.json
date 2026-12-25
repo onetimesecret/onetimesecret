@@ -138,18 +138,6 @@
     "text": "Kua manatokohia tō pūkete",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "He kī manatoko muhu, kua pau rānei",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Kua pau tēnei hononga manatoko. Tēnā tonoa he mea hou.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Kua manatokohia kē tēnei pūkete. Ka taea te takiuru ināianei.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Kāore e taea te manatoko i te pūkete. Tēnā whakamātauria anō, whakapā rānei ki te tautoko.",
     "source_hash": "c0df463f"

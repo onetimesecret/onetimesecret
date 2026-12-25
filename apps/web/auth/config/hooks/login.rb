@@ -205,19 +205,24 @@ module Auth::Config::Hooks
             end
           end
 
-          # A returning tenant identity whose account address lies outside
+          # Where the verified-email-domain rule is on for this domain, a
+          # returning tenant identity whose account address lies outside
           # every domain the organization has proven is still signed in, and
           # recorded (#4734): creation of such accounts is refused in
           # before_omniauth_create_account, so a hit here is a binding that
-          # predates the rule or a proof that lapsed. Visibility only, so a
-          # datastore error is logged and never fails the sign-in.
+          # predates the rule being on or a proof that lapsed. Silent with
+          # the rule off. Visibility only, so a datastore error is logged and
+          # never fails the sign-in.
           Onetime::ErrorHandler.safe_execute(
             'log_unverified_tenant_email_domain_login',
             account_id: account_id,
             domain_id: domain_id,
           ) do
             Auth::Config::Hooks::OmniAuthTenant.log_unverified_tenant_email_domain(
-              domain_id, account[:email], provider: via_omniauth ? omniauth_provider : nil
+              domain_id,
+              account[:email],
+              provider: via_omniauth ? omniauth_provider : nil,
+              sso_config: via_omniauth ? request.env['onetime.tenant_sso_config'] : nil,
             )
           end
         end
@@ -424,13 +429,31 @@ module Auth::Config::Hooks
             account_id: account_id,
             external_id: account[:external_id],
           ) do
-            Auth::Operations::SyncSession.call(
+            signed_in = Auth::Operations::SyncSession.call(
               account: account,
               account_id: account_id,
               session: session,
               request: request,
               correlation_id: correlation_id,
+              link_by_address: !via_omniauth,
             )
+
+            # An SSO sign-in that verifies an account ends every session up to
+            # and including its own second (DiscardUnprovenCredentials). The
+            # session check (<=) would refuse this one too, and one of an SSO
+            # sign-in that follows within the second. The customer record read
+            # here has the cutoff already, so both came after it: stamp them
+            # later than it.
+            #
+            # Only for an account without a password, which is what that
+            # verification leaves. The other writer of the cutoff is a password
+            # change or reset. It leaves a password, and it goes on refusing
+            # every sign-in of its second.
+            cutoff = signed_in&.last_password_update.to_i
+            if via_omniauth && session['authenticated'] && session['authenticated_at'].to_i <= cutoff &&
+               db[:account_password_hashes].where(id: account_id).empty?
+              session['authenticated_at'] = cutoff + 1
+            end
           end
 
           # Recent full re-authentication (#4410). A login that reaches

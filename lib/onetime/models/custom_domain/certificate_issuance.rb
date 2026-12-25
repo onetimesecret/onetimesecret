@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'digest'
+require 'uri'
 
 module Onetime
   class CustomDomain < Familia::Horreum
@@ -89,7 +90,13 @@ module Onetime
         'tls' => 'validation',
         'incorrectResponse' => 'validation',
       }.freeze
-      PROBLEM_TYPE = /urn:ietf:params:acme:error:([A-Za-z]+)/
+      PROBLEM_TYPE         = /urn:ietf:params:acme:error:([A-Za-z]+)/
+
+      # CertMagic ends an ACME issuance error with the directory of the CA it
+      # used: "... (ca=https://acme-v02.api.letsencrypt.org/directory)".
+      CA_DIRECTORY    = %r{\(ca=(https?://[^\s)]+)\)}
+      # The host and port of a URL, without user info (Go's url.URL#Host).
+      URL_AUTHORITY   = %r{\A[a-z][a-z0-9+.-]*://(?:[^@/?#]*@)?([^/?#]*)}i
       KEYWORD_REASONS = [
         ['rate_limited', /rate ?limit|too many (certificates|failed|requests|new orders)/i],
         ['rejected', /policy forbids/i],
@@ -211,21 +218,50 @@ module Onetime
         false
       end
 
-      # The current issuance failure, or nil when there is none.
+      # Decide whether to skip the TLS handshake without reading attempt
+      # counts. A read error must reach the caller so it can avoid probing.
+      #
+      # @return [Hash, nil] { reason:, failed_at: (epoch seconds) } of the
+      #   current failure of a first issuance; nil when there is none or the
+      #   failed attempt was a renewal
+      # @raise [StandardError] when the datastore read fails
+      def initial_certificate_failure
+        data = current_certificate_failure_data
+        return nil if data.nil? || data['renewal'] == 'true'
+
+        {
+          reason: self.class.certificate_failure_reason(data['error']),
+          failed_at: data['failed_at'].to_i / 1000,
+        }
+      end
+
+      # The current issuance failure, or nil when there is none. A read
+      # error is logged and reads as nil, so callers that show the failure
+      # to the domain owner never fail on it; operator tools that must tell
+      # "none" from "could not read" use #certificate_issuance_failure!.
       #
       # @param detail [Boolean] include the raw error and issuers (colonel
       #   console only; never for the domain owner)
       # @return [Hash, nil] { failed_at: (epoch seconds), reason:, renewal:,
       #   failures: }, plus error: and issuers: with detail
       def certificate_issuance_failure(detail: false)
-        data      = certificate_issuance_data
-        failed_at = data['failed_at'].to_i
-        return nil unless failed_at.positive?
-        return nil if data['obtained_at'].to_i >= failed_at
-        return nil if certificate_supersedes?(probed_not_before, data)
+        certificate_issuance_failure!(detail: detail)
+      rescue StandardError => ex
+        OT.le "[CustomDomain#certificate_issuance_failure] #{display_domain}: #{ex.message}"
+        nil
+      end
+
+      # As #certificate_issuance_failure, but a read error raises.
+      #
+      # @param detail [Boolean]
+      # @return [Hash, nil]
+      # @raise [StandardError] when the datastore read fails
+      def certificate_issuance_failure!(detail: false)
+        data = current_certificate_failure_data
+        return nil unless data
 
         failure = {
-          failed_at: failed_at / 1000,
+          failed_at: data['failed_at'].to_i / 1000,
           reason: self.class.certificate_failure_reason(data['error']),
           renewal: data['renewal'] == 'true',
           failures: [failure_attempts_since(data['obtained_at'].to_i), 1].max,
@@ -233,9 +269,6 @@ module Onetime
         return failure unless detail
 
         failure.merge(error: data['error'].to_s, issuers: data['issuers'].to_s)
-      rescue StandardError => ex
-        OT.le "[CustomDomain#certificate_issuance_failure] #{display_domain}: #{ex.message}"
-        nil
       end
 
       def self.included(base)
@@ -249,6 +282,16 @@ module Onetime
       def certificate_issuance_data
         key = certificate_issuance
         key.dbclient.hgetall(key.dbkey) || {}
+      end
+
+      def current_certificate_failure_data
+        data      = certificate_issuance_data
+        failed_at = data['failed_at'].to_i
+        return nil unless failed_at.positive?
+        return nil if data['obtained_at'].to_i >= failed_at
+        return nil if certificate_supersedes?(probed_not_before, data)
+
+        data
       end
 
       def failure_attempts_since(obtained_ms)
@@ -298,13 +341,71 @@ module Onetime
           text.length > MAX_ERROR_LENGTH ? "#{text[0, MAX_ERROR_LENGTH - 1]}…" : text
         end
 
+        # Whether a failed attempt went to the test CA CertMagic falls back to
+        # on retry, not to an issuer the site is configured with.
+        #
+        # An ACME issuer whose CA is Let's Encrypt production retries a
+        # failed order against Let's Encrypt staging (CertMagic's TestCA),
+        # and goes back to production only once staging succeeds; the point
+        # is to spend staging's looser rate limits on a name that keeps
+        # failing. Caddy reports that retry as a cert_failed event like any
+        # other, with the configured issuer in `issuers`, so counted as is it
+        # doubles the failures for every production validation. The error
+        # names the CA it was sent to (CA_DIRECTORY); when that CA is not
+        # among the issuers, the attempt is the test CA retry.
+        #
+        # An install whose configured CA is the staging CA itself lists it in
+        # `issuers`, so its failures still count. When in doubt the failure
+        # counts: an error that names no CA, an event with no issuers, or a
+        # CA URL no issuer key can be derived from.
+        #
+        # With several issuers Caddy reports only the last one's error. When
+        # the issuer that falls back to the test CA is last (ZeroSSL, then
+        # Let's Encrypt), a retry in which the earlier issuer failed too is
+        # skipped with it: the attempt count runs low, but the failure from
+        # the first attempt, which named the production CA, stays recorded.
+        #
+        # @param error [String, nil] the error Caddy reported
+        # @param issuers [String, nil] the issuers Caddy tried, as printed
+        # @return [Boolean]
+        def certificate_test_ca_retry?(error, issuers)
+          directory = error.to_s[CA_DIRECTORY, 1]
+          # Caddy prints an empty issuer list as []. No key means no evidence of a retry.
+          return false if directory.nil? || issuers.to_s.delete('[]').strip.empty?
+
+          key = acme_issuer_key(directory)
+          return false if key.nil?
+
+          !issuers.to_s.include?(key)
+        end
+
+        # CertMagic's issuer key for an ACME directory URL (ACMEIssuer
+        # #IssuerKey): the host as Go's url.URL#Host has it, port included
+        # when the URL names one (Pebble's https://127.0.0.1:14000/dir is
+        # 127.0.0.1:14000-dir), then the path with slashes made hyphens.
+        # Ruby's URI#host drops the port, so the host comes from the URL text.
+        #
+        # @param directory [String]
+        # @return [String, nil] nil when the URL has no host or cannot be
+        #   parsed
+        def acme_issuer_key(directory)
+          uri  = URI.parse(directory.to_s)
+          host = directory.to_s[URL_AUTHORITY, 1].to_s
+          return nil if host.empty?
+
+          path = uri.path.to_s.tr('/\\', '--').gsub(/\A-+|-+\z/, '')
+          path.empty? ? host : "#{host}-#{path}"
+        rescue URI::InvalidURIError
+          nil
+        end
+
         # The reason category for an error text: caa, rate_limited,
         # rejected, dns, validation or other.
         #
         # @param error [String, nil]
         # @return [String]
         def certificate_failure_reason(error)
-          text = error.to_s
+          text     = error.to_s
           if (type = text[PROBLEM_TYPE, 1])
             return PROBLEM_TYPE_REASONS.fetch(type, 'other')
           end

@@ -15,7 +15,8 @@ module Onetime
       #   - Staging/testing environments
       #
       # Enable with EMAILER_MODE=disabled (or EMAILER_MODE=none).
-      # All delivery attempts succeed silently with no side effects.
+      # #deliver returns nil with no side effects and no error. A caller that
+      # reports the outcome to a person uses #deliver_or_raise, which refuses.
       #
       class Disabled < Base
         def perform_delivery(_email)
@@ -33,6 +34,13 @@ module Onetime
         # recipient. Callers that need a mailbox to be reachable rely on
         # that nil.
         def not_transmitted_reason
+          'disabled'
+        end
+
+        protected
+
+        # The transport is off for every recipient, suppressed or not.
+        def not_dispatched_reason(_email)
           'disabled'
         end
 

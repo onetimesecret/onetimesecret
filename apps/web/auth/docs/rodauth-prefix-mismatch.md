@@ -2,16 +2,29 @@
 
 Issue #3104 follow-up item #12.
 
-> **Update — resolved in #3465.** The decoupling knob described under
-> "When this might become a fix" now exists. The forked `rodauth-oauth`
-> (consumed via the `Gemfile`) adds an `oauth_mount_prefix` setting, and the
-> local override surface in `features/oauth.rb` has collapsed to that single
-> setting plus a slim `OAUTH_ISSUER` shim and the load-bearing `/revoke` CSRF
-> exemption. The rest of this document is the original investigation, retained
-> for history, with two **Correction** notes inline: the claim that setting
-> `rodauth.prefix '/auth'` "breaks every rodauth route" does **not** hold for
-> rodauth 2.42.0 — route matching is segment-based and prefix-independent (see
-> the empirical table under "Why we don't fix the root cause").
+> **Current state.** OTS runs the upstream `rodauth-oauth` gem (1.7.4 or
+> later) and adds the mount point in `apps/web/auth/config/features/oauth.rb`:
+>
+> - `authorize`, `token`, `userinfo`, `revoke` and `jwks` get mount-aware
+>   `*_path` and `*_url` methods. The gem's own CSRF exemptions, discovery
+>   endpoints and `/authorize` redirect checks then work without more changes.
+> - `authorization_server_url` and the discovery `issuer` include the mount
+>   point, or use `OAUTH_ISSUER` when it is set.
+> - `/revoke` keeps its separate CSRF exemption (see the Nuance section).
+>
+> From #3465 until this change, a fork of the gem did the same thing with an
+> `oauth_mount_prefix` setting. That setting does not exist upstream.
+>
+> **When you enable another OAuth feature,** add its routes to
+> `Auth::Config::Features::OAuth::ENDPOINTS`. A route that is not in the list
+> loses `/auth` from its URL, and a gem check that compares `request.path` with
+> its `*_path` does not run and reports no error.
+>
+> The rest of this document is history. It describes the original
+> investigation and the fork, with **Correction** notes inline: the claim that
+> setting `rodauth.prefix '/auth'` "breaks every rodauth route" does **not**
+> hold for rodauth 2.42.0 (see the empirical table under "Why we don't fix the
+> root cause").
 
 ## Summary
 
@@ -179,7 +192,7 @@ an OTS-config replica run under Ruby 3.4.9.
 
 ## Regression coverage
 
-**Superseded by #3465.** New OAuth routes and per-feature `check_csrf?`
+**Fork only, no longer used.** New OAuth routes and per-feature `check_csrf?`
 overrides are now handled at the gem level: every route defined via the fork's
 `auth_server_route` gets mount-aware `*_path`/`*_url` automatically, so there is
 no local list (`OAUTH_NO_CSRF_PATHS`) or helper (`prefix_oauth_endpoint_urls!`)
@@ -196,7 +209,7 @@ Integration tests pinning the behavior:
   mount-prefix behavior (discovery URLs, issuer, and /token CSRF exemption
   under a `Rack::URLMap` mount).
 
-## This became the fix (#3465)
+## The fork's fix (#3465, no longer used)
 
 rodauth-oauth grew exactly the config knob anticipated here: an
 `oauth_mount_prefix` that decouples "prefix used for URL generation /

@@ -47,6 +47,14 @@
     "text": "The DNS check for {domain} has returned no result for more than 7 days. It is no longer verified.",
     "content_hash": "a6901cb5"
   },
+  "web.admin.domains.verify.success.notSaved": {
+    "text": "{domain} was checked, but the result was not saved. Run the check again.",
+    "content_hash": "63574888"
+  },
+  "web.admin.domains.verify.success.skipped": {
+    "text": "{domain} was not checked, because it has no organization. Assign one, then verify it.",
+    "content_hash": "5be6e5cf"
+  },
   "web.admin.domains.verify.success.done": {
     "text": "Verification complete for {domain}.",
     "content_hash": "ed67e22d"
@@ -512,8 +520,8 @@
     "content_hash": "ef0ffae5"
   },
   "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "This rewrites the organization link for {domain}. Retype the domain's public ID to continue.",
-    "content_hash": "a9f2702f"
+    "text": "This rewrites the organization link for {domain}. Retype the domain name to continue.",
+    "content_hash": "394723d2"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "Repair applied.",
@@ -560,8 +568,8 @@
     "content_hash": "801eb986"
   },
   "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "This moves {domain} to organization {org}. Retype the domain's public ID to continue.",
-    "content_hash": "52c8808d"
+    "text": "This moves {domain} to organization {org}. Retype the domain name to continue.",
+    "content_hash": "c6464fac"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Domain transferred.",
@@ -588,8 +596,8 @@
     "content_hash": "716dfac9"
   },
   "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "This permanently deletes {domain} and its branding, DNS and configuration records. It cannot be undone. Retype the domain's public ID to continue.",
-    "content_hash": "d0b67b47"
+    "text": "This permanently deletes {domain} and its branding, DNS and configuration records. It cannot be undone. Retype the domain name to continue.",
+    "content_hash": "7d9d329f"
   },
   "web.admin.domains.actions.remove.success": {
     "text": "Domain removed.",
@@ -902,6 +910,10 @@
     "text": "Grant org scope",
     "content_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Require proven email domains",
+    "content_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Provider",
     "content_hash": "472590ae"
@@ -957,6 +969,14 @@
   "web.admin.domains.override.description": {
     "text": "Manually set ownership verification and resolving flags independently. Use with caution.",
     "content_hash": "b34401c8"
+  },
+  "web.admin.domains.override.confirmTitle": {
+    "text": "Override domain verification status?",
+    "content_hash": "0a0227b0"
+  },
+  "web.admin.domains.override.confirmDescription": {
+    "text": "This changes ownership verification or resolving status for {domain}. Retype the domain name to confirm.",
+    "content_hash": "063e0d1c"
   },
   "web.admin.domains.override.verified": {
     "text": "Ownership verified",
@@ -1131,12 +1151,12 @@
     "content_hash": "b806c080"
   },
   "web.admin.domains.validation.change.confirmDescription": {
-    "text": "This moves {domain} from {from} to {to}. Retype the domain's public ID to continue.",
-    "content_hash": "11f1fa33"
+    "text": "This moves {domain} from {from} to {to}. Retype the domain name to continue.",
+    "content_hash": "8bba95d6"
   },
   "web.admin.domains.validation.change.confirmDescriptionStored": {
-    "text": "This changes only the stored strategy on {domain}. It stays on {to}. Retype the domain's public ID to continue.",
-    "content_hash": "1da2fb9f"
+    "text": "This changes only the stored strategy on {domain}. It stays on {to}. Retype the domain name to continue.",
+    "content_hash": "a3821309"
   },
   "web.admin.domains.validation.change.button": {
     "text": "Change strategy",
@@ -1230,6 +1250,10 @@
     "text": "No certificate yet.",
     "content_hash": "43c85bda"
   },
+  "web.admin.domains.validation.steps.certificate.notObserved": {
+    "text": "No certificate check is on record.",
+    "content_hash": "28fbac0c"
+  },
   "web.admin.domains.validation.steps.certificate.failure": {
     "text": "The last certificate request failed. See the certificate failure details above.",
     "content_hash": "b22f1c08"
@@ -1262,6 +1286,10 @@
     "text": "Check",
     "content_hash": "9d60841e"
   },
+  "web.admin.domains.validation.status.unknown": {
+    "text": "Unknown",
+    "content_hash": "b764cdc0"
+  },
   "web.admin.domains.validation.lastCheck.title": {
     "text": "Last check",
     "content_hash": "c982b23d"
@@ -1277,6 +1305,14 @@
   "web.admin.domains.validation.lastCheck.ssl": {
     "text": "Certificate ready",
     "content_hash": "606d418c"
+  },
+  "web.admin.domains.validation.lastCheck.tls": {
+    "text": "TLS check",
+    "content_hash": "cc1a027b"
+  },
+  "web.admin.domains.validation.lastCheck.tlsSkipped": {
+    "text": "Left out, because the last certificate request failed a short time ago. A check after {time} runs it again.",
+    "content_hash": "e3955c0b"
   },
   "web.admin.domains.validation.lastCheck.resolving": {
     "text": "Resolving",

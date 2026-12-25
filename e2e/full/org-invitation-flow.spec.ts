@@ -22,8 +22,8 @@
  *   email (the full lane sets AUTH_VERIFY_ACCOUNT_ENABLED=false): the journeys
  *   that accept an invitation (INV-005, INV-017) sign up throwaway accounts
  *   (e2e/support/members.ts), so the storageState owner's org never gains a
- *   member. No mail interceptor is needed: tests read invitation tokens
- *   through the owner's invitations API.
+ *   member. The application sends invitations to Mailpit. Set MAILPIT_URL
+ *   to the HTTP endpoint of the same test mailbox.
  * - Application running locally or PLAYWRIGHT_BASE_URL set
  *
  * Multi-context testing:

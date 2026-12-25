@@ -105,7 +105,6 @@
 require_relative '../../../../../../spec/support/saml/test_idp'
 
 require 'base64'
-require 'cgi'
 require 'zlib'
 
 module PlatformSamlSsoSpec
@@ -183,8 +182,8 @@ RSpec.shared_examples 'platform SAML SSO' do
     expect(location).to start_with("#{expected_sso_url}?"),
       "expected a redirect to #{expected_sso_url}, got #{location}"
 
-    query = CGI.parse(URI.parse(location).query)
-    xml   = Zlib::Inflate.new(-Zlib::MAX_WBITS).inflate(Base64.decode64(query.fetch('SAMLRequest').first))
+    query = Rack::Utils.parse_query(URI.parse(location).query)
+    xml   = Zlib::Inflate.new(-Zlib::MAX_WBITS).inflate(Base64.decode64(query.fetch('SAMLRequest')))
 
     PlatformSamlSsoSpec::AuthnRequest.new(
       id: xml[/<samlp:AuthnRequest[^>]*\sID=['"]([^'"]+)['"]/, 1],

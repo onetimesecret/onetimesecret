@@ -1,9 +1,12 @@
 # .gitlab/ci/rules.yml
 #
 # Hosted runner tags already select amd64. The conditional includes in
-# .gitlab-ci.yml add the architecture tag for each self-managed class.
+# .gitlab-ci.yml add the architecture tag for each self-managed class. A job
+# that downloads an x86-64 binary, or builds or runs the linux/amd64 image,
+# takes its tags from here (`tags: !reference [.amd64, <class>]`).
 .amd64:
   light: [$RUNNER_LIGHT]
+  light_docker: [$RUNNER_LIGHT_DOCKER]
   medium: [$RUNNER_MEDIUM]
 
 # The heavy jobs that need the faster heavy runners. By default they are
@@ -33,14 +36,37 @@
 #
 # GitLab allows 50 patterns per rules:changes, so each list is its own rule.
 .changes:
-  # The GitLab pipeline and the commands its jobs call. A change here selects
-  # every path-selected job (plan §4.4) except the install and boot lanes,
-  # which take the `install-lanes` list below.
+  # The shared part of the GitLab pipeline and the commands its jobs call. A
+  # change here selects every path-selected job (plan §4.4) except the
+  # install and boot lanes, which take the `install-lanes` list below.
+  #
+  # A job file is here when another file uses one of its templates or needs
+  # one of its jobs: ruby.yml has .ruby-job, lint.yml has .lint-python, and
+  # the lanes need frontend.yml's build. A file that no other file uses has a
+  # list of its own instead, so a change to it selects its own jobs only:
+  # the four lists after this one, and `install-lanes` for smoke.yml. Until
+  # Dec 23 2026 this list had all of .gitlab/ci/, and a new artifact lifetime
+  # in images.yml ran 36 jobs that it could not affect.
+  # tools/testsuite/gitlab-rules-paths-test.sh fails when a file is in no
+  # list, or when another file starts to use one that has its own list.
   ci:
     - .gitlab-ci.yml
-    - .gitlab/ci/**/*
+    - .gitlab/ci/amd64.yml
+    - .gitlab/ci/frontend.yml
+    - .gitlab/ci/heavy-long.yml
+    - .gitlab/ci/lint.yml
+    - .gitlab/ci/ruby.yml
+    - .gitlab/ci/rules.yml
     - tools/ci/**/*
     - bin/ci
+  image-jobs:
+    - .gitlab/ci/images.yml
+  browser-jobs:
+    - .gitlab/ci/e2e.yml
+  acme-jobs:
+    - .gitlab/ci/acme.yml
+  release-jobs:
+    - .gitlab/ci/release.yml
   # Of src/, only what the Ruby jobs read (Dec 15 2026); ci.yml's comments
   # name the readers. A change elsewhere in src/ selected all the Ruby lanes
   # before.
@@ -171,6 +197,12 @@
     - 'locales/content/**/*.json'
   resolved-derive-gate:
     - 'locales/content/**/*'
+  # The locale content that i18n-validate checks (.gitlab/ci/frontend.yml).
+  # `bin/locale validate hashes` reads locales/content/en, and the variable
+  # audit reads every locale. The `typescript` list above names the tooling
+  # (locales/scripts, tools/locale, bin/locale) and not this content.
+  locale-content:
+    - 'locales/content/**/*'
   # The API documentation: the `paths:` of .github/workflows/bump-api-docs.yml.
   api-docs:
     - 'src/schemas/**/*.ts'
@@ -220,12 +252,22 @@
   # ci.yml's `oci` filter, followed by the command the image jobs call
   # (plan §4.4). On GitHub that logic is an action under .github/actions/,
   # where any change selects every path-selected job.
+  #
+  # The Ruby version and the two gem manifests are what the Dockerfile's
+  # dependencies stage installs from, and .dockerignore decides what is in
+  # the build context. A gem or Ruby bump changes the image and touches no
+  # other path here, so without them container validation first booted the
+  # changed image in the nightly pipeline, after the merge.
   oci:
     - Dockerfile*
     - docker/**/*
     - scripts/entrypoint.sh
     - etc/**/*
     - config.ru
+    - .ruby-version
+    - Gemfile
+    - Gemfile.lock
+    - .dockerignore
     - tools/oci/**/*
     - bin/oci
   # The `e2e` filter of the `changes` job in .github/workflows/e2e.yml, then
@@ -444,16 +486,25 @@
   not-nightly:
     - if: '$PIPELINE_SCHEDULE == "nightly"'
       when: never
-  # What a merge request's pipelines run, in tiers (Dec 15 2026):
+  # What a merge request's pipelines run, in tiers:
   #
-  #   - A draft runs the lint and build stages.
+  #   - A draft runs the lint and build stages. While merge trains are off
+  #     its pipeline also has draft-gate, so it never counts as passed.
   #   - A ready merge request runs lint, build and smoke-lane. The
   #     environment checks, container-e2e and the install and boot lanes
   #     (smoke stage), are manual jobs there when it changes their paths.
-  #   - A ready merge request with the ci:full label also runs the test and
-  #     e2e jobs its paths select.
-  #   - Its merge train pipeline runs every job its paths select, except the
-  #     environment checks, which run in the nightly pipeline instead.
+  #   - While merge trains are off, a ready merge request also runs the
+  #     test and e2e jobs its paths select. No other pipeline runs them
+  #     before the merge.
+  #   - While merge trains are on, its merge train pipeline runs every job
+  #     its paths select, except the environment checks, which run in the
+  #     nightly pipeline instead.
+  #   - A merge request with the ci:full label runs the test and e2e jobs
+  #     its paths select in its own pipeline, draft or ready, in either
+  #     state.
+  #
+  # Merge trains are a project setting, which a pipeline cannot read.
+  # MERGE_TRAINS in .gitlab-ci.yml says which state the project is in.
   #
   # Two entries make the tiers: not-draft and full-suite below. Each job in
   # the test, e2e and smoke stages whose rules can match a merge request
@@ -471,31 +522,90 @@
   #
   # Marking a merge request ready does not start a pipeline. Its latest
   # pipeline is still the draft's partial one until the next push, or until
-  # someone selects Run pipeline on the merge request's Pipelines tab.
+  # someone selects Run pipeline on the merge request's Pipelines tab. While
+  # merge trains are off, that next pipeline is the one that runs the test
+  # and e2e jobs, so start it before merging. GitLab refuses the merge until
+  # then (draft-gate below).
   not-draft:
     - if: '$CI_MERGE_REQUEST_DRAFT == "true" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       when: never
-  # full-suite keeps a job out of every merge request pipeline outside the
-  # merge train, draft or ready, unless the merge request has the ci:full
-  # label. A merge request then gets one full run, and that run is in the
+  # full-suite keeps a job out of the merge request pipelines that are not
+  # the last run before a merge, unless the merge request has the ci:full
+  # label. Which pipelines those are depends on the merge trains.
+  #
+  # While trains are on (MERGE_TRAINS is "on"), it keeps the job out of
+  # every merge request pipeline outside the train, draft or ready. A
+  # merge request then gets one full run, and that run is in the
   # train. In the 24 hours to 14:38 UTC on Dec 15 2026, merge request
   # pipelines used 8,019 runner-minutes against the train's 1,805 and
   # develop's 780, 16 of them were superseded by a later push, and the
   # 90th percentile merge request job waited 55 minutes for a runner. The
   # project runs at most two train pipelines at once (a project setting), so
-  # the train cannot take every runner as merge request pipelines did. A
-  # defect the train lets through still meets develop's pipeline after the
-  # merge, which runs the same jobs.
+  # the train cannot take every runner as merge request pipelines did.
   #
-  # The ci:full label is the way to get the full set before the train, for
-  # a change that needs the whole suite while it is still being worked on.
-  # GitLab reads the labels when it creates a pipeline, so a label added
-  # later takes effect from the next pipeline: a push, or Run pipeline on
-  # the merge request's Pipelines tab. The null test covers a merge request
-  # with no labels, where the variable may be unset.
+  # While trains are off, there is no train pipeline, and a ready merge
+  # request's own pipeline is the last run before its merge. full-suite then
+  # keeps the job out of a draft's pipeline only. Only the value "on"
+  # selects the first behaviour, so a missing or mistyped MERGE_TRAINS runs
+  # the full set in ready merge requests: it costs runner time, not
+  # coverage.
+  #
+  # After the merge, develop's own pipeline runs some of these jobs again,
+  # not all of them, unless a newer merge cancels it first (the push rule in
+  # .gitlab-ci.yml). A push selects the smoke lane, the Ruby and auth lanes,
+  # the auth e2e suites, typescript-pilot and container validation, so a
+  # defect that the run before the merge let through still meets those.
+  # The rule sets migrations, visual-regression and acme-pebble below match
+  # no push: the migration jobs, visual and acme-pebble do not run on
+  # develop after a merge. The nightly pipeline runs the migration jobs and
+  # acme-pebble, and no scheduled pipeline runs visual. For those jobs the
+  # run before the merge is the last one until the nightly pipeline, and for
+  # visual until the next merge request that changes its paths.
+  #
+  # A promotion is the exception in both states. While develop is the
+  # source branch of an open merge request, the workflow rules in
+  # .gitlab-ci.yml create no branch pipeline for a push to develop, so the
+  # promotion's merge request pipeline is the only pipeline a merge into
+  # develop gets. full-suite never matches it, draft or ready: it runs the
+  # test and e2e jobs its paths select. It is still a merge request
+  # pipeline, and its paths are those of everything develop has that the
+  # target branch does not, so it does not select what a push to develop
+  # selects. It can select the migration jobs, visual and acme-pebble. The
+  # auth lanes and the auth e2e suites are selected as in a push to
+  # develop, by an entry of their own (auth-lanes and auth-suites below):
+  # the suites always, and the lanes for every Ruby change. not-draft still
+  # applies, so a draft promotion's pipeline has no smoke-lane, whose specs
+  # and tests are a subset of what the Ruby lanes and typescript-pilot run.
+  #
+  # The ci:full label is the way to get the full set earlier: before the
+  # train, or in a draft, for a change that needs the whole suite while it
+  # is still being worked on. GitLab reads the labels when it creates a
+  # pipeline, so a label added later takes effect from the next pipeline: a
+  # push, or Run pipeline on the merge request's Pipelines tab. The null
+  # test covers a merge request with no labels, where the variable may be
+  # unset.
   full-suite:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train" && ($CI_MERGE_REQUEST_LABELS == null || $CI_MERGE_REQUEST_LABELS !~ /(^|,)ci:full(,|$)/)'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME != "develop" && ($MERGE_TRAINS == "on" || $CI_MERGE_REQUEST_DRAFT == "true") && ($CI_MERGE_REQUEST_LABELS == null || $CI_MERGE_REQUEST_LABELS !~ /(^|,)ci:full(,|$)/)'
       when: never
+  # The draft pipelines that must not satisfy "Pipelines must succeed": the
+  # ones full-suite takes the test and e2e jobs out of, while no train runs
+  # them later. The project requires a successful pipeline to merge, and a
+  # merge request marked ready keeps its draft's pipeline as the latest one,
+  # so lint and build alone would be enough to merge it.
+  #
+  # `when: manual` with `allow_failure: false` leaves such a pipeline
+  # blocked, which GitLab does not count as a success. It takes no runner,
+  # and it is not reported as a failure on every push to a draft.
+  #
+  # The condition is full-suite's for a draft while trains are off. A draft
+  # with the ci:full label and a draft promotion run the full set, so their
+  # pipelines may count. While trains are on, the train runs the full set
+  # before the merge.
+  draft-gate:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME != "develop" && $MERGE_TRAINS != "on" && $CI_MERGE_REQUEST_DRAFT == "true" && ($CI_MERGE_REQUEST_LABELS == null || $CI_MERGE_REQUEST_LABELS !~ /(^|,)ci:full(,|$)/)'
+      when: manual
+      allow_failure: false
   # A job with no selection of its own: every pipeline but the two scheduled
   # ones. These are the jobs of static-analysis.yml, which has no schedule.
   unscheduled:
@@ -503,9 +613,10 @@
     - !reference [.rules, not-nightly]
     - when: on_success
   # Three of those jobs read one part of the tree. Outside merge requests
-  # they run as unscheduled does: every push, tag, web and API pipeline, so
-  # a new advisory still fails bundler-audit on develop and main. In a merge
-  # request pipeline they run when their list or the `ci` list changes.
+  # they run as unscheduled does: every push, tag, web and API pipeline. In a
+  # merge request pipeline they run when their list or the `ci` list changes.
+  # bundler-audit also runs in the nightly pipeline, and does not always
+  # fail the pipeline it is in (lint-gems below).
   lint-shell:
     - !reference [.rules, not-weekly]
     - !reference [.rules, not-nightly]
@@ -518,12 +629,31 @@
     - if: '$CI_PIPELINE_SOURCE != "merge_request_event"'
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, logship]
+  # A gem advisory appears when it is published, not when somebody changes
+  # the repository. A failed audit therefore stops the pipelines that can act
+  # on it, and is a warning in the others:
+  #
+  #   - fails: a merge request that changes the gems, a push to main, a
+  #     release tag, and the nightly pipeline, whose failure is the notice of
+  #     a new advisory. It repeats every night until the gem is updated.
+  #   - warns: any other pipeline on develop, and a merge request that
+  #     changes the pipeline's configuration and no gem.
+  #
+  # Before 2026-12-23 it failed all of them: 37 of the 42 push pipelines
+  # that failed on develop since 2026-12-14 had a failed audit, and 36 of
+  # them nothing else.
+  #
+  # GitLab takes the first entry that matches, so the nightly comes before
+  # develop, which it runs on, and the gems before the pipeline.
   lint-gems:
     - !reference [.rules, not-weekly]
-    - !reference [.rules, not-nightly]
+    - if: '$PIPELINE_SCHEDULE == "nightly"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+      allow_failure: true
     - if: '$CI_PIPELINE_SOURCE != "merge_request_event"'
-    - changes: !reference [.changes, ci]
     - changes: !reference [.changes, gems]
+    - changes: !reference [.changes, ci]
+      allow_failure: true
   # The push of a release tag: v<major>.<minor>.<patch>, with or without a
   # suffix. For the job that creates the tag's GitLab release. Only in this
   # project: the release names this project's images, and GitHub's page
@@ -553,12 +683,18 @@
   # (read when the pipeline is created, so a label added later needs a new
   # pipeline). After the merge, on main and develop: every Ruby change, so a
   # change to shared code that no auth path names still reaches these lanes.
+  #
+  # A promotion (a merge request from develop) is selected as a push is.
+  # While it is open, a push to develop creates no pipeline and the
+  # promotion's pipeline is the only run a merge into develop gets. Its
+  # paths are everything develop has that the target does not, so the Ruby
+  # list matches there whenever any Ruby path differs between the two.
   auth-lanes:
     - !reference [.rules, not-weekly]
     - if: '$CI_MERGE_REQUEST_LABELS =~ /(^|,)ci:auth(,|$)/'
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, auth]
-    - if: '$CI_PIPELINE_SOURCE == "push"'
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "develop"'
       changes: !reference [.changes, ruby]
   # The billing configurations: scheduled, manual (web or API) and release
   # tag pipelines. No path selects them, as on GitHub.
@@ -589,12 +725,26 @@
   # otherwise blocks it.
   weekly:
     - if: '$PIPELINE_SCHEDULE =~ /^(nightly|weekly)$/'
+  # Only main documents a release we expect to be available already.
+  published-images:
+    - if: '$CI_COMMIT_BRANCH == "main" && $PIPELINE_SCHEDULE =~ /^(nightly|weekly)$/'
   # The TypeScript checks: GitHub's `typescript` filter, or a change to the
   # pipeline.
   typescript-checks:
     - !reference [.rules, not-weekly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, typescript]
+  # The locale checks (i18n-validate): typescript-checks, and a change to
+  # locale content. GitHub's job is selected by the `typescript` filter
+  # alone, so there a change that only edits locale content never ran the
+  # content_hash check. The content is a list of its own and not part of
+  # the `typescript` list: a translation does not need the type checks or
+  # the Vitest job.
+  locale-checks:
+    - !reference [.rules, not-weekly]
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, typescript]
+    - changes: !reference [.changes, locale-content]
   # Every merge request pipeline and no other pipeline: GitHub's
   # `pull_request` with no paths, for a job that reads the merge request's
   # base and head commits.
@@ -637,6 +787,8 @@
       changes: !reference [.changes, ci]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop)$/'
       changes: !reference [.changes, api-docs]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop)$/'
+      changes: !reference [.changes, release-jobs]
   # The migration jobs, selected as .github/workflows/migration-tests.yml
   # selects them: a merge request into main, develop or a rel/ branch that
   # changes a migration path or the pipeline, and scheduled and manual
@@ -660,6 +812,7 @@
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, oci]
     - changes: !reference [.changes, frontend]
+    - changes: !reference [.changes, image-jobs]
   # Container e2e (images.yml), an environment check since Dec 15 2026: it
   # runs by itself in the nightly pipeline, in tag pipelines and in manual
   # (web or API) runs. In a merge request pipeline outside the train it is a
@@ -681,6 +834,10 @@
       changes: !reference [.changes, container-e2e]
       when: manual
       allow_failure: true
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
+      changes: !reference [.changes, image-jobs]
+      when: manual
+      allow_failure: true
   # The merge request pipelines in which container-e2e is a manual job: the
   # merge request rules of container-e2e-checks, without `when` and
   # allow_failure. image-build lists this set so that it exists, and builds,
@@ -694,6 +851,8 @@
       changes: !reference [.changes, ci]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, container-e2e]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
+      changes: !reference [.changes, image-jobs]
   # The auth browser suites (.gitlab/ci/e2e.yml: full-auth and tenant
   # Connect). In a merge request: what auth-lanes selects there, an auth
   # path, a pipeline change or the ci:auth label. In every other pipeline:
@@ -703,12 +862,36 @@
   # runs on a branch only when a Ruby path changed, and these suites also
   # depend on templates, locale content and configuration that no list
   # names.
+  #
+  # A promotion (a merge request from develop) counts as one of the other
+  # pipelines: while it is open, its pipeline is the only run a merge into
+  # develop gets (auth-lanes above).
   auth-suites:
     - !reference [.rules, not-weekly]
-    - if: '$CI_PIPELINE_SOURCE != "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE != "merge_request_event" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "develop"'
     - if: '$CI_MERGE_REQUEST_LABELS =~ /(^|,)ci:auth(,|$)/'
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, auth]
+    - changes: !reference [.changes, browser-jobs]
+  # The point from which a push to develop runs to its end. The workflow
+  # rule for that push (.gitlab-ci.yml) is `on_new_commit: conservative`:
+  # the next merge cancels the pipeline unless a job with
+  # `interruptible: false` has started in it. The auth browser suites list
+  # this set before auth-suites, because GitLab takes the first entry that
+  # matches. They mark that point because they are in every push to develop,
+  # and they wait for frontend-build and then for a medium runner. When the
+  # runners are free they start within minutes and the run finishes. When
+  # jobs are queued they start late, and a run that a newer merge has
+  # overtaken is cancelled.
+  #
+  # Only that push: in a merge request's pipeline the suites stay
+  # interruptible, so a new push to its branch cancels them. The set selects
+  # nothing that auth-suites does not. No other job may list it. On
+  # frontend-build, which starts first, it would keep nearly every run.
+  keep-develop-run:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop"'
+      interruptible: false
   # Visual regression: a merge request that changes its paths or the
   # pipeline, and a manual run. The GitHub workflow has those two triggers
   # and no other, so the `if` keeps each path rule out of branch, tag and
@@ -719,6 +902,8 @@
       changes: !reference [.changes, ci]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, visual]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, browser-jobs]
     - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
   # The acme-pebble job: a merge request that changes its paths or the
   # pipeline, the nightly pipeline and a manual run. Only in this project:
@@ -732,4 +917,6 @@
       changes: !reference [.changes, ci]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, acme-pebble]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, acme-jobs]
     - if: '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api)$/'

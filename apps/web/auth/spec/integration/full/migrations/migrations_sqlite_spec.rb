@@ -106,6 +106,19 @@ RSpec.describe 'Auth::Migrator SQLite Integration', :sqlite_database do
   end
 
   describe 'partial migration state' do
+    it 'keeps every password hash when upgrading from version 15', :aggregate_failures do
+      Sequel::Migrator.run(test_db, migrations_dir, target: 15)
+      pending_id  = test_db[:accounts].insert(email: 'pending@example.com', status_id: 1, external_id: SecureRandom.uuid)
+      verified_id = test_db[:accounts].insert(email: 'verified@example.com', status_id: 2, external_id: SecureRandom.uuid)
+      test_db[:account_password_hashes].insert(id: pending_id, password_hash: 'pending-hash')
+      test_db[:account_password_hashes].insert(id: verified_id, password_hash: 'verified-hash')
+
+      Sequel::Migrator.run(test_db, migrations_dir)
+
+      expect(test_db[:account_password_hashes].where(id: pending_id).get(:password_hash)).to eq('pending-hash')
+      expect(test_db[:account_password_hashes].where(id: verified_id).get(:password_hash)).to eq('verified-hash')
+    end
+
     it 'completes remaining migrations from version 1' do
       # Migrate to version 1 only
       create_partial_migration_state(db: test_db, version: 1)

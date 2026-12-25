@@ -3,7 +3,9 @@
 # frozen_string_literal: true
 
 require_relative 'verify_domain/confirmation_window'
+require_relative 'verify_domain/txt_result'
 require_relative 'sender_identity_lease'
+require_relative 'domains/inspect_vhost'
 
 module Onetime
   module Operations
@@ -28,6 +30,13 @@ module Onetime
     #     (default: nil, the strategy's own bulk_rate_limit)
     #   - strategy: Custom validation strategy (default: the one in effect for
     #     each domain, its own override or the install's)
+    #   - skip_tls_probe_on_failure: With Caddy on-demand TLS, leave out the
+    #     TLS handshake for a domain whose certificate issuance has a current
+    #     failure and only look the name up (default: false). See
+    #     #tls_probe_skipped_result.
+    #   - tls_probe_cooldown: The same, but only until the last recorded
+    #     failure is this many seconds old (default: nil, no cooldown). The
+    #     verify endpoints pass TLS_PROBE_COOLDOWN.
     #
     # Existing verification flow spans ownership, provider, and persistence.
     # rubocop:disable-next Metrics/ClassLength
@@ -48,14 +57,31 @@ module Onetime
         :confirmation_expired, # Boolean: indeterminate for longer than the confirmation window; verified withdrawn
         :ssl_ready,       # Boolean or nil: has valid SSL certificate; nil means unknown
         :is_resolving,    # Boolean or nil: DNS resolving to correct target; nil means unknown
-        :persisted,       # Boolean: changes were saved
+        # Boolean: the record carries this result. False when the save failed,
+        # and when the result of a later TXT lookup was stored first and says
+        # something else (see TxtResult); the status was then still saved.
+        :persisted,
         :error,           # String or nil: error message if failed
         # Boolean: not checked, because the record has no organization
         # (see VerifyDomain#verify_single); nothing was written
         :skipped,
+        # Boolean: the TLS probe was left out because certificate issuance
+        # has a current failure (skip_tls_probe_on_failure,
+        # tls_probe_cooldown); ssl_ready is false, and is_resolving comes
+        # from a lookup that opened no connection
+        :tls_probe_skipped,
+        # Integer or nil: epoch seconds from which a check with
+        # tls_probe_cooldown runs the skipped probe again
+        :tls_probe_retry_at,
+        # Boolean: another change had the name lock, or this run lost it
+        # before the save, so no virtual host was stored; persisted is then
+        # about the TXT result alone (see
+        # VerifyDomain#status_and_persistence_under_name_lease)
+        :vhost_check_skipped,
       ) do
         def initialize(dns_indeterminate: false, dns_message: nil, override_held: false,
-                       confirmation_expired: false, skipped: false, **)
+                       confirmation_expired: false, skipped: false, tls_probe_skipped: false,
+                       tls_probe_retry_at: nil, vhost_check_skipped: false, **)
           super
         end
 
@@ -103,6 +129,9 @@ module Onetime
             persisted: persisted,
             error: error,
             skipped: skipped,
+            tls_probe_skipped: tls_probe_skipped,
+            tls_probe_retry_at: tls_probe_retry_at,
+            vhost_check_skipped: vhost_check_skipped,
           }
         end
       end
@@ -142,6 +171,32 @@ module Onetime
         end
       end
 
+      # What became of a check's result.
+      #
+      # persisted [Boolean] see Result
+      # window [ConfirmationWindow] the window the decision was made with
+      # expired [Boolean] that window had run out, for the result to withdraw
+      #   ownership_verified
+      Saved = Data.define(:persisted, :window, :expired) do
+        def initialize(persisted:, window:, expired: window.expired?)
+          super
+        end
+      end
+
+      # Seconds a verify endpoint leaves the TLS probe out after a failed
+      # first certificate issuance. The probe's handshake makes Caddy start
+      # another ACME order, and a click repeats it at once.
+      #
+      # Let's Encrypt allows up to 5 authorization failures per identifier
+      # per account every hour and gives one back every 12 minutes. Past the
+      # limit it refuses new orders for the identifier
+      # (https://letsencrypt.org/docs/rate-limits/, "Authorization Failures
+      # per Identifier per Account"). This is that 12 minute interval. It
+      # spaces out the orders the endpoints start; it does not by itself keep
+      # a domain under the limit, since the scheduled refresh and visitors
+      # start orders too, and one order can fail more than one authorization.
+      TLS_PROBE_COOLDOWN = 12 * 60
+
       # @param domain [Onetime::CustomDomain, nil] Single domain to verify
       # @param domains [Array<Onetime::CustomDomain>, nil] Multiple domains for bulk mode
       # @param strategy [Onetime::DomainValidation::BaseStrategy, nil] Validation strategy
@@ -149,12 +204,17 @@ module Onetime
       # @param rate_limit [Numeric, nil] Delay in seconds between domains (bulk
       #   mode). nil defers to the strategy's bulk_rate_limit; any number,
       #   including 0, overrides it.
-      def initialize(domain: nil, domains: nil, strategy: nil, persist: true, rate_limit: nil)
-        @domain     = domain
-        @domains    = domains
-        @strategy   = strategy
-        @persist    = persist
-        @rate_limit = rate_limit
+      # @param skip_tls_probe_on_failure [Boolean] see the Options above
+      # @param tls_probe_cooldown [Integer, nil] seconds; see the Options above
+      def initialize(domain: nil, domains: nil, strategy: nil, persist: true, rate_limit: nil,
+                     skip_tls_probe_on_failure: false, tls_probe_cooldown: nil)
+        @domain                    = domain
+        @domains                   = domains
+        @strategy                  = strategy
+        @persist                   = persist
+        @rate_limit                = rate_limit
+        @skip_tls_probe_on_failure = skip_tls_probe_on_failure
+        @tls_probe_cooldown        = tls_probe_cooldown
 
         validate_arguments!
       end
@@ -207,9 +267,9 @@ module Onetime
 
       # A bulk run loads its records up front and can take minutes to reach
       # one. `bin/ots domains strategy` may have changed that domain's
-      # strategy in the meantime, and the full save below would write the
-      # old value back. Re-read it before choosing the strategy and again
-      # before each save (CustomDomain#reload_validation_strategy!).
+      # strategy in the meantime: re-read it before choosing the strategy
+      # (CustomDomain#reload_validation_strategy!). The saves below do not
+      # write it.
       def current_strategy!(domain)
         domain.reload_validation_strategy! if domain.is_a?(Onetime::CustomDomain)
       end
@@ -233,19 +293,20 @@ module Onetime
         previous_state = domain.verification_state
 
         # Perform DNS ownership validation
-        dns_result = validate_ownership(domain)
-        window     = ConfirmationWindow.new(domain, dns_result)
+        txt_result = look_up_txt(domain)
+        dns_result = txt_result.dns_result
+        window     = txt_result.window(domain)
 
         # Check SSL/resolution status. A missing virtual host is created only
         # in a persistent run once ownership is verified (see #check_status).
-        provision                = @persist && ownership_verified_after?(domain, dns_result, window)
-        status_result, persisted = if @persist
-                                     status_and_persistence_under_name_lease(domain, dns_result, window, provision: provision)
-                                   else
-                                     [check_status(domain, provision: false), false]
-                                   end
+        provision            = @persist && ownership_verified_after?(domain, dns_result, window)
+        status_result, saved = if @persist
+                                 status_and_persistence_under_name_lease(domain, txt_result, provision: provision)
+                               else
+                                 [check_status(domain, provision: false), Saved.new(persisted: false, window: window)]
+                               end
 
-        current_state            = domain.verification_state
+        current_state        = domain.verification_state
 
         # Auto-fetch the domain's favicon on the transition INTO :verified. Fires
         # only when the domain first reaches :verified — not on every re-verify of
@@ -264,14 +325,17 @@ module Onetime
           dns_indeterminate: dns_result[:indeterminate] == true,
           dns_message: dns_result[:message],
           override_held: override_held?(domain, dns_result),
-          confirmation_expired: window.expired?,
+          confirmation_expired: saved.expired,
           ssl_ready: status_result[:has_ssl],
           is_resolving: status_result[:is_resolving],
-          persisted: persisted,
+          persisted: saved.persisted,
           error: nil,
+          tls_probe_skipped: status_result[:tls_probe_skipped] == true,
+          tls_probe_retry_at: status_result[:tls_probe_retry_at],
+          vhost_check_skipped: status_result[:name_lock_busy] == true,
         )
 
-        log_notable_outcome(result, dns_result, window)
+        log_notable_outcome(result, dns_result, saved.window)
         result
       rescue StandardError => ex
         logger.error 'Domain verification failed',
@@ -347,6 +411,18 @@ module Onetime
           results: results,
           duration_seconds: duration.round(2),
         )
+      end
+
+      # Looks the TXT record up, and notes when: of two checks that overlap,
+      # the one that looked up last decides (see TxtResult). A run that stores
+      # nothing needs no time.
+      #
+      # @param domain [Onetime::CustomDomain]
+      # @return [TxtResult]
+      def look_up_txt(domain)
+        looked_up_at = Onetime::CustomDomain.datastore_microseconds if @persist
+        proven       = strategy.proves_ownership?
+        TxtResult.new(validate_ownership(domain), proven: proven, looked_up_at: looked_up_at)
       end
 
       # Validate domain ownership via TXT record
@@ -432,24 +508,59 @@ module Onetime
 
       # A provider status read can describe a host that another verification
       # is about to delete. Keep the read and the save under the same name
-      # lease as provisioning and cleanup. A busy lease skips the full save:
-      # that copy could carry a vhost blob the lease owner is clearing.
-      def status_and_persistence_under_name_lease(domain, dns_result, window, provision:)
+      # lease as provisioning and cleanup. A busy lease skips the provider
+      # read, and the virtual host fields are left to the lease's owner. The
+      # TXT result is still stored (persist_changes), so the outcome the caller
+      # reports matches the record. :name_lock_busy on the status marks such a
+      # run; the result carries it as vhost_check_skipped.
+      #
+      # A run that loses the lease before its save stores no virtual host
+      # either, and stores its TXT result in the same way: a lost lease must
+      # not keep a failed check from withdrawing a verification. A pass is not
+      # stored, unless it replaces an override, and that run fails. Of the
+      # status, a read that the domain does not resolve is stored, unless a
+      # later read is: the ACME permission endpoint reads `resolving`.
+      #
+      # @return [Array(Hash, Saved)] the status and what was saved
+      def status_and_persistence_under_name_lease(domain, txt_result, provision:)
         lock  = Onetime::CustomDomain.vhost_lock(domain.display_domain)
         lease = SenderIdentityLease.new(lock, label: 'Domain vhost')
         unless lease.acquire
-          status = vhost_absent_result('Virtual host provisioning already in progress')
-          return [status, false]
+          status = vhost_absent_result('Virtual host provisioning already in progress').merge(name_lock_busy: true)
+          return [status, persist_changes(domain, {}, txt_result)]
         end
 
+        outcome = changes = nil
         lease.protect do |guard|
-          status = check_status(domain, provision: provision, lease: guard)
+          read_at = Onetime::CustomDomain.datastore_microseconds
+          status  = check_status(domain, provision: provision, lease: guard)
+          changes = status_changes(status, read_at: read_at)
           guard.check!
-          [status, persist_changes(domain, dns_result, status, window)]
+          outcome = [status, persist_changes(domain, changes, txt_result, lease: guard)]
         end
       rescue SenderIdentityLease::Lost => ex
+        # protect checks the lease once more after the block. A loss found
+        # there comes after the save: the record carries this run's result,
+        # and reporting a failed run would hide a promotion or a demotion
+        # that is stored.
+        if outcome&.last&.persisted
+          logger.warn 'Domain vhost verification lock lost after the result was saved',
+            domain: domain.display_domain,
+            error: ex.message
+          return outcome
+        end
+
         logger.error 'Domain vhost verification lock lost', domain: domain.display_domain, error: ex.message
-        raise
+        not_resolving = changes.to_h[:resolving] == false ? changes.slice(:resolving, :resolving_read_at) : {}
+        saved         = persist_changes(domain, not_resolving, txt_result, lost: ex)
+        raise unless saved.persisted
+
+        logger.warn 'Domain vhost verification lock lost; the TXT result was saved without it',
+          domain: domain.display_domain,
+          validated: txt_result.dns_result[:validated]
+        status = vhost_absent_result('Virtual host status not saved: the name lock was lost').merge(name_lock_busy: true)
+        status = status.merge(is_resolving: false) if not_resolving.any? && domain.resolving == false
+        [status, saved]
       end
 
       # Check SSL and resolution status
@@ -464,6 +575,9 @@ module Onetime
       # @param provision [Boolean] whether a missing virtual host may be created
       # @return [Hash] { ready: Boolean, has_ssl: Boolean/nil, is_resolving: Boolean/nil, ... }
       def check_status(domain, provision:, lease: nil)
+        skipped = tls_probe_skipped_result(domain)
+        return skipped if skipped
+
         result = strategy.check_status(domain)
 
         if vhost_not_found?(result)
@@ -497,8 +611,71 @@ module Onetime
         { ready: false, has_ssl: nil, is_resolving: nil, message: ex.message }
       end
 
+      # With skip_tls_probe_on_failure or within tls_probe_cooldown, the
+      # status for a Caddy on-demand domain whose certificate issuance has a
+      # current failure, in place of the probe; else nil.
+      #
+      # The probe opens a TLS handshake to the domain. While no certificate
+      # exists, that handshake makes Caddy start a new ACME order, which
+      # fails again for the same reason (a CAA record, DNS) and counts
+      # toward the CA's limit on failed validations (see
+      # TLS_PROBE_COOLDOWN). The failure record already says the certificate
+      # is missing and why.
+      #
+      # The name is still looked up, with no connection
+      # (CaddyOnDemandStrategy#check_resolution), so `resolving` and the
+      # blob's status are stored as after any check that knows is_resolving.
+      # Otherwise a skipped check would leave `resolving` as an earlier run
+      # stored it, and the ACME ask endpoint requires `resolving` before
+      # Caddy may obtain a certificate. When the lookup could not tell,
+      # nothing is stored and no failed read is recorded (#status_changes).
+      #
+      # A failed renewal is left to the probe: the domain still has a
+      # certificate, which the handshake gets without a new order.
+      #
+      # @param domain [Onetime::CustomDomain]
+      # @return [Hash, nil]
+      def tls_probe_skipped_result(domain)
+        return nil unless @skip_tls_probe_on_failure || @tls_probe_cooldown
+        return nil unless defined?(Onetime::DomainValidation::CaddyOnDemandStrategy) &&
+                          strategy.is_a?(Onetime::DomainValidation::CaddyOnDemandStrategy)
+
+        failure = domain.initial_certificate_failure
+        return nil unless failure
+
+        retry_at = @skip_tls_probe_on_failure ? nil : cooldown_end(failure[:failed_at])
+        return nil unless @skip_tls_probe_on_failure || retry_at
+
+        reason = failure[:reason]
+        logger.info 'TLS probe skipped: certificate issuance failure is current',
+          domain: domain.display_domain,
+          reason: reason,
+          retry_at: retry_at
+        strategy.check_resolution(domain).merge(
+          ready: false,
+          has_ssl: false,
+          tls_probe_skipped: true,
+          tls_probe_retry_at: retry_at,
+          message: "Certificate issuance failed (#{reason}); TLS probe skipped",
+        )
+      end
+
+      # When the cooldown that began with a failure ends, or nil when none is
+      # running. The failure has the time of Caddy's event, from another
+      # host's clock: one dated ahead of ours counts as just now, and one
+      # ahead by the whole cooldown or more starts none.
+      #
+      # @param failed_at [Integer] epoch seconds
+      # @return [Integer, nil] epoch seconds
+      def cooldown_end(failed_at)
+        now = OT.now.to_i
+        return nil if (now - failed_at).abs >= @tls_probe_cooldown
+
+        [failed_at, now].min + @tls_probe_cooldown
+      end
+
       # No virtual host at the provider, and none created by this check: a
-      # known state, so persist_changes stores nothing for it and records no
+      # known state, so status_changes stores nothing for it and records no
       # failed read.
       #
       # @param reason [String]
@@ -524,10 +701,7 @@ module Onetime
       # meantime (Domains::Teardown deleted the record and its virtual host)
       # or moved to another organization gets no new virtual host from it.
       # The record is read again before the provider call and again after
-      # it, before the save, as persist_changes does: a save of this copy
-      # would otherwise move a transferred record back to its old
-      # organization, and persist_changes would then find it stored for that
-      # organization.
+      # it, and the write that stores the virtual host checks it once more.
       #
       # Teardown and Transfer now use this name lease too. Direct destroy!
       # calls can still remove the record during a provider call, so the
@@ -537,9 +711,7 @@ module Onetime
       # A verification that cannot take the name lock never reads the
       # provider's status; it answers without a virtual host.
       #
-      # The virtual host is deleted with the strategy that created it. The
-      # one #strategy answers can change in between: the copy reads its
-      # override again before the save (current_strategy!).
+      # The virtual host is deleted with the strategy that created it.
       #
       # @param domain [Onetime::CustomDomain]
       def ensure_vhost_exists(domain, lease:)
@@ -557,18 +729,30 @@ module Onetime
         end
 
         result = vhost_strategy.request_certificate(domain)
+        finish_vhost_request(domain, vhost_strategy, lease, result)
+      rescue SenderIdentityLease::Lost
+        # Never resume under a new lease. The name may already have another
+        # owner. Preserve the provider receipt separately from the domain.
+        Domains::InspectVhost.record_lease_loss(domain, result)
+        raise
+      rescue StandardError => ex
+        logger.error 'Error creating vhost',
+          domain: domain.display_domain,
+          error: ex.message
+      end
+
+      def finish_vhost_request(domain, vhost_strategy, lease, result)
         lease.check!
 
         if %w[requested success].include?(result[:status])
           logger.info 'Created vhost', domain: domain.display_domain
           return discard_orphaned_vhost(domain, vhost_strategy, lease) unless domain.still_stored_for_org?
 
-          # Store the vhost data if returned and persistence is enabled
+          # Store the vhost data if returned and persistence is enabled.
+          # Nothing else of this copy is written: the TXT result is stored
+          # after the status was read again (persist_changes).
           if @persist && result[:data]
-            domain.vhost   = result[:data].to_json
-            domain.updated = OT.now.to_i
-            current_strategy!(domain)
-            domain.save
+            domain.store_check_result({ vhost: result[:data].to_json }, lease: lease)
           end
         else
           logger.warn 'Failed to create vhost',
@@ -580,22 +764,65 @@ module Onetime
         # removed after the last read, and the virtual host just created
         # belongs to no record, or it moved, and the virtual host is kept.
         discard_vhost_of_removed_record(domain, vhost_strategy, lease)
-      rescue SenderIdentityLease::Lost
-        # Not a failed creation: ensure_vhost_exists logs the lost lock. A
-        # virtual host created before the loss is neither stored nor
-        # deleted.
-        raise
-      rescue StandardError => ex
-        logger.error 'Error creating vhost',
-          domain: domain.display_domain,
-          error: ex.message
       end
 
-      # Persist verification changes to the domain.
+      # Stores what a check found: the status fields given and the ownership
+      # fields the TXT result changes, in one write
+      # (CustomDomain::IdentityGuard#store_check_result). No other field of
+      # this copy is written.
       #
-      # Atomic update: persist a field only when the originating call returned
-      # authoritative data. Mixing stale and fresh state caused issue #3080
-      # (vhost stayed green while resolving flipped to "false" on API failure).
+      # The checks before this call can take seconds (upstream calls) and a
+      # bulk run minutes. A domain removed or moved to another organization in
+      # the meantime is not written back: the write checks the stored record
+      # after WATCH and refuses it (RecordNotFound).
+      #
+      # A run that could not take the name lease, or lost it, passes no
+      # virtual host and no lease. Whoever has the lease (another
+      # verification, a removal, a transfer, the orphaned-vhost chore) is
+      # changing the virtual host of this name, so those fields are left to
+      # it.
+      #
+      # Whichever of two overlapping checks saves last, the ownership fields
+      # are those of the one that looked the TXT record up last. The status is
+      # this run's own while it has the lease.
+      #
+      # @param domain [Onetime::CustomDomain]
+      # @param status [Hash{Symbol => Object}]
+      # @param txt_result [TxtResult]
+      # @param lease [SenderIdentityLease, nil]
+      # @param lost [SenderIdentityLease::Lost, nil] how this run lost its lease
+      # @return [Saved]
+      # @raise [SenderIdentityLease::Lost] when the lease was lost before the
+      #   write: nothing was stored. +lost+ for a pass: nothing was stored but
+      #   +status+
+      def persist_changes(domain, status, txt_result, lease: nil, lost: nil)
+        unsaved = Saved.new(persisted: false, window: txt_result.window(domain), expired: false)
+        write   = domain.store_check_result(status, txt_result: txt_result, lease: lease, lost: lost)
+        window  = txt_result.window(write.before)
+        return Saved.new(persisted: true, window: window) unless write.superseded
+
+        agrees = txt_result.agrees_with?(write.before)
+        logger.info 'The result of a later TXT lookup is stored; this one was not',
+          domain: domain.display_domain,
+          validated: txt_result.dns_result[:validated],
+          stored: write.before.ownership_verified
+        Saved.new(persisted: agrees, window: window, expired: false)
+      rescue SenderIdentityLease::Lost
+        raise
+      rescue Onetime::RecordNotFound
+        skip_orphaned_write(domain)
+        unsaved
+      rescue StandardError => ex
+        logger.error 'Failed to persist changes',
+          domain: domain.display_domain,
+          error: ex.message
+        unsaved
+      end
+
+      # The status fields a check changes: a field only when the originating
+      # call returned authoritative data. Mixing stale and fresh state caused
+      # issue #3080 (vhost stayed green while resolving flipped to "false" on
+      # API failure).
       #
       # Fresh-data indicators:
       #   :data present — active strategy returned a payload (Approximated 200,
@@ -610,71 +837,24 @@ module Onetime
       # result with neither :data nor :mode changes nothing and records the
       # failed check in vhost_fetch_failed_at.
       #
-      # A 200 is not enough for ownership_verified: the strategy returns validated: nil
-      # when the upstream checker answered but its own DNS lookup failed
-      # (indeterminate). That is not evidence about the customer's DNS, so the
-      # stored flag is left alone — neither promoted nor demoted. The one
-      # exception is bounded by time: ConfirmationWindow withdraws ownership_verified
-      # once every check has been indeterminate for longer than its max age.
+      # A skipped probe stores what its lookup learned (:mode, :data). When
+      # that lookup could not tell, both the cached status and its last read
+      # failure are left untouched. An absent vhost is a successful lookup.
       #
-      # @param domain [Onetime::CustomDomain]
-      # @param dns_result [Hash]
       # @param status_result [Hash]
-      # @param window [ConfirmationWindow]
-      # @return [Boolean] Whether changes were saved
-      def persist_changes(domain, dns_result, status_result, window)
-        # The checks before this call can take seconds (upstream calls) and a
-        # bulk run minutes. A domain removed or moved to another organization
-        # in the meantime must not be written back by this copy. Checked here,
-        # before ownership_verified! (a fast writer that writes at once), and
-        # again just before the save. A removal or move after the last check
-        # is refused by CustomDomain::IdentityGuard (RecordNotFound, rescued
-        # below): the save and the fast writer both check the stored record
-        # under WATCH.
-        return skip_orphaned_write(domain) unless domain.still_stored_for_org?
-
-        if (dns_result[:data] || dns_result[:mode]) && !dns_result[:validated].nil? &&
-           !override_held?(domain, dns_result)
-          domain.ownership_verified! dns_result[:validated]
-          if dns_result[:mode] == 'passthrough'
-            # Passthrough is an operator policy, not a TXT ownership result.
-            # End any stale unconfirmed run without inventing confirmation
-            # metadata or replacing an explicit operator override.
-            window.record_skipped
-          else
-            # DNS has now proven ownership itself; the operator's assertion is
-            # no longer what holds the flag, so later failures demote normally.
-            domain.verified_by_override = false if dns_result[:validated]
-            window.record_settled(dns_result[:validated], proven: strategy.proves_ownership?)
-          end
-        else
-          window.record_unsettled
+      # @param read_at [Integer] CustomDomain.datastore_microseconds before
+      #   the read; stored with `resolving`
+      # @return [Hash{Symbol => Object}]
+      def status_changes(status_result, read_at:)
+        unless status_result[:data] || status_result[:mode] || status_result[:vhost_absent]
+          return status_result[:tls_probe_skipped] ? {} : { vhost_fetch_failed_at: OT.now.to_i }
         end
 
-        # :vhost_absent is a known answer too (see #check_status): nothing to
-        # store, and not a failed read.
-        if status_result[:data] || status_result[:mode] || status_result[:vhost_absent]
-          domain.vhost                 = status_result[:data].to_json if status_result[:data]
-          unless status_result[:is_resolving].nil?
-            domain.resolving = status_result[:is_resolving]
-          end
-          domain.vhost_fetch_failed_at = nil
-        else
-          domain.vhost_fetch_failed_at = OT.now.to_i
-        end
+        changes         = { vhost_fetch_failed_at: nil }
+        changes[:vhost] = status_result[:data].to_json if status_result[:data]
+        return changes if status_result[:is_resolving].nil?
 
-        domain.updated = OT.now.to_i
-        current_strategy!(domain)
-        return skip_orphaned_write(domain) unless domain.still_stored_for_org?
-
-        domain.save
-
-        true
-      rescue StandardError => ex
-        logger.error 'Failed to persist changes',
-          domain: domain.display_domain,
-          error: ex.message
-        false
+        changes.merge(resolving: status_result[:is_resolving], resolving_read_at: read_at)
       end
 
       # @return [false]

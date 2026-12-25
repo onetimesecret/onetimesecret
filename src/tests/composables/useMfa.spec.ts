@@ -1,6 +1,7 @@
 // src/tests/composables/useMfa.spec.ts
 
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios';
 import { useMfa } from '@/shared/composables/useMfa';
 import { useAuthStore, type AuthStore } from '@/shared/stores/authStore';
 import { setupTestPinia } from '../setup';
@@ -21,6 +22,28 @@ vi.mock('vue-i18n', () => ({
     t: (key: string) => key, // Return the key itself for testing
   }),
 }));
+
+/**
+ * A handler that refuses the request the way the app receives a refusal: as
+ * an AxiosError of the class the error classifier checks for. The adapter's
+ * own `.reply(4xx, body)` builds its error from another copy of axios, which
+ * the classifier does not recognise, so neither the status nor the body would
+ * reach useMfa.
+ */
+function refuseWith(status: number, data: Record<string, unknown>) {
+  return (requestConfig: AxiosRequestConfig) => {
+    const config = requestConfig as InternalAxiosRequestConfig;
+    return Promise.reject(
+      new AxiosError(
+        `Request failed with status code ${status}`,
+        AxiosError.ERR_BAD_REQUEST,
+        config,
+        undefined,
+        { status, statusText: '', headers: {}, config, data }
+      )
+    );
+  };
+}
 
 describe('useMfa', () => {
   let axiosMock: AxiosMockAdapter;
@@ -449,6 +472,91 @@ describe('useMfa', () => {
     });
   });
 
+  // R7-09. What POST /auth/otp-auth answers once the authenticator code is
+  // locked out (Rodauth otp.rb: reason otp_locked_out, lockout_error_status,
+  // its own lockout message), next to the other refusals of that route.
+  describe('verifyOtp - lockout', () => {
+    const lockedOutBody = {
+      error: 'TOTP authentication code use locked out due to numerous failures',
+      reason: 'otp_locked_out',
+    };
+
+    // The challenge page links to the recovery code form only while a code
+    // is left, so the message names recovery codes only then. A status that
+    // could not be read counts as none left, on the page and here.
+    it.each([
+      ['a recovery code is left', 1, 'web.auth.mfa.otp_locked_out'],
+      ['no recovery code is left', 0, 'web.auth.mfa.otp_locked_out_no_recovery_codes'],
+      ['the status is not known', null, 'web.auth.mfa.otp_locked_out_no_recovery_codes'],
+    ])('names the lockout when %s', async (_name, remaining, message) => {
+      axiosMock.onPost('/auth/otp-auth').reply(refuseWith(403, lockedOutBody));
+      const { fetchMfaStatus, verifyOtp, error } = useMfa();
+      if (remaining === null) {
+        axiosMock.onGet('/auth/mfa-status').reply(500, {});
+      } else {
+        axiosMock.onGet('/auth/mfa-status').reply(200, {
+          enabled: true,
+          last_used_at: null,
+          recovery_codes_remaining: remaining,
+          recovery_codes_limit: 4,
+        });
+      }
+      await fetchMfaStatus();
+
+      const result = await verifyOtp('123456');
+
+      expect(result).toBe(false);
+      expect(error.value).toBe(message);
+    });
+
+    it('goes by the reason, not the status', async () => {
+      axiosMock.onPost('/auth/otp-auth').reply(refuseWith(400, lockedOutBody));
+
+      const { verifyOtp, error } = useMfa();
+      await verifyOtp('123456');
+
+      expect(error.value).toBe('web.auth.mfa.otp_locked_out_no_recovery_codes');
+    });
+
+    it('keeps the generic message for a wrong code', async () => {
+      axiosMock.onPost('/auth/otp-auth').reply(
+        refuseWith(401, {
+          error: 'Error logging in via TOTP authentication',
+          'field-error': ['otp', 'Invalid authentication code'],
+        })
+      );
+
+      const { verifyOtp, error } = useMfa();
+      await verifyOtp('123456');
+
+      expect(error.value).toBe('web.auth.security.authentication_failed');
+    });
+
+    it('keeps the generic message for another 403 from the same route', async () => {
+      // A session that already passed its second factor, for one.
+      axiosMock
+        .onPost('/auth/otp-auth')
+        .reply(refuseWith(403, { error: 'You have already been multifactor authenticated' }));
+
+      const { verifyOtp, error } = useMfa();
+      await verifyOtp('123456');
+
+      expect(error.value).toBe('web.auth.security.authentication_failed');
+    });
+
+    it('clears the lockout message on the next attempt', async () => {
+      axiosMock.onPost('/auth/otp-auth').replyOnce(refuseWith(403, lockedOutBody));
+      axiosMock.onPost('/auth/otp-auth').reply(200, { success: 'Authentication successful' });
+
+      const { verifyOtp, error } = useMfa();
+      await verifyOtp('123456');
+      expect(error.value).toBe('web.auth.mfa.otp_locked_out_no_recovery_codes');
+
+      expect(await verifyOtp('123456')).toBe(true);
+      expect(error.value).toBeNull();
+    });
+  });
+
   describe('disableMfa', () => {
     it('successfully disables MFA with correct password', async () => {
       const successResponse = {
@@ -635,10 +743,11 @@ describe('useMfa', () => {
 
       axiosMock.onPost('/auth/recovery-auth').reply(200, errorResponse);
 
-      const { verifyRecoveryCode, error } = useMfa();
+      const { verifyRecoveryCode, error, recoveryCodeInvalid } = useMfa();
       const result = await verifyRecoveryCode('USED_CODE');
 
       expect(result).toBe(false);
+      expect(recoveryCodeInvalid.value).toBe(true);
       expect(error.value).toBe('web.auth.security.recovery_code_used');
     });
 
@@ -656,15 +765,47 @@ describe('useMfa', () => {
       expect(error.value).toBe('web.auth.security.recovery_code_not_found');
     });
 
+    it.each([
+      { error: 'Session expired' },
+      { error: 'Authentication failed', 'field-error': ['password', 'Invalid password'] },
+    ])('clears a recovery-code rejection on an unrelated 401 ($error)', async (otherError) => {
+      axiosMock.onPost('/auth/recovery-auth').replyOnce(401, {
+        error: 'Authentication failed',
+        'field-error': ['recovery-code', 'Invalid recovery code'],
+      });
+      axiosMock.onPost('/auth/recovery-auth').replyOnce(401, otherError);
+      const mfa = useMfa();
+
+      expect(await mfa.verifyRecoveryCode('synthetic')).toBe(false);
+      expect(mfa.recoveryCodeInvalid.value).toBe(true);
+      expect(mfa.error.value).toBeTruthy();
+
+      expect(await mfa.verifyRecoveryCode('synthetic')).toBe(false);
+      expect(mfa.recoveryCodeInvalid.value).toBe(false);
+      expect(mfa.error.value).toBeTruthy();
+    });
+
     it('handles 410 status for used codes', async () => {
       axiosMock.onPost('/auth/recovery-auth').reply(410, { error: 'Code already used' });
 
-      const { verifyRecoveryCode, error } = useMfa();
+      const { verifyRecoveryCode, error, recoveryCodeInvalid } = useMfa();
       const result = await verifyRecoveryCode('USED_CODE');
 
       expect(result).toBe(false);
+      expect(recoveryCodeInvalid.value).toBe(false);
       expect(error.value).toBe('web.auth.security.internal_error');
     });
+  });
+
+  it.each([429, 503])('keeps HTTP %i separate from recovery code rejection', async (status) => {
+    axiosMock.onPost('/auth/recovery-auth').replyOnce(200, { error: 'Invalid recovery code' });
+    axiosMock.onPost('/auth/recovery-auth').replyOnce(status, { error: 'Unavailable' });
+    const mfa = useMfa();
+    expect(await mfa.verifyRecoveryCode('synthetic')).toBe(false);
+    expect(mfa.recoveryCodeInvalid.value).toBe(true);
+    expect(await mfa.verifyRecoveryCode('synthetic')).toBe(false);
+    expect(mfa.error.value).toBeTruthy();
+    expect(mfa.recoveryCodeInvalid.value).toBe(false);
   });
 
   describe('Loading states', () => {

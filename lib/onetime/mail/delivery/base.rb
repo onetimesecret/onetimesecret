@@ -5,6 +5,7 @@
 require 'openssl'
 require 'mail'
 require_relative '../errors'
+require_relative '../../demo_mode'
 
 module Onetime
   module Mail
@@ -64,7 +65,12 @@ module Onetime
         #   (suppressed recipient, or the Disabled backend, whose
         #   perform_delivery returns nil). NotTransmitted when a backend that
         #   does not transmit still handled it (Logger).
+        # @raise [RecipientBlocked] when the demo mail policy refuses a
+        #   recipient. Mailer turns it into nil for every send that goes
+        #   through it (Mailer.dispatch).
         def deliver(email)
+          # Check before normalization, which can reduce arrays to one recipient.
+          enforce_demo_policy!(email[:to]) if transmits?
           email = normalize_email(email)
 
           # Outbound suppression guard: never send to an address with a recorded
@@ -81,6 +87,11 @@ module Onetime
 
           record_sent_metric
           result
+        rescue Onetime::Mail::RecipientBlocked
+          # The demo mail policy refused a recipient, here or on the final
+          # SMTP envelope. An expected outcome: one log line, no error log.
+          log_blocked(email)
+          raise
         rescue Onetime::Mail::DeliveryError
           raise # pass-through, no double-wrap
         rescue StandardError => ex
@@ -92,6 +103,22 @@ module Onetime
             original_error: ex,
             transient: transient,
           )
+        end
+
+        # Deliver for a caller that tells a person whether the message went
+        # out: the test sends and `bin/ots email send`. Same as #deliver,
+        # except that nil raises. The outcome is then a DeliveryError, like
+        # the other reasons a send does not go out, and a caller cannot read
+        # it as sent by ignoring the return value.
+        # @param email [Hash] see #deliver
+        # @return [Object, NotTransmitted] see #deliver, never nil
+        # @raise [NotDispatched] when the backend did nothing with the message
+        # @raise [DeliveryError] see #deliver
+        def deliver_or_raise(email)
+          result = deliver(email)
+          raise Onetime::Mail::NotDispatched, not_dispatched_reason(email) if result.nil?
+
+          result
         end
 
         # Subclass hook: provider-specific send logic
@@ -147,6 +174,12 @@ module Onetime
 
         protected
 
+        def enforce_demo_policy!(addresses)
+          return if Onetime.demo_mode.permits_mail_to?(addresses)
+
+          raise Onetime::Mail::RecipientBlocked, 'Recipient blocked by demo mail policy'
+        end
+
         # Best-effort global "emails sent" tally, surfaced on the colonel stats
         # dashboard (issue #3653, debt §7 — the send chokepoint for emails_sent).
         #
@@ -167,6 +200,18 @@ module Onetime
           if defined?(OT) && OT.respond_to?(:le)
             OT.le "[mail] emails_sent counter increment failed: #{ex.message}"
           end
+          nil
+        end
+
+        # Why #deliver returned nil. Reads the list without counting a skip:
+        # #deliver has counted this one. A failed read gives no reason.
+        # @return [String, nil] a key of NotDispatched::MESSAGES
+        def not_dispatched_reason(email)
+          return unless defined?(Onetime::EmailSuppression)
+
+          mailboxes = recipient_mailboxes(normalize_recipients(email[:to]))
+          'suppressed' if mailboxes.any? { |address| Onetime::EmailSuppression.suppressed?(address) }
+        rescue StandardError
           nil
         end
 
@@ -270,6 +315,15 @@ module Onetime
           else
             puts message
           end
+        end
+
+        # The policy also refuses values that are not one plain mailbox (a
+        # list, a header injection), and it runs before normalization, so the
+        # recipient is reduced to one line of text before it is logged.
+        def log_blocked(email)
+          refused      = normalize_email(email)
+          refused[:to] = refused[:to].gsub(/[[:cntrl:]]+/, ' ')
+          log_delivery(refused, 'blocked by demo mail policy')
         end
 
         def log_error(email, error)

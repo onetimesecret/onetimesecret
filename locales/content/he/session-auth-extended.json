@@ -853,10 +853,6 @@
     "text": "המשך לכניסה",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "הסיסמה אינה תואמת לחשבון זה. נסה שוב.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "בקשת הקישור פגה תוקף או כבר נוצלה. היכנס עם הסיסמה הקיימת שלך, ואז חבר ספק זה מהגדרות החשבון שלך.",
     "source_hash": "541f9127"

@@ -131,13 +131,14 @@
     </template>
 
     <!-- Confirmation slot -->
-    <template #confirmation="{ record, details, error, isLoading, onConfirm }">
+    <template #confirmation="{ record, details, error, errorCode, isLoading, onConfirm }">
       <div class="mx-auto max-w-2xl space-y-48 ">
         <SecretConfirmationForm
           :secret-identifier="secretIdentifier"
           :record="record"
           :details="details"
           :error="error"
+          :error-code="errorCode"
           :is-submitting="isLoading"
           @user-confirmed="onConfirm" />
       </div>

@@ -17,6 +17,9 @@
 
 module Onetime
   module Paseto
+    # Shared minimum for deriving signing keys from the installation SECRET.
+    MIN_SECRET_LENGTH = 32
+
     class Error < StandardError; end
 
     # The token is not a decodable v4.public token.

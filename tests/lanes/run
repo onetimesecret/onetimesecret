@@ -415,10 +415,11 @@ if [[ $# -eq 0 || "${1:-}" == "--list" || "${1:-}" == "-l" ]]; then
   echo "                 its own valkey DB index next to the lane's (worker 1"
   echo "                 is the lane's own index; the list is in --print-key)."
   echo "                 Overrides the lane's LANES_WORKERS default; 1 is the"
-  echo "                 serial run. Refused above 1 for the smoke lane and"
-  echo "                 for a lane whose AUTH_DATABASE_URL is the test"
-  echo "                 Postgres. --only and --console run one process and"
-  echo "                 ignore it. run-all --parallel passes --workers 1."
+  echo "                 serial run. In a lane on the test Postgres each"
+  echo "                 worker also gets its own database. Refused above 1"
+  echo "                 for the smoke lane. --only and --console run one"
+  echo "                 process and ignore it. run-all --parallel passes"
+  echo "                 --workers 1."
   echo "  --print-key    print the isolation key and datastore index this"
   echo "                 lane+overlay set derives, and the log files and"
   echo "                 console settings the other flags select, then exit."
@@ -926,15 +927,10 @@ if (( LANES_WORKERS > 1 )); then
     echo "  drop --workers (or LANES_WORKERS from its env file)" >&2
     exit 64
   fi
-  # Workers get a valkey index each and nothing else: the PG database and
-  # the RabbitMQ vhost stay one per lane. A Postgres-backed lane would hand
-  # every worker one auth database and the migration-shaped specs in those
-  # lanes would race on it. Refused until the PG side is derived per worker.
-  if [[ "${AUTH_DATABASE_URL:-}" =~ 127\.0\.0\.1:2154 ]]; then
-    echo "error: --workers above 1 is not supported for a Postgres-backed lane (lane '${LANE}')" >&2
-    echo "  workers share the lane's one onetime_auth_test database; run it serially" >&2
-    exit 64
-  fi
+  # Workers get a valkey index each and, in a Postgres-backed lane, the
+  # auth database of that index (provisioned below, addressed through
+  # tests/lanes/support/worker-env): the specs migrate and truncate it, so
+  # two workers cannot share one. The RabbitMQ vhost stays one per lane.
   export LANES_WORKERS
 else
   export -n LANES_WORKERS
@@ -981,7 +977,8 @@ fi
 # onetime_auth_test_w<index> databases become orphans nothing reclaims —
 # see the cleanup query in tests/lanes/README.md — and per-lane keying
 # multiplies the PG side, since full-pg, full-pg-agnostic and migrations-pg
-# now derive three databases per worktree instead of sharing one.
+# now derive three databases per worktree instead of sharing one, and a lane
+# with workers derives one more for each worker after the first.
 
 if [[ -z "${LANES_DATASTORE_DB:-}" ]]; then
   if [[ -n "${CI:-}" ]]; then
@@ -1981,11 +1978,21 @@ fi
 # connection is already a clearer error) and from the repo root, which is
 # where `bundle exec` and the script's relative path to the SQL resolve.
 #
+# One database per worker, each through worker-env, which derives the URL the
+# worker's own process will get. Index 0 is the unsuffixed database that
+# compose.test.yml creates, so in CI worker 1 needs none and the workers
+# after it do.
+#
 # Only for a lane that addresses the rewritten database, so no other lane
 # pays Ruby startup for it. The script itself no-ops after one catalog
 # lookup once the database exists, which is every run after the first.
-if [[ "${LANES_DATASTORE_DB}" != 0 && "${AUTH_DATABASE_URL:-}" =~ 127\.0\.0\.1:2154 ]]; then
-  _lanes_run_setup bundle exec ruby tests/lanes/support/provision_pg_database.rb || exit $?
+if [[ "${AUTH_DATABASE_URL:-}" =~ 127\.0\.0\.1:2154 ]]; then
+  for (( _lanes_k = 1; _lanes_k <= LANES_WORKERS; _lanes_k++ )); do
+    [[ "${_lanes_worker_dbs[_lanes_k - 1]}" != 0 ]] || continue
+    _lanes_run_setup tests/lanes/support/worker-env "${_lanes_k}" \
+      bundle exec ruby tests/lanes/support/provision_pg_database.rb || exit $?
+  done
+  builtin unset _lanes_k
 fi
 
 # Same for the per-worktree RabbitMQ vhost, which is likewise not conjured by

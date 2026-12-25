@@ -36,6 +36,9 @@ module Onetime
     field :secret_identifier
     field :secret_shortid
     field :secret_ttl
+    # Written only for shares created in demo mode. The scheduler never
+    # infers eligibility from the age of a record or the current site mode.
+    field :demo_ttl
     field :lifespan
     field :share_domain
     field :has_passphrase
@@ -241,6 +244,8 @@ module Onetime
     end
 
     def receipt_ttl
+      return demo_ttl.to_i if demo_ttl.to_i.positive?
+
       # Stay alive for twice as long as the secret so that we can
       # provide the receipt page even after the secret is gone.
       (secret_ttl.to_i * 2) if secret_ttl.to_i > 0
@@ -450,7 +455,7 @@ module Onetime
       # @raise [Onetime::SecretCreationFailed] unless EXEC confirms the commit
       def spawn_pair(owner_id, lifespan, content, passphrase: nil, domain: nil, kind: nil, display_type: nil,
                      source: nil, memo: nil, recipients: nil, recipient_name: nil, domain_id: nil, org_id: nil,
-                     domain_org_id: nil, expiration_notifications: true, &registrations)
+                     domain_org_id: nil, expiration_notifications: true, account_mechanics: false, &registrations)
         Onetime::SecretVerifier.ensure_writes_allowed!
 
         # Coerce at the single creation choke point so lifespan is always stored
@@ -460,6 +465,11 @@ module Onetime
         # `lifespan * 2` below would string-multiply ("604800604800") instead of
         # doubling. to_i is lossless for healthy integer-second values.
         lifespan = lifespan.to_i
+        # Apply the cap in the initial atomic write. Even a standalone web
+        # process without a scheduler must not issue long-lived demo links.
+        demo     = Onetime.demo_mode
+        period   = demo.purge_interval unless account_mechanics
+        lifespan = demo.cap_lifetime(lifespan) if period
 
         begin
           secret  = Onetime::Secret.new(owner_id: owner_id)
@@ -467,7 +477,8 @@ module Onetime
 
           # Link the pair (objids exist at new-time, no save needed)
           receipt.secret_identifier  = secret.objid
-          receipt.default_expiration = lifespan * 2
+          receipt.demo_ttl           = demo.cap_lifetime(lifespan * 2) if period
+          receipt.default_expiration = receipt.demo_ttl || (lifespan * 2)
 
           secret.default_expiration = lifespan
           secret.lifespan           = lifespan

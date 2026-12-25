@@ -274,4 +274,117 @@ RSpec.describe Auth::Operations::TeardownAccount do
     expect(Auth::Operations::RemoveAuthenticationData).to have_received(:call)
       .with(hash_including(retain_account: true)).once
   end
+
+  # Customers::ExpireUnverified passes VERIFIED: an owner can follow the
+  # verification link while the removal is under way (review finding
+  # G04-V1-1). The sign-in stays, so the record stays and is not left
+  # marked as closing.
+  describe 'keep_auth_status:' do
+    before { allow(Onetime.auth_config).to receive(:full_enabled?).and_return(true) }
+
+    it 'is passed on only when given' do
+      described_class.new(customer: customer, self_service: true).call
+      expect(Auth::Operations::RemoveAuthenticationData).to have_received(:call)
+        .with(hash_excluding(:keep_status))
+
+      described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+      expect(Auth::Operations::RemoveAuthenticationData).to have_received(:call)
+        .with(hash_including(keep_status: 2))
+    end
+
+    it 'stops before the record when the auth account is kept, and clears the marker it wrote' do
+      allow(customer).to receive(:mark_closure_started!).and_return(:written)
+      allow(customer).to receive(:clear_closure_marker!)
+      allow(Auth::Operations::RemoveAuthenticationData).to receive(:call)
+        .and_return(success: false, kept: true, account_id: 42, error: 'kept')
+
+      result = described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+
+      expect(result.status).to eq(:partial)
+      expect(result.blocked_stage).to eq(:authentication_closure)
+      expect(result.completed_stages).to eq([:session_revocation])
+      expect(customer).to have_received(:clear_closure_marker!)
+      expect(customer_deleter).not_to have_received(:call)
+    end
+
+    it 'leaves a marker an earlier closure wrote' do
+      allow(customer).to receive(:mark_closure_started!).and_return(:kept)
+      allow(customer).to receive(:clear_closure_marker!)
+      allow(Auth::Operations::RemoveAuthenticationData).to receive(:call)
+        .and_return(success: false, kept: true, account_id: 42, error: 'kept')
+
+      described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+
+      expect(customer).not_to have_received(:clear_closure_marker!)
+      expect(customer_deleter).not_to have_received(:call)
+    end
+
+    it 'does not report success for a kept account that has no customer record' do
+      account = { id: 42, external_id: 'ur_missing', email: 'missing@example.com' }
+      allow(Onetime::Customer).to receive(:find_by_extid).with('ur_missing').and_return(nil)
+      allow(Onetime::Customer).to receive(:find_by_email).with('missing@example.com').and_return(nil)
+      allow(Auth::Operations::RemoveAuthenticationData).to receive(:call)
+        .and_return(success: false, kept: true, account_id: 42, error: 'kept')
+
+      result = described_class.new(account: account, db: double('Auth database'), keep_auth_status: 2).call
+
+      expect(result.status).to eq(:refused)
+      expect(result.blocked_stage).to eq(:authentication_closure)
+      expect(result.account_id).to eq(42)
+    end
+
+    it 'does not make the record deletion conditional in full mode, where the row went first' do
+      described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+
+      expect(Auth::Operations::DestroyCustomerRecord).to have_received(:new).with(customer: customer)
+    end
+  end
+
+  # In simple mode the record is the account, so its own flag is what a
+  # verification changes (review finding G04-V1-4).
+  describe 'keep_auth_status: in simple mode' do
+    before do
+      allow(Onetime.auth_config).to receive(:full_enabled?).and_return(false)
+      allow(customer).to receive(:clear_closure_marker!)
+    end
+
+    it 'makes the record deletion conditional only when Verified is the status to keep' do
+      described_class.new(customer: customer, self_service: true).call
+      expect(Auth::Operations::DestroyCustomerRecord).to have_received(:new).with(customer: customer)
+
+      described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+      expect(Auth::Operations::DestroyCustomerRecord).to have_received(:new)
+        .with(customer: customer, unless_verified: true)
+    end
+
+    it 'reports a kept record as blocked and clears the marker it wrote' do
+      allow(customer).to receive(:mark_closure_started!).and_return(:written)
+      allow(customer_deleter).to receive(:call).and_return(false)
+
+      result = described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+
+      expect(result.status).to eq(:partial)
+      expect(result.blocked_stage).to eq(:customer_deletion)
+      expect(result.completed_stages).to eq([:session_revocation])
+      expect(customer).to have_received(:clear_closure_marker!)
+    end
+
+    it 'leaves a marker an earlier closure wrote' do
+      allow(customer).to receive(:mark_closure_started!).and_return(:kept)
+      allow(customer_deleter).to receive(:call).and_return(false)
+
+      described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+
+      expect(customer).not_to have_received(:clear_closure_marker!)
+    end
+
+    it 'leaves the marker alone when the record was deleted' do
+      allow(customer).to receive(:mark_closure_started!).and_return(:written)
+
+      result = described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+
+      expect(result.status).to eq(:success)
+      expect(customer).not_to have_received(:clear_closure_marker!)
+    end
+  end
 end

@@ -4,6 +4,7 @@
 
 require_relative 'base_worker'
 require_relative 'job_lifecycle'
+require_relative 'sender_check_request'
 require_relative '../queues/config'
 require_relative '../queues/declarator'
 require_relative '../../mail/sender_strategies'
@@ -12,14 +13,17 @@ require_relative '../../models/custom_domain/mailer_config'
 #
 # Performs DNS record checks for custom domain sender configurations.
 #
-# This worker is a pure fact-finder: it looks up what DNS records actually
-# exist for a domain and persists the results. No pass/fail judgement is
-# made here — that's the caller's responsibility.
+# Looks up what DNS records actually exist for a domain and persists the
+# per-record facts, with their sum as the check's outcome (dns_verified):
+# true, false, or nil when a nameserver gave no answer
+# (MailerConfig.dns_outcome). The status shown to the user is derived from
+# this outcome and the provider check's (MailerConfig#derive_verification_status).
 #
 # Message payload schema:
 # {
 #   domain_id: 'abc123',                      # CustomDomain identifier (MailerConfig key)
 #   requested_at: '2024-01-01T00:00:00Z',     # When the check was requested
+#   check_request_id: '5f0c...',              # Mark of the check request (optional, see SenderCheckRequest)
 # }
 #
 # ## Why background?
@@ -63,7 +67,6 @@ require_relative '../../models/custom_domain/mailer_config'
 # Persists: mailer_config.dns_check_results.value (Array of record check results)
 #           mailer_config.dns_check_completed_at (timestamp)
 #
-# NOTE: This worker does NOT set verification_status -- that's DomainValidationWorker.
 # The 'dns_exists' and 'value_matches' booleans are fact-finding, not verification.
 #
 
@@ -73,8 +76,13 @@ module Onetime
       class DnsRecordCheckWorker
         include Sneakers::Worker
         include BaseWorker
+        include SenderCheckRequest
 
         QUEUE_NAME = 'domain.dns.check'
+
+        # last_error of a check whose message was refused at the lease
+        # takeover limit. Shown to the user with the failed status.
+        REFUSED_CHECK_ERROR = 'The DNS record check did not finish after several attempts. Run the check again.'
 
         from_queue QUEUE_NAME,
           **QueueDeclarator.sneakers_options_for(QUEUE_NAME),
@@ -89,7 +97,9 @@ module Onetime
           envelope = Envelope.new(delivery_info, metadata)
 
           data          = nil
+          domain        = nil
           mailer_config = nil
+          unrecorded_no = false # a definite no whose write has not succeeded
           with_trace_context(envelope) do
             data = decode_message(msg, envelope)
             return reject! unless data # not a JSON object or unknown schema (logged): send to DLQ
@@ -109,25 +119,30 @@ module Onetime
             domain_id = data[:domain_id]
             log_debug "Checking DNS records: #{domain_id} (metadata: #{envelope.summary})"
 
-            # Load the mailer config for this domain
-            mailer_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(domain_id)
+            # Load the domain and its mailer config
+            domain        = Onetime::CustomDomain.find_by_identifier(domain_id)
+            mailer_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(domain_id) if domain
             unless mailer_config
-              log_error "MailerConfig not found for domain_id: #{domain_id}", message_id: envelope.message_id, metadata: envelope.summary
+              log_error "Domain or its MailerConfig not found for domain_id: #{domain_id}", message_id: envelope.message_id, metadata: envelope.summary
               complete_processing_claim(envelope.message_id)
               return ack! # Don't retry -- config won't appear on its own
             end
 
-            # Every write goes through record_job_result!: it lands on the
-            # record as stored now, and is skipped once the record is gone
-            # or sends from another address than the one this job checks.
-            from_address = mailer_config.from_address
+            # Every write goes through record_check!: it is made to the
+            # record as stored now, and is skipped once the record is gone,
+            # sends from another address than the one this job checks, or
+            # belongs to a domain that moved to another organization (except
+            # a definite no).
 
-            # Mark job as processing
-            marked = Onetime::CustomDomain::MailerConfig.record_job_result!(domain_id, from_address) do |stored|
+            # Mark job as processing, unless the check is a newer request's
+            # and the config is verified (SenderCheckRequest).
+            marked = record_check!(domain, mailer_config) do |stored|
+              next if newer_request_has_check?(data, stored, :dns_check_request_id)
+
               stored.dns_check_status = JobLifecycle::PROCESSING
             end
             unless marked
-              log_info "DNS record check skipped: #{domain_id} was deleted or its sender address changed"
+              log_info "DNS record check skipped: #{domain_id} was deleted, moved to another organization, or its sender address changed"
               complete_processing_claim(envelope.message_id)
               return ack!
             end
@@ -142,26 +157,23 @@ module Onetime
               result = strategy.check_dns_records(mailer_config, credentials: {})
             end
 
-            # Compute dns_verified outcome: true only when there is at least one
-            # checked record AND every one matched. An empty record set (domain
-            # not provisioned, or every record optional) is absence of evidence,
-            # not verification — [].all? would report true.
             records      = result[:records] || []
-            all_matched  = records.all? { |r| r['value_matches'] == true || r[:value_matches] == true }
-            dns_verified = records.any? && all_matched
+            dns_verified = Onetime::CustomDomain::MailerConfig.dns_outcome(records)
 
             # Mark job as completed, and derive verification_status in the
-            # same write when the validation worker has already finished: the
-            # job that completes second sees the other's outcome.
-            stored, final_status = Onetime::CustomDomain::MailerConfig.record_job_result!(domain_id, from_address) do |config|
+            # same write: the job that completes second sees the other's
+            # outcome, and a definite no demotes a verified sender at once.
+            unrecorded_no        = dns_verified == false
+            stored, final_status = record_check!(domain, mailer_config, refuted: unrecorded_no) do |config|
               config.dns_verified           = dns_verified
               config.dns_check_status       = JobLifecycle::COMPLETED
               config.dns_check_completed_at = Familia.now.to_i
               config.updated                = Familia.now.to_i
               config.derive_verification_status
             end
+            unrecorded_no        = false
             unless stored
-              log_info "DNS record check result dropped: #{domain_id} was deleted or its sender address changed"
+              log_info "DNS record check result dropped: #{domain_id} was deleted, moved to another organization, or its sender address changed"
               complete_processing_claim(envelope.message_id)
               return ack!
             end
@@ -186,19 +198,87 @@ module Onetime
             complete_processing_claim(envelope.message_id)
             ack!
           end
+        rescue LeaseTakeoverLimitReached
+          # Raised by the lease claim, before the config is loaded, so the
+          # rescue below has no record to mark (the refusal is already
+          # logged with the message id).
+          fail_refused_check(data)
+          reject! # Send to DLQ
         rescue StandardError => ex
-          # Mark job as failed before sending to DLQ
+          # Mark job as failed before sending to DLQ, and derive
+          # verification_status in the same write: when the provider check
+          # has finished, nothing else would settle it.
+          #
+          # A definite no whose own write failed is stored here. Like any
+          # result, it is also written to the check of a newer request.
           if mailer_config
-            Onetime::CustomDomain::MailerConfig.record_job_result!(mailer_config.domain_id, mailer_config.from_address) do |stored|
+            record_check!(domain, mailer_config, refuted: unrecorded_no) do |stored|
+              next if !unrecorded_no && newer_request_has_check?(data, stored, :dns_check_request_id)
+
+              stored.dns_verified           = false if unrecorded_no
               stored.dns_check_status       = JobLifecycle::FAILED
               stored.dns_check_completed_at = Familia.now.to_i
               stored.last_error             = ex.message
               stored.updated                = Familia.now.to_i
+              stored.derive_verification_status
             end
           end
 
           log_error 'Unexpected error checking DNS records', ex
           reject! # Send to DLQ
+        end
+
+        private
+
+        # Closes the DNS check of a message refused at the lease takeover
+        # limit. An earlier delivery of the message marked the check as
+        # processing and was never settled; this one is rejected without
+        # running, and nothing else would move the check on, so the sender
+        # config would read as pending until the next manual check.
+        #
+        # Written only while the stored check is still queued or processing:
+        # a check requested since then may have finished, and its result
+        # stays. Closing the check derives verification_status when the
+        # provider check has finished too.
+        #
+        # The refused message produced no outcome, so dns_verified is
+        # cleared (nil = unknown) in the same write. The field keeps what
+        # the last finished check stored, and the processing mark does not
+        # clear it, so a value found here is another check's. The record
+        # is not loaded here, so the write cannot be limited to the address
+        # the message was for (MailerConfig.record_job_result!). With the
+        # outcome cleared, the record carries no pass for a check that
+        # never ran, whatever address it has now: the write can derive
+        # 'failed' or leave the status as it is, never verify the config.
+        #
+        # Not written while the config is verified and the check is a newer
+        # request's (SenderCheckRequest).
+        #
+        # @param data [Hash] the message payload
+        def fail_refused_check(data)
+          domain_id = data[:domain_id]
+          return if domain_id.to_s.empty?
+
+          domain = Onetime::CustomDomain.find_by_identifier(domain_id)
+          return unless domain
+
+          still_active = ->(stored) {
+            JobLifecycle.active?(stored.dns_check_status) && !newer_request_has_check?(data, stored, :dns_check_request_id)
+          }
+          Onetime::Models::Features::GuardedConfigWrites.for_domain(domain) do
+            Onetime::CustomDomain::MailerConfig.update_for_domain_if(domain_id, still_active) do |stored|
+              now                           = Familia.now.to_i
+              stored.dns_verified           = nil
+              stored.dns_check_status       = JobLifecycle::FAILED
+              stored.dns_check_completed_at = now
+              stored.last_error             = REFUSED_CHECK_ERROR
+              stored.updated                = now
+              stored.derive_verification_status
+            end
+          end
+        rescue StandardError => ex
+          # The message is rejected either way.
+          log_error 'Could not close the DNS check of a refused message', ex, domain_id: domain_id
         end
       end
     end

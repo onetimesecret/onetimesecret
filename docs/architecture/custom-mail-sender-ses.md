@@ -251,6 +251,14 @@ lookups. Provider-side status is also available via
 status (`SUCCESS` / `PENDING` / `FAILED` / `TEMPORARY_FAILURE` / `NOT_STARTED`)
 to a human-readable message.
 
+`TEMPORARY_FAILURE` means that SES could not determine the status
+([GetEmailIdentity](https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_GetEmailIdentity.html),
+[DkimAttributes](https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_DkimAttributes.html)).
+Reported for the DKIM records or for the identity, it is a check without an
+answer: a verified sender stays verified, and any other sender is not verified by
+it. When the other of the two statuses is `PENDING`, `FAILED` or `NOT_STARTED`,
+the answer is no.
+
 ### 3. Delete
 
 Removing the sender config dispatches to

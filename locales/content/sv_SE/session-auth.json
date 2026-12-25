@@ -138,18 +138,6 @@
     "text": "Ditt konto har verifierats",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Ogiltig eller utgången verifieringsnyckel",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Denna verifieringslänk har gått ut. Vänligen begär en ny.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Detta konto har redan verifierats. Du kan logga in nu.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Kunde inte verifiera kontot. Försök igen eller kontakta support.",
     "source_hash": "c0df463f"

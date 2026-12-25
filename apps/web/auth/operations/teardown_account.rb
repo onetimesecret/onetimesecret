@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'auth/account_statuses'
 require 'auth/operations/remove_authentication_data'
 require 'auth/operations/destroy_customer_record'
 require 'onetime/operations/sessions/revoke_all_for_customer'
@@ -49,6 +50,18 @@ module Auth
     # keyspace walk for pre-sidecar blobs (see RevokeAllForCustomer): a bulk
     # sweep of long-idle accounts has nothing for it to find and would repeat
     # the walk once per account. The tracked revocation always runs.
+    #
+    # `keep_auth_status:` names an account status that stops the teardown, for
+    # state that can change after the caller's own check. In full auth mode a
+    # row with that status is not deleted (RemoveAuthenticationData,
+    # keep_status:), the record stays, and the result is blocked at
+    # :authentication_closure. In simple auth mode the record is the account
+    # and VERIFIED is the one status it can be kept for: a record whose stored
+    # flag says verified is not deleted (DestroyCustomerRecord,
+    # unless_verified:), and the result is blocked at :customer_deletion. In
+    # both, the status is read in the same atomic step as the deletion. The
+    # marker written just before goes again if this call wrote it, because the
+    # sign-in is still there. Customers::ExpireUnverified passes VERIFIED.
     class TeardownAccount
       class Result
         attr_reader :status, :extid, :custid, :account_id, :completed_stages, :blocked_stage
@@ -67,7 +80,8 @@ module Auth
       def initialize(customer: nil, account: nil, actor: nil, reason: nil, db: nil,
                      before_mutation: nil, on_mutation: nil,
                      bulk_audit_context: nil, sweep_untracked_sessions: true,
-                     self_service: false, retain_auth_account: false)
+                     self_service: false, retain_auth_account: false,
+                     keep_auth_status: nil)
         raise ArgumentError, 'Must provide either customer: or account:' if customer.nil? && account.nil?
         raise ArgumentError, 'Cannot provide both customer: and account:' if customer && account
 
@@ -82,6 +96,8 @@ module Auth
         @sweep_untracked_sessions = sweep_untracked_sessions
         @self_service             = self_service
         @retain_auth_account      = retain_auth_account
+        @keep_auth_status         = keep_auth_status
+        @auth_account_kept        = false
         @completed_stages         = []
       end
 
@@ -91,7 +107,9 @@ module Auth
         customer = @customer || find_customer
         unless customer
           account_id = close_auth_account(account_extid)
-          status     = @account && full_auth_mode? ? :success : :not_found
+          return blocked_result(:authentication_closure, account_extid, nil, account_id) if @auth_account_kept
+
+          status = @account && full_auth_mode? ? :success : :not_found
           return Result.new(
             status: status,
             extid: account_extid,
@@ -119,16 +137,22 @@ module Auth
         # before that leaves a live account, which must not read as closing.
         # A failed write (Redis unreachable) raises before the identity is
         # touched.
-        customer.mark_closure_started! if full_auth_mode?
+        marker     = customer.mark_closure_started! if full_auth_mode?
         mutation_started!(:authentication_closure) if full_auth_mode?
         account_id = close_auth_account(extid)
+        if @auth_account_kept
+          # The sign-in is still there, so the record is not closing. Only
+          # the writer of a marker clears it.
+          customer.clear_closure_marker! if marker == :written
+          return blocked_result(:authentication_closure, extid, custid, account_id)
+        end
         @completed_stages << :authentication_closure if full_auth_mode?
 
         return blocked_result(:customer_deletion, extid, custid, account_id) unless mutation_allowed?(:customer_deletion)
 
-        customer.mark_closure_started! unless full_auth_mode?
-        mutation_started!(:customer_deletion)
-        deleted = Auth::Operations::DestroyCustomerRecord.new(customer: customer).call
+        deleted = delete_customer_record(customer)
+        return blocked_result(:customer_deletion, extid, custid, account_id) if !deleted && keep_verified_record?
+
         @completed_stages << :customer_deletion if deleted
 
         status = if deleted
@@ -149,6 +173,26 @@ module Auth
       # rubocop:enable Metrics/PerceivedComplexity
 
       private
+
+      # Simple mode: the record is the sign-in, so the marker goes on here (see
+      # #call), and off again when the record is kept.
+      #
+      # @return [Boolean] false when the record was not deleted
+      def delete_customer_record(customer)
+        marker                    = customer.mark_closure_started! unless full_auth_mode?
+        mutation_started!(:customer_deletion)
+        options                   = { customer: customer }
+        options[:unless_verified] = true if keep_verified_record?
+        deleted                   = Auth::Operations::DestroyCustomerRecord.new(**options).call
+        customer.clear_closure_marker! if !deleted && keep_verified_record? && marker == :written
+        deleted
+      end
+
+      # In full mode the accounts row went first, while it did not have the
+      # status to keep, and the record follows it.
+      def keep_verified_record?
+        !full_auth_mode? && @keep_auth_status == Auth::AccountStatuses::VERIFIED
+      end
 
       def mutation_started!(stage)
         @on_mutation&.call(stage)
@@ -205,14 +249,21 @@ module Auth
       def close_auth_account(extid)
         return nil unless full_auth_mode?
 
-        result = Auth::Operations::RemoveAuthenticationData.call(
+        options               = {
           extid: extid,
           db: @db,
           allow_missing: true,
           revoke_sessions: false,
           retain_account: @retain_auth_account,
-        )
+        }
+        options[:keep_status] = @keep_auth_status if @keep_auth_status
+        result                = Auth::Operations::RemoveAuthenticationData.call(**options)
         return result[:account_id] if result[:success]
+
+        if result[:kept]
+          @auth_account_kept = true
+          return result[:account_id]
+        end
 
         raise Onetime::Problem, "Unable to close auth account: #{result[:error]}"
       end

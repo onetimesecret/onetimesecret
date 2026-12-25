@@ -4,6 +4,7 @@ import SecretLayout from '@/apps/secret/layouts/SecretLayout.vue';
 import BurnSecret from '@/apps/secret/reveal/BurnSecret.vue';
 import ShowReceipt from '@/apps/secret/reveal/ShowReceipt.vue';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import { SCOPE_PRESETS } from '@/types/router';
 import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router';
 
@@ -14,17 +15,6 @@ import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router';
  */
 const validateReceiptKey = (key: string | string[]): key is string =>
   typeof key === 'string' && /^[a-zA-Z0-9]+$/.test(key);
-
-/**
- * Checks if the receipt capability is enabled.
- * The receipt page is gated unless ui.capabilities.receipt is explicitly
- * disabled. An unset flag (undefined) is treated as enabled, matching
- * the config default of true.
- */
-const isReceiptCapabilityEnabled = (): boolean => {
-  const bootstrapStore = useBootstrapStore();
-  return bootstrapStore.uiCapabilities?.receipt !== false;
-};
 
 /**
  * Checks if the burn capability is enabled (ui.capabilities.burn). Unset
@@ -52,33 +42,23 @@ const withValidatedReceiptKey = {
       return { name: 'NotFound' };
     }
 
-    if (!isReceiptCapabilityEnabled()) {
+    if (!receiptPageEnabled()) {
       return { name: 'NotFound' };
-    }
-
-    // Configure layout for custom domains
-    const bootstrapStore = useBootstrapStore();
-    const domainStrategy = bootstrapStore.domain_strategy as string;
-
-    if (domainStrategy === 'custom') {
-      // Only show masthead if the custom domain has its own logo;
-      // otherwise hide it to avoid displaying the canonical OTS logo.
-      const hasDomainLogo = !!bootstrapStore.domain_logo;
-      to.meta.layoutProps = {
-        ...to.meta.layoutProps,
-        displayMasthead: hasDomainLogo,
-        displayNavigation: false,
-        displayFooterLinks: false,
-        displayVersion: true,
-        displayPoweredBy: true,
-        displayToggles: true,
-      };
     }
   },
   props: (route: RouteLocationNormalized) => ({
     receiptIdentifier: route.params.receiptIdentifier as string,
   }),
 } as const;
+
+// Receipt and burn use the tenant's own logo and keep the attribution
+// even when the tenant has no logo.
+const customReceiptLayout = (hasDomainLogo: boolean) => ({
+  displayMasthead: hasDomainLogo,
+  displayPoweredBy: true,
+  displayVersion: true,
+  displayToggles: true,
+});
 
 /**
  * Routes for viewing and managing receipts:
@@ -93,6 +73,9 @@ const routes: Array<RouteRecordRaw> = [
     ...withValidatedReceiptKey,
     meta: {
       title: 'web.TITLES.receipt',
+      // A second GET may no longer include the generated value. Keep this
+      // view for incidental URL edits but refresh after a burn (useReceipt).
+      viewKeyQuery: ['ts'],
       layout: SecretLayout,
       layoutProps: {
         displayMasthead: true,
@@ -102,6 +85,7 @@ const routes: Array<RouteRecordRaw> = [
         displayVersion: true,
         displayToggles: true,
       },
+      customDomainLayout: customReceiptLayout,
       scopesAvailable: SCOPE_PRESETS.lockBoth,
     },
   },
@@ -126,6 +110,7 @@ const routes: Array<RouteRecordRaw> = [
         displayVersion: true,
         displayPoweredBy: true,
       },
+      customDomainLayout: customReceiptLayout,
       scopesAvailable: SCOPE_PRESETS.hideBoth,
     },
   },

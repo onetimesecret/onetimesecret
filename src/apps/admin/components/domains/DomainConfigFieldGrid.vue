@@ -76,6 +76,7 @@
       'allowed_domains',
       'enforce_sso_only',
       'grant_org_scope',
+      'require_verified_email_domain',
       'created',
       'updated',
     ],

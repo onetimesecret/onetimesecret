@@ -367,6 +367,39 @@ RSpec.describe 'Password Migration from Redis to Rodauth', type: :integration do
     end
   end
 
+  # Nobody signed up for an account made by `bin/ots customers create
+  # --no-verified`: an operator chose its password. So neither
+  # `customers clear-pending-passwords` nor the verification by an operator
+  # takes it for the password of a pending sign-up.
+  describe 'account created unverified by the CLI' do
+    require 'onetime/cli'
+    require 'auth/operations/customers/set_verification'
+    require 'auth/operations/customers/clear_pending_passwords'
+
+    it 'signs in with the operator-set password once an operator verifies it' do
+      command = Onetime::CLI::CustomersCreateCommand.new
+      command.send(:create_customer_full_mode, test_email, 'customer', test_password, false)
+
+      @test_customer   = Onetime::Customer.find_by_email(test_email)
+      @test_account_id = auth_db[:accounts].where(email: test_email).get(:id)
+      expect(auth_db[:accounts].where(id: @test_account_id).get(:status_id)).to eq(1)
+      expect(password_hash_exists?(@test_account_id)).to be true
+
+      Auth::Operations::Customers::ClearPendingPasswords.new(dry_run: false).call
+      expect(password_hash_exists?(@test_account_id)).to be true
+
+      Auth::Operations::Customers::SetVerification.new(
+        customer: @test_customer, verified: true, actor: 'spec', verified_by: 'cli_provision',
+      ).call
+      expect(auth_db[:accounts].where(id: @test_account_id).get(:status_id)).to eq(2)
+
+      json_post_with_csrf '/auth/login', { login: test_email, password: test_password }
+
+      expect(last_response.status).to be_between(200, 399)
+      expect(get_password_hash(@test_account_id)).to start_with('$argon2id$')
+    end
+  end
+
   describe 'migration preserves password verification' do
     it 'argon2 hash verifies correctly after migration from bcrypt' do
       # Create Customer with bcrypt

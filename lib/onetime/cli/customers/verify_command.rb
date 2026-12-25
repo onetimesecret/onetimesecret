@@ -21,6 +21,16 @@
 # hook, say) the stored provenance is kept: the run reports "already verified"
 # and only retries a deferred federated claim that failed (#4754 review, F2).
 #
+# In full auth mode a sign-up has no password until its owner follows the
+# emailed link and chooses one. A password that release 0.27.0 stored at
+# sign-up is removed here, because whoever chose it had not proven the address,
+# and the command says so. Verifying a pending sign-up can therefore leave it
+# open with nothing to sign in with; the command says that too, and what is
+# missing given the methods the install accepts (full.restrict_to in
+# auth.yaml). Where passwords are accepted the owner then chooses one through
+# the password reset on the sign-in page. In demo mode that link reaches only an
+# address the mail policy permits, and the command says when this one is not.
+#
 # Usage:
 #   bin/ots customers verify user@example.com      # Lookup by email
 #   bin/ots customers verify ur1234567890abcdef    # Lookup by extid
@@ -50,6 +60,14 @@ module Onetime
   module CLI
     class CustomersVerifyCommand < Command
       include Customers::Shared
+
+      # By Customers::SetVerification#missing_sign_in_method.
+      NO_SIGN_IN_METHOD = {
+        any: 'This account has no password, passkey or linked SSO identity yet.',
+        password: 'This account has no password, and this install accepts only passwords.',
+        webauthn: 'This account has no passkey, and this install accepts only passkeys. Its owner cannot sign in yet.',
+        sso: 'This account has no linked SSO identity, and this install accepts only SSO. Its owner cannot sign in yet.',
+      }.freeze
 
       desc 'Mark an existing customer account as verified'
 
@@ -98,9 +116,33 @@ module Onetime
         # retry for a stranded federated subscription claim (#4735), so a
         # :no_change run can still deliver a plan. Report it rather than leaving
         # "already verified" as the whole story.
-        return unless op.federation_claimed?
+        if op.federation_claimed?
+          puts "Applied the pending federated subscription to #{obscured}'s default workspace"
+        end
 
-        puts "Applied the pending federated subscription to #{obscured}'s default workspace"
+        # Also said when the account can still sign in another way, which the
+        # notice below is silent about.
+        if op.sign_up_password_removed?
+          puts 'Removed the password the account had before this verification.'
+        end
+
+        return unless op.no_sign_in_method?
+
+        puts
+        puts NO_SIGN_IN_METHOD.fetch(op.missing_sign_in_method)
+        # The password reset is not served where passwords are not accepted.
+        return unless [:any, :password].include?(op.missing_sign_in_method)
+
+        puts 'Its owner chooses a password through the password reset on the sign-in page.'
+        if Onetime.demo_mode.permits_mail_to?(customer.email)
+          puts "The reset link is emailed to #{obscured}."
+        else
+          # The policy also refuses some characters before the @, so an address
+          # on a listed domain can end up here.
+          puts "In demo mode no mail is sent to #{obscured}."
+          puts 'Mail goes only to plain ASCII addresses on a domain in MAIL_ALLOWED_DOMAINS.'
+          puts 'If the domain is not listed, add it and restart every process before the owner requests the reset.'
+        end
       rescue Auth::Operations::SetCustomerVerification::NoAuthDatabase => ex
         puts "Error: #{ex.message}. Check AUTH_DATABASE_URL."
         exit 1

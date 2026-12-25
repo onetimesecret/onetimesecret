@@ -122,11 +122,32 @@ const authSuccessWithMfaSchema = z.object({
 /**
  * Error response with optional field-level error details.
  * field-error tuple: [field_name, error_message]
+ * reason: present only for the failures the server names in the body
+ * (Auth::CredentialFailureCode::BODY_REASONS), for a client that has to tell
+ * apart two failures carrying the same `error` text.
  */
 const authErrorSchema = z.object({
   error: z.string(),
   'field-error': z.tuple([z.string(), z.string()]).optional(),
+  reason: z.string().optional(),
 });
+
+/**
+ * `reason` of a POST /auth/verify-account refusal whose key matches no account
+ * awaiting verification: unknown, already used, or the account is gone. The
+ * server answers every failure on that route with the same `error` text, so
+ * this is what tells a dead link from a rejected password or passkey.
+ */
+export const INVALID_VERIFY_ACCOUNT_KEY_REASON = 'invalid_verify_account_key';
+
+/**
+ * `reason` of a POST /auth/otp-auth refusal once the authenticator code is
+ * locked out after repeated wrong codes. Every code is refused from then on,
+ * correct ones included, until the account signs in with another second
+ * factor. The route answers 403 for other refusals as well, so the status
+ * alone does not say which one it was.
+ */
+export const OTP_LOCKED_OUT_REASON = 'otp_locked_out';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Composite Response Schemas
@@ -196,6 +217,7 @@ export type ReauthResponse = z.infer<typeof reauthResponseSchema>;
  * 3. Plain success - least specific
  */
 export const loginResponseSchema = z.union([
+  z.object({ success: z.string(), next_action: z.literal('verify_email') }),
   authSuccessWithMfaSchema, // Most specific - has mfa_required
   authSuccessWithBillingSchema, // Moderately specific - has billing_redirect
   authSuccessSchema, // Least specific - just { success }

@@ -41,13 +41,21 @@ module Auth
       # @param request [Rack::Request] The request object
       # @param correlation_id [String] Optional correlation ID for tracking
       # @param db [Sequel::Database] The database connection (optional, uses Auth::Database if not provided)
-      def initialize(account:, account_id:, session:, request:, correlation_id: nil, db: nil)
-        @account        = account
-        @account_id     = account_id
-        @session        = session
-        @request        = request
-        @correlation_id = correlation_id || session[:auth_correlation_id]
-        @db             = db || Auth::Database.connection
+      # @param link_by_address [Boolean] whether an account that names no
+      #   customer record may be linked to the one at its address. A sign-in
+      #   with a credential of the account, or its mailbox, repairs a lost link
+      #   this way. An SSO sign-in passes false: the provider's word for an
+      #   address is neither. It is refused before it gets here
+      #   (refuse_row_without_customer! in hooks/omniauth.rb), so this decides
+      #   only when the record appears, or the link is lost, in between.
+      def initialize(account:, account_id:, session:, request:, correlation_id: nil, db: nil, link_by_address: true)
+        @account         = account
+        @account_id      = account_id
+        @session         = session
+        @request         = request
+        @correlation_id  = correlation_id || session[:auth_correlation_id]
+        @db              = db || Auth::Database.connection
+        @link_by_address = link_by_address
       end
 
       # Convenience class method for direct calls
@@ -57,8 +65,9 @@ module Auth
       # @param request [Rack::Request] The request object
       # @param correlation_id [String] Optional correlation ID for tracking
       # @param db [Sequel::Database] Optional database connection
+      # @param link_by_address [Boolean] see #initialize
       # @return [Onetime::Customer] The customer associated with this session
-      def self.call(account:, account_id:, session:, request:, correlation_id: nil, db: nil)
+      def self.call(account:, account_id:, session:, request:, correlation_id: nil, db: nil, link_by_address: true)
         new(
           account: account,
           account_id: account_id,
@@ -66,7 +75,28 @@ module Auth
           request: request,
           correlation_id: correlation_id,
           db: db,
+          link_by_address: link_by_address,
         ).call
+      end
+
+      # The customer record at an account's address.
+      #
+      # Customer.create! keys the email index by the normalized address, but an
+      # account row can carry other casing (an SSO row written before #4726, or
+      # a row #2843's migration skipped). The stored form goes first: migration
+      # 007 leaves a mixed-case index entry in place when the lowercase key
+      # already belongs to another Customer, and that entry is this row's. The
+      # normalized form then covers a row whose Customer was keyed folded.
+      #
+      # @param address [String] accounts.email as stored
+      # @return [Onetime::Customer, nil]
+      def self.customer_at_address(address)
+        address = address.to_s
+        [address, OT::Utils.normalize_email(address)].uniq.each do |candidate|
+          customer = Onetime::Customer.find_by_email(candidate)
+          return customer if customer
+        end
+        nil
       end
 
       # Executes the session sync operation with idempotency protection
@@ -212,6 +242,8 @@ module Auth
             # recovered record needs no link-on-login pass below.
             return recreate_customer
           rescue Familia::RecordExistsError
+            raise unless @link_by_address
+
             customer = await_indexed_customer
           end
         end
@@ -236,11 +268,12 @@ module Auth
         retried_customer || raise(OT::Problem, "Customer index sync failed for #{@account[:email]}")
       end
 
-      # Finds existing customer by external_id or email
+      # Finds existing customer by external_id or, where the sign-in allows it,
+      # by email
       # @return [Onetime::Customer, nil]
       def find_existing_customer
         customer   = Onetime::Customer.find_by_extid(linked_external_id) if linked_external_id
-        customer ||= find_customer_by_email
+        customer ||= find_customer_by_email if @link_by_address
         customer
       end
 
@@ -256,20 +289,9 @@ module Auth
                               @db[:accounts].where(id: @account_id).get(:external_id)
       end
 
-      # Customer.create! keys the email index by the normalized address, but an
-      # account row can carry other casing (an SSO row written before #4726, or
-      # a row #2843's migration skipped). The stored form goes first: migration
-      # 007 leaves a mixed-case index entry in place when the lowercase key
-      # already belongs to another Customer, and that entry is this row's. The
-      # normalized form then covers a row whose Customer was keyed folded.
       # @return [Onetime::Customer, nil]
       def find_customer_by_email
-        email = @account[:email].to_s
-        [email, OT::Utils.normalize_email(email)].uniq.each do |candidate|
-          customer = Onetime::Customer.find_by_email(candidate)
-          return customer if customer
-        end
-        nil
+        self.class.customer_at_address(@account[:email])
       end
 
       # Recreates the Customer for a Rodauth account that has none.
@@ -294,7 +316,8 @@ module Auth
       #
       # @return [Onetime::Customer]
       # @raise [Familia::RecordExistsError] when the email index was merely
-      #   lagging (caller retries the lookup)
+      #   lagging (caller retries the lookup), or a record has the address and
+      #   may not be linked by it
       def recreate_customer
         verified, verified_by = derive_verification_provenance
 
@@ -314,6 +337,7 @@ module Auth
           provisioning_origin: RECOVERY_PROVISIONING_ORIGIN,
           verified: verified,
           verified_by: verified_by,
+          adopt_existing: @link_by_address,
         ).call
 
         Auth::Logging.log_operation(
@@ -352,7 +376,7 @@ module Auth
       # its provenance. Stamping 'email' would hand a recovered record the
       # mailbox proof that has_system_role? requires (#4735). An operator
       # who has confirmed the address re-stamps it
-      # (colonel admin, or `bin/ots customers verify`).
+      # (`bin/ots customers verify`).
       #
       # Known limit: a verification_hold (the IdP vetoed the stamp at JIT
       # time) lives only on the lost Customer record, never in SQL, so it

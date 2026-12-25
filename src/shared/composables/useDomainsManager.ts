@@ -90,30 +90,24 @@ export function useDomainsManager() {
   const getDomain = async (extid: string) =>
     wrap(async () => {
       const domainData = await store.getDomain(extid);
-      const domain = domainData.record;
-      const currentTime = Math.floor(Date.now() / 1000);
-      const lastMonitored = domain?.vhost?.last_monitored_unix ?? 0;
-      const domainUpdated = Math.floor(domain.updated.getTime() / 1000);
-      const lastUpdatedDistance = currentTime - domainUpdated;
-      // Approximated hasn't checked this domain yet or it's been more than N
-      // seconds since this domain record was updated. Typically this will be
-      // the amount of time since last clicking the "refresh" button.
-      const canVerify = !lastMonitored || lastUpdatedDistance >= 10;
 
       return {
-        domain,
+        domain: domainData.record,
         cluster: (domainData?.details as any)?.cluster,
-        canVerify,
       };
     });
 
-  const verifyDomain = async (extid: string) =>
-    wrap(async () => {
+  const verifyDomain = async (extid: string) => {
+    // `error` is shown inline beside the outcome of a check. One left from an
+    // earlier attempt would sit next to the outcome of this one.
+    error.value = null;
+    return wrap(async () => {
       const result = await store.verifyDomain(extid);
       // A check that could not be completed, or found no record, does not
       // read as a success. See domainVerifyNotice.
       const notice = domainVerifyNotice(result?.details, result?.record);
-      notifications.show(t(notice.toastKey ?? notice.messageKey), notice.severity, 'top');
+      const text = t(notice.toastKey ?? notice.messageKey, notice.params ?? {});
+      notifications.show(text, notice.severity, 'top');
       // A completed check may have changed whether the domain is served
       // (either direction). The picker reads `served` from a snapshot that
       // only startup and organization switch refresh, so re-read it now and
@@ -122,6 +116,7 @@ export function useDomainsManager() {
       await refreshDomainContext();
       return result;
     });
+  };
 
   const handleDomainExistsError = async (domain: string, errorMessage: string) => {
     if (errorMessage.includes('already registered in your organization')) {
@@ -148,7 +143,9 @@ export function useDomainsManager() {
       return null;
     }
     if (errorMessage.includes('registered to another organization')) {
-      notifications.show(t('web.domains.domain_in_other_organization'), 'error', 'top');
+      const message = t('web.domains.domain_in_other_organization');
+      error.value = createError(message, 'human', 'error');
+      notifications.show(message, 'error', 'top');
       return null;
     }
     return undefined; // Signal to re-throw
@@ -200,6 +197,7 @@ export function useDomainsManager() {
   const handleAddDomain = async (domain: string) =>
     wrap(async () => {
       try {
+        error.value = null;
         // Pass org_id from route params to ensure correct org context
         const result = await store.addDomain(domain, orgid.value);
         if (!result?.record) {

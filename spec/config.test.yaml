@@ -106,6 +106,10 @@ site:
     # :email_login_request scope in reset_request_rate_limiter.rb.
     email_login_request_rate_limit:
       enabled: false
+    # Disabled under test for the same reason; the resend specs of both auth
+    # modes enable it in-process. See the :verification_resend scope there.
+    verification_resend_rate_limit:
+      enabled: false
     # Disabled under test so the many specs that sign accounts up are not
     # throttled (the cap is per masked IP, and the whole suite shares one);
     # the finding-#4 limiter tests enable it in-process. See
@@ -246,6 +250,12 @@ jobs:
   channel_pool_size: 1
   fallback_to_sync: true
   dlq_consumer:
+    enabled: false
+  # On by default. A check that verifies a domain fetches its favicon, and
+  # with jobs disabled does so inline: a real DNS lookup of the test domain,
+  # which takes 75 seconds when the resolver does not answer. Tests of the
+  # fetch turn it on for themselves.
+  favicon_fetch:
     enabled: false
   maintenance:
     housekeeping:

@@ -13,7 +13,8 @@
 #
 # How these jobs differ from the GitHub jobs:
 #
-#   - They take public/web/dist/ from frontend-build and prepare the checkout
+#   - They take public/web/dist/ from frontend-build and the gems from
+#     ruby-bundle, and prepare the checkout
 #     with bin/ci prepare. The GitHub jobs run bin/setup and build the
 #     frontend themselves; bin/setup removes public/web/dist/ (pnpm run
 #     clean), so it cannot run in a job that received a build. The two
@@ -35,6 +36,8 @@
   stage: e2e
   needs:
     - job: frontend-build
+      artifacts: true
+    - job: ruby-bundle
       artifacts: true
   variables:
     # The daemon bin/ci docker up starts; see tools/ci/docker.sh.
@@ -60,6 +63,7 @@
   timeout: 50m
   rules:
     - !reference [.rules, full-suite]
+    - !reference [.rules, keep-develop-run]
     - !reference [.rules, auth-suites]
   variables:
     # A JUnit report next to the reporters of e2e/playwright.config.ts, which

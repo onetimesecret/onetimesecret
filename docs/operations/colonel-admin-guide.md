@@ -41,14 +41,16 @@ Notes:
 
 - The account must **exist** and have **mailbox proof** — a system role requires
   `cust.mailbox_verified?` (`has_system_role?`, #4735). Mailbox proof means the
-  account is verified and its `verified_by` is one of `email`, `invite_token`,
-  `cli_provision` or `colonel_admin` (`Onetime::Customer::MAILBOX_VERIFIED_BY`).
-  A verified account stamped `sso`, `autoverify`, `stripe_payment`, `legacy`,
-  or with no provenance, does **not** qualify: the promotion succeeds, but every
-  colonel action is refused. Confirm the address with its owner, then run
-  `bin/ots customers verify user@example.com` (rewrites the provenance to
-  `cli_provision`) or verify it from the colonel admin. `bin/ots customers
-  doctor` reports such an account as `system_role_without_mailbox_proof`.
+  account is verified and its `verified_by` is one of `email`, `cli_provision`
+  or `colonel_admin` (`Onetime::Customer::MAILBOX_VERIFIED_BY`). A verified
+  account stamped `sso`, `invite_token`, `autoverify`, `stripe_payment`,
+  `legacy`, or with no provenance, does **not** qualify: the promotion succeeds,
+  but `/colonel` and every colonel action answer 403. Confirm the address with
+  its owner, then run `bin/ots customers verify user@example.com` (rewrites the
+  provenance to `cli_provision`). The console offers **Verify** only for an
+  account that reads unverified.
+  `bin/ots customers doctor` reports such an account as
+  `system_role_without_mailbox_proof`.
 - The mutation runs through the shared `Auth::Operations::Customers::SetRole`
   operation (the same implementation the admin API uses), so it records an
   `ColonelAuditEvent` (actor / verb / target / result) just like a UI action.
@@ -90,6 +92,35 @@ Two session verbs carry the same self-target rule:
   first containment step for a leaked colonel cookie, so it runs the
   except-current variant: every other session dies and the one you are working
   in survives.
+
+### Un-verifying is not a block, suspending is
+
+Un-verifying an account records that its email address is not proven. It does
+not keep the person out for good. The next proof of the address verifies the
+account again, without an operator:
+
+- An SSO sign-in verifies the account when the identity provider sends the
+  account's own address and does not say that it left it unverified
+  (`email_verified: false`, for example). Any other sign-in is refused with a
+  message until the account is verified. An account that is verified is not
+  affected: it signs in whatever address the provider sends.
+- An account that an SSO sign-in created while the provider said it had not
+  verified the address is the exception. Once it is un-verified, no SSO sign-in
+  verifies it, and an operator has to (**Verify**, or
+  `bin/ots customers verify`).
+- In simple auth mode, signing in with the password emails a new verification
+  link, and following it verifies the account.
+
+In full auth mode an account can be open while its customer record reads
+unverified, for example when an SSO sign-in created it while the provider said
+it had not verified the address, or when an SSO sign-in verified it in release
+0.27.0 or earlier. The console shows such
+an account as **Unverified** and offers **Verify** only. Un-verify it with
+`bin/ots customers unverify`, which looks at the auth account as well.
+
+To keep someone out, **suspend** the account. Every session of a suspended
+account is refused, whichever way the person signed in, and only an operator
+can lift it.
 
 ## 2. What the console can do
 

@@ -36,7 +36,7 @@ RSpec.describe Onetime::Jobs::Publisher do
 
   describe 'constants' do
     it 'defines FALLBACK_STRATEGIES with valid options' do
-      expect(described_class::FALLBACK_STRATEGIES).to eq(%i[async_thread sync raise none])
+      expect(described_class::FALLBACK_STRATEGIES).to eq(%i[async_thread sync sync_raise raise none])
     end
 
     it 'defines DEFAULT_FALLBACK as :async_thread' do
@@ -277,6 +277,26 @@ RSpec.describe Onetime::Jobs::Publisher do
         expect {
           publisher.enqueue_email(:welcome, { email: 'test@example.com' }, fallback: :sync)
         }.to raise_error(NoMethodError)
+      end
+    end
+
+    context 'with fallback: :sync_raise' do
+      it 'returns true when synchronous delivery succeeds' do
+        allow(Onetime::Mail).to receive(:deliver)
+
+        result = publisher.enqueue_email(:welcome, { email: 'test@example.com' }, fallback: :sync_raise)
+
+        expect(result).to be true
+        expect(Onetime::Mail).to have_received(:deliver)
+      end
+
+      it 'raises a delivery error when synchronous delivery fails' do
+        allow(Onetime::Mail).to receive(:deliver)
+          .and_raise(Onetime::Mail::DeliveryError.new('SMTP unreachable', transient: true))
+
+        expect {
+          publisher.enqueue_email(:welcome, { email: 'test@example.com' }, fallback: :sync_raise)
+        }.to raise_error(Onetime::Mail::DeliveryError, 'SMTP unreachable')
       end
     end
 
@@ -609,9 +629,11 @@ RSpec.describe Onetime::Jobs::Publisher do
       require 'onetime/models/custom_domain/mailer_config'
       require 'onetime/mail/sender_strategies'
       require 'onetime/operations/validate_sender_domain'
+      allow(Onetime::CustomDomain).to receive(:find_by_identifier)
+        .with('dom_inline').and_return(instance_double(Onetime::CustomDomain, identifier: 'dom_inline'))
       allow(Onetime::CustomDomain::MailerConfig).to receive(:find_by_domain_id).with('dom_inline').and_return(mailer_config)
       allow(Onetime::CustomDomain::MailerConfig).to receive(:record_job_result!)
-        .with('dom_inline', 'sender@example.com') { |*_args, &block| [mailer_config, block.call(mailer_config)] }
+        .with('dom_inline', 'sender@example.com', any_args) { |*_args, &block| [mailer_config, block.call(mailer_config)] }
     end
 
     describe '#enqueue_dns_record_check' do
@@ -652,12 +674,216 @@ RSpec.describe Onetime::Jobs::Publisher do
 
         expect(writes[:dns_verified]).to be(false)
       end
+
+      it 'leaves the outcome unknown when a record got no answer and none was wrong' do
+        allow(strategy).to receive(:check_dns_records).and_return(
+          { records: [{ 'value_matches' => true }, { 'value_matches' => false, 'error' => 'timeout' }] },
+        )
+
+        publisher.enqueue_dns_record_check('dom_inline')
+
+        expect(writes).to include(dns_verified: nil, dns_check_status: 'completed')
+      end
+    end
+
+    # The stored record is a real (unsaved) MailerConfig and both checks run
+    # as they do for a request: only the lookups are stubbed.
+    describe 'the status the config reads after an inline request' do
+      let(:status_before) { 'verified' }
+      let(:mailer_config) do
+        Onetime::CustomDomain::MailerConfig.new(
+          domain_id: 'dom_inline', from_address: 'sender@example.com', provider: 'ses',
+          verification_status: status_before, verified_at: '100',
+          dns_check_status: 'queued', provider_check_status: 'queued'
+        )
+      end
+      let(:dns_facts) { [{ 'value_matches' => true }] }
+      let(:validated_records) { [{ verified: true }] }
+      let(:provider_answer) { { verified: true, status: 'verified' } }
+      let(:sender_strategy) do
+        double('SenderStrategy',
+          check_dns_records: { records: dns_facts }, check_provider_verification_status: provider_answer)
+      end
+
+      before do
+        require 'onetime/operations/check_provider_verification'
+        allow(mailer_config).to receive_messages(dns_check_results: dns_results, provider_dns_data: double(value: {}, :value= => nil))
+        allow(Onetime::Mail::SenderStrategies).to receive(:for_provider).with('ses').and_return(sender_strategy)
+        allow(Onetime::Mail::Mailer).to receive(:provider_credentials).with('ses')
+          .and_return('access_key_id' => 'a', 'secret_access_key' => 'b', 'region' => 'c')
+        allow(Onetime::DomainValidation::SenderStrategies::SenderStrategy).to receive(:for_provider)
+          .and_return(double('ValidationStrategy', verify_dns_records: validated_records))
+        allow_any_instance_of(Onetime::Operations::ValidateSenderDomain).to receive(:check_dns_rate_limit!).and_return({ remaining: 9 })
+      end
+
+      def request
+        publisher.enqueue_dns_record_check('dom_inline')
+        publisher.enqueue_domain_validation('dom_inline')
+        mailer_config.verification_status
+      end
+
+      it 'is verified when both checks pass' do
+        expect(request).to eq('verified')
+      end
+
+      context 'when a nameserver did not answer' do
+        let(:dns_facts) { [{ 'value_matches' => false, 'error' => 'timeout' }] }
+
+        it('stays verified for a verified sender') { expect(request).to eq('verified') }
+
+        context 'when the DNS validation found a mismatch' do
+          let(:validated_records) { [{ verified: false }] }
+
+          it('is failed for a verified sender') { expect(request).to eq('failed') }
+        end
+
+        context 'when the sender was never verified' do
+          let(:status_before) { 'pending' }
+
+          it('is failed') { expect(request).to eq('failed') }
+        end
+      end
+
+      context 'when the provider could not be asked' do
+        let(:provider_answer) { { verified: nil, status: 'error', message: 'HTTP 503' } }
+
+        it('stays verified for a verified sender') { expect(request).to eq('verified') }
+      end
+
+      # SES TEMPORARY_FAILURE
+      context 'when the provider cannot determine the status' do
+        let(:provider_answer) { { verified: nil, undetermined: true, status: 'temporary_failure', message: 'not completed' } }
+
+        it('stays verified for a verified sender') { expect(request).to eq('verified') }
+
+        context 'when the sender was never verified' do
+          let(:status_before) { 'pending' }
+
+          it('is failed') { expect(request).to eq('failed') }
+        end
+      end
+
+      context 'when the validation is rate limited' do
+        before do
+          allow_any_instance_of(Onetime::Operations::ValidateSenderDomain).to receive(:check_dns_rate_limit!)
+            .and_raise(Onetime::LimitExceeded.new('DNS verification rate limit exceeded.', retry_after: 60))
+        end
+
+        it('stays verified for a verified sender') { expect(request).to eq('verified') }
+      end
+
+      context 'when a record is missing' do
+        let(:dns_facts) { [{ 'value_matches' => false }] }
+
+        it('is failed for a verified sender') { expect(request).to eq('failed') }
+      end
+
+      # The DNS record check was requested too, and its result was dropped:
+      # the domain moved, or the sender address changed, while it ran. The
+      # DNS validation does not stand in for it.
+      context 'when the DNS record check left no result' do
+        def request
+          publisher.enqueue_domain_validation('dom_inline')
+          mailer_config.verification_status
+        end
+
+        {
+          'the provider says verified' => { verified: true, status: 'verified' },
+          'the provider could not be asked' => { verified: nil, status: 'error', message: 'HTTP 503' },
+        }.each do |answer, result|
+          context "when #{answer}" do
+            let(:provider_answer) { result }
+
+            it 'stays verified for a verified sender, with the time it was verified', :aggregate_failures do
+              expect(request).to eq('verified')
+              expect(mailer_config.verified_at).to eq('100')
+            end
+
+            context 'when the sender was never verified' do
+              let(:status_before) { 'pending' }
+
+              it 'is failed', :aggregate_failures do
+                expect(request).to eq('failed')
+                expect(mailer_config.verified_at.to_s).to eq('')
+              end
+            end
+          end
+        end
+      end
+
+      # A call without the DNS record check: the status is settled from the
+      # DNS validation and the provider check alone.
+      context 'when no DNS record check ran alongside' do
+        def request
+          mailer_config.dns_check_status = nil
+          publisher.enqueue_domain_validation('dom_inline')
+          mailer_config.verification_status
+        end
+
+        context 'when the DNS validation got no answer' do
+          let(:validated_records) { [{ verified: false, error_type: 'timeout' }] }
+
+          it 'stays verified for a verified sender, with the time it was verified' do
+            expect(request).to eq('verified')
+            expect(mailer_config.verified_at).to eq('100')
+          end
+
+          context 'when the sender was never verified' do
+            let(:status_before) { 'pending' }
+
+            it('is failed') { expect(request).to eq('failed') }
+          end
+        end
+
+        context 'when the DNS validation found a mismatch' do
+          let(:validated_records) { [{ verified: false }] }
+
+          it 'is failed for a verified sender' do
+            expect(request).to eq('failed')
+            expect(mailer_config.verified_at.to_s).to eq('')
+          end
+        end
+
+        # The DNS validation passed. It does not verify a sender by itself
+        # when the provider says that it cannot tell (SES TEMPORARY_FAILURE).
+        context 'when the provider cannot determine the status' do
+          let(:provider_answer) { { verified: nil, undetermined: true, status: 'temporary_failure', message: 'not completed' } }
+
+          it 'stays verified for a verified sender, with the time it was verified', :aggregate_failures do
+            expect(request).to eq('verified')
+            expect(mailer_config.verified_at).to eq('100')
+          end
+
+          context 'when the sender was never verified' do
+            let(:status_before) { 'pending' }
+
+            it 'is failed', :aggregate_failures do
+              expect(request).to eq('failed')
+              expect(mailer_config.verified_at.to_s).to eq('')
+            end
+          end
+
+          context 'when the DNS validation found a mismatch' do
+            let(:validated_records) { [{ verified: false }] }
+
+            it('is failed for a verified sender') { expect(request).to eq('failed') }
+          end
+        end
+      end
     end
 
     describe '#enqueue_domain_validation' do
-      let(:dns_result) { double('Result', error: nil, all_verified: true) }
+      let(:dns_records) { [{ verified: true }] }
+      let(:dns_error) { nil }
+      let(:dns_result) do
+        Onetime::Operations::ValidateSenderDomain::Result.new(
+          domain: 'example.com', provider: 'ses', dns_records: dns_records, all_verified: dns_error.nil?,
+          verification_status: dns_error ? 'failed' : 'verified', verified_at: nil, persisted: false,
+          error: dns_error, rate_limit: nil
+        )
+      end
       let(:operation) { double('ValidateSenderDomain', call: dns_result) }
-      let(:provider_check) { double('CheckProviderVerification', call: nil) }
+      let(:provider_check) { double('CheckProviderVerification', call: nil, undetermined?: false) }
       let(:jobs_completed) { true }
 
       before do
@@ -666,7 +892,7 @@ RSpec.describe Onetime::Jobs::Publisher do
         allow(Onetime::Operations::CheckProviderVerification).to receive(:new).and_return(provider_check)
         allow(mailer_config).to receive(:last_error=) { |value| writes[:last_error] = value }
         allow(mailer_config).to receive(:jobs_completed?).and_return(jobs_completed)
-        allow(mailer_config).to receive(:computed_verification_status).and_return('verified')
+        allow(mailer_config).to receive_messages(verified?: false, provider_verified: 'true', parse_boolean_field: true)
         allow(mailer_config).to receive(:verification_status=) { |value| writes[:verification_status] = value }
         allow(mailer_config).to receive(:verified_at=) { |value| writes[:verified_at] = value }
         allow(mailer_config).to receive(:verification_status) { writes[:verification_status] }
@@ -690,15 +916,15 @@ RSpec.describe Onetime::Jobs::Publisher do
         publisher.enqueue_domain_validation('dom_inline')
 
         expect(Onetime::Operations::CheckProviderVerification).to have_received(:new)
-          .with(mailer_config: mailer_config, dns_all_verified: true, domain_id: 'dom_inline', logger: anything)
+          .with(mailer_config: mailer_config, dns_outcome: true, domain_id: 'dom_inline', logger: anything)
         expect(provider_check).to have_received(:call)
       end
 
       it 'derives the user-facing status from both outcomes once both checks are terminal' do
         publisher.enqueue_domain_validation('dom_inline')
 
-        expect(mailer_config).to have_received(:computed_verification_status)
-        expect(writes[:verification_status]).to eq('verified')
+        expect(mailer_config).to have_received(:derive_verification_status)
+        expect(writes).not_to have_key(:verification_status)
       end
 
       # Nothing will ever complete a DNS record check this call did not run on
@@ -709,7 +935,7 @@ RSpec.describe Onetime::Jobs::Publisher do
         let(:provider_verified) { 'true' }
 
         before do
-          allow(mailer_config).to receive(:provider_verified).and_return(provider_verified)
+          allow(mailer_config).to receive_messages(provider_verified: provider_verified, dns_check_status: nil)
           allow(mailer_config).to receive(:parse_boolean_field) do |value|
             { 'true' => true, 'false' => false }[value]
           end
@@ -718,7 +944,7 @@ RSpec.describe Onetime::Jobs::Publisher do
         it 'marks verified when DNS validated and the provider agreed (or could not say)' do
           publisher.enqueue_domain_validation('dom_inline')
 
-          expect(mailer_config).not_to have_received(:computed_verification_status)
+          expect(mailer_config).not_to have_received(:derive_verification_status)
           expect(writes[:verification_status]).to eq('verified')
           expect(writes[:verified_at]).to match(/\A\d+\z/)
         end
@@ -736,7 +962,8 @@ RSpec.describe Onetime::Jobs::Publisher do
       end
 
       context 'when DNS validation itself errored' do
-        let(:dns_result) { double('Result', error: 'DNS lookup timed out', all_verified: false) }
+        let(:dns_records) { [] }
+        let(:dns_error) { 'DNS lookup timed out' }
 
         it 'fails the provider check instead of leaving it queued, and skips the provider API' do
           publisher.enqueue_domain_validation('dom_inline')
@@ -1135,6 +1362,47 @@ RSpec.describe Onetime::Jobs::Publisher do
     end
   end
 
+  # The mark a sender check message of an earlier request is told apart by
+  # (Jobs::Workers::SenderCheckRequest).
+  describe 'the check request mark of a sender check message' do
+    subject(:publisher) { described_class.new }
+
+    let(:exchange) { instance_double(Bunny::Exchange) }
+    let(:published) { [] }
+
+    before do
+      channel = instance_double(Bunny::Channel, default_exchange: exchange)
+      pool    = instance_double(ConnectionPool)
+      allow(pool).to receive(:with).and_yield(channel)
+      allow(exchange).to receive(:publish) { |json, options| published << [JSON.parse(json), options] }
+      $rmq_channel_pool = pool
+    end
+
+    after { $rmq_channel_pool = nil }
+
+    it 'is in the payload of both checks when given' do
+      publisher.enqueue_dns_record_check('dom_123', check_request_id: 'request-1')
+      publisher.enqueue_domain_validation('dom_123', check_request_id: 'request-1')
+
+      expect(published.map { |payload, _| payload['check_request_id'] }).to eq(%w[request-1 request-1])
+    end
+
+    it 'is left out of the payload when not given' do
+      publisher.enqueue_dns_record_check('dom_123')
+      publisher.enqueue_domain_validation('dom_123')
+
+      expect(published.map(&:first)).to all(satisfy { |payload| !payload.key?('check_request_id') })
+    end
+
+    # A worker of an older release rejects a schema version it does not know.
+    it 'does not change the schema version' do
+      publisher.enqueue_dns_record_check('dom_123', check_request_id: 'request-1')
+
+      headers = published.first.last[:headers]
+      expect(headers['x-schema-version']).to eq(1)
+    end
+  end
+
   # ==========================================================================
   # Domain Validation bypass_cache Tests
   # ==========================================================================
@@ -1198,17 +1466,19 @@ RSpec.describe Onetime::Jobs::Publisher do
           from_address: 'sender@example.com',
         )
       end
-      let(:dns_result) { double('Result', error: nil, all_verified: true) }
+      let(:dns_result) { double('Result', error: nil, all_verified: true, dns_outcome: true) }
 
       before do
         $rmq_channel_pool = nil
         require 'onetime/operations/check_provider_verification'
+        allow(Onetime::CustomDomain).to receive(:find_by_identifier)
+          .and_return(instance_double(Onetime::CustomDomain, identifier: 'dom_sync'))
         allow(Onetime::CustomDomain::MailerConfig).to receive(:find_by_domain_id).and_return(mock_config)
         # The inline path runs the provider check and settles the final
         # status afterwards, as the worker does; that write is not under test.
         allow(Onetime::CustomDomain::MailerConfig).to receive(:record_job_result!).and_return([mock_config, 'verified'])
         allow(Onetime::Operations::CheckProviderVerification).to receive(:new)
-          .and_return(double('CheckProviderVerification', call: nil))
+          .and_return(double('CheckProviderVerification', call: nil, undetermined?: false))
       end
 
       it 'passes bypass_cache: true to ValidateSenderDomain operation' do

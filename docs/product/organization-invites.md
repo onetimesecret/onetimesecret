@@ -49,8 +49,10 @@ Acceptance is **always an explicit user click**. Signup/signin establishes auth;
 | POST | `/api/invite/:token/decline` | noauth | `InviteAPI::Logic::Invites::DeclineInvite` |
 | GET | `/api/org/:extid/invitations` | sessionauth (admin) | `OrganizationAPI::Logic::Invitations::ListInvitations` |
 | POST | `/api/org/:extid/invitations` | sessionauth (admin) | `OrganizationAPI::Logic::Invitations::CreateInvitation` |
-| POST | `/api/org/:extid/invitations/:token/resend` | sessionauth (admin) | `OrganizationAPI::Logic::Invitations::ResendInvitation` |
-| DELETE | `/api/org/:extid/invitations/:token` | sessionauth (admin) | `OrganizationAPI::Logic::Invitations::RevokeInvitation` |
+| POST | `/api/org/:extid/invitations/:id/resend` | sessionauth (admin) | `OrganizationAPI::Logic::Invitations::ResendInvitation` |
+| DELETE | `/api/org/:extid/invitations/:id` | sessionauth (admin) | `OrganizationAPI::Logic::Invitations::RevokeInvitation` |
+
+The two management routes take the invitation's membership id (`:id`). The token goes to the invited address by email and is in no management response, so the invitee routes (`/api/invite/:token`) are the only ones that take it.
 
 `ShowInvite` returns structured responses for *every* invitation state (pending/accepted/declined/expired). Only truly unknown tokens 404. The response carries a computed `actionable` flag so the frontend can branch without a second round-trip. It deliberately carries **no** `account_exists` flag (AZ7 anti-enumeration hardening): unauthenticated visitors always start in the signup flow, and the frontend falls back to signin only when the signup endpoint returns its generic `signup_unavailable` error (#3856) — which likewise never confirms account existence.
 
@@ -62,7 +64,7 @@ Reference: industry comparison across 10 SaaS products (Clerk, GitHub, Slack, No
 |-----------|--------------|-------|
 | Invite channel | Email only | No secret link, no Slack app, no SCIM yet |
 | Expiry | 7 days, hardcoded | Matches GitHub. Not configurable. |
-| Token lifecycle | New token on resend (old invalidated) | `ResendInvitation` calls `generate_token!`, max 3 resends |
+| Token lifecycle | New token on resend (old invalidated) | `ResendInvitation` calls `rotate_token!`, max 3 resends |
 | Role at invite | Set at invite (`through_attrs[:role]`) | Majority pattern |
 | Account creation | Embedded in flow | Inline `InviteSignUpForm` / `InviteSignInForm` |
 | Account-exists branching | Not disclosed by the API (AZ7/#3856) | Signup is the default path; frontend falls back to signin on the generic `signup_unavailable` error. Differs from Clerk `__clerk_status` / WorkOS user-exists fork by design (anti-enumeration) |

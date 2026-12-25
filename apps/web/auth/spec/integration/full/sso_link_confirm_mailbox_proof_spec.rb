@@ -431,6 +431,119 @@ RSpec.describe 'SSO mailbox-proof link confirm (#3840 Phase 4)', type: :integrat
   end
 
   # ==========================================================================
+  # (6b) ACCOUNT NOT OPEN — an unverified account is not linked or signed in.
+  # ==========================================================================
+  #
+  # The confirmation signs the person in, so it asks what /auth/login asks: is
+  # the account open. The status is read when the link is used, because it can
+  # change after the mail was sent. account_from_login does not ask: it returns
+  # unverified accounts too.
+
+  describe 'account that is not open' do
+    let(:email) { "mp-status-#{SecureRandom.hex(6)}@company.example.com" }
+    let(:uid) { "sub-#{SecureRandom.hex(8)}" }
+    let(:accounts) { auth_db[:accounts] }
+
+    before { allow(Auth::Logging).to receive(:log_auth_event).and_call_original }
+    after { teardown_mock_auth }
+
+    def seed_account_with_status(status_id)
+      seed_passwordless_account(email).tap { |id| accounts.where(id: id).update(status_id: status_id) }
+    end
+
+    def expect_nothing_bound_and_nobody_signed_in(account_id, status_id)
+      expect(identities.where(uid: uid).count).to eq(0)
+      expect(accounts.where(id: account_id).get(:status_id)).to eq(status_id)
+      clear_body_headers
+      header 'Accept', 'application/json'
+      get '/api/account/'
+      expect(last_response.status).to eq(401)
+    end
+
+    it 'refuses an unverified account the way /auth/login does, and binds nothing' do
+      account_id   = seed_account_with_status(AuthTestConstants::STATUS_UNVERIFIED)
+      verification = mint_verification(email: email, uid: uid, account_id: account_id)
+
+      result = post_confirm(token: verification.token)
+
+      expect(result.status).to eq(403), "Expected a refusal, got #{result.status}: #{result.body}"
+      body = JSON.parse(result.body)
+      expect(body).to include('error_code' => 'account_unverified')
+      expect_nothing_bound_and_nobody_signed_in(account_id, AuthTestConstants::STATUS_UNVERIFIED)
+      expect(Onetime::SsoLinkVerification.load(verification.token)).to be_nil
+      expect(Auth::Logging).to have_received(:log_auth_event)
+        .with(:sso_link_verification_account_unverified, hash_including(level: :warn, provider: 'oidc'))
+
+      login = csrf_json_post('/auth/login', login: email, password: 'anything')
+      expect(login.status).to eq(result.status)
+      expect(JSON.parse(login.body).slice('code', 'code_scope')).to eq(body.slice('code', 'code_scope'))
+      expect(body).to include('code' => 'account_unverified', 'code_scope' => 'credential')
+    end
+
+    it 'refuses an account that was un-verified after the mail was sent' do
+      account_id = seed_passwordless_account(email)
+      captured   = capture_link_emails
+      response   = sso_callback(email: email, uid: uid)
+      skip 'OmniAuth route not registered' if response.status == 404
+      token      = token_from_confirm_url(captured.first[:data][:confirm_url])
+      accounts.where(id: account_id).update(status_id: AuthTestConstants::STATUS_UNVERIFIED)
+
+      result = post_confirm(token: token)
+
+      expect(result.status).to eq(403)
+      expect(JSON.parse(result.body)['error_code']).to eq('account_unverified')
+      expect_nothing_bound_and_nobody_signed_in(account_id, AuthTestConstants::STATUS_UNVERIFIED)
+    end
+
+    it 'keeps link_expired for a closed account, and binds nothing' do
+      account_id   = seed_account_with_status(Auth::AccountStatuses::CLOSED)
+      verification = mint_verification(email: email, uid: uid, account_id: account_id)
+
+      result = post_confirm(token: verification.token)
+
+      expect(result.status).to eq(401)
+      expect(JSON.parse(result.body)['error_code']).to eq('link_expired')
+      expect_nothing_bound_and_nobody_signed_in(account_id, Auth::AccountStatuses::CLOSED)
+    end
+
+    # The link would be refused, so none is sent. The browser is told the same
+    # as for a verified account: the answer must not show the status.
+    it 'sends no link to an unverified account, and answers as for a verified one' do
+      captured = capture_link_emails
+      allow(Onetime::SsoLinkVerification).to receive(:issue).and_call_original
+      seed_account_with_status(AuthTestConstants::STATUS_UNVERIFIED)
+
+      response = sso_callback(email: email, uid: uid)
+      skip 'OmniAuth route not registered' if response.status == 404
+      unverified = [response.status, response.location]
+
+      expect(captured).to be_empty
+      expect(Onetime::SsoLinkVerification).not_to have_received(:issue)
+      expect(Auth::Logging).to have_received(:log_auth_event)
+        .with(:sso_link_verification_withheld_unverified, hash_including(provider: 'oidc'))
+
+      other = "mp-status-ok-#{SecureRandom.hex(6)}@company.example.com"
+      seed_passwordless_account(other)
+      clear_cookies
+      response = sso_callback(email: other, uid: "sub-#{SecureRandom.hex(8)}")
+      expect(captured.size).to eq(1)
+      expect(unverified).to eq([response.status, response.location])
+    end
+
+    # Where no mail can be sent, a verified account is refused at once.
+    it 'refuses an unverified account like a verified one when mail delivery is disabled' do
+      allow(Onetime::Mail::Mailer).to receive(:determine_provider).and_return('disabled')
+      seed_account_with_status(AuthTestConstants::STATUS_UNVERIFIED)
+
+      response = sso_callback(email: email, uid: uid)
+      skip 'OmniAuth route not registered' if response.status == 404
+
+      expect(response.status).to eq(302)
+      expect(response.location.to_s).to include('/signin?auth_error=account_exists_link_required')
+    end
+  end
+
+  # ==========================================================================
   # (7) WATERMARK INVALIDATION — a credential change voids the token.
   # ==========================================================================
   #
@@ -566,6 +679,45 @@ RSpec.describe 'SSO mailbox-proof link confirm (#3840 Phase 4)', type: :integrat
       end
 
       expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+    end
+
+    # -- demo mail policy ------------------------------------------------------
+    #
+    # In demo mode mail goes only to listed domains. The delivery check refuses the
+    # message in the worker, which skips it, so the callback had already told the user
+    # to check an inbox that gets nothing (review finding G12-V1-4).
+    describe 'demo mail policy' do
+      def allow_mail_domains(domains)
+        allow(Onetime).to receive(:demo_mode).and_return(
+          Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'MAIL_ALLOWED_DOMAINS' => domains),
+        )
+      end
+
+      it 'refuses without queuing anything when the on-file address is not on a listed domain' do
+        expect_fail_closed_delivery('demo') do
+          allow_mail_domains('demo.example.com')
+          allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_return(true)
+        end
+
+        expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+      end
+
+      it 'still queues the link for an address on a listed domain' do
+        email = "mp-demo-ok-#{SecureRandom.hex(6)}@company.example.com"
+        seed_passwordless_account(email)
+        allow_mail_domains('company.example.com')
+        captured = capture_link_emails
+
+        begin
+          response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+          skip 'OmniAuth route not registered' if response.status == 404
+
+          expect(response.location.to_s).to include('/signin?auth_notice=link_verification_sent')
+          expect(captured.map { |mail| mail[:data][:email_address] }).to eq([OT::Utils.normalize_email(email)])
+        ensure
+          teardown_mock_auth
+        end
+      end
     end
 
     # -- (8e) tenant surface --------------------------------------------------

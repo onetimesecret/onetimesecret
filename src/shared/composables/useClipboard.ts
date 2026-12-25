@@ -5,6 +5,7 @@ import { ref, computed, onUnmounted } from 'vue'
 export function useClipboard() {
   const isCopied = ref(false)
   let resetTimerId: ReturnType<typeof setTimeout> | null = null
+  let unmounted = false
 
   // Check if clipboard API is available (requires secure context: HTTPS or localhost)
   const isClipboardAvailable = computed(() => typeof navigator !== 'undefined' && 'clipboard' in navigator)
@@ -22,6 +23,8 @@ export function useClipboard() {
 
     try {
       await navigator.clipboard.writeText(text)
+      // Preserve the write result without scheduling UI work after teardown.
+      if (unmounted) return true
       isCopied.value = true
       if (resetTimerId !== null) {
         clearTimeout(resetTimerId)
@@ -38,6 +41,7 @@ export function useClipboard() {
   }
 
   onUnmounted(() => {
+    unmounted = true
     if (resetTimerId !== null) {
       clearTimeout(resetTimerId)
       resetTimerId = null

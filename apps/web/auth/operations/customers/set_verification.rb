@@ -24,6 +24,8 @@ module Auth
       # `outcome: 'no_change'`. When the call applied a deferred federated
       # subscription (#4735), the event carries `federation_claimed: true` on
       # either path, since that grant is a real effect the symbol alone hides.
+      # `sign_up_password_removed: true` is there for the same reason, when the
+      # verification removed the password of a pending sign-up.
       #
       # ## Why a wrapper instead of auditing inside SetCustomerVerification
       #
@@ -149,6 +151,7 @@ module Auth
             verified: @verified,
             verified_by: @verified_by,
             db: @db,
+            discard_sign_up_password: @verified,
           )
           result    = @inner_op.call
 
@@ -172,6 +175,8 @@ module Auth
             return build(:last_colonel)
           end
 
+          @missing_sign_in_method = find_missing_sign_in_method if @verified
+
           # ONE event whether the state changed or not — a :no_change is
           # recorded with `outcome: 'no_change'` (#4337), see the method.
           record_audit_event(result)
@@ -190,7 +195,111 @@ module Auth
           @inner_op&.federation_claimed? || false
         end
 
+        # Did this verification remove the password of a pending sign-up
+        # (DiscardUnprovenPassword)? Adapters report it: an account that also
+        # has a passkey or a linked SSO identity gets no notice below. False
+        # before #call, after an unverify and on every refusal.
+        #
+        # @return [Boolean]
+        def sign_up_password_removed?
+          @inner_op&.sign_up_password_removed? || false
+        end
+
+        # Did this verification leave an account without a way to sign in?
+        # Adapters report it, so the operator can pass that on to the owner.
+        #
+        # @return [Boolean]
+        def no_sign_in_method?
+          !missing_sign_in_method.nil?
+        end
+
+        # What the account would need for a sign-in, when it has nothing the
+        # install accepts.
+        #
+        # In full auth mode a sign-up stores no password until its address is
+        # verified through the emailed link, where the owner chooses one (or
+        # registers a passkey). A verification by an operator skips that step,
+        # and removes a password that release 0.27.0 stored at sign-up, so the
+        # account can be open with nothing to sign in with. The notice
+        # differs by what the install accepts (AuthConfig#restrict_to):
+        #
+        #   :any      - no restriction, and no password, passkey or linked SSO
+        #               identity. The password reset is the way in.
+        #   :password - passwords only, and the account has none, whatever else
+        #               it has. The password reset is the way in.
+        #   :webauthn - passkeys only, and the account has none. The password
+        #               reset is not served there.
+        #   :sso      - SSO only, no linked identity, and no provider trusted
+        #               for email linking, whose first sign-in would link one.
+        #               The password reset is not served there.
+        #
+        # nil before #call, after an unverify or a refusal, in simple auth
+        # mode (the customer record carries the password there), while email
+        # sign-in links are a way in, and when the state could not be read.
+        #
+        # A restriction set on a custom domain is not read: the account is not
+        # tied to one host, and its owner can use the install's own pages.
+        #
+        # @return [Symbol, nil]
+        attr_reader :missing_sign_in_method
+
         private
+
+        # restrict_to is an access control: the routes of every other method
+        # answer 404, so only a credential of the accepted kind counts.
+        #
+        # Best-effort: the verification is already written, and a failed read
+        # here must not turn it into an error.
+        def find_missing_sign_in_method
+          return nil unless Auth::Operations::SetCustomerVerification.full_auth_mode?
+
+          restriction = Onetime.auth_config.restrict_to
+          return nil if email_link_accepted?(restriction)
+
+          db         = @db || Auth::Database.connection
+          account_id = db && @inner_op.live_account_id(db)
+          return nil unless account_id
+
+          case restriction
+          when 'password' then :password unless password?(db, account_id)
+          when 'webauthn' then :webauthn unless passkey?(db, account_id)
+          when 'sso'      then :sso unless sso_identity?(db, account_id) || sso_links_by_email?
+          else
+            :any unless password?(db, account_id) || passkey?(db, account_id) || sso_identity?(db, account_id)
+          end
+        rescue StandardError => ex
+          OT.le "[Customers::SetVerification] sign-in method check failed: #{ex.class}: #{ex.message}"
+          nil
+        end
+
+        # An email link needs no credential on the account.
+        def email_link_accepted?(restriction)
+          return true if restriction == 'email_auth'
+
+          restriction.nil? && Onetime.auth_config.email_auth_enabled?
+        end
+
+        # A password counts in either store: the login-time migration
+        # (config/overrides/password_migration.rb) accepts the one on the
+        # customer record when the accounts row has no hash, which is the
+        # state of an account made by `bin/ots customers create`.
+        def password?(db, account_id)
+          @customer.has_passphrase? || !db[:account_password_hashes].where(id: account_id).empty?
+        end
+
+        def passkey?(db, account_id)
+          !db[:account_webauthn_keys].where(account_id: account_id).empty?
+        end
+
+        def sso_identity?(db, account_id)
+          !db[:account_identities].where(account_id: account_id).empty?
+        end
+
+        def sso_links_by_email?
+          Onetime.auth_config.sso_providers.any? do |provider|
+            Onetime.auth_config.trust_email_for_linking?(provider['route_name'])
+          end
+        end
 
         # The #4337 envelope's target hook: the customer's PUBLIC extid, the
         # same target the applied event carries. `audit_verb` defaults to
@@ -257,11 +366,15 @@ module Auth
         # that grant is the only thing the call did, and a row reading
         # `outcome: no_change` with nothing else would hide a plan change.
         #
-        # NOT fail-closed on either path: verification is reversible and
-        # destroys nothing.
+        # `sign_up_password_removed: true` marks a verification that removed
+        # the password of a pending sign-up. An unverify does not bring it back.
+        #
+        # NOT fail-closed on either path: verification is reversible, and the
+        # owner of an account whose password it removed can choose another.
         def record_audit_event(result)
-          detail                      = { verified: @verified }
-          detail[:federation_claimed] = true if federation_claimed?
+          detail                            = { verified: @verified }
+          detail[:federation_claimed]       = true if federation_claimed?
+          detail[:sign_up_password_removed] = true if sign_up_password_removed?
           return record_no_change_attempt(detail) unless result == :success
 
           Onetime::ColonelAuditEvent.record(

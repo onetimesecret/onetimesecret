@@ -87,10 +87,6 @@
     "text": "Logotypkontroller",
     "source_hash": "43e9a2d7"
   },
-  "web.branding.click_to_upload_a_logo_with_recommendation": {
-    "text": "Klicka för att hantera din logotyp. Rekommenderad storlek: 128x128 pixlar. Maximal filstorlek: 1 MB. Format som stöds: PNG, JPG, SVG",
-    "source_hash": "7bb92395"
-  },
   "web.branding.upload_logo": {
     "text": "Ladda upp logotyp",
     "source_hash": "c3330082"

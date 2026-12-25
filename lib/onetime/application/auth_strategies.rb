@@ -15,6 +15,7 @@
 #     session_auth_strategy.rb        - Authenticated sessions (auth=sessionauth)
 #     basic_auth_strategy.rb          - HTTP Basic Auth (auth=basicauth)
 #     paseto_auth_strategy.rb         - PASETO v4.public bearer tokens (auth=pasetoauth, #2427)
+#     disabled_auth_strategy.rb       - Refusing stand-in while accounts are off (#4971)
 #     dev_basic_auth_strategy.rb      - Development-only Basic Auth (auth=devbasicauth)
 #     dev_session_auth_strategy.rb    - Development-only Session Auth (auth=devsessionauth)
 #
@@ -31,6 +32,7 @@ require_relative 'auth_strategies/base_session_auth_strategy'
 require_relative 'auth_strategies/session_auth_strategy'
 require_relative 'auth_strategies/basic_auth_strategy'
 require_relative 'auth_strategies/paseto_auth_strategy'
+require_relative 'auth_strategies/disabled_auth_strategy'
 require_relative 'auth_strategies/dev_basic_auth_strategy'
 require_relative 'auth_strategies/dev_session_auth_strategy'
 
@@ -95,6 +97,21 @@ module Onetime
       # @param audience [String] the `aud` claim this app issues and accepts
       def register_paseto_auth(otto, audience: Onetime::Paseto::V3_AUDIENCE)
         otto.add_auth_strategy('pasetoauth', PasetoAuthStrategy.new(audience: audience))
+      end
+
+      # Registers a refusing stand-in for each account strategy an app's
+      # routes name, for a boot with accounts off (#4971)
+      #
+      # Use it in an app that mixes account strategies with `noauth` in one
+      # chain: Otto answers 401 for the whole chain when one name in it is
+      # not registered. Do not register `noauth` under those names instead,
+      # which would open the routes that require an account.
+      #
+      # @param otto [Otto] Otto router instance
+      # @param names [Array<String>] the strategy names the routes declare
+      # @see DisabledAuthStrategy
+      def register_disabled_auth(otto, *names)
+        names.each { |name| otto.add_auth_strategy(name, DisabledAuthStrategy.new) }
       end
 
       # Check if development basic auth is enabled

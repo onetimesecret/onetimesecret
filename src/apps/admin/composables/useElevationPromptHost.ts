@@ -15,10 +15,16 @@ import { cancelElevationPrompt, elevationPromptOpen } from './useColonelElevatio
  * fires), Escape closes that dialog instead of the prompt, and anything the
  * prompt renders inside #app is inert.
  *
- * So the prompt renders inside the top-most open admin kit dialog, and in
- * AdminLayout only while none is open. Exactly one instance is mounted at a
- * time. Each kit dialog registers while it is open; the most recently opened
- * one is the host.
+ * So the prompt opens inside the top-most open admin kit dialog, and in
+ * AdminLayout only while none is open. Each kit dialog registers while it is
+ * open; the most recently opened one is the host.
+ *
+ * Every open kit dialog keeps a prompt mounted, and only the host's can open
+ * (ElevationPrompt's `active`). A tier-1 opener shows its confirm dialog as
+ * soon as the prompt is answered, while the prompt is still in its leave
+ * transition. Unmounted at that point, a headlessui Dialog is never taken off
+ * its parent's count of nested dialogs: the drawer would stay "covered",
+ * without Escape, a backdrop click or its initial focus.
  *
  * Invariant: the stack never changes under an open prompt (a change would
  * remount the prompt mid-entry). A top host that closes or unmounts under the
@@ -47,7 +53,7 @@ function releaseHost(token: symbol): void {
 }
 
 export interface ElevationPromptHost {
-  /** True while this dialog is the top-most open one: render the prompt inside it. */
+  /** True while this dialog is the top-most open one: the prompt inside it may open. */
   hostsPrompt: ComputedRef<boolean>;
   /**
    * True while the prompt is open. The dialog ignores its headlessui `close`

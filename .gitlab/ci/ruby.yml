@@ -3,8 +3,9 @@
 # RuboCop and the Ruby test lanes
 # (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.2). RuboCop runs in
 # every merge request pipeline, the smoke lane in a ready merge request's own
-# pipeline. The other lanes run in its merge train pipeline (or earlier, with
-# the ci:full label), and on main and develop after the merge.
+# pipeline. The other lanes run there too while merge trains are off, and in
+# its merge train pipeline while they are on (or earlier, with the ci:full
+# label), and on main and develop after the merge.
 # .gitlab/ci/rules.yml has the rule sets that select them.
 #
 # After the lanes: the host proxy wire check, the migration jobs (GitHub's
@@ -19,7 +20,8 @@
 # another lane: a red job fails the pipeline, and the pipeline is the gate.
 # The lanes other than smoke wait for frontend-build
 # (.gitlab/ci/frontend.yml), because they need public/web/dist/
-# (tests/lanes/README.md, "Prerequisites").
+# (tests/lanes/README.md, "Prerequisites"), and for ruby-bundle below, which
+# installs the gems they share.
 
 # The image spike S1 ran the lanes on. Its Ruby is the .ruby-version pin
 # (bin/lint version-pins reads the image line below). Every job that
@@ -31,7 +33,12 @@
   cache:
     # The image name is in the prefix so that gems built against another
     # image's libraries are never restored here. Lane jobs only read the
-    # cache; rubocop and smoke-lane, which run on every Ruby change, write it.
+    # cache; ruby-bundle, rubocop and smoke-lane write it.
+    #
+    # The cache works on a runner that keeps its disk between jobs or has a
+    # shared cache store. The self-hosted runners have neither: each job gets
+    # a new VM. There, a job that does not take ruby-bundle's artifact
+    # installs every gem itself.
     key:
       files:
         - Gemfile.lock
@@ -40,6 +47,51 @@
     paths:
       - vendor/bundle/
     policy: pull
+
+# The gems of the lanes and the browser suites, installed once per pipeline.
+# The jobs that need them take vendor/bundle/ as an artifact, and their own
+# `bin/ci prepare` then finds every gem in place. Before this job, each of
+# them compiled the bundle again: about a minute of a job, some twenty jobs
+# in a full run.
+#
+# It runs beside frontend-build, which the same jobs wait for. In the first
+# full run it took 2.6 minutes and frontend-build 2.0, so the jobs start about
+# half a minute later. They ran about a minute shorter each.
+#
+# rubocop and smoke-lane do not take it. They give the first results, and
+# waiting for this job costs them more than installing the gems does. The
+# migration jobs do not either: they wait on no job. The Ruby preview has
+# gems of its own.
+#
+# The rules are full-suite, then the rule sets of the jobs that need this
+# one. If such a job is selected in a pipeline that has no ruby-bundle,
+# GitLab refuses to create the pipeline.
+ruby-bundle:
+  extends: .ruby-job
+  stage: build
+  needs: []
+  timeout: 10m
+  rules:
+    - !reference [.rules, full-suite]
+    - !reference [.rules, ruby-lanes]
+    - !reference [.rules, ruby-simple]
+    - !reference [.rules, auth-lanes]
+    - !reference [.rules, nightly-lanes]
+    - !reference [.rules, auth-suites]
+    - !reference [.rules, visual-regression]
+  cache:
+    policy: pull-push
+  script:
+    - bin/ci prepare bundle
+  artifacts:
+    # As long as frontend-build's: a lane retried later needs both.
+    expire_in: 1 day
+    paths:
+      - vendor/bundle/
+    # The downloaded packages. Bundler does not read them once a gem is
+    # installed.
+    exclude:
+      - vendor/bundle/ruby/*/cache/*.gem
 
 # One lane. LANE is a directory under tests/lanes/. LANE_OVERLAY, when set, is
 # a file under tests/lanes/overlays/. LANE_EXTRA_SERVICES names what the lane
@@ -52,6 +104,8 @@
   stage: test
   needs:
     - job: frontend-build
+      artifacts: true
+    - job: ruby-bundle
       artifacts: true
   # The longest lane job on GitHub (the unit lane) has a 15 minute limit; a
   # job here also installs its toolchain and starts a daemon.
@@ -129,15 +183,22 @@ smoke-lane:
 # which GitHub runs as a second step of its unit job. `simple` is below: it
 # has a step of its own.
 #
-# One retry after a script failure (Dec 15 2026). The timing tryout at
-# try/security/email_enumeration_prevention_try.rb:268 requires the calls it
-# times to finish within 100 ms of each other, and a busy runner sometimes
-# takes longer; it passed and failed on the same commit. These lanes now run
-# once per merge request, in the merge train, where one such failure drops
-# the merge request from the train. The retry is per job, so it covers every
-# lane of the matrix; a real failure fails both attempts. The tryout itself
-# is quarantined in CI (issue #4967). Remove the retry when #4967 is fixed
-# and the lanes show no other same-commit flips.
+# One retry after a script failure (Dec 15 2026). It was added for a timing
+# tryout that passed and failed on the same commit; 32606e27b5 replaced the
+# tryout and issue #4967 is closed. The retry is still here because the
+# lanes kept flipping on one commit: from Dec 16 to Dec 21 2026 the second
+# attempt passed four jobs. Three failed while setting up (apt could not
+# reach its mirror, twice; dockerd did not start, once) and one in a spec,
+# spec/integration/all/jobs/workers/email_worker_spec.rb:1508. These lanes
+# run once per merge request before it merges. While merge trains are on
+# (MERGE_TRAINS in .gitlab-ci.yml) that is in the merge train, where one
+# such failure drops the merge request from the train. While they are off
+# it is in the ready merge request's own pipeline, where it blocks the
+# merge until someone retries the job. The retry is per job, so it covers
+# every lane of the matrix; a real failure fails both attempts. An
+# intermittent one passes on the second and shows only as a retried job in
+# the pipeline. Remove the retry when a setup failure can be told from a
+# test failure and the lanes show no other same-commit flips.
 ruby-lanes:
   extends: .lane
   retry:
@@ -170,12 +231,14 @@ ruby-lane-simple:
 # Auth coverage: the database-agnostic full-mode suite a second time, on
 # PostgreSQL, and the three feature-specific boots.
 #
-# full-pg-agnostic is the longest lane: about 15 minutes on the faster heavy
-# runners and 17 to 19 on the slower ones, where one run on 2026-12-15 hit
-# the lane limit of 20 minutes with 98% of its examples done. Hence 25
-# minutes here, and a runner class of its own (.heavy long, see
-# RUNNER_HEAVY_LONG in .gitlab-ci.yml) that can keep it off the slower
-# runners.
+# Until 2026-12-23 full-pg-agnostic ran in one rspec process and was the
+# longest lane: about 15 minutes on the faster heavy runners and 17 to 19 on
+# the slower ones, where one run on 2026-12-15 hit the lane limit of 20
+# minutes with 98% of its examples done. Hence 25 minutes here, and a runner
+# class of its own (.heavy long, see RUNNER_HEAVY_LONG in .gitlab-ci.yml)
+# that can keep it off the slower runners. It now runs in four, each on its
+# own database (tests/lanes/full-pg-agnostic/env). Both settings stay until
+# its new times are known.
 ruby-auth-lanes:
   extends: .lane
   tags: !reference [.heavy, long]
@@ -195,12 +258,15 @@ ruby-auth-lanes:
 # One retry after a script failure (Dec 15 2026): the spec at
 # tests/browser/saml_callback_spec.rb:456 failed and passed on the same
 # commit three times with "socket hang up" before e9203044 (Dec 15 2026)
-# fixed its cause, and the lane now runs once per merge request, in the
-# merge train, where one such failure drops the merge request from the
-# train. Remove the retry after a week of train runs with no flip. The container e2e and
-# Playwright suites in images.yml and e2e.yml get no retry: under
-# e2e/QUARANTINE.md a flaky test there is fixed or quarantined, never
-# passed on a retry.
+# changed how the callback is released, and once more after it, on Dec 19
+# 2026, with the same error. The lane runs once per merge request before it
+# merges: in the merge train while trains are on, where one such failure
+# drops the merge request from the train, and in the ready merge request's
+# own pipeline while they are off, where it blocks the merge until someone
+# retries the job. Remove the retry after a week of runs with no flip,
+# counted from the last one. The container e2e and Playwright suites in
+# images.yml and e2e.yml get no retry: under e2e/QUARANTINE.md a flaky test
+# there is fixed or quarantined, never passed on a retry.
 ruby-auth-browser:
   extends: .lane
   retry:
@@ -385,10 +451,14 @@ ruby-preview-rubocop:
 # The jobs take public/web/dist/ from this pipeline's frontend-build; on
 # GitHub the workflow builds its own. frontend-build runs in every scheduled,
 # web and API pipeline (nightly-lanes), and only those can set the schedule
-# input. No RSpec results are kept, as on GitHub: a report that counted them
-# would add the preview's suites to the main ones.
+# input. ruby-bundle's gems are for the default Ruby, so the preview lanes do
+# not take them. No RSpec results are kept, as on GitHub: a report that
+# counted them would add the preview's suites to the main ones.
 ruby-preview-lanes:
   extends: [.lane, .ruby-preview]
+  needs:
+    - job: frontend-build
+      artifacts: true
   variables:
     LANE_PREPARE_STEPS: checkout etc pnpm
   parallel:

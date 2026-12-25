@@ -7,16 +7,24 @@
 # and for scheduled, web and API runs. A topic branch gets its pipeline
 # through its merge request. A push to develop while develop is the source of
 # an open merge request (a promotion) creates no branch pipeline, so the merge
-# check reads the promotion's own merge request pipeline (§4.1).
+# check reads the promotion's own merge request pipeline (§4.1). That
+# pipeline is then the only one a merge into develop gets, and it runs the
+# test and e2e jobs whether the promotion is a draft or ready (full-suite in
+# .gitlab/ci/rules.yml). The next merge does not cancel it (`workflow:`
+# below).
 #
 # A merge request's own pipeline runs the lint and build stages and, once
-# the merge request is ready, the smoke lane. The other test and e2e jobs run
-# once, in its merge train pipeline, or in its own pipeline as well when it
-# has the ci:full label. The not-draft and full-suite entries of
-# .gitlab/ci/rules.yml make these tiers and say why. The environment checks,
-# container e2e and the install and boot lanes, run in the nightly pipeline
-# and never in the train; a merge request that changes their paths offers
-# them as manual jobs.
+# the merge request is ready, the smoke lane. Where the other test and e2e
+# jobs run depends on the project's merge trains (MERGE_TRAINS below). While
+# trains are off, a ready merge request's own pipeline runs them. While
+# trains are on, they run once, in its merge train pipeline. The ci:full
+# label adds them to a merge request's own pipeline in either state. A
+# draft's partial pipeline stays blocked while trains are off (draft-gate
+# below), so a merge request cannot merge on it. The
+# not-draft and full-suite entries of .gitlab/ci/rules.yml make these tiers
+# and say why. The environment checks, container e2e and the install and
+# boot lanes, run in the nightly pipeline and never in the train; a merge
+# request that changes their paths offers them as manual jobs.
 #
 # A pipeline schedule says which set it runs through the `schedule` input
 # (§4.1): schedule variables are pipeline variables, which this project does
@@ -41,6 +49,20 @@ variables:
   # (.gitlab/ci/rules.yml). A project or group CI/CD variable of the same
   # name would take precedence over it; none exists.
   PIPELINE_SCHEDULE: $[[ inputs.schedule ]]
+  # Whether the project's merge trains are on: 'on' or 'off'. Trains are a
+  # project setting (Settings > Merge requests), which a pipeline cannot
+  # read, so this value says it for the rules (full-suite in
+  # .gitlab/ci/rules.yml). While it is 'off', a ready merge request's own
+  # pipeline runs the test and e2e jobs, because no train pipeline will.
+  # While it is 'on', they run once, in the train. Any value but 'on' is
+  # read as off.
+  #
+  # Change it when the setting changes: here, or with a project CI/CD
+  # variable of the same name, which takes precedence. Set it to 'on' only
+  # after the setting is on, and back to 'off' before the setting goes off.
+  # In the other order no pipeline runs the test and e2e jobs before a
+  # merge.
+  MERGE_TRAINS: 'off'
   # The runner tag of each class of job. A job names its class
   # (`tags: [$RUNNER_LIGHT]`), and the value here says which runners take
   # that class: GitLab's hosted runners by default. A project CI/CD variable
@@ -57,7 +79,10 @@ variables:
   # other runners alongside the Ruby lanes. Repeat the hosted heavy tag
   # here because GitLab would treat `$RUNNER_HEAVY` as a literal tag.
   # The onetimesecret group overrides RUNNER_MEDIUM for its projects.
-  # RUNNER_AMD64: additional tag for jobs with x86-64 binaries on mixed fleets.
+  # RUNNER_AMD64: additional tag for jobs with x86-64 binaries on mixed fleets,
+  # and for the jobs that build or run the linux/amd64 image (images.yml). A
+  # self-managed light, light Docker or medium runner that takes those jobs
+  # must carry this tag as well as its class tag.
   # RUNNER_HEAVY_LONG: has no default here, on purpose. Unset, the jobs that
   # take `!reference [.heavy, long]` (ruby-auth-lanes) are heavy jobs like
   # the others. A project or group variable of that name sends them to the
@@ -74,10 +99,12 @@ variables:
 # to a merge request's branch cancels the running jobs of its older pipeline
 # instead of queueing both on the runners. Nothing in this pipeline publishes
 # or deploys; image-build pushes only this pipeline's own staging tag
-# (images.yml), which the registry cleanup policy removes. Merge train, main,
-# develop, release tag and scheduled pipelines set `on_new_commit: none`, so
-# a later commit never cancels them. The project setting "Auto-cancel
-# redundant pipelines" must be on for any of this to take effect.
+# (images.yml), which the registry cleanup policy removes. A push to develop
+# is cancelled by the next merge only until its browser suites start (its
+# rule below). Merge train, promotion, main, release tag and scheduled
+# pipelines set `on_new_commit: none`, so a later commit never cancels them.
+# The project setting "Auto-cancel redundant pipelines" must be on for any
+# of this to take effect.
 workflow:
   rules:
     # A train pipeline tests the merge itself; the train, not a new commit,
@@ -85,13 +112,37 @@ workflow:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE == "merge_train"'
       auto_cancel:
         on_new_commit: none
+    # A promotion (source branch develop). Its pipeline is the only one a
+    # merge into develop gets while it is open (the push rule below), and
+    # each merge creates a new one. Each runs to the end: if the next merge
+    # cancelled it, a failure could not be tied to one merge. A push to
+    # develop gives that up to free the runners (below).
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "develop"'
+      auto_cancel:
+        on_new_commit: none
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop" && $CI_OPEN_MERGE_REQUESTS'
       when: never
-    # Each merge to main or develop gets a complete pipeline.
-    - if: '$CI_PIPELINE_SOURCE == "push" && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
+    # Each merge to main gets a complete pipeline.
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
       auto_cancel:
         on_new_commit: none
+    # A merge into develop. The test and e2e jobs ran before the merge, in
+    # the merge request's ready pipeline or in the train, so this is their
+    # second run. While merges arrive faster than runs finish, these runs
+    # hold back the merge requests that wait for a runner. `conservative`
+    # lets the next merge cancel this pipeline until a job with
+    # `interruptible: false` has started in it. That job is an auth browser
+    # suite (keep-develop-run in .gitlab/ci/rules.yml): from then on the run
+    # finishes, so develop still gets finished runs while merges keep coming.
+    #
+    # A run that finishes therefore reports on several merges, and on the
+    # jobs that its own merge's paths selected, not on those of a cancelled
+    # one. CONTRIBUTING.md, "When `develop` fails", says how to find the
+    # merge at fault. The nightly pipeline runs all the test and e2e jobs.
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop"'
+      auto_cancel:
+        on_new_commit: conservative
     # A later push to the same ref does not cancel a release tag's pipeline
     # or a scheduled one: the nightly is the only run of the billing
     # configurations on a branch.
@@ -131,6 +182,12 @@ include:
       - if: '$RUNNER_LIGHT && $RUNNER_LIGHT !~ /^saas-linux-.*-amd64$/'
   - local: .gitlab/ci/amd64.yml
     inputs:
+      class: light_docker
+      tags: [$RUNNER_LIGHT_DOCKER, $RUNNER_AMD64]
+    rules:
+      - if: '$RUNNER_LIGHT_DOCKER && $RUNNER_LIGHT_DOCKER !~ /^saas-linux-.*-amd64$/'
+  - local: .gitlab/ci/amd64.yml
+    inputs:
       class: medium
       tags: [$RUNNER_MEDIUM, $RUNNER_AMD64]
     rules:
@@ -147,6 +204,26 @@ include:
   - local: .gitlab/ci/smoke.yml
   - local: .gitlab/ci/acme.yml
 
+# Keeps a draft's partial pipeline from counting as passed, so that a merge
+# request marked ready cannot merge on it (draft-gate in
+# .gitlab/ci/rules.yml). It is not meant to be started: the pipeline stays
+# blocked, and a new pipeline, created once the merge request is ready, takes
+# its place. Started by hand, it fails and says so.
+draft-gate:
+  stage: build
+  image: python:3.14.7-trixie@sha256:0876e54cf728d89fd9d0fdaf5837b9ee879ea5fbbd6fd0cddbe5eb0cce3f5f9e
+  tags: [$RUNNER_LIGHT]
+  needs: []
+  timeout: 5m
+  variables:
+    GIT_STRATEGY: none
+  rules:
+    - !reference [.rules, draft-gate]
+  script:
+    - echo "This pipeline was created for a draft and ran lint and build only."
+    - echo "Mark the merge request ready, then select Run pipeline on its Pipelines tab."
+    - exit 1
+
 # TypeScript unit tests and test type checking, from the pilot
 # (ci/typescript-pilot/). Its replacement is frontend.yml (plan Phase 2).
 # Selected as GitHub's typescript-unit job is: by the `typescript` paths, or
@@ -158,7 +235,10 @@ typescript-pilot:
   # The pilot bootstrap requires Linux amd64 and pins the x64 Node archive.
   tags: !reference [.amd64, medium]
   needs: []
-  timeout: 20m
+  # Above the pilot's own deadline (deadline_seconds in its toolchain.json),
+  # so that the pilot ends the run and its results are uploaded. A run takes 9
+  # to 12 minutes, and 16 on a medium runner whose host is busy (2026-12-23).
+  timeout: 25m
   retry: 0
   rules:
     - !reference [.rules, full-suite]

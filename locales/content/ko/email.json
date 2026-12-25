@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "%{product_name}에 오신 것을 환영합니다 - 이메일을 인증해 주세요",
+    "text": "%{product_name} 이메일 주소를 확인해 주세요",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "ec73c3cf"
   },
   "email.welcome.title": {
-    "text": "%{product_name}에 오신 것을 환영합니다!",
+    "text": "이메일 주소를 확인해 주세요",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "e904cf41"
+  },
+  "email.welcome.not_you": {
+    "text": "가입을 신청하지 않으셨다면 이 이메일을 무시하셔도 됩니다. 별도로 하실 일은 없습니다.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "80d8647b"
   },
   "email.welcome.verify_prompt": {
     "text": "아래 링크를 클릭하여 이메일 주소를 인증해 주세요:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "추신: 이 이메일은 %{email_address}(으)로 발송되었습니다. 계정을 만들지 않으셨다면 이 메시지를 무시하셔도 됩니다.",
+    "text": "추신: 이 이메일은 %{email_address}(으)로 발송되었습니다.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "1cd2b667"
   },
   "email.password_request.subject": {
     "text": "비밀번호 재설정 (%{display_domain})",

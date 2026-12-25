@@ -171,10 +171,6 @@
     "text": "SSL 상태",
     "source_hash": "bec72630"
   },
-  "web.domains.ssl_renews": {
-    "text": "SSL 갱신",
-    "source_hash": "c49a8cff"
-  },
   "web.domains.dns_record": {
     "text": "DNS 레코드",
     "source_hash": "33cbb244"
@@ -335,17 +331,9 @@
     "text": "1. TXT 레코드 생성",
     "source_hash": "62766ffd"
   },
-  "web.domains.follow_these_steps_to_verify_domain_ownership_an": {
-    "text": "다음 단계에 따라 도메인 소유권을 확인하고 온라인 존재감을 향상시키세요:",
-    "source_hash": "a33f94d3"
-  },
   "web.domains.domain_verification_steps": {
     "text": "도메인 인증 단계",
     "source_hash": "16dca977"
-  },
-  "web.domains.domain_verification_initiated_successfully": {
-    "text": "도메인 인증이 성공적으로 시작되었습니다.",
-    "source_hash": "5969b924"
   },
   "web.domains.are_you_sure_you_want_to_remove_this_domain": {
     "text": "이 도메인을 제거하시겠습니까? 이 작업은 취소할 수 없습니다.",

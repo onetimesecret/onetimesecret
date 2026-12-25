@@ -165,7 +165,7 @@ RSpec.describe 'Entra ID native claim shapes through the mounted strategy', :sha
     location = URI.parse(last_response.location)
     expect(location.host).to eq('login.microsoftonline.com')
     expect(location.path).to eq("/#{tenant_id}/oauth2/v2.0/authorize")
-    query    = CGI.parse(location.query).transform_values(&:first)
+    query    = Rack::Utils.parse_query(location.query)
     expect(query.fetch('client_id')).to eq(client_id)
     expect(query.fetch('redirect_uri')).to eq("https://#{tenant_host}/auth/sso/entra/callback")
     expect(query.fetch('scope')).to eq('openid profile email')

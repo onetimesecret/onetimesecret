@@ -230,12 +230,24 @@ site:
       # pricing page and the plan selector links. Empty by default: the block
       # then links to the footer Contact URL (CONTACT_URL), and is hidden when
       # that is unset too.
-      pricing_contact_url: <%= (ENV['PRICING_CONTACT_URL'] || '').to_json %>  # Since unreleased
+      pricing_contact_url: <%= (ENV['PRICING_CONTACT_URL'] || '').to_json %>  # Since v0.27.0
       # Show or hide the "Need help?" modal trigger on secret pages
       help:
         enabled: <%= ENV['HELP_ENABLED'] != 'false' %>  # Since v0.25.5
     # Controls whether the API endpoints are available. When disabled, the API
     # is completely disabled. Requests to /api/* will return 404.
+    #
+    # The web UI uses the same endpoints, so it is disabled too: visitors and
+    # signed-in users see an unavailable notice in place of the pages that
+    # create, open or manage secrets, account settings and the colonel console.
+    # The 404 is the same for each method and each credential: guest, API key,
+    # bearer token, browser session.
+    #
+    # Still served: static pages, /health, /bootstrap/me (it reports the API
+    # disabled), /auth/* (sign-in, sign-out), /billing/* (Stripe webhooks), and
+    # /api/internal/acme, which has its own switch (features.domains.acme).
+    # An uptime monitor on /api/v2/status sees 404: use /health from a private
+    # network (it refuses others), or the home page from outside.
     api:
       enabled: <%= ENV['API_ENABLED'] != 'false' %>
       # Guest API routes for anonymous access
@@ -291,8 +303,10 @@ site:
       # server-side on secret creation and used as the single source of
       # truth for the client-side textarea limit.
       maximum_length: <%= ENV['SECRET_MAX_LENGTH'] || 10000 %>  # Since v0.26.0
-    # How long (in seconds) a generated password remains visible on the
-    # receipt page after creation. Set to 0 to disable receipt-page display.
+    # How long (in seconds) after creation a generated password can still be
+    # shown to its creator. It is shown once: on the receipt page, or below
+    # the creation form when ui.capabilities.receipt is false. Set to 0 to
+    # never show it to the creator.
     generated_value_display_ttl: <%= ENV['GENERATED_VALUE_DISPLAY_TTL'] || 60 %>  # Since v0.24.0
     # Rate limiting for ANONYMOUS secret creation (finding F-02). The
     # secret-creation path had no limiter on the modern API surface, leaving
@@ -388,10 +402,13 @@ site:
       # sign-ups, duplicate sign-ups and resends (1 hour). Raise it during
       # active abuse. A value that is not a positive integer means 1 hour.
       verification_email_window: <%= ENV['AUTH_VERIFICATION_EMAIL_WINDOW'] || 3600 %>  # Since v0.27.0
-      # How long a new, unverified customer record lives in Redis/Valkey
-      # before it expires (7 days). Verifying the address removes the expiry.
-      # 0 turns expiry off. Full auth mode keeps the SQL account row, so a
-      # later attempt for an expired address errors until it is cleaned up.
+      # How long a new account may stay unverified before it is removed
+      # (7 days). Verifying the address cancels the removal. 0 turns expiry
+      # off. The scheduled job jobs.unverified_expiry does the removing. An
+      # install without a running `bin/ots scheduler` process runs
+      # `bin/ots customers expire-unverified --confirm` from cron instead.
+      # In full auth mode the link in a verification email works for the same
+      # period, or for 7 days when this is 0. A resend sends a new link.
       account_ttl: <%= ENV['AUTH_UNVERIFIED_ACCOUNT_TTL'] || 604800 %>  # Since v0.27.0
     # Rate limiting for reset-password requests (#3872, #3948). Applies in EVERY
     # auth mode — full mode enforces it in the Rodauth route hook, simple mode
@@ -444,6 +461,32 @@ site:
       # Lockout duration in seconds once a tier's cap is hit (1 hour). Keep it
       # >= window (see max_per_email).
       lockout: <%= ENV['EMAIL_LOGIN_REQUEST_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.26.17
+    # Rate limiting for requests that mail a new account-verification link:
+    # POST /api/account/resend-verification-email in both auth modes, and POST
+    # /auth/verify-account-resend in full mode, which share one allowance. Same
+    # two tiers as reset_request_rate_limit above, under their own keys, applied
+    # BEFORE any account lookup, so a 429 says nothing about whether the address
+    # has an account. The emails themselves are limited per address elsewhere
+    # (one per verification window); this limits one client that tries many
+    # addresses.
+    # Enabled by default (protective); set
+    # VERIFICATION_RESEND_RATE_LIMIT_ENABLED=false to opt out.
+    # See lib/onetime/security/reset_request_rate_limiter.rb (scope
+    # :verification_resend).
+    verification_resend_rate_limit:
+      enabled: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_ENABLED'] != 'false' %>  # Since v0.27.1
+      # Requests permitted per window from a single masked client IP. Behind a
+      # reverse proxy without TRUSTED_PROXY_ENABLED=true, every visitor shares
+      # this bucket (see reset_request_rate_limit).
+      max_per_ip: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_MAX_PER_IP'] || 10 %>  # Since v0.27.1
+      # Backstop cap per submitted address (catches IP rotation). Keep it at
+      # least 2 * max_per_ip, and lockout at least window, for the reason given
+      # for email_login_request_rate_limit.
+      max_per_email: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_MAX_PER_EMAIL'] || 30 %>  # Since v0.27.1
+      # Counting window in seconds (1 hour).
+      window: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.27.1
+      # Lockout duration in seconds once a tier's cap is hit (1 hour).
+      lockout: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.27.1
     # Rate limiting for unauthenticated account creation (#3948, audit
     # 2026-07-30 finding #4). POST /auth/create-account previously had no
     # limiter in EITHER auth mode, leaving unthrottled account creation: one
@@ -479,13 +522,13 @@ site:
     # LOGIN_SOURCE_RATE_LIMIT_ENABLED=false to opt out. See
     # lib/onetime/security/login_source_rate_limiter.rb.
     login_source_rate_limit:
-      enabled: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      enabled: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since v0.27.0
       # Failed sign-ins permitted per window from one masked client IP (/24).
-      max_failures_per_ip: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_MAX_FAILURES_PER_IP'] || 100 %>  # Since unreleased
+      max_failures_per_ip: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_MAX_FAILURES_PER_IP'] || 100 %>  # Since v0.27.0
       # Counting window in seconds (15 minutes).
-      window: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_WINDOW'] || 900 %>  # Since unreleased
+      window: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_WINDOW'] || 900 %>  # Since v0.27.0
       # Lockout duration in seconds once the cap is hit (15 minutes).
-      lockout: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_LOCKOUT'] || 900 %>  # Since unreleased
+      lockout: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_LOCKOUT'] || 900 %>  # Since v0.27.0
   # Links to documentation. For onetimesecret.com, this is
   # docs.onetimesecret.com.
   support:
@@ -609,11 +652,11 @@ site:
     # SSO form POSTs keep a real Origin, #4542). Otto responses carry the same
     # value regardless of this toggle; it governs the Roda auth app.
     # ENV: MIDDLEWARE_REFERRER_POLICY (default: true)
-    referrer_policy: <%= ENV['MIDDLEWARE_REFERRER_POLICY'] != 'false' %>  # Since unreleased
+    referrer_policy: <%= ENV['MIDDLEWARE_REFERRER_POLICY'] != 'false' %>  # Since v0.27.0
     # Emits Permissions-Policy header disabling geolocation/microphone/camera.
     # (audit 2026-08-02 M-3)
     # ENV: MIDDLEWARE_PERMISSIONS_POLICY (default: true)
-    permissions_policy: <%= ENV['MIDDLEWARE_PERMISSIONS_POLICY'] != 'false' %>  # Since unreleased
+    permissions_policy: <%= ENV['MIDDLEWARE_PERMISSIONS_POLICY'] != 'false' %>  # Since v0.27.0
     # Per-application middleware profiles.
     # Each profile section gates the components a declared middleware profile
     # mounts (lib/onetime/application/middleware_profile.rb). These toggles
@@ -1323,8 +1366,8 @@ features:
     # APPROXIMATED_PROXY_IP so new domains are sent to the same place as
     # existing ones.
     dns_target:
-      host: <%= ENV['DOMAINS_DNS_TARGET_HOST'] || nil %>  # Since unreleased
-      ip: <%= ENV['DOMAINS_DNS_TARGET_IP'] || nil %>  # Since unreleased
+      host: <%= ENV['DOMAINS_DNS_TARGET_HOST'] || nil %>  # Since v0.27.0
+      ip: <%= ENV['DOMAINS_DNS_TARGET_IP'] || nil %>  # Since v0.27.0
 
     # Approximated proxy configuration (required for 'approximated' strategy)
     approximated:
@@ -1436,35 +1479,35 @@ features:
     # DOMAIN_VERIFY_RATE_LIMIT_ENABLED=false to opt out. See
     # lib/onetime/security/domain_verify_rate_limiter.rb.
     domain_verify_rate_limit:
-      enabled: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      enabled: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_ENABLED'] != 'false' %>  # Since v0.27.0
       # Checks permitted per window for one customer, across all their domains.
-      max_per_customer: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_MAX_PER_CUSTOMER'] || 60 %>  # Since unreleased
+      max_per_customer: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_MAX_PER_CUSTOMER'] || 60 %>  # Since v0.27.0
       # Counting window in seconds.
-      window: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_WINDOW'] || 3600 %>  # Since unreleased
+      window: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.27.0
       # Lockout duration in seconds once the cap is hit.
-      lockout: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_LOCKOUT'] || 900 %>  # Since unreleased
+      lockout: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_LOCKOUT'] || 900 %>  # Since v0.27.0
     # Per-customer cap, kind `invitation_create`. Enabled by default; set
     # INVITATION_CREATE_RATE_LIMIT_ENABLED=false to opt out. See
     # lib/onetime/security/invitation_create_rate_limiter.rb.
     invitation_create_rate_limit:
-      enabled: <%= ENV['INVITATION_CREATE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      enabled: <%= ENV['INVITATION_CREATE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since v0.27.0
       # Invitations (new or resent) permitted per window for one customer, across all organizations.
-      max_per_customer: <%= ENV['INVITATION_CREATE_RATE_LIMIT_MAX_PER_CUSTOMER'] || 50 %>  # Since unreleased
+      max_per_customer: <%= ENV['INVITATION_CREATE_RATE_LIMIT_MAX_PER_CUSTOMER'] || 50 %>  # Since v0.27.0
       # Counting window in seconds.
-      window: <%= ENV['INVITATION_CREATE_RATE_LIMIT_WINDOW'] || 3600 %>  # Since unreleased
+      window: <%= ENV['INVITATION_CREATE_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.27.0
       # Lockout duration in seconds once the cap is hit.
-      lockout: <%= ENV['INVITATION_CREATE_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since unreleased
+      lockout: <%= ENV['INVITATION_CREATE_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.27.0
     # Per-customer cap, kind `organization_delete`. Enabled by default; set
     # ORGANIZATION_DELETE_RATE_LIMIT_ENABLED=false to opt out. See
     # lib/onetime/security/organization_delete_rate_limiter.rb.
     organization_delete_rate_limit:
-      enabled: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      enabled: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since v0.27.0
       # Delete attempts permitted per window for one customer.
-      max_per_customer: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_MAX_PER_CUSTOMER'] || 10 %>  # Since unreleased
+      max_per_customer: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_MAX_PER_CUSTOMER'] || 10 %>  # Since v0.27.0
       # Counting window in seconds.
-      window: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_WINDOW'] || 3600 %>  # Since unreleased
+      window: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.27.0
       # Lockout duration in seconds once the cap is hit.
-      lockout: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since unreleased
+      lockout: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.27.0
   # Secret Activity Trail (collection)
   # The data-existence axis of the org secret-activity trail: whether events
   # are recorded at all (GDPR data minimization). UI + list API exposure is
@@ -1925,6 +1968,22 @@ jobs:
     base_days: 1  # Since v0.26.0
     # Backoff ceiling in days (the doubling never schedules further out than this)
     cap_days: 30  # Since v0.26.0
+
+  # Unverified account expiry
+  # Removes each account that was never verified once the period in
+  # site.authentication.unverified_signups.account_ttl has passed: the
+  # customer record, its default workspace and, in full auth mode, the SQL
+  # account row are removed together. Needs a running `bin/ots scheduler`
+  # process with AUTHENTICATION_MODE set to the mode the install runs;
+  # `bin/ots customers expire-unverified` does one run without it, whatever
+  # `enabled` says here. Does nothing when account_ttl is 0.
+  unverified_expiry:
+    enabled: true  # Since v0.27.1
+    # How often to look for accounts past their deadline (rufus-scheduler
+    # interval)
+    check_interval: '1h'  # Since v0.27.1
+    # Maximum accounts removed per run; the rest wait for the next run
+    batch_size: 100  # Since v0.27.1
 
   # Data maintenance jobs
   # Scheduled jobs for Redis data consistency checks and repairs.

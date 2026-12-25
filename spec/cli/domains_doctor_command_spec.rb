@@ -51,6 +51,7 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
       txt_validation_value: 'a' * 32,
       created: Time.now.to_i,
       updated: Time.now.to_i,
+      removal_started_at: nil,
       save: true,
     )
   end
@@ -68,6 +69,7 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
       txt_validation_value: 'b' * 32,
       created: Time.now.to_i,
       updated: Time.now.to_i,
+      removal_started_at: nil,
       save: true,
     )
   end
@@ -184,6 +186,7 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
         txt_validation_value: 'c' * 32,
         created: Time.now.to_i,
         updated: Time.now.to_i,
+        removal_started_at: nil,
         save: true,
       )
     end
@@ -476,6 +479,43 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
         issues = ascii_issues(json_report('domains', 'doctor', '--all', '--json'))
         expect(issues.map { |issue| issue['check'] }).to include('ascii_index_legacy_check_unavailable', 'ascii_index_missing')
       end
+
+      # A repair of something else that goes through must not turn the run
+      # into a success: the legacy key is still there, or was not looked for.
+      context 'when an unrelated index repair succeeds' do
+        let(:display_index) do
+          double('DisplayDomainIndex', hgetall: { 'stale.example.com' => 'gone999' }, release_field: 1)
+        end
+
+        before do
+          allow(Onetime::CustomDomain).to receive(:display_domain_index).and_return(display_index)
+          allow(Onetime::CustomDomain).to receive(:load).with('gone999').and_return(nil)
+        end
+
+        def repaired_report
+          json_report('domains', 'doctor', '--all', '--repair', '--json').tap do |report|
+            expect(report['repaired']).to eq([{ 'action' => 'display_domain_index_cleaned', 'count' => 1 }])
+          end
+        end
+
+        it 'exits 2 while a legacy key is present', :aggregate_failures do
+          allow(legacy_client).to receive(:exists?).with(old_key).and_return(true)
+
+          checks = ascii_issues(repaired_report).map { |issue| issue['check'] }
+
+          expect(checks).to include('ascii_index_legacy_key_present')
+          expect(last_exit_code).to eq(2)
+        end
+
+        it 'exits 2 when the legacy check could not run', :aggregate_failures do
+          allow(legacy_client).to receive(:exists?).and_raise(Redis::CannotConnectError, 'down')
+
+          checks = ascii_issues(repaired_report).map { |issue| issue['check'] }
+
+          expect(checks).to include('ascii_index_legacy_check_unavailable')
+          expect(last_exit_code).to eq(2)
+        end
+      end
     end
 
     it 'points at the backfill command and the runbook' do
@@ -600,6 +640,19 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
         .find { |group| group['type'] == 'indexes' }['issues']
 
       expect(issues.map { |i| [i['check'], i['severity']] }).to eq([%w[ascii_index_audit_unavailable warning]])
+    end
+
+    it 'exits 2 with --repair when the audit cannot run and an unrelated index repair succeeds', :aggregate_failures do
+      allow(audit_class).to receive(:new).and_raise(Redis::CannotConnectError, 'down')
+      display_index = double('DisplayDomainIndex', hgetall: { 'stale.example.com' => 'gone999' }, release_field: 1)
+      allow(Onetime::CustomDomain).to receive(:display_domain_index).and_return(display_index)
+      allow(Onetime::CustomDomain).to receive(:load).with('gone999').and_return(nil)
+
+      report = json_report('domains', 'doctor', '--all', '--repair', '--json')
+
+      expect(report['repaired']).to eq([{ 'action' => 'display_domain_index_cleaned', 'count' => 1 }])
+      expect(ascii_issues(report).map { |issue| issue['check'] }).to include('ascii_index_audit_unavailable')
+      expect(last_exit_code).to eq(2)
     end
   end
 
@@ -958,6 +1011,96 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
     end
   end
 
+  # Domains::Teardown marks a record before it deletes it. A mark that stays
+  # means the process stopped in between: no organization can be given the
+  # record until its removal is finished.
+  describe 'check #13 (unfinished removal)' do
+    include LegacyCustomDomainRecords
+
+    it 'reports a record whose removal started and did not finish, and only that', :aggregate_failures do
+      org    = create_org('unfinished-removal')
+      marked = create_domain(org, 'marked')
+      Onetime::CustomDomain.dbclient.hset(marked.dbkey, 'removal_started_at', '1700000000')
+
+      [Onetime::CustomDomain.find_by_identifier(marked.identifier), create_domain(org, 'plain')].each do |domain|
+        command.send(:check_domain, domain, report, repair: true)
+      end
+
+      flagged = report[:issues].select { |group| group[:issues].any? { |issue| issue[:check] == :removal_unfinished } }
+      expect(flagged.map { |group| group[:domain_fqdn] }).to eq([marked.display_domain])
+      expect(flagged.first[:issues].find { |issue| issue[:check] == :removal_unfinished }).to include(
+        severity: :high, repairable: false,
+        message: a_string_including('2023-11-14T22:13:20Z'),
+        repair_action: a_string_including(
+          "bin/ots domains remove #{marked.objid} --apply. That deletes the virtual host too.", 'bin/ots domains resolve-collisions'
+        )
+      )
+      expect(Onetime::CustomDomain.dbclient.hget(marked.dbkey, 'removal_started_at')).to eq('1700000000')
+    end
+
+    # The other checks report an index they cannot read and go on. This one
+    # reads it for each marked record.
+    it 'reports the removal when the other records of the name cannot be read', :aggregate_failures do
+      org    = create_org('unfinished-removal-unread')
+      marked = create_domain(org, 'unread')
+      Onetime::CustomDomain.dbclient.hset(marked.dbkey, 'removal_started_at', '1700000000')
+      allow(Onetime::CustomDomain).to receive(:other_record_for_name).and_raise(Redis::CommandError, 'WRONGTYPE')
+
+      command.send(:check_domain, Onetime::CustomDomain.find_by_identifier(marked.identifier), report, repair: false)
+
+      action = report[:issues].first[:issues].find { |issue| issue[:check] == :removal_unfinished }[:repair_action]
+      expect(action).to include("bin/ots domains remove #{marked.objid} --apply", 'could not be read (Redis::CommandError: WRONGTYPE)')
+      expect(action).not_to include('That deletes the virtual host too', 'The virtual host stays')
+    end
+
+    # Two records can be stored under one name (a collision). The name then
+    # finds only the one its index entry names, so a command that gave the
+    # name would delete the other record.
+    it 'names the marked record in the command, not another record stored under the same name', :aggregate_failures do
+      org    = create_org('unfinished-removal-shared-name')
+      kept   = create_domain(org, 'shared')
+      marked = write_legacy_custom_domain(kept.display_domain, org_id: org.objid, fields: { removal_started_at: 1_700_000_000 })
+      Onetime::CustomDomain.dbclient.hset(Onetime::CustomDomain.display_domain_index.dbkey, kept.display_domain, kept.objid)
+
+      command.send(:check_domain, Onetime::CustomDomain.find_by_identifier(marked), report, repair: false)
+
+      action   = report[:issues].first[:issues].find { |issue| issue[:check] == :removal_unfinished }[:repair_action]
+      argument = action[/domains remove (\S+) --apply/, 1]
+      expect(Onetime::CLI::DomainsRemoveCommand.allocate.resolve_domain(argument, json: false).objid).to eq(marked)
+      expect(action).to include("The virtual host stays for #{kept.objid}, which has the same name")
+      expect(action).not_to include('That deletes the virtual host too')
+    ensure
+      remove_legacy_custom_domain(marked, kept.display_domain) if marked
+    end
+
+    # Every write that would give a marked record an organization is refused.
+    # `domains remove NAME` would delete the other record of the pair, and
+    # `domains doctor NAME` would check it, so the refusal sends the operator
+    # to the run that reads every record.
+    it 'is what a refused transfer of one of two records with one name points to', :aggregate_failures do
+      org    = create_org('refused-transfer-shared-name')
+      kept   = create_domain(org, 'refused')
+      marked = write_legacy_custom_domain(kept.display_domain, org_id: org.objid, fields: { removal_started_at: 1_700_000_000 })
+      Onetime::CustomDomain.dbclient.hset(Onetime::CustomDomain.display_domain_index.dbkey, kept.display_domain, kept.objid)
+
+      transfer = Onetime::Operations::Domains::Transfer.new(
+        domain: Onetime::CustomDomain.find_by_identifier(marked), to_org: create_org('refused-transfer-target'),
+        actor: 'spec', dry_run: false,
+      )
+      expect { transfer.call }.to raise_error(Onetime::Problem) { |ex|
+        expect(ex.message).to include("record #{marked}", 'bin/ots domains doctor --all')
+        expect(ex.message).not_to match(/remove (the domain|#{Regexp.escape(kept.display_domain)})/)
+      }
+      expect(Onetime::CLI::DomainsRemoveCommand.allocate.resolve_domain(kept.display_domain, json: false).objid).to eq(kept.objid)
+
+      command.send(:scan_all_domains, report, repair: false)
+      expect(all_issues.map { |issue| issue[:repair_action] })
+        .to include(a_string_including("bin/ots domains remove #{marked} --apply"))
+    ensure
+      remove_legacy_custom_domain(marked, kept.display_domain) if marked
+    end
+  end
+
   describe 'check #4 (domain is in org.domains)' do
     it 'does not flag a domain that is in its organization collection' do
       org    = create_org('listed')
@@ -1020,6 +1163,45 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
 
       expect([org_a.domains.to_a.include?(domain.objid), Onetime::CustomDomain.find_by_identifier(domain.identifier).org_id])
         .to eq([false, org_b.objid])
+    end
+
+    # The scan reads the record before the transfer and the repair runs after
+    # it. The entry is then the domain's own listing.
+    it 'keeps the entry of a domain that moved to the organization after the scan', :aggregate_failures do
+      org_a  = create_org('target')
+      domain = create_domain(create_org('source'), 'moving')
+      domain.add_to_organization_domains(org_a)
+      moved  = false
+      allow(Onetime::CustomDomain).to receive(:load).and_wrap_original do |original, objid|
+        original.call(objid).tap do
+          domain.move_to_organization(org_a.objid) { nil } unless moved
+          moved = true
+        end
+      end
+
+      expect { command.send(:check_stale_org_domains, org_a, report, repair: true) }.not_to raise_error
+
+      expect(org_a.domains.to_a).to include(domain.objid)
+      expect(Onetime::CustomDomain.find_by_identifier(domain.identifier).org_id).to eq(org_a.objid)
+      expect(report[:repaired]).to be_empty
+    end
+
+    # The second read still finds the domain in the other organization. The
+    # removal reads the record once more, under WATCH.
+    it 'keeps the entry of a domain that moves to the organization after the second read', :aggregate_failures do
+      org_a  = create_org('target')
+      domain = create_domain(create_org('source'), 'moving')
+      domain.add_to_organization_domains(org_a)
+      reads  = 0
+      allow(Onetime::CustomDomain).to receive(:load).and_wrap_original do |original, objid|
+        original.call(objid).tap { domain.move_to_organization(org_a.objid) { nil } if (reads += 1) == 2 }
+      end
+
+      command.send(:check_stale_org_domains, org_a, report, repair: true)
+
+      expect([reads, org_a.domains.to_a, domain.organization_instances.map(&:objid)])
+        .to match([2, [domain.objid], array_including(org_a.objid)])
+      expect(report[:repaired]).to be_empty
     end
 
     it 'counts only the entries it removed' do

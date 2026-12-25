@@ -11,6 +11,7 @@
   import CreateOrganizationModal from '@/apps/workspace/components/organizations/CreateOrganizationModal.vue';
   import ListSkeleton from '@/shared/components/closet/ListSkeleton.vue';
   import { useEntitlements } from '@/shared/composables/useEntitlements';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useNotificationsStore } from '@/shared/stores/notificationsStore';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
@@ -30,6 +31,8 @@
   // content or empty states from briefly flashing on mount.
   const isLoading = ref(true);
   const showCreateModal = ref(false);
+  const createTrigger = ref<HTMLButtonElement | null>(null);
+  const restoreCreateFocus = useRestoreFocus(createTrigger, showCreateModal);
   // objid of the org whose "Make default" request is in flight
   const pendingDefaultObjid = ref<string | null>(null);
 
@@ -110,13 +113,23 @@
    * Make `org` this user's default. The server also selects it for the
    * session; the store moves the badge and makes it current in this tab.
    */
-  const handleMakeDefault = async (org: Organization) => {
+  const handleMakeDefault = async (org: Organization, event: MouseEvent) => {
     if (pendingDefaultObjid.value) return;
+    const action = event.currentTarget;
     pendingDefaultObjid.value = org.objid;
     try {
       await organizationStore.setDefaultOrganization(org);
+      // Another session may have changed the default before the list refreshed.
+      const saved = visibleOrganizations.value.find((item) => item.is_current_user_default);
+      if (saved?.objid !== org.objid) return;
+
+      // The badge replaces the button. Move focus to the workspace name
+      // only if the user has not moved on.
+      if (document.activeElement === action) {
+        document.getElementById(`org-link-${saved.extid}`)?.focus();
+      }
       notifications.show(
-        t('web.organizations.make_default_success', { name: org.display_name }),
+        t('web.organizations.make_default_success', { name: saved.display_name }),
         'success',
         'top'
       );
@@ -156,6 +169,7 @@
         -->
         <button
           v-if="hasOrganizations && canCreateMultipleOrgs"
+          ref="createTrigger"
           @click="handleCreateOrganization"
           class="inline-flex items-center gap-2 rounded-md bg-brand-600 px-3 py-2 font-brand text-sm font-semibold text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:bg-brand-500 dark:hover:bg-brand-400">
           <OIcon
@@ -197,6 +211,7 @@
                   <h2 class="text-base font-medium">
                     <button
                       type="button"
+                      :id="`org-link-${org.extid}`"
                       @click="handleManageOrganization(org)"
                       class="group flex items-center gap-2 text-left"
                       :data-testid="`org-link-${org.extid}`">
@@ -235,9 +250,11 @@
                     This user's default (is_current_user_default), not the
                     owner's auto-created workspace (is_default), which reads
                     true on someone else's default workspace too.
+                    Keep the action mounted during the refresh so the temporary
+                    flag change cannot drop keyboard focus before a retry.
                   -->
                   <span
-                    v-if="org.is_current_user_default"
+                    v-if="org.is_current_user_default && pendingDefaultObjid !== org.objid"
                     :data-testid="`org-default-badge-${org.extid}`"
                     class="inline-flex items-center rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 dark:bg-blue-900/20 dark:text-blue-400">
                     {{ t('web.organizations.default') }}
@@ -245,14 +262,19 @@
                   <button
                     v-else
                     type="button"
-                    :disabled="pendingDefaultObjid !== null"
+                    :aria-disabled="pendingDefaultObjid !== null"
                     :aria-busy="pendingDefaultObjid === org.objid"
                     :aria-label="
                       t('web.organizations.make_default_label', { name: org.display_name })
                     "
                     :data-testid="`org-make-default-${org.extid}`"
-                    class="inline-flex items-center rounded-md px-2 py-1 text-xs font-medium text-gray-600 ring-1 ring-gray-300 ring-inset hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-300 dark:ring-gray-600 dark:hover:bg-gray-700"
-                    @click="handleMakeDefault(org)">
+                    class="inline-flex items-center rounded-md px-2 py-1 text-xs font-medium
+                      text-gray-600 ring-1 ring-gray-300 ring-inset hover:bg-gray-50
+                      focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2
+                      focus-visible:outline-brand-600 aria-disabled:cursor-not-allowed
+                      aria-disabled:opacity-50 dark:text-gray-300 dark:ring-gray-600
+                      dark:hover:bg-gray-700"
+                    @click="handleMakeDefault(org, $event)">
                     {{ t('web.organizations.make_default') }}
                   </button>
                 </div>
@@ -341,6 +363,7 @@
             </p>
             <div class="mt-6">
               <button
+                ref="createTrigger"
                 @click="handleCreateOrganization"
                 class="inline-flex items-center gap-2 rounded-md bg-brand-600 px-3 py-2 font-brand text-sm font-semibold text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:bg-brand-500 dark:hover:bg-brand-400">
                 <OIcon
@@ -360,6 +383,7 @@
     <CreateOrganizationModal
       :open="showCreateModal"
       @close="showCreateModal = false"
+      @after-leave="restoreCreateFocus"
       @created="handleOrganizationCreated" />
   </div>
 </template>

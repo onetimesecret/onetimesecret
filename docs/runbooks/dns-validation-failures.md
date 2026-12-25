@@ -14,6 +14,7 @@ Key components:
 | Error Type | Exception | Meaning | Retriable |
 |------------|-----------|---------|-----------|
 | timeout | `Resolv::ResolvTimeout` | DNS server did not respond in time | Yes (2 retries) |
+| timeout | `Resolv::DNS::Config::OtherResolvError` | DNS server reported a failure (SERVFAIL, REFUSED) | No |
 | not_found | `Resolv::ResolvError` | NXDOMAIN - record does not exist | No |
 | network_error | `StandardError` | Connection or network issues | No |
 | rate_limited | `Onetime::LimitExceeded` | Too many verification attempts | No (wait for reset) |
@@ -29,7 +30,7 @@ DNS timeouts trigger automatic retries with exponential backoff:
 | Backoff | Exponential with 30% jitter | `RetryHelper` |
 | Retriable errors | `Resolv::ResolvTimeout` only | `DNS_RETRIABLE` |
 
-Only timeouts trigger retries. NXDOMAIN responses (`Resolv::ResolvError`) are authoritative and do not retry.
+Only timeouts trigger retries. NXDOMAIN responses (`Resolv::ResolvError`) are authoritative and do not retry. A server failure is not an answer about the name, so it is reported as `timeout`, but it is not retried and the next nameserver is not asked.
 
 ## Rate Limiting
 
@@ -52,18 +53,18 @@ DNS lookup results are cached to reduce query load:
 |-----------|-------|-----------------|
 | TTL | 10 minutes (600 seconds) | `DNS_CACHE_TTL` |
 | Redis key pattern | `dns:cache:{hostname}:{type}` | `dns_cache_key` |
-| Negative caching | Yes (empty results cached) | Prevents repeated lookups |
+| Negative caching | Yes (empty results cached, but not a timeout or a server failure) | Prevents repeated lookups |
 | Bulk operations | Redis pipelining | `fetch_cache_bulk`, `store_cache_bulk` |
 
 ## Troubleshooting
 
 ### Timeout Errors
 
-Symptoms: DNS lookups fail with `Resolv::ResolvTimeout` after retries.
+Symptoms: DNS lookups fail with `Resolv::ResolvTimeout` after retries, or with `DNS server failure: <hostname>` in the debug log.
 
 1. Check DNS resolver connectivity from the application server
 2. Verify network/firewall rules allow outbound UDP/53 and TCP/53
-3. Test manual resolution: `dig +short TXT _domainkey.example.com`
+3. Test manual resolution: `dig TXT _domainkey.example.com` (the `status:` line shows SERVFAIL or REFUSED)
 4. Check if upstream DNS provider is experiencing issues
 5. Wait for automatic retry (exponential backoff handles transient issues)
 
@@ -196,6 +197,7 @@ Search structured logs for these events:
 ## Related Files
 
 - `lib/onetime/domain_validation/sender_strategies/base_strategy.rb` - DNS lookup and caching
+- `lib/onetime/domain_validation/record_resolver.rb` - Tells a server failure from a missing record
 - `lib/onetime/security/dns_rate_limiter.rb` - Rate limiting
 - `lib/onetime/operations/validate_sender_domain.rb` - Orchestration
 - `lib/onetime/utils/retry_helper.rb` - Retry logic with backoff

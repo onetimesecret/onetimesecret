@@ -19,7 +19,6 @@
 
 require_relative '../../spec_helper'
 require 'rack/test'
-require 'cgi'
 
 RSpec.describe 'already logged in (config/base.rb)', type: :integration do
   include Rack::Test::Methods
@@ -55,7 +54,7 @@ RSpec.describe 'already logged in (config/base.rb)', type: :integration do
   def delivered_reset_key
     link = @delivered.filter_map { |mail| mail[:body].to_s[%r{https?://\S+?/reset-password\?key=\S+}] }.first
     expect(link).not_to be_nil, "no /reset-password link among #{@delivered.size} delivered email(s)"
-    CGI.parse(URI.parse(link).query).fetch('key').first
+    Rack::Utils.parse_query(URI.parse(link).query).fetch('key')
   end
 
   it 'refuses a second login with 403 and keeps the session signed in', :aggregate_failures do

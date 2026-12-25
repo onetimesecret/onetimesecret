@@ -72,9 +72,7 @@ function trendsPayload() {
 }
 
 /** Route each of the two independent dashboard reads by URL. */
-function routeGet(
-  overrides: Partial<Record<string, () => Promise<{ data: unknown }>>> = {}
-) {
+function routeGet(overrides: Partial<Record<string, () => Promise<{ data: unknown }>>> = {}) {
   mockApi.get.mockImplementation((url: string) => {
     const custom = overrides[url];
     if (custom) return custom();
@@ -107,6 +105,65 @@ describe('AdminOverview (real dashboard — observability lane)', () => {
     wrapper?.unmount();
   });
 
+  /** The demo panel, for a stats payload carrying this demo status. */
+  async function mountDemoPanel(overrides: Record<string, unknown> = {}) {
+    const data = statsPayload();
+    const demo = {
+      enabled: true,
+      purge_interval: 1200,
+      scheduler_alive: true,
+      schedule: 'scheduled',
+      last_success_at: 1_780_000_000,
+      purge_overdue: false,
+      mail_transport: 'smtp',
+      mail_allowed_domains: ['example.com', 'example.dev'],
+      billing_enabled: false,
+      ...overrides,
+    };
+    routeGet({
+      [STATS_URL]: async () => ({ data: { ...data, details: { ...data.details, demo } } }),
+    });
+    wrapper = mountView(pinia);
+    await flushPromises();
+    return wrapper.get('[data-testid="demo-status"]');
+  }
+
+  it('shows the demo mail policy and flags a missing purge scheduler', async () => {
+    const status = await mountDemoPanel({
+      scheduler_alive: false,
+      schedule: 'unknown',
+      last_success_at: null,
+    });
+    expect(status.text()).toContain('example.com, example.dev');
+    expect(status.text()).toContain('smtp');
+    expect(status.find('[role="alert"]').text()).toBe('web.admin.overview.demo.checkScheduler');
+  });
+
+  // R4-07: a purge that failed on every run raised no alert: the scheduler
+  // was alive and the job scheduled, so only an old timestamp showed it.
+  it('flags a purge that has not succeeded for two intervals', async () => {
+    const status = await mountDemoPanel({ purge_overdue: true });
+    expect(status.find('[role="alert"]').text()).toBe('web.admin.overview.demo.overdue');
+  });
+
+  it('raises no alert while purges run on time', async () => {
+    const status = await mountDemoPanel();
+    expect(status.find('[role="alert"]').exists()).toBe(false);
+  });
+
+  it('names the scheduler, not the overdue purge, when the scheduler is the cause', async () => {
+    const status = await mountDemoPanel({ scheduler_alive: false, purge_overdue: true });
+    const alerts = status.findAll('[role="alert"]');
+    expect(alerts.map((alert) => alert.text())).toEqual(['web.admin.overview.demo.checkScheduler']);
+  });
+
+  it('shows whether billing is on', async () => {
+    const status = await mountDemoPanel();
+    expect(status.get('[data-testid="demo-billing"]').text()).toBe(
+      'web.admin.overview.demo.billing web.COMMON.disabled'
+    );
+  });
+
   it('fetches stats and trends in parallel on mount', async () => {
     routeGet();
     wrapper = mountView(pinia);
@@ -119,6 +176,7 @@ describe('AdminOverview (real dashboard — observability lane)', () => {
     // The feedback read-out is gone; the overview no longer calls /info.
     expect(urls).not.toContain('/api/colonel/info');
     await flushPromises();
+    expect(wrapper.find('[data-testid="demo-status"]').exists()).toBe(false);
   });
 
   it('renders real stat tiles from the stats endpoint (incl. session_count)', async () => {

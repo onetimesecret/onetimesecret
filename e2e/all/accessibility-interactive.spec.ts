@@ -94,7 +94,7 @@ const SCENARIOS: Scenario[] = [
       await toggle.click();
 
       // The menu is conditionally rendered; scan only once it is present.
-      await expect(page.locator('#split-button-dropdown')).toBeVisible();
+      await expect(page.getByTestId('split-button-dropdown')).toBeVisible();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     },
   },

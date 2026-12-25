@@ -40,6 +40,7 @@
     context: 'ColonelStatsResponse',
   });
 
+  const demo = computed(() => statsData.value?.details?.demo);
   const counts = computed(() => statsData.value?.details?.counts ?? null);
   const statsFailed = computed(
     () => statsError.value !== null || statsValidationError.value !== null
@@ -155,6 +156,37 @@
         {{ t('web.admin.overview.description') }}
       </p>
     </header>
+
+    <section
+      v-if="demo?.enabled"
+      class="mb-6 rounded-md border border-amber-500 p-4 text-sm"
+      data-testid="demo-status">
+      <h3 class="font-semibold">{{ t('web.admin.overview.demo.heading') }}</h3>
+      <p>{{ t('web.admin.overview.demo.period', { seconds: demo.purge_interval }) }}</p>
+      <p
+        v-if="!demo.scheduler_alive || demo.schedule !== 'scheduled'"
+        role="alert">
+        {{ t('web.admin.overview.demo.checkScheduler') }}
+      </p>
+      <p
+        v-else-if="demo.purge_overdue"
+        role="alert">
+        {{ t('web.admin.overview.demo.overdue') }}
+      </p>
+      <p>
+        {{ t('web.admin.overview.demo.lastPurge') }}
+        {{ demo.last_success_at ? new Date(demo.last_success_at * 1000).toLocaleString() : '—' }}
+      </p>
+      <p>{{ t('web.admin.overview.demo.transport') }} {{ demo.mail_transport }}</p>
+      <p>
+        {{ t('web.admin.overview.demo.domains') }}
+        {{ demo.mail_allowed_domains.join(', ') || t('web.admin.overview.demo.none') }}
+      </p>
+      <p data-testid="demo-billing">
+        {{ t('web.admin.overview.demo.billing') }}
+        {{ demo.billing_enabled ? t('web.COMMON.enabled') : t('web.COMMON.disabled') }}
+      </p>
+    </section>
 
     <!-- ==== Stat tiles ==================================================== -->
     <section

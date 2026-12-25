@@ -42,7 +42,7 @@ module Onetime
     module Registry
       # The one Referrer-Policy value for every response and every document.
       #
-      # Three emitters read it, and the meta tag in
+      # Four emitters use it. Three read it, and the meta tag in
       # apps/web/core/templates/partials/head-base.rue repeats it literally
       # (spec/integration/simple/rhales_migration_spec.rb pins the two
       # together):
@@ -55,6 +55,8 @@ module Onetime
       #      value is never overwritten.
       #   3. The <meta name="referrer"> in head-base.rue, which is what sets the
       #      document's policy for the navigations the SPA starts.
+      #   4. The same meta element in apps/web/auth/views/layout.erb, for the
+      #      form POST of the OAuth consent page.
       #
       # Why strict-origin (ADR-049, #4542). Secret links carry secret
       # identifiers in the URL path, so the path and query must never reach a
@@ -89,6 +91,8 @@ module Onetime
         #
         # Bypass rules:
         # - SSO routes (/auth/sso/*): Use OAuth 'state' parameter for CSRF protection
+        # - OAuth IdP routes, only while the IdP is enabled: client credentials or bearer
+        #   tokens, and Rodauth's own form token on /auth/authorize
         # - API routes WITHOUT an authenticated session cookie: no ambient credential to
         #   forge, so no CSRF vector (Basic-Auth API-key clients, anonymous/programmatic
         #   callers, unauthenticated secret recipients, the /api/incoming/* inbound surface)
@@ -188,11 +192,14 @@ module Onetime
               # redirect_uri + bearer tokens carry the protocol-level guarantees
               # that CSRF normally provides on a session-cookie POST.
               #
-              # NOT bypassed: /authorize. That endpoint IS browser-driven — the
-              # resource owner POSTs the consent form — and a CSRF bypass there
-              # would let a malicious page silently issue authorization codes to
-              # an attacker-controlled client. Pure-API SP clients call /authorize
-              # via redirect, not POST, so CSRF is irrelevant for them.
+              # /auth/authorize is here for a different reason. It IS browser-driven:
+              # the resource owner POSTs the consent form, and a forged POST would
+              # issue an authorization code to an attacker's client. The form that
+              # rodauth-oauth renders carries Rodauth's own `_csrf` token, not
+              # `shrimp`, so this layer would refuse every consent. The token check
+              # is Rodauth's route_csrf instead, which config/features/oauth.rb
+              # requires on this path for every content type. Do not exempt a second
+              # spelling of the path: route_csrf is tied to this exact one.
               #
               # Gated on oauth_enabled?: these exemptions are only safe because the
               # IdP owns these exact paths. When AUTH_OAUTH_ENABLED is off the OAuth
@@ -203,7 +210,8 @@ module Onetime
               # feature_enabled? short-circuits to false unless auth runs in full mode.
               if Onetime.auth_config&.oauth_enabled?
                 idp_endpoint = ->(path) do
-                  %w[/auth/token /auth/userinfo /auth/revoke /auth/jwks].include?(path.chomp('/')) ||
+                  path == '/auth/authorize' ||
+                    %w[/auth/token /auth/userinfo /auth/revoke /auth/jwks].include?(path.chomp('/')) ||
                     path.start_with?('/auth/.well-known/')
                 end
                 return true if every.call(&idp_endpoint)

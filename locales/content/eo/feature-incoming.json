@@ -31,10 +31,6 @@
     "text": "Mallonga priskribo (ekz., Peto pri pasvorta restarigo)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Helpu nin direkti vian mesaĝon al la ĝusta persono",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "Sendi al",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "Vakigi Formularon",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "Sendita Sukcese",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Via sekura mesaĝo estis liverita.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "Referenca ID",

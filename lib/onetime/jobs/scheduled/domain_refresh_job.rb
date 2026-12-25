@@ -133,6 +133,15 @@ module Onetime
                                   "(page=#{page_domains.size} from offset #{offset}, warmup=#{warmup.size}, " \
                                   "skipped without organization=#{loaded.size - page_domains.size})"
 
+            # No skip_tls_probe_on_failure: under caddy_on_demand this run
+            # opens the TLS handshake even for a domain with a certificate
+            # issuance failure on record. That record stays current until
+            # Caddy's cert_obtained event arrives or a probe sees a newer
+            # certificate (CaddyOnDemandStrategy#note_certificate_seen), so
+            # this is the check that clears it when the event was lost. A
+            # check that left the handshake out for such a domain could not.
+            # The cost: while the domain has no certificate, each run that
+            # includes it makes Caddy start one ACME order for it.
             result = Onetime::Operations::VerifyDomain.new(
               domains: domains,
               rate_limit: rate_limit,

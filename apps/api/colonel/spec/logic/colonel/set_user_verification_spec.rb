@@ -33,7 +33,9 @@ RSpec.describe ColonelAPI::Logic::Colonel::UnverifyUser do
   end
 
   let(:op) do
-    instance_double(Auth::Operations::Customers::SetVerification, call: :success, federation_claimed?: false)
+    instance_double(Auth::Operations::Customers::SetVerification,
+      call: :success, federation_claimed?: false, sign_up_password_removed?: false, no_sign_in_method?: false,
+      missing_sign_in_method: nil)
   end
 
   # `confirm_token` is where the colonel session auth strategy puts the
@@ -87,6 +89,34 @@ RSpec.describe ColonelAPI::Logic::Colonel::UnverifyUser do
 
       expect(Auth::Operations::Customers::SetVerification).to have_received(:new)
         .with(hash_including(verified: true, actor: 'ur_colonel'))
+    end
+  end
+
+  # An operator verification skips the emailed link, where the owner of a
+  # sign-up chooses the password, so the ack says when the account is left
+  # with nothing to sign in with.
+  describe 'verify reports an account with no way to sign in' do
+    def verify_details
+      logic = logic_for(ColonelAPI::Logic::Colonel::VerifyUser, nil)
+      logic.raise_concerns
+      logic.process[:details]
+    end
+
+    it 'sets no_sign_in_method when the op reports it' do
+      allow(op).to receive_messages(no_sign_in_method?: true, missing_sign_in_method: :webauthn)
+
+      expect(verify_details).to include(changed: true, no_sign_in_method: true, missing_sign_in_method: 'webauthn')
+    end
+
+    it 'sets sign_up_password_removed when the op reports it' do
+      expect(verify_details).to include(sign_up_password_removed: false)
+
+      allow(op).to receive(:sign_up_password_removed?).and_return(true)
+      expect(verify_details).to include(sign_up_password_removed: true)
+    end
+
+    it 'leaves it false otherwise' do
+      expect(verify_details).to include(changed: true, no_sign_in_method: false, missing_sign_in_method: nil)
     end
   end
 

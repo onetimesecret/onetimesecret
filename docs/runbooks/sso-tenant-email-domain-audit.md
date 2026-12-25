@@ -1,10 +1,20 @@
 # SSO: Tenant identities outside the proven email domains
 
-Use this runbook after upgrading to a release that includes #4734
-(RISK-2026-10-10-01), or whenever the auth log carries
-`omniauth_tenant_email_domain_unverified` with `outcome: signed_in`.
+Use this runbook when the verified-email-domain rule (#4734,
+RISK-2026-10-10-01) is on for a tenant domain or is about to be turned on,
+or whenever the auth log carries `omniauth_tenant_email_domain_unverified`.
 
-Since #4734, tenant SSO creates an account only for an address inside a
+The rule is opt-in: `SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=true` turns it on for
+every custom domain, and **Require proven email domains** in a domain's SSO
+settings turns it on for that domain. The command's `Rule:` header line
+(JSON `verified_email_domain_requirement`: `install`, `domain` or `null`)
+says which applies. With the rule off, tenant SSO creates an account for any
+address the IdP asserts that passes the allowlist; each such creation
+outside the proven set logs the event with `outcome: allowed`, `outside`
+rows are expected, and more can appear. The command reports them in the
+same way; read [Before turning the rule on](#before-turning-the-rule-on).
+
+With the rule on, tenant SSO creates an account only for an address inside a
 custom domain the tenant organization has proven
 ([per-domain SSO: verified email domains](../authentication/per-domain-sso.md#verified-email-domains)).
 A domain is proven by a Colonel override of its verification, or, under a
@@ -21,7 +31,7 @@ a pass. Under `passthrough` (the default) the verify call sets the flag
 without a DNS lookup and records no pass, so there only a Colonel override
 counts.
 The gate runs when an account is about to be created. An identity bound to an
-account before the gate existed keeps signing in; the sign-in hook records it
+account while the rule was off keeps signing in; the sign-in hook records it
 with `outcome: signed_in` so the operator can review it. That event lists only
 the accounts that sign in again. `bin/ots sso audit-email-domains` walks the
 identity rows themselves, so dormant bindings are found too.
@@ -34,15 +44,14 @@ identity rows themselves, so dormant bindings are found too.
 - A tenant reports that a colleague can still sign in through SSO with an
   address at a domain the organization never added, while a new colleague
   with the same kind of address is refused with `domain_not_allowed`.
-- After the upgrade, the operator wants an inventory of accounts a tenant IdP
-  minted for addresses the tenant has not proven (the audit's scenarios S1,
-  S2 and S8).
-- On a `passthrough` install after the upgrade: new tenant SSO users are
+- The operator wants an inventory of accounts a tenant IdP minted for
+  addresses the tenant has not proven (the audit's scenarios S1, S2 and S8).
+- On a `passthrough` install with the rule on: new tenant SSO users are
   refused with `domain_not_allowed`, even at the tenant's own custom domain,
   and every returning tenant user logs `outcome: signed_in`, because no
   domain has a Colonel override yet. See
   [Passthrough installs](#passthrough-installs).
-- On an `approximated` or `caddy_on_demand` install after the upgrade, the
+- On an `approximated` or `caddy_on_demand` install with the rule on, the
   same symptoms for a domain that was verified before v0.26.14, or under
   `passthrough` before the strategy changed, and has not been checked since:
   it has no recorded TXT pass. See
@@ -92,7 +101,7 @@ Statuses:
 | Status | Meaning |
 |---|---|
 | `inside` | The address lies inside a proven domain. Nothing to do. |
-| `outside` | The address lies outside every proven domain. Bound before #4734, or the proof lapsed since. |
+| `outside` | The address lies outside every proven domain. Bound while the rule was off, or the proof lapsed since. |
 | `would_unlink` / `unlinked` | `--unlink` preview / result for an `outside` row that passes the provenance gate. |
 | `skipped_ambiguous_origin` | Outside, but the account's `signup_domain_id` does not name this domain. Never unlinked. |
 | `skipped_no_account` | The identity row has no accounts row with an address (orphan). |
@@ -130,6 +139,25 @@ dry run made now reads only rows still at issuer `''` and shows the issuer it
 would stamp today, not what an earlier run wrote. Re-run the audit with that
 value.
 
+## Before turning the rule on
+
+Turning the rule on refuses new people whose address is outside the proven
+set; it changes nothing for identities already bound. Run the audit first:
+
+1. Read `Proven by:` and, when present, `No TXT pass:`. On a `passthrough`
+   install only a Colonel override proves a domain, so without one every
+   new person will be refused, including people at the tenant's own custom
+   domain. The domain's SSO settings page lists the proven domains once the
+   toggle is on in the form (before saving).
+2. Read the `outside` rows. They show which email domains the
+   organization's people use. Each of those domains needs proving (a TXT
+   check, or a Colonel override) before the rule is turned on, or its new
+   people are refused with `domain_not_allowed`.
+3. Turn the rule on: the organization's own toggle for one domain, or
+   `SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=true` and a restart for the install.
+4. Run the audit again and work through the remaining `outside` rows as
+   described below.
+
 ## Deciding what to do with an `outside` row
 
 An `outside` row is one of two things, and the command cannot tell them
@@ -158,7 +186,7 @@ first; unlinking is reversible only by the user linking the identity again.
 
 Under `passthrough`, every domain an organization registers and verifies
 reads as verified, but none is proven until a Colonel overrides its
-verification. Right after the upgrade, therefore, the audit reports every
+verification. Until then the audit reports every
 identity under a tenant domain as `outside`, including addresses at the
 tenant's own custom domain. Do not unlink on that basis.
 

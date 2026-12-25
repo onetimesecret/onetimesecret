@@ -175,7 +175,17 @@ module Onetime::Customer::Features
       def stored_verified?
         return false if anonymous?
 
-        stored = deserialize_value(hget('verified'), field_name: :verified)
+        stored_flag_verified?(hget('verified'))
+      end
+
+      # Does this value, as read from the verified field of a stored record,
+      # say verified? For a caller that needs the raw value as well, to
+      # compare it in a conditional write.
+      #
+      # @param raw [String, nil]
+      # @return [Boolean]
+      def stored_flag_verified?(raw)
+        stored = deserialize_value(raw, field_name: :verified)
         Onetime::Models::FieldTypes::BooleanFieldType.truthy?(stored)
       end
 
@@ -421,7 +431,9 @@ module Onetime::Customer::Features
       # True when verification_hold carries a reason (see
       # Onetime::Customer::VERIFICATION_HOLDS); nil / blank reads as not
       # held. Independent of account_verified?: an operator who verifies a held
-      # record by hand leaves the hold in place as history.
+      # record by hand leaves the hold in place. Should the account be
+      # un-verified later, an SSO sign-in does not verify it again
+      # (omniauth_verify_account?, apps/web/auth/config/features/omniauth.rb).
       def verification_held?
         !verification_hold.to_s.empty?
       end

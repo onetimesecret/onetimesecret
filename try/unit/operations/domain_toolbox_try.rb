@@ -227,16 +227,15 @@ AE.events.clear
 # ---- Transfer: a raise mid-apply is audited, then re-raised -----------
 #
 # The Onetime::AuditedFailure mechanism. The success-path record sits AFTER
-# the collection add, so without the macro a transfer that rolls back leaves
-# no trace at all. A frozen destination org makes add_domain blow up.
+# the collection add, so without the macro a failed transfer leaves no trace.
 
 ## a transfer that raises mid-apply re-raises the original error
 AE.events.clear
-@boom_org = Onetime::Organization.load(@org1.objid)
-@boom_org.define_singleton_method(:add_domain) { |*| raise(Onetime::Problem, 'collection add exploded') }
+@boom_domain = Onetime::CustomDomain.find_by_identifier(@tdom.domainid)
+@boom_domain.define_singleton_method(:add_to_organization_domains) { |*| raise(Onetime::Problem, 'collection add exploded') }
 begin
   Onetime::Operations::Domains::Transfer.new(
-    domain: @tdom, to_org: @boom_org, actor: @actor, dry_run: false,
+    domain: @boom_domain, to_org: @org1, actor: @actor, dry_run: false,
   ).call
   :no_raise
 rescue StandardError => ex
@@ -249,9 +248,7 @@ end
 [AE.count, @bev['verb'], @bev['target'], @bev['result'], @bev['detail']['dry_run']]
 #=> [1, "domain.transfer", @tdom.extid, "failure", false]
 
-## the rollback restored BOTH ownership writes, not just org_id
-# A rollback that put org_id back but left owners on the destination is the
-# same drift by another route: the pair must stay consistent.
+## the failed transaction left both ownership records unchanged
 @rb = Onetime::CustomDomain.find_by_identifier(@tdom.domainid)
 [@rb.org_id, Onetime::CustomDomain.owners.get(@tdom.domainid)]
 #=> [@org2.org_id, @org2.objid]

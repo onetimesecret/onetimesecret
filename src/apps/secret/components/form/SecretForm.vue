@@ -3,6 +3,8 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
+  import GenerateDraftNote from '@/shared/components/forms/GenerateDraftNote.vue';
+  import GeneratedPasswordPanel from '@/shared/components/forms/GeneratedPasswordPanel.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import SplitButton from '@/shared/components/ui/SplitButton.vue';
   import { useDomainContext } from '@/shared/composables/useDomainContext';
@@ -21,9 +23,8 @@
   import { type LocalReceipt } from '@/types/ui/local-receipt';
   import { nanoid } from 'nanoid';
   import { storeToRefs } from 'pinia';
-  import { computed, ref, watch } from 'vue';
-  import { useRouter } from 'vue-router';
-  import { useMediaQuery } from '@vueuse/core';
+  import { computed, nextTick, ref, watch } from 'vue';
+  import { useElementSize, useMediaQuery } from '@vueuse/core';
 
   const { t } = useI18n();
 
@@ -40,7 +41,11 @@
     cornerClass?: string;
     primaryColor?: string;
     buttonTextLight?: boolean;
-    /** When true, form stays on page after creation instead of navigating to receipt */
+    /**
+     * When true, the form stays on the page after a secret link is created
+     * instead of opening the receipt. A generated password opens its receipt
+     * either way. While the receipt page is turned off the form always stays.
+     */
     workspaceMode?: boolean;
   }
 
@@ -61,7 +66,6 @@
     (e: 'created', response: LocalReceipt): void;
   }>();
 
-  const router = useRouter();
   const localReceiptStore = useLocalReceiptStore();
   const showProTip = ref(props.withAsterisk);
 
@@ -103,16 +107,24 @@
   // Generate unique IDs for form fields to ensure proper label associations
   const uniqueId = computed(() => `secret-form-${Math.random().toString(36).substring(2, 9)}`);
   const passphraseId = computed(() => `passphrase-${uniqueId.value}`);
-  const passphraseErrorId = computed(() => `passphrase-error-${uniqueId.value}`);
   const lifetimeId = computed(() => `lifetime-${uniqueId.value}`);
-  const lifetimeErrorId = computed(() => `lifetime-error-${uniqueId.value}`);
   const recipientId = computed(() => `recipient-${uniqueId.value}`);
-  const recipientErrorId = computed(() => `recipient-error-${uniqueId.value}`);
+  const errorId = (field: keyof typeof form) => `${field}-error-${uniqueId.value}`;
   const advancedOptionsId = computed(() => `advanced-options-${uniqueId.value}`);
 
-  const { form, validation, operations, isSubmitting, submit } = useSecretConcealer({
+  const {
+    form,
+    validation,
+    operations,
+    isSubmitting,
+    submit,
+    generatedPassword,
+    dismissGeneratedPassword,
+  } = useSecretConcealer({
     shareDomain: () => effectiveShareDomain.value,
-    onSuccess: async (response) => {
+    // Stay mode; useSecretConcealer decides what it covers (staysOnPage).
+    stayOnPage: () => props.workspaceMode,
+    onSuccess: (response, { hasPassphrase }) => {
       if (!response) throw 'Response is missing';
       const newMessage: LocalReceipt = {
         id: nanoid(),
@@ -121,7 +133,7 @@
         secretExtid: response.record.secret.identifier,
         secretShortid: response.record.secret.shortid,
         shareDomain: response.record.share_domain,
-        hasPassphrase: !!form.passphrase,
+        hasPassphrase,
         ttl: response.record.secret.secret_ttl,
         createdAt: Date.now(),
       };
@@ -132,13 +144,37 @@
 
       // Emit event for parent components
       emit('created', newMessage);
-
-      // In workspace mode, stay on page; otherwise navigate to receipt
-      if (!props.workspaceMode) {
-        router.push(`/receipt/${response.record.receipt.identifier}`);
-      }
     },
   });
+
+  // Reserve the sticky banner's actual height, its top offset and room for
+  // the focus ring. Translated messages can wrap onto several lines.
+  const alerts = ref<InstanceType<typeof BasicFormAlerts> | null>(null);
+  const { height: alertHeight } = useElementSize(alerts);
+  const secretForm = ref<HTMLFormElement | null>(null);
+
+  // Showing or clearing an error can move the focused control off screen
+  // without a focus change. Leave the page still if the ring already fits.
+  watch(
+    alertHeight,
+    () => {
+      const control = document.activeElement;
+      if (!(control instanceof HTMLElement) || !secretForm.value?.contains(control)) return;
+
+      const { top, bottom } = control.getBoundingClientRect();
+      const ring = 8;
+      // The form's scroll margin includes the sticky banner and its offset.
+      const clearance = parseFloat(getComputedStyle(control).scrollMarginTop);
+      if (top < Math.max(ring, clearance) || bottom > window.innerHeight - ring) {
+        control.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
+    },
+    { flush: 'post' }
+  );
+
+  const formErrors = computed(() =>
+    Array.from(validation.errors, ([field, message]) => ({ id: errorId(field), message }))
+  );
 
   const {
     state,
@@ -185,12 +221,23 @@
   const handleSubmit = () => {
     // Use appropriate submission type based on selected action
     if (selectedAction.value === 'generate-password') {
+      if (hasContent.value) return;
       return submit('generate');
     }
+    if (secretContentInput.value?.overLimit) return;
     return submit('conceal');
   };
-  const secretContentInput = ref<{ clearTextarea: () => void } | null>(null);
+  const secretContentInput = ref<InstanceType<typeof SecretContentInputArea> | null>(null);
+  // The action the submit button runs. This form owns it: the fields shown
+  // depend on it. SplitButton displays it and reports a choice from its menu.
   const selectedAction = ref<'create-link' | 'generate-password'>('create-link');
+  // Create Link needs content. Generate does not run over a typed draft,
+  // which it would replace (see handleSubmit).
+  const submitDisabled = computed(() =>
+    selectedAction.value === 'create-link'
+      ? !hasContent.value || secretContentInput.value?.overLimit
+      : hasContent.value
+  );
 
   // Platform detection for keyboard hint (desktop only)
   const isDesktop = useMediaQuery('(min-width: 640px)');
@@ -219,25 +266,50 @@
 
   // Focus management when switching between Create Link and Generate Password modes
   const generatePasswordSection = ref<HTMLElement | null>(null);
+  const generatorHeading = ref<HTMLElement | null>(null);
+
+  // Generate mode with a draft in the hidden content field: the note in the
+  // generator panel offers these two ways out. Each one removes the note, and
+  // with it the button that had focus, so focus is placed by hand.
+  const returnToDraft = async () => {
+    selectedAction.value = 'create-link';
+    await nextTick();
+    secretContentInput.value?.focus();
+  };
+  const clearDraft = async () => {
+    secretContentInput.value?.clearTextarea();
+    await nextTick();
+    generatorHeading.value?.focus();
+  };
+
+  // The panel goes away with the button that was pressed: back to the form.
+  const closeGeneratedPassword = async () => {
+    dismissGeneratedPassword();
+    await nextTick();
+    if (selectedAction.value === 'create-link') secretContentInput.value?.focus();
+    else generatorHeading.value?.focus();
+  };
 </script>
 
 <template>
-  <div class="mx-auto min-w-[320px] max-w-2xl space-y-6">
+  <div class="mx-auto max-w-2xl space-y-6">
     <!--
       Alert Display. Kept below the header menus (UserMenu and ScopeSwitcher,
       z-50) and the footer language menu (z-[49]) so an open menu is not
       covered by the banner, and above the form card as the page scrolls.
     -->
     <BasicFormAlerts
-      :errors="Array.from(validation.errors.values())"
+      ref="alerts"
+      :errors="formErrors"
       class="sticky top-4 z-[5]"
       data-testid="secret-form-alerts" />
 
     <form
-      ref="form1"
+      ref="secretForm"
       @submit.prevent="handleSubmit"
       :aria-busy="isSubmitting"
-      class="space-y-6"
+      :style="alertHeight ? { '--alert-clearance': `calc(${alertHeight}px + 1.5rem)` } : undefined"
+      class="space-y-6 [&_:is(input,select,textarea,button,a)]:scroll-mt-(--alert-clearance)"
       data-testid="secret-form">
       <!-- prettier-ignore-attribute class -->
       <!--
@@ -276,6 +348,7 @@
               v-model:content="form.secret"
               :disabled="isSubmitting"
               :max-height="400"
+              :max-length="secretOptions?.content?.maximum_length"
               :corner-class="cornerClass"
               :display-type="form.display_type"
               @update:content="(content) => operations.updateField('secret', content)" />
@@ -319,6 +392,7 @@
 
               <h4
                 id="generatedPasswordHeader"
+                ref="generatorHeading"
                 class="text-lg font-medium text-gray-900 dark:text-white"
                 tabindex="-1">
                 {{ t('web.homepage.password_generation_title') }}
@@ -329,6 +403,11 @@
                 class="mx-auto max-w-md text-gray-600 dark:text-gray-300">
                 {{ t('web.homepage.password_generation_description') }}
               </p>
+
+              <GenerateDraftNote
+                v-if="hasContent && selectedAction === 'generate-password'"
+                @back="returnToDraft"
+                @clear="clearDraft" />
             </div>
           </div>
 
@@ -386,9 +465,10 @@
                   :id="passphraseId"
                   name="passphrase"
                   :required="isPassphraseRequired"
+                  :disabled="isSubmitting"
                   autocomplete="off"
                   :aria-invalid="!!getError('passphrase')"
-                  :aria-errormessage="getError('passphrase') ? passphraseErrorId : undefined"
+                  :aria-errormessage="getError('passphrase') ? errorId('passphrase') : undefined"
                   :class="[cornerClass, FIELD_SHELL, getError('passphrase') ? FIELD_ERROR : '']"
                   class="py-2.5 pl-5 pr-10 text-gray-900 placeholder:text-gray-400 dark:placeholder:text-gray-500"
                   :placeholder="t('web.secrets.enterPassphrase')"
@@ -433,8 +513,9 @@
                   :value="form.ttl"
                   :id="lifetimeId"
                   name="ttl"
+                  :disabled="isSubmitting"
                   :aria-invalid="!!getError('ttl')"
-                  :aria-describedby="getError('ttl') ? lifetimeErrorId : undefined"
+                  :aria-describedby="getError('ttl') ? errorId('ttl') : undefined"
                   :class="[cornerClass, FIELD_SHELL, getError('ttl') ? FIELD_ERROR : '']"
                   class="appearance-none py-2.5 pl-5 pr-10 text-gray-600"
                   @change="(e) => updateTtl(Number((e.target as HTMLSelectElement).value))"
@@ -488,15 +569,19 @@
               <input
                 :id="recipientId"
                 :value="form.recipient"
-                type="email"
+                type="text"
+                inputmode="email"
+                autocapitalize="none"
+                :spellcheck="false"
                 name="recipient[]"
                 autocomplete="email"
+                :disabled="isSubmitting"
                 :placeholder="t('web.COMMON.email_placeholder')"
                 :aria-invalid="!!getError('recipient')"
-                :aria-errormessage="getError('recipient') ? recipientErrorId : undefined"
+                :aria-errormessage="getError('recipient') ? errorId('recipient') : undefined"
                 :class="[cornerClass, FIELD_SHELL, getError('recipient') ? FIELD_ERROR : '']"
                 class="py-2.5 pl-10 pr-4 text-gray-900 placeholder:text-gray-400 dark:placeholder:text-gray-500"
-                @input="(e) => updateRecipient((e.target as HTMLInputElement).value)"
+                @input="(e) => updateRecipient((e.target as HTMLInputElement).value.trim())"
                 data-testid="secret-recipient-input" />
             </div>
           </div>
@@ -605,33 +690,15 @@
               <div class="order-2 shrink-0 sm:order-2 sm:ml-auto">
                 <div class="mb-0 mt-3 sm:mt-0">
                   <SplitButton
+                    v-model:action="selectedAction"
                     :with-generate="props.withGenerate"
+                    :is-submitting="isSubmitting"
                     :corner-class="cornerClass"
                     :primary-color="primaryColor"
                     :button-text-light="buttonTextLight"
-                    :disabled="selectedAction === 'create-link' && !hasContent"
-                    :disable-generate="selectedAction === 'create-link' && hasContent"
+                    :disabled="submitDisabled"
                     :keyboard-shortcut-enabled="true"
-                    :show-keyboard-hint="false"
-                    :aria-label="
-                      selectedAction === 'create-link' ? 'Create Secret Link' : 'Generate Password'
-                    "
-                    :aria-describedby="
-                      selectedAction === 'create-link'
-                        ? 'create-link-desc'
-                        : 'generate-password-desc'
-                    "
-                    @update:action="selectedAction = $event" />
-                  <div
-                    class="sr-only"
-                    id="create-link-desc">
-                    Creates a secure link to share your secret
-                  </div>
-                  <div
-                    class="sr-only"
-                    id="generate-password-desc">
-                    Generates a secure random password
-                  </div>
+                    :show-keyboard-hint="false" />
                 </div>
               </div>
             </div>
@@ -648,5 +715,10 @@
         </div>
       </div>
     </form>
+
+    <GeneratedPasswordPanel
+      v-if="generatedPassword"
+      :password="generatedPassword"
+      @dismiss="closeGeneratedPassword" />
   </div>
 </template>

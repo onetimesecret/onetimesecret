@@ -34,9 +34,10 @@ RSpec.describe 'Tenant SSO sign-in outcome (last_sign_in)', type: :integration, 
 
   let(:run_id) { "outcome-#{SecureRandom.hex(4)}" }
   let(:domain_host) { "secrets-#{run_id}.tenant.example.com" }
-  # At the tenant host itself: tenant SSO creates an account only for an
-  # address inside a custom domain the organization has verified (#4734),
-  # and tenant.example.com is above the verified secrets-<run>.tenant.example.com.
+  # At the tenant host itself: with the verified-email-domain rule on, tenant
+  # SSO creates an account only for an address inside a custom domain the
+  # organization has verified (#4734), and tenant.example.com is above the
+  # verified secrets-<run>.tenant.example.com.
   let(:user_email) { "new-user-#{run_id}@#{domain_host}" }
 
   before do
@@ -132,7 +133,9 @@ RSpec.describe 'Tenant SSO sign-in outcome (last_sign_in)', type: :integration, 
     expect(outcome.to_api_h).to include(result: 'failed', failure_stage: 'account', failure_code: 'missing_email')
   end
 
-  it 'records an address outside the verified domains as failed at the account stage (#4734)' do
+  it 'records an address outside the verified domains as failed at the account stage, with the rule on (#4734)' do
+    @fixtures[:sso_config].require_verified_email_domain = 'true'
+    @fixtures[:sso_config].save
     mock_identity(email: "outside-#{run_id}@unrelated.example.org")
     initiate(domain_host)
     callback(domain_host)

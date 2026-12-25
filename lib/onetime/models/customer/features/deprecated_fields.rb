@@ -105,7 +105,7 @@ module Onetime::Customer::Features
       # @return [String] the new key
       def regenerate_apitoken
         self.apitoken             = Familia.generate_id
-        self.last_apitoken_update = Familia.now.to_i
+        self.last_apitoken_update = next_apitoken_update
         save_fields(:apitoken, :last_apitoken_update, update_expiration: false)
         apitoken
       end
@@ -123,6 +123,13 @@ module Onetime::Customer::Features
       # @return [Integer] epoch seconds
       def bearer_token_watermark
         [last_password_update.to_i, last_apitoken_update.to_i].max
+      end
+
+      # GenerateToken#issuance_time can date a token one second past the
+      # previous watermark. Cover that token even if the key is discarded
+      # or rotated again before the clock advances.
+      def next_apitoken_update
+        [Familia.now.to_i, bearer_token_watermark + 1].max
       end
 
       def external_identifier

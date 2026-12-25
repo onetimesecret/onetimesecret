@@ -31,10 +31,6 @@
     "text": "Σύντομη περιγραφή (π.χ. Αίτημα επαναφοράς κωδικού)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Βοηθήστε μας να δρομολογήσουμε το μήνυμά σας στο σωστό άτομο",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "Αποστολή σε",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "Εκκαθάριση φόρμας",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "Στάλθηκε επιτυχώς",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Το ασφαλές μήνυμά σας παραδόθηκε.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "Αναγνωριστικό αναφοράς",

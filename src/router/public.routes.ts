@@ -1,6 +1,5 @@
 // src/router/public.routes.ts
 
-import HomepageContainer from '@/apps/secret/conceal/Homepage.vue';
 import { loggingService } from '@/services/logging.service';
 import TransactionalFooter from '@/shared/components/layout/TransactionalFooter.vue';
 import TransactionalHeader from '@/shared/components/layout/TransactionalHeader.vue';
@@ -149,7 +148,7 @@ const routes: Array<RouteRecordRaw> = [
     path: '/',
     name: 'Home',
     components: {
-      default: HomepageContainer,
+      default: () => import('@/apps/secret/conceal/Homepage.vue'),
       header: TransactionalHeader,
       footer: TransactionalFooter,
     },
@@ -197,6 +196,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.TITLES.help',
       requiresAuth: false,
+      availableWithoutApi: true,
       layout: TransactionalLayout,
       layoutProps: {
         displayMasthead: true,
@@ -214,6 +214,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.TITLES.pricing',
       requiresAuth: false,
+      availableWithoutApi: true,
       excludeSsoOnly: true,
       layout: TransactionalLayout,
       layoutProps: {
@@ -236,6 +237,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.TITLES.pricing',
       requiresAuth: false,
+      availableWithoutApi: true,
       excludeSsoOnly: true,
       layout: TransactionalLayout,
       layoutProps: {
@@ -254,6 +256,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.TITLES.pricing',
       requiresAuth: false,
+      availableWithoutApi: true,
       excludeSsoOnly: true,
       layout: TransactionalLayout,
       layoutProps: {
@@ -272,6 +275,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'Icon Gallery',
       requiresAuth: false,
+      availableWithoutApi: true,
       layout: TransactionalLayout,
       layoutProps: {
         displayMasthead: false,
@@ -302,6 +306,7 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.COMMON.title_home',
       requiresAuth: false,
+      availableWithoutApi: true,
       layout: TransactionalLayout,
       layoutProps: {
         // Mirror the real disabled-homepage layout: the dispatcher owns

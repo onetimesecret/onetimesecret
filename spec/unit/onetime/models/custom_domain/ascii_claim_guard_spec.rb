@@ -327,8 +327,8 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         end
       end
 
-      # The colonel verification override writes with atomic_write and
-      # answers 404 through this RecordNotFound.
+      # An adoption (CustomDomain.claim_orphaned_domain) writes with
+      # atomic_write.
       it 'refuses atomic_write on a copy of a removed record, and stores nothing', :aggregate_failures do
         copy = removed_copy
 
@@ -371,8 +371,9 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         Onetime::Operations::Domains::Transfer.new(domain: copy, to_org: to_org, actor: 'spec', dry_run: false).call
       end
 
-      # Organization#remove_domain refuses first (the record no longer
-      # loads), before the transfer's save.
+      # Domains::Transfer refuses this itself, under the name lock and before
+      # any write: its check of the stored record finds none. The guard's
+      # own refusal of a removed copy is pinned by the save examples above.
       it 'refuses Domains::Transfer of a copy of a removed record, and moves nothing', :aggregate_failures do
         other = Onetime::Organization.new(display_name: "Guard transfer #{suffix}").tap(&:save)
         copy  = removed_copy
@@ -401,6 +402,23 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       end
     end
 
+    # Give the competing request its own connection even if a previous
+    # example replaced the process-wide pool or connection provider.
+    shared_context 'with a domain connection pool' do
+      include OnetimeStateHelpers
+
+      around do |example|
+        snapshot = snapshot_familia_pool_config
+        pool     = ConnectionPool.new(size: 2, timeout: 5) { Familia.create_dbclient }
+        Onetime::Runtime.update_infrastructure(database_pool: pool)
+        Familia.connection_provider = Onetime.pooled_connection_provider(pool)
+        example.run
+      ensure
+        restore_familia_pool_config(snapshot)
+        pool&.shutdown(&:close)
+      end
+    end
+
     # A copy loaded before an operator moved the record to another
     # organization (Domains::Transfer, run by the colonel endpoint and the
     # CLI) writes nothing: a full write would put the old organization back,
@@ -408,6 +426,9 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
     # organization that no longer owns it. Domains::Transfer itself still
     # moves the record, from the copy it loaded.
     context 'when the record moved to another organization after this copy was loaded' do
+      include_context 'with a domain connection pool'
+      include ConcurrentConfigWriterHelpers
+
       let(:other_org) { Onetime::Organization.new(display_name: "Guard moved #{suffix}").tap(&:save) }
       let(:moved) { [other_org.objid, other_org.objid, true, false, nil] }
 
@@ -475,6 +496,14 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         expect(stored_owner(copy)).to eq(moved)
       end
 
+      it 'refuses move_to_organization on the copy, and writes nothing', :aggregate_failures do
+        copy = moved_copy
+
+        expect { copy.move_to_organization(org.objid) { copy.add_to_organization_domains(org, 1.0) } }
+          .to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect(stored_owner(copy)).to eq(moved)
+      end
+
       it 'lets Domains::Transfer move the copy it loaded, and that copy save again afterwards', :aggregate_failures do
         rec  = create
         copy = reload(rec)
@@ -485,16 +514,188 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         expect(stored_owner(copy)).to eq([other_org.objid, other_org.objid, true, false, 'after the move'])
       end
 
-      # When the new organization's listing cannot be written, Transfer saves
-      # the same copy again with the old org_id. The copy wrote the new
-      # org_id itself, so that save goes through.
-      it 'lets Domains::Transfer roll back with the copy it moved' do
+      # Domains::Transfer writes org_id and the timestamp, not the rest of
+      # the copy it loaded. A check result stored after that copy was read
+      # stays stored, whichever of the two has the name lock.
+      def passing_check_of(rec)
+        strategy = instance_double(
+          Onetime::DomainValidation::BaseStrategy,
+          validate_ownership: { validated: true, data: { 'txt' => 'match' } },
+          check_status: { ready: true, has_ssl: true, is_resolving: true, data: { 'status' => 'ACTIVE_SSL' } },
+          proves_ownership?: true,
+        )
+        operation = Onetime::Operations::VerifyDomain.new(domain: reload(rec), strategy: strategy)
+        allow(operation).to receive(:enqueue_favicon_fetch)
+        operation.call
+      end
+
+      # Stored org_id and the ownership fields a passing check writes.
+      def stored_check(rec)
+        stored = reload(rec)
+        [stored.org_id, stored.ownership_verified, stored.verified_confirmed_at.to_i.positive?]
+      end
+
+      it 'keeps a check result stored after the transfer loaded the domain', :aggregate_failures do
+        rec   = create
+        copy  = reload(rec)
+        check = passing_check_of(rec)
+
+        expect([check.persisted, check.vhost_check_skipped, transfer(copy).status]).to eq([true, false, :transferred])
+        expect(stored_check(rec)).to eq([other_org.objid, true, true])
+        expect(reload(rec).resolving).to be(true)
+      end
+
+      # The check finds the name lock taken and stores its TXT result alone
+      # (VerifyDomain#persist_changes), before the transfer writes.
+      it 'keeps a TXT result stored while the transfer has the name lock', :aggregate_failures do
+        rec   = create
+        copy  = reload(rec)
+        check = nil
+        allow(copy).to receive(:stored_state_for_org).and_wrap_original do |read|
+          check = passing_check_of(rec)
+          read.call
+        end
+
+        expect(transfer(copy).status).to eq(:transferred)
+        expect([check.persisted, check.vhost_check_skipped]).to eq([true, true])
+        expect(stored_check(rec)).to eq([other_org.objid, true, true])
+      end
+
+      it 'stores no other field of the copy it moves', :aggregate_failures do
+        rec         = create
+        copy        = reload(rec)
+        copy.status = 'not saved'
+
+        expect(transfer(copy).status).to eq(:transferred)
+        expect(reload(rec).then { |stored| [stored.org_id, stored.status] }).to eq([other_org.objid, nil])
+        expect(reload(rec).updated.to_i).to be >= rec.updated.to_i
+      end
+
+      it 'preserves both organization listings when the destination add fails', :aggregate_failures do
         rec  = create
         copy = reload(rec)
-        allow(other_org).to receive(:add_domain).and_raise(Redis::CannotConnectError, 'listing write failed')
+        allow(copy).to receive(:add_to_organization_domains).and_raise(Redis::CannotConnectError, 'listing write failed')
 
         expect { transfer(copy) }.to raise_error(RuntimeError, /Failed to add domain to organization collection/)
-        expect([reload(rec).org_id, described_class.owners.get(rec.identifier)]).to eq([org.objid, org.objid])
+        expect(stored_owner(rec)).to eq([org.objid, org.objid, false, true, nil])
+      end
+
+      it 'leaves ownership intact when the destination listing has the wrong type', :aggregate_failures do
+        rec = create
+        key = other_org.domains.dbkey
+        described_class.dbclient.set(key, 'invalid listing')
+
+        expect { transfer(reload(rec)) }.to raise_error(Onetime::Problem, /Invalid organization domain listing/)
+        expect(reload(rec).org_id).to eq(org.objid)
+        expect(described_class.owners.get(rec.identifier)).to eq(org.objid)
+        expect(org.domains.members).to include(rec.identifier)
+      ensure
+        described_class.dbclient.del(key) if key
+      end
+
+      def fail_add_during(copy, &)
+        allow(copy).to receive(:add_to_organization_domains).with(other_org, anything) do
+          as_concurrent_writer(&)
+          raise Redis::CannotConnectError, 'listing write failed'
+        end
+      end
+
+      # The destination write is the barrier. The transfer cannot continue
+      # until a second thread using its own connection has tried teardown.
+      def competing_teardown(stale, timeout: 5)
+        worker = Thread.new do
+          Onetime::Operations::Domains::Teardown.new(domain: stale).call
+        rescue Onetime::Operations::Domains::Teardown::Busy
+          :busy
+        end
+        raise 'teardown did not finish in time' unless worker.join(timeout)
+
+        worker.value
+      ensure
+        worker.kill.join(1) if worker&.alive?
+      end
+
+      it 'stops a stalled teardown worker on timeout' do
+        teardown = instance_double(Onetime::Operations::Domains::Teardown)
+        allow(Onetime::Operations::Domains::Teardown).to receive(:new).and_return(teardown)
+        stalled = nil
+        allow(teardown).to receive(:call) do
+          stalled = Thread.current
+          sleep 3
+        end
+        expect { competing_teardown(create, timeout: 0.2) }.to raise_error('teardown did not finish in time')
+        expect(stalled).not_to be_alive
+      end
+
+      def domain_assets(rec)
+        [rec.brand.hgetall, rec.logo.hgetall, rec.icon.hgetall, rec.favicon_fetch_status, rec.vhost]
+      end
+
+      25.times do |iteration|
+        it "refuses teardown during a failed transfer and preserves all domain assets (#{iteration + 1})", :aggregate_failures do
+          rec      = create
+          provider = instance_double(Onetime::DomainValidation::BaseStrategy, delete_vhost: { deleted: true })
+          allow(Onetime::DomainValidation::Strategy).to receive(:for).and_return(provider)
+          rec.brand.update('primary_color' => '#336699')
+          rec.logo.update('encoded' => 'logo')
+          rec.icon.update('encoded' => 'favicon')
+          rec.multi_field_update(favicon_fetch_status: 'COMPLETED', vhost: { 'id' => 741 }.to_json)
+          assets  = domain_assets(reload(rec))
+          stale   = reload(rec)
+          copy    = reload(rec)
+          outcome = nil
+          fail_add_during(copy) { outcome = competing_teardown(stale) }
+
+          expect { transfer(copy) }.to raise_error(RuntimeError, /Failed to add domain .*listing write failed/)
+          expect(copy).to have_received(:add_to_organization_domains).once
+          expect(outcome).to eq(:busy)
+          expect(stored_owner(rec)).to eq([org.objid, org.objid, false, true, nil])
+          expect(domain_assets(reload(rec))).to eq(assets)
+          expect(provider).not_to have_received(:delete_vhost)
+        end
+      end
+
+      it 'does not undo a successful retry after losing the lease during a failed add', :aggregate_failures do
+        rec  = create
+        copy = reload(rec)
+        lock = described_class.vhost_lock(rec.display_domain)
+        fail_add_during(copy) do
+          lock.dbclient.del(lock.dbkey)
+          expect(reload(rec).org_id).to eq(org.objid)
+          expect(transfer(reload(rec)).status).to eq(:transferred)
+        end
+
+        expect { transfer(copy) }.to raise_error(RuntimeError, /Failed to add domain/)
+        expect(stored_owner(rec)).to eq(moved)
+      end
+
+      def after_queuing_destination(copy)
+        allow(copy).to receive(:add_to_organization_domains).and_wrap_original do |original, *args|
+          original.call(*args)
+          yield
+        end
+      end
+
+      it 'discards a queued transfer if only the name lease changes', :aggregate_failures do
+        rec  = create
+        copy = reload(rec)
+        lock = described_class.vhost_lock(rec.display_domain)
+        after_queuing_destination(copy) { as_concurrent_writer { lock.dbclient.set(lock.dbkey, 'successor', ex: 60) } }
+
+        expect { transfer(copy) }.to raise_error(Onetime::Operations::Domains::Transfer::Busy)
+        expect(lock.dbclient.get(lock.dbkey)).to eq('successor')
+        expect(stored_owner(rec)).to eq([org.objid, org.objid, false, true, nil])
+      ensure
+        lock.release('successor')
+      end
+
+      it 'discards the whole transfer if the add fails after queuing the destination listing', :aggregate_failures do
+        rec  = create
+        copy = reload(rec)
+        after_queuing_destination(copy) { raise Redis::CannotConnectError, 'failed after queuing the listing' }
+
+        expect { transfer(copy) }.to raise_error(RuntimeError, /Failed to add domain to organization collection/)
+        expect(stored_owner(rec)).to eq([org.objid, org.objid, false, true, nil])
       end
 
       it 'saves a copy refreshed after the move, and keeps the move' do
@@ -517,20 +718,9 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
     # tests/lanes/support/datastore_pool.rb); the concurrent writer uses a
     # connection of its own.
     context 'with a connection pool, as after a full boot' do
-      include OnetimeStateHelpers
+      include_context 'with a domain connection pool'
 
       let(:other) { described_class.dbclient.dup }
-
-      around do |example|
-        snapshot = snapshot_familia_pool_config
-        pool     = ConnectionPool.new(size: 2, timeout: 5) { Familia.create_dbclient }
-        Onetime::Runtime.update_infrastructure(database_pool: pool)
-        Familia.connection_provider = Onetime.pooled_connection_provider(pool)
-        example.run
-      ensure
-        restore_familia_pool_config(snapshot)
-        pool&.shutdown(&:close)
-      end
 
       after { other.close }
 
@@ -696,20 +886,38 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         end
       end
 
+      # The writes of a transfer and of a domain check read the stored record
+      # as a partial write does, once per attempt, after WATCH.
+      def conflict_after_every_partial_check(rec)
+        checks = 0
+
+        allow(rec).to receive(:refuse_partial_write_of_stale_copy!).and_wrap_original do |check|
+          check.call
+          checks += 1
+          other.hset(rec.dbkey, 'updated', checks.to_s)
+        end
+        -> { checks }
+      end
+
+      # Nothing is written, so the operator is told to try again: the
+      # colonel endpoint and the CLI answer Transfer::Busy as a conflict.
+      #
       # rubocop:disable-next RSpec/ExampleLength -- Keep caller execution, ownership and audit assertions, and cleanup together.
-      it 'stops a transfer before reporting success when the owner save exhausts its WATCH retries' do
+      it 'stops a transfer before reporting success when the owner write exhausts its WATCH retries' do
         rec         = create
         destination = Onetime::Organization.new(display_name: "Destination #{suffix}").tap(&:save)
-        reads       = conflict_after_every_read(rec)
+        reads       = conflict_after_every_partial_check(rec)
         allow(Onetime::ColonelAuditEvent).to receive(:record)
         operation   = Onetime::Operations::Domains::Transfer.new(
           domain: rec, to_org: destination, actor: 'guard-spec', dry_run: false,
         )
 
         aggregate_failures do
-          expect { operation.call }.to raise_error(Familia::OptimisticLockError)
-          expect([reads.call, reload(rec).org_id, described_class.owners.get(rec.identifier)])
-            .to eq([3, org.objid, org.objid])
+          expect { operation.call }
+            .to raise_error(Onetime::Operations::Domains::Transfer::Busy, /kept changing during the transfer. Try again/)
+          expect([reads.call, reload(rec).org_id, described_class.owners.get(rec.identifier), rec.org_id])
+            .to eq([3, org.objid, org.objid, org.objid])
+          expect(org.domains.members).to include(rec.identifier)
           expect(destination.domains.members).not_to include(rec.identifier)
           expect(Onetime::ColonelAuditEvent).to have_received(:record).with(hash_including(result: :failure))
           expect(Onetime::ColonelAuditEvent).not_to have_received(:record).with(hash_including(result: :success))
@@ -720,10 +928,76 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         destination&.destroy!
       end
 
+      # The first write of a removal (Domains::Teardown). The competing
+      # change is made on a second connection, after the reads under WATCH
+      # and before the MULTI.
+      describe 'the removal mark' do
+        let(:lock) { described_class.vhost_lock(unicode_name) }
+        let(:lease) do
+          Onetime::Operations::SenderIdentityLease.new(lock, label: 'Domain vhost').tap(&:acquire)
+        end
+        let(:destination) { Onetime::Organization.new(display_name: "Destination #{suffix}").tap(&:save) }
+
+        after do
+          other.del(lock.dbkey)
+          destination.destroy! if destination.exists?
+        end
+
+        def mark(rec)
+          other.hget(rec.dbkey, 'removal_started_at')
+        end
+
+        it 'is written under the name lock and taken back under it', :aggregate_failures do
+          rec = create
+
+          lease.protect do
+            expect([rec.mark_removal_started(lease: lease), mark(rec)]).to match([true, /\A\d+\z/])
+            expect(rec.mark_removal_started(lease: lease)).to be(false)
+            rec.clear_removal_mark(lease: lease)
+            expect(mark(rec)).to be_nil
+          end
+        end
+
+        it 'is not written when another connection takes the name lock after the token check', :aggregate_failures do
+          rec      = create
+          attempts = between_partial_check_and_write(rec) { other.set(lock.dbkey, 'successor', ex: 60) }
+
+          expect { lease.protect { rec.mark_removal_started(lease: lease) } }
+            .to raise_error(Onetime::Operations::SenderIdentityLease::Lost)
+          expect([attempts.call, mark(rec), other.get(lock.dbkey)]).to eq([1, nil, 'successor'])
+        end
+
+        it 'is not written to a record another connection moved after the stale-copy check', :aggregate_failures do
+          rec      = create
+          new_org  = destination.objid # saved here: an EXEC of its own would end the WATCH
+          lease.protect do
+            between_partial_check_and_write(rec) { other.hset(rec.dbkey, 'org_id', new_org.to_json) }
+
+            expect { rec.mark_removal_started(lease: lease) }.to raise_error(Onetime::RecordNotFound)
+            expect([mark(rec), reload(rec).org_id]).to eq([nil, new_org])
+          end
+        end
+
+        # A removal marks the record on another connection after the transfer
+        # read that it has no mark. The transfer's EXEC is discarded and its
+        # next attempt finds the mark.
+        it 'stops a transfer when another connection writes it after the transfer looked for it', :aggregate_failures do
+          rec      = create
+          attempts = between_partial_check_and_write(rec) { other.hset(rec.dbkey, 'removal_started_at', '1700000000') }
+
+          expect do
+            Onetime::Operations::Domains::Transfer.new(
+              domain: rec, to_org: destination, actor: 'guard-spec', dry_run: false,
+            ).call
+          end.to raise_error(Onetime::Problem, /is being removed/)
+          expect([attempts.call, reload(rec).org_id, destination.domains.members]).to eq([1, org.objid, []])
+        end
+      end
+
       # rubocop:disable-next RSpec/ExampleLength -- Exercise the real caller and compare its persistence result with stored fields.
       it 'reports verification as not persisted when its save exhausts its WATCH retries' do
         rec                = create
-        reads              = conflict_after_every_read(rec)
+        reads              = conflict_after_every_partial_check(rec)
         previous_resolving = rec.resolving
         strategy           = instance_double(
           Onetime::DomainValidation::BaseStrategy,
@@ -739,8 +1013,23 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         aggregate_failures do
           expect(result.persisted).to be(false)
           expect([reads.call, reload(rec).resolving, reload(rec).verified_confirmed_at])
-            .to eq([3, previous_resolving, nil])
+            .to eq([described_class::IdentityGuard::CHECK_ATTEMPTS, previous_resolving, nil])
         end
+      end
+
+      # The repair of `domains doctor` takes a record out of the listing of an
+      # organization it does not belong to.
+      it 'keeps a listing that a move on another connection makes the record\'s own', :aggregate_failures do
+        rec      = create
+        lister   = Onetime::Organization.new(display_name: "Guard lister #{suffix}").tap(&:save)
+        rec.add_to_organization_domains(lister)
+        attempts = between_partial_check_and_write(rec) { other.hset(rec.dbkey, 'org_id', lister.objid.to_json) }
+
+        expect { rec.unlist_from_organization(lister) }.to raise_error(Onetime::RecordNotFound)
+        expect([attempts.call, lister.domains.members]).to eq([1, [rec.identifier]])
+      ensure
+        rec&.remove_from_organization_domains(lister) if lister
+        lister&.destroy!
       end
 
       it 'writes again when another writer changed the record in between' do
@@ -990,6 +1279,29 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
 
       expect(spellings.map { |name| described_class.vhost_lock(name).dbkey }.uniq)
         .to eq([described_class.vhost_lock(ascii_name).dbkey])
+    end
+
+    # Only a record stored before names were checked can carry such a name.
+    # Removing, moving and verifying it all start by taking this lock.
+    it 'gives a name with no A-label form a key of its own instead of raising', :aggregate_failures do
+      names = ['', "#{'a' * 64}.example.com", "bad-\xFF.example.com"]
+      keys  = names.map { |name| described_class.vhost_lock(name).dbkey }
+
+      expect(keys.uniq.size).to eq(3)
+      expect(names.map { |name| described_class.vhost_lock(name).dbkey }).to eq(keys)
+      expect([nil, "bad-\xFF.example.com".b].map { |name| described_class.vhost_lock(name).dbkey })
+        .to eq([keys.first, keys.last])
+      expect(keys).not_to include(described_class.vhost_lock(ascii_name).dbkey)
+    end
+
+    # The key of such a name is longer than a DNS label, so no name that
+    # does convert can be given the same key.
+    it 'keeps the key of an unconvertible name apart from every convertible name' do
+      key  = described_class.vhost_lock('').dbkey
+      name = key.split('domain:vhost:', 2).last
+
+      expect { described_class.ascii_display_domain(name) }
+        .to raise_error(Onetime::DomainValidation::AsciiHostname::ConversionError)
     end
   end
 end

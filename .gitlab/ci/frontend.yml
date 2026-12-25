@@ -49,10 +49,25 @@ frontend-build:
     paths:
       - public/web/dist/
 
-# `pnpm type-check`, `pnpm lint` and `bin/openapi test`, the three steps of
-# GitHub's typescript-lint job. As in frontend-build, bin/ci toolchain
-# installs Node in the Ruby image. The application type check exhausted
-# the default Node heap on light runners with a 3 GiB job limit.
+# `pnpm type-check`, `pnpm lint:ci`, `pnpm lint:tests` and `bin/openapi
+# test`, the four steps of GitHub's typescript-lint job. As in
+# frontend-build, bin/ci toolchain installs Node in the Ruby image. The
+# application type check exhausted the default Node heap on light runners
+# with a 3 GiB job limit.
+#
+# lint:ci is `pnpm lint` without --fix. With --fix, ESLint rewrites a
+# fixable error in the job's checkout and exits 0, so the error merges.
+# It leaves src/tests out, and lint:tests covers that code.
+#
+# Then the type check of the test code. tsconfig.json leaves src/tests out,
+# so `pnpm type-check` does not read it. typescript-pilot runs the same
+# check, but full-suite keeps that job out of a draft's pipeline, and out of
+# every merge request pipeline outside the train while merge trains are on.
+# This job is in every pipeline that changes TypeScript, so a type error in
+# a test fails here first. The test code imports generated/locales/en.json,
+# which is not committed: `pnpm run locales:sync` writes it, as in GitHub's
+# typescript-unit job. The heap size is typecheck_heap_mib of
+# ci/typescript-pilot/toolchain.json.
 typescript-lint:
   extends: .ruby-job
   stage: lint
@@ -69,8 +84,11 @@ typescript-lint:
     - bin/ci prepare pnpm
   script:
     - pnpm type-check
-    - pnpm lint
+    - pnpm lint:ci
+    - pnpm lint:tests
     - bin/openapi test
+    - pnpm run locales:sync
+    - NODE_OPTIONS=--max-old-space-size=3072 pnpm type-check:tests
 
 # The locale checks of GitHub's i18n-validate job, in its order. The variable
 # audit reports and never fails the job (bin/ci i18n-audit). The other two
@@ -78,10 +96,14 @@ typescript-lint:
 # tests of the locale tooling pass. Python only, on the image of the lint
 # jobs (.lint-python is in lint.yml). bin/locale starts tools/locale through
 # uv, so the job installs the uv that ci.yml installs.
+#
+# The job is selected as typescript-lint is, and also by a change to locale
+# content (locale-checks in rules.yml): the content_hash check reads
+# locales/content/en, which GitHub's `typescript` filter does not name.
 i18n-validate:
   extends: .lint-python
   rules:
-    - !reference [.rules, typescript-checks]
+    - !reference [.rules, locale-checks]
   variables:
     # Same as the uv install in ci.yml's i18n-validate job
     # (gitlab-static-checks-jobs-test.sh).

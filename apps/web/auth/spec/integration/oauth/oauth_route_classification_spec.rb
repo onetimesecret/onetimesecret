@@ -35,20 +35,7 @@
 # process-wide, so they get an isolated invocation (spec:integration:oauth).
 # =============================================================================
 
-require 'openssl'
-require 'securerandom'
-
-# Pre-boot env: same shape as the sibling oauth specs so all can run in one
-# rspec invocation (boot is memoized; first writer wins on AUTH_OAUTH_ENABLED).
-ENV['AUTH_OAUTH_ENABLED']           = 'true'
-ENV['OAUTH_ISSUER']               ||= 'http://localhost:3000/auth'
-ENV['OAUTH_JWT_RSA_PRIVATE_KEY']  ||= OpenSSL::PKey::RSA.new(2048).to_pem
-ENV['OAUTH_SP_DEV_CLIENT_SECRET'] ||= "spec-sp-secret-#{SecureRandom.hex(12)}"
-
-ENV['AUTHENTICATION_MODE'] ||= 'full'
-ENV['RACK_ENV']            ||= 'test'
-
-require_relative '../../spec_helper'
+require_relative 'oauth_helper'
 
 RSpec.describe 'Rodauth route classification with the OAuth IdP mounted', :sqlite_database, type: :integration do
   let(:idp_routes)     { [:authorize, :token, :revoke, :userinfo, :jwks] }

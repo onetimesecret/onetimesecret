@@ -95,6 +95,61 @@ function findButtonByText(wrapper: VueWrapper, label: string): DOMWrapper<HTMLBu
 // ---------------------------------------------------------------------------
 
 describe('DomainIncomingConfigForm (single-list, plaintext)', () => {
+  it('marks a failed pause as unconfirmed instead of showing the disabled notice', () => {
+    const wrapper = mountForm({
+      savedFormState: singleRecipientFormState,
+      formState: { ...singleRecipientFormState, enabled: false },
+      hasUnsavedChanges: true,
+      error: 'Connection lost',
+    });
+    expect(wrapper.text()).toContain('web.domains.incoming.toggle_unconfirmed');
+    expect(wrapper.text()).not.toContain('web.domains.incoming.disabled_notice');
+  });
+
+  describe('memo settings', () => {
+    it('edits all settings, explains visibility and allows deleting memo-only configurations', async () => {
+      const saved = { ...emptyFormState, memo_label: 'Ticket' };
+      const wrapper = mountForm({ formState: saved, savedFormState: saved });
+      expect(wrapper.text()).toContain('web.domains.incoming.memo_warning');
+      expect(wrapper.text()).toContain('web.domains.incoming.memo_after');
+      expect(wrapper.text()).toContain('web.domains.incoming.delete_all_recipients');
+      expect(wrapper.get<HTMLInputElement>('#incoming-memo-label').element.value).toBe('Ticket');
+      await wrapper.get('#incoming-memo-label').setValue('Case');
+      await wrapper.get('#incoming-memo-prompt').setValue('CASE-246');
+      await wrapper.get('#incoming-memo-required').setValue(true);
+      expect(wrapper.emitted('update:memoLabel')).toEqual([['Case']]);
+      expect(wrapper.emitted('update:memoPrompt')).toEqual([['CASE-246']]);
+      expect(wrapper.emitted('update:memoRequired')).toEqual([[true]]);
+      expect(wrapper.emitted('save')).toBeUndefined();
+      await wrapper.setProps({ formState: { ...saved, memo_required: true } });
+      expect(wrapper.text()).toContain('web.domains.incoming.memo_before');
+    });
+
+    it('enables save at the normalized limit after removing tags and extra spaces', () => {
+      const label = 'a'.repeat(19) + ' \u00a0<b>' + 'b'.repeat(20) + '</b>';
+      const wrapper = mountForm({
+        formState: { ...emptyFormState, memo_label: label },
+        hasUnsavedChanges: true,
+      });
+      expect(wrapper.get('#incoming-memo-label-count').text()).toBe('40/40');
+      expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined();
+    });
+
+    it.each([['memo_label', 40], ['memo_prompt', 80]] as const)(
+      'counts Unicode code points and blocks overlong %s even on Enter',
+      async (key, limit) => {
+        const form = { ...emptyFormState, [key]: '🎟'.repeat(limit) };
+        const wrapper = mountForm({ formState: form, hasUnsavedChanges: true });
+        expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined();
+        await wrapper.setProps({ formState: { ...form, [key]: form[key] + 'X' } });
+        expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined();
+        expect(wrapper.text()).toContain('web.domains.incoming.memo_length_error');
+        await wrapper.get('form').trigger('submit');
+        expect(wrapper.emitted('save')).toBeUndefined();
+      }
+    );
+  });
+
   describe('rendering', () => {
     it('renders the empty state when there are no recipients', () => {
       const wrapper = mountForm({ formState: emptyFormState });

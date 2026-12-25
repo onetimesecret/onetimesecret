@@ -434,9 +434,11 @@ assert_eq "ruby-preview-lanes runs the pairs ruby-4-preview.yml runs" "$github_p
 # steps.
 assert_eq "ruby-preview-lanes leaves the bundle to bin/ci ruby-preview" \
   "    LANE_PREPARE_STEPS: checkout etc pnpm" "$(job_block ruby-preview-lanes variables)"
-assert_eq "ruby-preview-lanes takes the lane template's need for the frontend build" 0 \
-  "$(gitlab_job ruby-preview-lanes | grep -c '^  needs:')"
-assert_contains "the lane template waits for the frontend build" "    - job: frontend-build" "$(job_block .lane needs)"
+# The lane template also takes ruby-bundle's gems, which are built for the
+# default Ruby.
+assert_eq "ruby-preview-lanes takes the frontend build, and no gems of the default Ruby" "\
+    - job: frontend-build
+      artifacts: true" "$(job_block ruby-preview-lanes needs)"
 assert_eq "ruby-4-preview.yml writes no RSpec results" 0 "$(grep -cE '^ +results-file:' "$PREVIEW_WORKFLOW")"
 assert_not_contains "ruby-preview-lanes keeps no RSpec results" "rspec" "$(job_block ruby-preview-lanes artifacts)"
 assert_contains "ruby-preview-lanes keeps the lane's logs" "tmp/lanes/*/*/last.log" \

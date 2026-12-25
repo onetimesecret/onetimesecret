@@ -10,7 +10,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import axios from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { reactive, ref } from 'vue';
+import { nextTick, reactive, ref } from 'vue';
 import { createTestI18n } from '@tests/setup';
 
 // vue-router stubs
@@ -172,6 +172,10 @@ describe('ProfileSettings', () => {
 const row = () => wrapper!.find('[data-testid="default-workspace-setting"]');
 const select = () => wrapper!.find<HTMLSelectElement>('[data-testid="default-workspace-select"]');
 const saveButton = () => wrapper!.find('[data-testid="default-workspace-save"]');
+const description = () =>
+  row()
+    .get(`[id="${select().attributes('aria-describedby')}"]`)
+    .text();
 
 /** Like a store that saved: the default flag moves to `chosen`. */
 const moveDefaultTo = (chosen: Organization) => {
@@ -187,6 +191,19 @@ const saveSucceeds = (previous: string | null) =>
     moveDefaultTo(chosen);
     return { organization_id: chosen.objid, previous_default_organization_id: previous };
   });
+
+const delaySave = () => {
+  let finish: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  organizationStore.setDefaultOrganization.mockImplementationOnce(async (chosen: Organization) => {
+    await pending;
+    moveDefaultTo(chosen);
+    return { organization_id: chosen.objid, previous_default_organization_id: 'a' };
+  });
+  return () => finish();
+};
 
 const choose = async (objid: string) => {
   await select().setValue(objid);
@@ -287,6 +304,24 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
     expect(select().attributes('disabled')).toBeUndefined();
   });
 
+  it('distinguishes the saved default from the pending choice until a retry succeeds', async () => {
+    await mountWith([org('a', { is_default: true }), org('b', { is_current_user_default: true })]);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    organizationStore.setDefaultOrganization.mockRejectedValueOnce(new Error('Save failed'));
+    saveSucceeds('b');
+
+    expect(description()).not.toContain('Org b');
+    await choose('a');
+    await save();
+    errorSpy.mockRestore();
+    expect(description()).toContain('Org b');
+    expect(description()).not.toContain('Org a');
+
+    await save();
+    expect(description()).not.toContain('Org b');
+    expect(saveButton().attributes('aria-disabled')).toBe('true');
+  });
+
   it('marks Save unavailable while the choice is the saved default', async () => {
     await mountWith([org('a', { is_current_user_default: true }), org('b')]);
 
@@ -324,16 +359,7 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
 
   it('marks Save busy and ignores another press while saving', async () => {
     await mountWith([org('a', { is_current_user_default: true }), org('b')]);
-    let finish: () => void = () => {};
-    organizationStore.setDefaultOrganization.mockImplementation(
-      (chosen: Organization) =>
-        new Promise((resolve) => {
-          finish = () => {
-            moveDefaultTo(chosen);
-            resolve({ organization_id: chosen.objid, previous_default_organization_id: 'a' });
-          };
-        })
-    );
+    const finish = delaySave();
 
     await choose('b');
     await save();
@@ -348,12 +374,62 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
     expect(saveButton().attributes('aria-busy')).toBe('false');
   });
 
+  it('keeps the previous default selected if picked again during a save', async () => {
+    await mountWith([org('a', { is_current_user_default: true }), org('b')]);
+    const finish = delaySave();
+
+    await choose('b');
+    await save();
+    await choose('a');
+    finish();
+    await flushPromises();
+
+    expect(select().element.value).toBe('a');
+    expect(description()).toContain('Org b');
+    expect(saveButton().attributes('aria-disabled')).toBe('false');
+    expect(organizationStore.setDefaultOrganization).toHaveBeenCalledTimes(1);
+
+    saveSucceeds('b');
+    await save();
+    expect(organizationStore.setDefaultOrganization).toHaveBeenLastCalledWith(
+      expect.objectContaining({ objid: 'a' })
+    );
+    expect(saveButton().attributes('aria-disabled')).toBe('true');
+  });
+
+  it('follows a refreshed default if the user left the submitted choice alone', async () => {
+    const refreshed = org('c');
+    await mountWith([org('a', { is_current_user_default: true }), org('b'), refreshed]);
+    organizationStore.setDefaultOrganization.mockImplementationOnce(
+      async (chosen: Organization) => {
+        // The store moves the flag locally before refetching the list.
+        moveDefaultTo(chosen);
+        await nextTick();
+        moveDefaultTo(refreshed);
+        return { organization_id: chosen.objid, previous_default_organization_id: 'a' };
+      }
+    );
+
+    await choose('b');
+    await save();
+
+    expect(select().element.value).toBe('c');
+    expect(saveButton().attributes('aria-disabled')).toBe('true');
+    expect(showMock).not.toHaveBeenCalledWith(
+      'web.organizations.make_default_success',
+      expect.anything(),
+      expect.anything()
+    );
+  });
+
   it('replaces the placeholder once a first default is saved', async () => {
     await mountWith([org('a'), org('b')]);
     saveSucceeds(null);
 
     await choose('a');
+    expect(description()).toContain('web.settings.default_workspace.not_set');
     await save();
+    expect(description()).not.toContain('web.settings.default_workspace.not_set');
 
     expect(organizationStore.setDefaultOrganization).toHaveBeenCalledWith(
       expect.objectContaining({ objid: 'a' })

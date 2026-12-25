@@ -41,7 +41,12 @@ module DomainsAPI
         def process
           OT.ld "[DeleteHomepageConfig] Deleting homepage config for domain #{@domain_id} by user #{cust.extid}"
 
-          @homepage_config.destroy!
+          # Deleted through the guarded write, tied to the domain this request
+          # loaded: a domain moved to another organization since then keeps
+          # its config. A concurrent delete of the same record is not an error.
+          guarded_config_write do
+            Onetime::CustomDomain::HomepageConfig.remove_for_domain!(@custom_domain.identifier)
+          end
 
           success_data
         end

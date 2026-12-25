@@ -22,6 +22,12 @@ is already recorded as applied, the runner refuses to apply it again. In either
 case, investigate the remaining keys before running the backfill; do not assume
 the rename completed.
 
+`bin/ots domains backfill-ascii-index` stops with exit status 1, in a dry run
+too, while either of those keys exists. It names the keys it found and the
+migration command, and reads and writes nothing else. `bin/ots domains doctor
+--all` reports the same keys as `ascii_index_legacy_key_present`, and with
+`--repair` exits 2 while it does.
+
 ## Background
 
 `custom_domain:ascii_display_domain_index` holds one entry per DNS name.
@@ -269,7 +275,14 @@ apply step described below.
    `keep`. An empty `keep` is accepted only when fresh evidence confirms that
    every record in the group is an orphan, and `keep` may not name an orphan
    (state `missing` or `dangling`): nothing owns it, and apply skips the
-   group. If you disagree with an `auto` proposal, change `keep` and set
+   group. Apply also skips a group whose `keep` names a record with an
+   unfinished removal (`removal_unfinished` in `bin/ots domains doctor`):
+   parts of it may be gone. The rule does not read that and can propose such
+   a record, so set `keep` to another one that has an organization. When
+   there is none, `skip` the group and finish the removal with the command
+   `bin/ots domains doctor --all` prints.
+
+   If you disagree with an `auto` proposal, change `keep` and set
    `approved`, or `skip` the group. Keep the reviewed plan with the reports.
    Plan mode exits 1 while a keeper decision or required deletion approval
    is pending. `--yes` and answering `y` bypass only the command prompt;
@@ -344,7 +357,8 @@ apply step described below.
    The provider vhost is keyed by the name, which the kept record shares. The
    removals leave it in place (`keep_vhost`, recorded in each removal's audit
    detail as `vhost_kept`), so the name keeps serving throughout. Only a group
-   with no kept record, all orphans, deletes it.
+   with no kept record, all orphans, deletes it, at the latest with the last of
+   its records.
 
    Sender preflight compares remote identities across all audited records,
    including records outside the selected groups. SES and SMTP2GO identities

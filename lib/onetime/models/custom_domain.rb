@@ -2,11 +2,13 @@
 #
 # frozen_string_literal: true
 
+require 'digest'
 require 'public_suffix'
 require 'simpleidn'
 
 require_relative 'field_types'
 require_relative '../domain_validation/ascii_hostname'
+require_relative '../operations/sender_identity_lease'
 
 module Onetime
   # Custom Domain
@@ -54,6 +56,7 @@ module Onetime
   #
   # Easy way to remember: if you can see a UUID, it's an internal ID. If
   # you can't and it has a two character prefix, it's an external ID.
+  # rubocop:disable-next Metrics/ClassLength
   class CustomDomain < Familia::Horreum
     include Familia::Features::Autoloader
 
@@ -114,11 +117,21 @@ module Onetime
     class LegacyOwnershipField < Onetime::Models::FieldTypes::BooleanFieldType
       def persistent? = false
     end
-    private_constant :LegacyOwnershipField
 
-    register_field_type LegacyOwnershipField.new(
-      :verified, as: :legacy_verified, storage: :native, fast_method: false
-    )
+    # Loaded, and left as stored by every save (see removal_started_at).
+    class RemovalMarkField < Onetime::Models::FieldTypes::IntegerFieldType
+      def persistent? = false
+    end
+    private_constant :LegacyOwnershipField, :RemovalMarkField
+
+    register_field_type LegacyOwnershipField.new(:verified, as: :legacy_verified, storage: :native, fast_method: false)
+
+    # Epoch seconds at which a removal (Operations::Domains::Teardown) started
+    # on this record; nil when none did. The mark is a field of the record, so
+    # it is deleted with it. Only IdentityGuard writes it
+    # (mark_removal_started, clear_removal_mark): a save neither stores nor
+    # removes it, whatever the saved copy was loaded with.
+    register_field_type RemovalMarkField.new(:removal_started_at, fast_method: false)
     boolean_field :ownership_verified, storage: :native # ownership accepted by the validation strategy or operator
     boolean_field :resolving, storage: :native # the strategy reports the domain as resolving
     # An operator asserted ownership via the Colonel override. While set, a
@@ -130,6 +143,20 @@ module Onetime
     # first check that sets them.
     integer_field :verified_confirmed_at # epoch seconds of the last passing TXT check
     integer_field :verified_unconfirmed_since # epoch seconds of the first indeterminate check since; nil when none
+    # When the TXT lookup behind the stored pass or fail started, in
+    # microseconds by the datastore's clock (datastore_microseconds). A result
+    # from an earlier lookup does not replace it (IdentityGuard#store_check_result).
+    # nil until the first pass or fail that carries one, and after an answer
+    # that no lookup is behind (passthrough).
+    integer_field :ownership_lookup_at
+    # When the lookup of the check that set verified_unconfirmed_since started,
+    # by the same clock; nil when that is. A pass from an earlier lookup does
+    # not end that window.
+    integer_field :unconfirmed_lookup_at
+    # When the status read behind the stored `resolving` started, by the same
+    # clock. A check that lost its lock does not replace a later read with its
+    # own. An operator's change of `resolving` leaves it as it is.
+    integer_field :resolving_read_at
     field :vhost_fetch_failed_at # epoch seconds; non-nil while last vhost fetch failed
     # Operator-set override of features.domains.validation_strategy for this
     # one domain (ADR-015). nil for nearly every record: the install's
@@ -138,9 +165,10 @@ module Onetime
     # which ignores a value that is not an overridable strategy.
     #
     # A full #save writes every field of the copy in hand, this one included,
-    # so a copy loaded before the operator's change would undo it. Code that
-    # holds a record for long before saving (verification, the scheduled
-    # refresh) calls #reload_validation_strategy! first.
+    # so a copy loaded before the operator's change would undo it.
+    # Verification, which can hold a record for minutes, does not write this
+    # field, and calls #reload_validation_strategy! before it picks the
+    # strategy.
     field :validation_strategy
     field :created
     field :updated
@@ -469,7 +497,7 @@ module Onetime
       # none exist). Each sibling is wrapped individually so that a failure
       # cleaning one config does not block the others — orphaned sibling
       # records are preferable to a partial cleanup that can't be retried.
-      sibling_configs = [
+      sibling_configs        = [
         Onetime::CustomDomain::HomepageConfig,
         Onetime::CustomDomain::ApiConfig,
         Onetime::CustomDomain::SigninConfig,
@@ -484,11 +512,14 @@ module Onetime
       # to the caller — there's no value in continuing the cascade if the
       # datastore is unreachable, and the subsequent super call would fail with
       # a more accurate error anyway.
-      sibling_configs.each do |config_class|
-        config_class.delete_for_domain!(identifier)
-      rescue Familia::Problem => ex
-        OT.le "[CustomDomain.destroy!] Failed to clean up #{config_class}: #{ex.message}"
-      end
+      delete_sibling_configs = -> {
+        sibling_configs.each do |config_class|
+          config_class.delete_for_domain!(identifier)
+        rescue Familia::Problem => ex
+          OT.le "[CustomDomain.destroy!] Failed to clean up #{config_class}: #{ex.message}"
+        end
+      }
+      delete_sibling_configs.call
 
       # Remove domain-scoped memberships (SSO-provisioned users restricted to this domain)
       scoped_memberships = Onetime::OrganizationMembership.find_all_by_domain_scope(objid)
@@ -524,7 +555,20 @@ module Onetime
       # Familia handles the main object, related fields, and declared indexes
       # in one MULTI. The ASCII gate is released from inside that
       # transaction too (see #remove_from_class_indexes!).
-      super
+      result = super
+
+      # Again, now that the record is gone. A config write that watched this
+      # record (GuardedConfigWrites.for_domain) and committed after the
+      # cleanup above, while the record was still stored, is removed here;
+      # one that commits later finds no record and is refused. The record
+      # is removed by now, so a failure here is logged, not raised.
+      begin
+        delete_sibling_configs.call
+      rescue StandardError => ex
+        OT.le "[CustomDomain.destroy!] Second config cleanup failed for #{identifier}: #{ex.class}: #{ex.message}"
+      end
+
+      result
     end
 
     private
@@ -850,6 +894,9 @@ module Onetime
       self.resolving                  = false
       self.verified_confirmed_at      = nil
       self.verified_unconfirmed_since = nil
+      self.ownership_lookup_at        = nil
+      self.unconfirmed_lookup_at      = nil
+      self.resolving_read_at          = nil
       self.vhost                      = nil
       self.vhost_fetch_failed_at      = nil
       generate_txt_validation_record
@@ -928,6 +975,35 @@ module Onetime
         nil
       end
 
+      # Another stored record of the same DNS name, or nil. Two records can
+      # share a name when they were registered before the ASCII index
+      # existed, under one spelling or under the Unicode and the A-label
+      # spellings.
+      #
+      # Asks every index entry of the name, where a lookup by name stops at
+      # the first. A record that no entry names is not found, and no lookup by
+      # name finds it either: only a run over all records does
+      # (Domains::AsciiIndexAudit).
+      #
+      # @param domain [CustomDomain]
+      # @return [CustomDomain, nil]
+      # @raise [Redis::BaseError] if reading an index or a record fails
+      def other_record_for_name(domain)
+        name = domain.display_domain
+        ids  = display_domain_lookup_keys(name).map { |key| display_domain_index.get(key) }
+        begin
+          ids << ascii_display_domain_index.get(ascii_display_domain(name))
+        rescue Onetime::DomainValidation::AsciiHostname::ConversionError
+          nil # A name with no A-label form has no entry there.
+        end
+
+        (ids.compact.uniq - [domain.identifier]).each do |id|
+          record = find_by_identifier(id)
+          return record if record && display_domain_names_record?(name, record.display_domain)
+        end
+        nil
+      end
+
       # Whether a record stored as +stored_name+ is the one a lookup of
       # +domain_name+ asks for: stored under one of the lookup's keys, or
       # under a name with the same ASCII form (the fallback that finds
@@ -993,8 +1069,20 @@ module Onetime
       # The provider keys virtual hosts by DNS name. Verification of a name
       # that was removed and verification of its next registration must use
       # the same lock, including across Unicode and A-label spellings.
+      #
+      # A name with no A-label form (blank, an over-long label, invalid
+      # bytes) is only found on a record stored before names were checked.
+      # Removing, moving and verifying such a record all start here, so it
+      # gets a key from the bytes of the name as stored instead of an error.
+      # That key is one label longer than DNS allows (63 bytes), so no name
+      # that converts can have it.
       def vhost_lock(domain_name)
-        Familia::Lock.new("domain:vhost:#{ascii_display_domain(domain_name)}")
+        name = begin
+          ascii_display_domain(domain_name)
+        rescue Onetime::DomainValidation::AsciiHostname::ConversionError
+          "unconvertible-#{Digest::SHA256.hexdigest(domain_name.to_s.b)}"
+        end
+        Familia::Lock.new("domain:vhost:#{name}")
       end
 
       # Atomically claim the ASCII form for an object identifier. This is
@@ -1278,27 +1366,90 @@ module Onetime
       # is refused before anything is written (see
       # refuse_orphan_listed_elsewhere!).
       #
+      # The claim runs under the record's name lock (vhost_lock), the lock
+      # Operations::Domains::Teardown has from its check of the record
+      # through destroy!. Without it an adoption could commit between the
+      # two and be removed with the record. A caller that already has the
+      # lock passes its lease (Transfer); otherwise the lock is taken here,
+      # and a busy lock refuses the adoption.
+      #
+      # The lock has a TTL, so an adoption that stalls for longer no longer
+      # has it, and a removal may have taken it and checked the record. The
+      # write therefore watches the lock key and checks the lease token after
+      # WATCH (watch_and_assign_orphan): a lock that expired or went to
+      # another change before EXEC discards the adoption.
+      #
       # Callers: the operator tools only. Operations::Domains::Create through
       # create!(..., adopt_orphan: true), and Operations::Domains::Repair and
       # Transfer directly. Not reachable from the customer API.
       #
       # @param existing [CustomDomain] The orphaned domain to claim
       # @param org_id [String] The organization ID claiming the domain
+      # @param name_lease [Onetime::Operations::SenderIdentityLease, nil] the
+      #   caller's lease on the record's name lock, passed from inside its
+      #   protect block; nil takes the lock here
       # @return [CustomDomain, nil] The claimed domain, or nil if claim failed
       # @raise [Onetime::Problem] If domain was claimed by another org during
       #   race, another organization still lists it, another record holds its
-      #   ASCII name, or the name has no A-label form
+      #   ASCII name, the name has no A-label form, or a removal of the
+      #   record has started
       # @raise [Onetime::RecordNotFound] If the organization no longer exists
       # @raise [Onetime::TemporarilyUnavailable] If a concurrent write to the
-      #   record discarded the claim (WATCH)
-      def claim_orphaned_domain(existing, org_id)
+      #   record discarded the claim (WATCH), another change has the name
+      #   lock, or the name lock taken here was lost before the write
+      # @raise [Onetime::Operations::SenderIdentityLease::Lost] If the
+      #   caller's lease was lost; nothing was written
+      def claim_orphaned_domain(existing, org_id, name_lease: nil)
+        if name_lease
+          name_lease.check!
+          return claim_orphan_under_name_lock(existing, org_id, name_lease)
+        end
+
+        with_adoption_name_lock(existing) { |lease| claim_orphan_under_name_lock(existing, org_id, lease) }
+      end
+
+      # Takes the record's name lock for an adoption and releases it after.
+      #
+      # @yieldparam lease [Onetime::Operations::SenderIdentityLease] the lease
+      #   on the lock
+      # @yieldreturn [CustomDomain, nil] the claimed domain
+      # @raise [Onetime::TemporarilyUnavailable] when another change has the
+      #   lock, or the lock was lost before the claim was written
+      def with_adoption_name_lock(existing)
+        busy  = -> {
+          Onetime::TemporarilyUnavailable.new(
+            "Another change to #{existing.display_domain} is in progress. Please try again shortly.",
+            reason: :concurrent_write,
+          )
+        }
+        lease = Onetime::Operations::SenderIdentityLease.new(vhost_lock(existing.display_domain), label: 'Domain ownership')
+        unless lease.acquire
+          OT.info "[CustomDomain.claim_orphaned_domain] Name lock busy for #{existing.display_domain}; adoption refused"
+          raise busy.call
+        end
+
+        claimed = nil
+        begin
+          lease.protect { claimed = yield(lease) }
+        rescue Onetime::Operations::SenderIdentityLease::Lost => ex
+          raise busy.call unless claimed
+
+          # The claim is written; the lost lock cannot undo it.
+          OT.le "[CustomDomain.claim_orphaned_domain] Name lock lost after adopting #{existing.display_domain}: #{ex.message}"
+        end
+        claimed
+      end
+
+      # The adoption itself. The caller has the record's name lock, and
+      # name_lease is its lease on it.
+      def claim_orphan_under_name_lock(existing, org_id, name_lease)
         OT.info "[CustomDomain.create!] Claiming orphaned domain: #{existing.display_domain} for org_id=#{org_id}"
 
         refuse_orphan_listed_elsewhere!(existing, org_id)
         ascii_name, created_claim = claim_ascii_for_orphan!(existing, org_id)
 
         begin
-          result = watch_and_assign_orphan(existing, org_id)
+          result = watch_and_assign_orphan(existing, org_id, name_lease)
         rescue StandardError
           release_orphan_ascii_claim(existing, ascii_name) if created_claim
           raise
@@ -1321,66 +1472,96 @@ module Onetime
 
       # The WATCH/MULTI half of claim_orphaned_domain.
       #
+      # Watches the name lock's key with the record's, and checks the lease
+      # token after WATCH: the adoption is written only while the caller
+      # still has the lock (see claim_orphaned_domain).
+      #
       # @return [CustomDomain, Boolean, nil] the record when its stored org_id
       #   already is org_id, else atomic_write's result (false when discarded)
-      def watch_and_assign_orphan(existing, org_id)
-        # Pin a single pool connection for the entire WATCH+MULTI critical
-        # section. Without the pin, each Familia.dbclient call (including
-        # the nested atomic_write's MULTI) may resolve to a different pool
-        # connection — WATCH on conn A and MULTI on conn C never pair up,
-        # so races go undetected.
-        Onetime.with_pinned_dbclient do |conn|
-          conn.watch(existing.dbkey) do
-            # Re-check org_id inside the watch - if changed, transaction will
-            # fail. Read from the datastore, decoded (stored_org_id).
-            current_org_id = stored_org_id(existing)
+      # @raise [Onetime::Operations::SenderIdentityLease::Lost] when the name
+      #   lock is no longer the caller's; nothing was written
+      def watch_and_assign_orphan(existing, org_id, name_lease)
+        # with_write_guard keeps the lease's renewal out of this section: a
+        # renewal changes the watched lock key and would discard the write.
+        name_lease.with_write_guard do |lock_key, check_lock_token|
+          # Pin a single pool connection for the entire WATCH+MULTI critical
+          # section. Without the pin, each Familia.dbclient call (including
+          # the nested atomic_write's MULTI) may resolve to a different pool
+          # connection — WATCH on conn A and MULTI on conn C never pair up,
+          # so races go undetected.
+          Onetime.with_pinned_dbclient do |conn|
+            conn.watch(existing.dbkey, lock_key) do
+              # Raises when the lock expired or another change has it. From
+              # here to EXEC the watched lock key answers for it.
+              check_lock_token.call(conn)
 
-            unless current_org_id.empty?
-              conn.unwatch
-              # We already own it (concurrent request from same org succeeded)
-              return existing if current_org_id == org_id.to_s
-
-              # Another org claimed it
-              raise Onetime::Problem, 'Domain is registered to another organization'
-            end
-
-            # Load org BEFORE multi — reads inside MULTI return QUEUED
-            org = Onetime::Organization.load(org_id)
-            unless org
-              conn.unwatch
-              # The caller resolved the organization; it is gone now. Not
-              # bad input, and its internal id stays out of the reply.
-              OT.le "[CustomDomain.claim_orphaned_domain] Organization not found while claiming #{existing.display_domain}"
-              raise Onetime::RecordNotFound, 'Organization not found'
-            end
-
-            # The outer WATCH owns this key: a discarded EXEC makes
-            # atomic_write return false, and claim_orphaned_domain refuses the
-            # adoption. Tell IdentityGuard not to watch the key itself. Familia
-            # would then retry the discarded EXEC with fresh reads, and a
-            # concurrent write would no longer stop the adoption.
-            previous_watch                       = Fiber[:custom_domain_external_watch]
-            Fiber[:custom_domain_external_watch] = existing
-            begin
-              existing.atomic_write do
-                existing.org_id  = org_id
-                existing.updated = OT.now.to_i
-                existing.reset_verification_for_adoption
-                # Certificate events recorded while the record was an orphan
-                # are not the new owner's. Queued in this MULTI, so an event
-                # recorded after the claim is kept and a failed clear fails
-                # the claim. Only here: a repeat claim by the owning
-                # organization returns above and keeps its events.
-                existing.clear_certificate_issuance!
-                existing.add_to_organization_domains(org) if org
-
-                # Update owners hash (Location E) to reflect new org ownership
-                record_owner(existing, org_id)
-              end
-            ensure
-              Fiber[:custom_domain_external_watch] = previous_watch
+              assign_watched_orphan(conn, existing, org_id)
             end
           end
+        end
+      end
+
+      # The reads and the MULTI of watch_and_assign_orphan, inside its WATCH.
+      def assign_watched_orphan(conn, existing, org_id)
+        # Before the org_id check: a record that is being removed is not
+        # reported as added, to its own organization either. The record key
+        # is watched, so a removal that marks it from here on discards the
+        # adoption.
+        begin
+          existing.refuse_new_owner_during_removal!
+        rescue Onetime::Problem
+          conn.unwatch
+          raise
+        end
+
+        # Re-check org_id inside the watch - if changed, transaction will
+        # fail. Read from the datastore, decoded (stored_org_id).
+        current_org_id = stored_org_id(existing)
+
+        unless current_org_id.empty?
+          conn.unwatch
+          # We already own it (concurrent request from same org succeeded)
+          return existing if current_org_id == org_id.to_s
+
+          # Another org claimed it
+          raise Onetime::Problem, 'Domain is registered to another organization'
+        end
+
+        # Load org BEFORE multi — reads inside MULTI return QUEUED
+        org = Onetime::Organization.load(org_id)
+        unless org
+          conn.unwatch
+          # The caller resolved the organization; it is gone now. Not
+          # bad input, and its internal id stays out of the reply.
+          OT.le "[CustomDomain.claim_orphaned_domain] Organization not found while claiming #{existing.display_domain}"
+          raise Onetime::RecordNotFound, 'Organization not found'
+        end
+
+        # The outer WATCH owns this key: a discarded EXEC makes
+        # atomic_write return false, and claim_orphaned_domain refuses the
+        # adoption. Tell IdentityGuard not to watch the key itself. Familia
+        # would then retry the discarded EXEC with fresh reads, and a
+        # concurrent write would no longer stop the adoption.
+        previous_watch                       = Fiber[:custom_domain_external_watch]
+        Fiber[:custom_domain_external_watch] = existing
+        begin
+          existing.atomic_write do
+            existing.org_id  = org_id
+            existing.updated = OT.now.to_i
+            existing.reset_verification_for_adoption
+            # Certificate events recorded while the record was an orphan
+            # are not the new owner's. Queued in this MULTI, so an event
+            # recorded after the claim is kept and a failed clear fails
+            # the claim. Only here: a repeat claim by the owning
+            # organization returns above and keeps its events.
+            existing.clear_certificate_issuance!
+            existing.add_to_organization_domains(org) if org
+
+            # Update owners hash (Location E) to reflect new org ownership
+            record_owner(existing, org_id)
+          end
+        ensure
+          Fiber[:custom_domain_external_watch] = previous_watch
         end
       end
 
@@ -1479,6 +1660,7 @@ module Onetime
       end
 
       private :watch_and_assign_orphan,
+        :assign_watched_orphan,
         :refuse_orphan_listed_elsewhere!,
         :claim_ascii_for_orphan!,
         :release_orphan_ascii_claim

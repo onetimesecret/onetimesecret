@@ -229,11 +229,52 @@ RSpec.describe 'Rhales Migration Integration', type: :integration do
       end
     end
 
+    context 'demo notice' do
+      it 'is absent on a normal installation' do
+        expect(doc.css('.demo-notice')).to be_empty
+        expect(doc.css('meta[name="robots"]')).to be_empty
+      end
+
+      it 'renders outside the Vue mount and opts out of indexing' do
+        allow(Onetime).to receive(:demo_mode).and_return(Onetime::DemoMode.from_env('DEMO_MODE' => 'true'))
+        expect(doc.at_css('body > .demo-notice').text).to include('purged every 20 minutes')
+        expect(doc.css('meta[name="robots"]').map { |node| node['content'] }).to eq(['noindex, nofollow'])
+      end
+
+      context 'on a branded recipient page' do
+        let(:request_path) { '/secret/disposable' }
+
+        before do
+          request.env['onetime.domain_strategy'] = :custom
+          request.env['onetime.display_domain'] = 'demo.example.org'
+        end
+
+        it 'shows the precise custom interval without a second robots tag' do
+          mode = Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'DEMO_PURGE_INTERVAL' => '91')
+          allow(Onetime).to receive(:demo_mode).and_return(mode)
+          expect(doc.at_css('title').text).to include('demo.example.org')
+          expect(doc.at_css('.demo-notice').text).to include('purged every 91 seconds')
+          expect(doc.css('meta[name="robots"]').length).to eq(1)
+        end
+      end
+    end
+
     context 'when rendering a secret page (head-secret-share partial)' do
       let(:request_path) { '/secret/abc123def456' }
 
       it 'tells search engines not to index or follow' do
         expect(doc.css('meta[name="robots"]').first['content']).to eq('noindex, nofollow')
+      end
+
+      it 'uses the custom domain for both social tags on a secret link', :aggregate_failures do
+        request.env['onetime.domain_strategy'] = :custom
+        request.env['onetime.display_domain']  = 'secrets.partner.example'
+
+        expect(doc.css('meta[property="og:url"]').first['content']).to eq("http://secrets.partner.example#{request_path}")
+        expect(doc.css('meta[property="og:title"]').first['content']).to eq('A secret link was shared with you')
+        expect(doc.css('meta[property="twitter:domain"]').first['content']).to eq('secrets.partner.example')
+        expect(view.view_vars['baseuri']).to eq('http://localhost:7143')
+        expect(doc.css('meta[property="og:image"], meta[name="twitter:image"]')).to be_empty
       end
 
       it 'unfurls with neutral Open Graph text and the page URL', :aggregate_failures do

@@ -376,6 +376,87 @@ test.describe('Incoming Secrets - Form Validation', () => {
   });
 });
 
+test.describe('Incoming Secrets - Custom domain memo', () => {
+  for (const { path, required } of [
+    { path: '/incoming', required: true },
+    { path: '/incoming', required: false },
+    { path: '/', required: true },
+  ]) {
+    const mode = required ? 'required' : 'optional';
+    test(`shows the disclosure and enforces the ${mode} reference at ${path}`, async ({ page }) => {
+      // Supply the custom host's bootstrap just as the server does before Vue starts.
+      await page.route(path, async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(
+          /(<script[^>]*data-window="__BOOTSTRAP_ME__"[^>]*>)([\s\S]*?)(<\/script>)/,
+          (_, open, data, close) => open + JSON.stringify({
+            ...JSON.parse(data),
+            domain_strategy: 'custom',
+            domains_enabled: true,
+            display_domain: 'share.example.com',
+            domain_id: 'cd_example',
+            homepage_config: {
+              domain_id: 'cd_example',
+              enabled: true,
+              secrets_mode: 'incoming',
+              created_at: null,
+              updated_at: null,
+            },
+          }) + close
+        );
+        await route.fulfill({ response, body });
+      });
+      const settings = {
+        ...MOCK_CONFIG_ENABLED.config,
+        memo_required: required,
+        memo_label: 'Ticket number',
+        memo_prompt: 'For example, CASE-246',
+      };
+      await mockIncomingConfig(page, { config: settings });
+      await page.goto(path);
+      await expectFormReady(page);
+      const form = page.getByTestId('incoming-form');
+      const memo = form.getByRole('textbox', { name: 'Ticket number', exact: true });
+      await expect(memo).toHaveAttribute('placeholder', 'For example, CASE-246');
+      await expect(memo).toHaveAccessibleDescription(/email.*receipt/i);
+      const secret = form.locator('textarea').first();
+      const submit = form.locator('button[type="submit"]');
+      await form.locator('#incoming-recipient').click();
+      await page.getByText(MOCK_RECIPIENTS[0].display_name, { exact: true }).first().click();
+      await secret.fill('Test content');
+      const first = form.locator('#incoming-memo, textarea').first();
+      await expect(first).toHaveJSProperty('tagName', required ? 'INPUT' : 'TEXTAREA');
+      if (required) {
+        await expect(memo).toHaveAttribute('required', '');
+        await expect(submit).toBeDisabled();
+      } else {
+        await expect(submit).toBeEnabled();
+        // The owner makes the memo mandatory while the form is open. After the
+        // refusal the form reads the settings again and gets the new ones.
+        await mockIncomingConfig(page, { config: { ...settings, memo_required: true } });
+        await mockIncomingSecretCreate(page, {
+          field: 'memo',
+          error_key: 'api.incoming.errors.memo_required',
+          error: 'A memo is required',
+        }, 422);
+        await submit.click();
+        await expect(form.locator('#memo-error')).toHaveText('A memo is required');
+        await expect(secret).toHaveValue('Test content');
+        await expect(memo).toHaveAttribute('required', '');
+        await expect(submit).toBeDisabled();
+      }
+      await memo.fill('🎟'.repeat(51));
+      await expect(submit).toBeDisabled();
+      await expect(memo).toHaveValue('🎟'.repeat(51));
+      await memo.fill('CASE-246');
+      await expect(submit).toBeEnabled();
+      await expect(form.locator('#memo-notice')).toBeVisible();
+      await form.getByTestId('incoming-form-reset').click();
+      await expect(memo).toHaveValue('');
+    });
+  }
+});
+
 test.describe('Incoming Secrets - Memo Character Counter', () => {
   test.beforeEach(async ({ page }) => {
     page.setDefaultTimeout(15000);
@@ -587,15 +668,14 @@ test.describe('Incoming Secrets - Accessibility', () => {
     await navigateToIncoming(page, MOCK_CONFIG_ENABLED);
     await expectFormReady(page);
 
-    // Recipient dropdown has aria-label
+    // Include both the visible label and current value in the button name.
     const recipientDropdown = page.locator('#incoming-recipient');
-    const ariaLabel = await recipientDropdown.getAttribute('aria-label');
-    expect(ariaLabel).toBeTruthy();
+    await expect(recipientDropdown).toHaveAccessibleName('Send to Select a recipient');
 
-    // Memo input has aria-label
+    // Memo input is named by its visible label, with no aria-label over it
     const memoInput = page.locator('#incoming-memo');
-    const memoAriaLabel = await memoInput.getAttribute('aria-label');
-    expect(memoAriaLabel).toBeTruthy();
+    await expect(memoInput).not.toHaveAttribute('aria-label');
+    await expect(memoInput).toHaveAccessibleName('Memo');
   });
 
   test('dropdown has proper ARIA expanded state', async ({ page }) => {
@@ -614,17 +694,106 @@ test.describe('Incoming Secrets - Accessibility', () => {
     await expect(recipientDropdown).toHaveAttribute('aria-expanded', 'true');
   });
 
-  test('form is keyboard navigable', async ({ page }) => {
+  test('a sustained Enter opens the list without choosing a recipient or reopening it', async ({
+    page,
+  }) => {
+    await navigateToIncoming(page, MOCK_CONFIG_ENABLED);
+    await expectFormReady(page);
+    const trigger = page.getByTestId('incoming-recipient-trigger');
+    const list = page.getByRole('listbox');
+    const submit = page.getByTestId('incoming-form-submit');
+    await page.getByTestId('incoming-form').locator('textarea').first().fill('Example draft');
+
+    // A second keydown before keyup simulates the operating system's key repeat.
+    const sustainedEnter = async () => {
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+    };
+    await trigger.focus();
+    await sustainedEnter();
+    await expect(submit).toBeDisabled();
+    await expect(list.getByRole('option').first()).toBeFocused();
+
+    await page.keyboard.press('ArrowDown');
+    await sustainedEnter();
+    await expect(list).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAccessibleName('Send to Support Team');
+  });
+
+  test('keeps the focused recipient in view in a long list on a short screen', async ({ page }) => {
+    const recipients = Array.from({ length: 16 }, (_, index) => ({
+      digest: `example${index}`,
+      display_name: `Team ${index + 1}`,
+    }));
+    await page.setViewportSize({ width: 320, height: 480 });
+    await navigateToIncoming(page, { config: { ...MOCK_CONFIG_ENABLED.config, recipients } });
+    await expectFormReady(page);
+
+    const trigger = page.getByTestId('incoming-recipient-trigger');
+    const options = page.getByRole('listbox').getByRole('option');
+    await trigger.press('ArrowUp');
+    await expect(options.last()).toBeFocused();
+    await expect(options.last()).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Home');
+    await expect(options.first()).toBeFocused();
+    await expect(options.first()).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Space');
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAccessibleName('Send to Team 1');
+  });
+
+  test('chooses a recipient by keyboard and keeps that choice on Escape and Tab', async ({
+    page,
+  }) => {
     await navigateToIncoming(page, MOCK_CONFIG_ENABLED);
     await expectFormReady(page);
 
-    // Tab through form elements
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
+    const sentTo: string[] = [];
+    await page.route('**/incoming/secret', async (route) => {
+      sentTo.push(route.request().postDataJSON().secret.recipient);
+      await route.fulfill({ json: MOCK_SUCCESS_RESPONSE });
+    });
+    const trigger = page.getByTestId('incoming-recipient-trigger');
+    const list = page.getByRole('listbox');
+    const options = list.getByRole('option');
+    const draft = page.getByTestId('incoming-form').locator('textarea').first();
+    const submit = page.getByTestId('incoming-form-submit');
+    await draft.fill('Example draft');
+    await expect(submit).toBeDisabled();
 
-    // Focus should move through form
-    const focusedElement = await page.evaluate(() => document.activeElement?.tagName);
-    expect(focusedElement).toBeTruthy();
+    await trigger.press('Enter');
+    await expect(options.first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(options.nth(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(list).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAccessibleName('Send to Support Team');
+    await expect(submit).toBeEnabled();
+
+    await page.keyboard.press('Space');
+    await expect(options.nth(1)).toBeFocused();
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('End');
+    await expect(options.last()).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(list).toBeHidden();
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue('Example draft');
+    await expect(trigger).toHaveAccessibleName('Send to Support Team');
+    expect(sentTo).toEqual([]);
+
+    await submit.press('Enter');
+    await expect(page.getByTestId('incoming-reference-id')).toBeVisible();
+    expect(sentTo).toEqual([MOCK_RECIPIENTS[1].digest]);
   });
 });
 

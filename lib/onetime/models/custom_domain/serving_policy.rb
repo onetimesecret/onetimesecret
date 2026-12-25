@@ -69,6 +69,9 @@ module Onetime
       # save, which would write the record back and re-claim its name. A
       # failed read answers false: skipping one write is the safe side.
       #
+      # A hash with no display_domain field answers false as well. For a
+      # writer, skipping is the safe side there too.
+      #
       # @return [Boolean]
       def still_stored_for_org?
         stored_name, stored_org = dbclient.hmget(dbkey, 'display_domain', 'org_id')
@@ -79,6 +82,26 @@ module Onetime
       rescue StandardError => ex
         OT.ld "[CustomDomain] still_stored_for_org? read failed for #{display_domain}: #{ex.class}: #{ex.message}"
         false
+      end
+
+      # The same question for a caller that reports the answer to a person
+      # (Operations::Domains::Teardown and Transfer), where false is not a
+      # safe side: it reads as a removed or moved domain.
+      #
+      # - A failed read raises. It is not an answer about the record.
+      # - A hash with no display_domain field is a stored record. It is
+      #   :stored or :moved by its org_id like any other, so the
+      #   organization it belongs to can still remove it.
+      #
+      # @return [Symbol] :stored, :moved (stored under another organization)
+      #   or :removed (no record under this key)
+      # @raise [StandardError] the datastore error of a failed read
+      def stored_state_for_org
+        stored_name, stored_org = dbclient.hmget(dbkey, 'display_domain', 'org_id')
+        return :removed if stored_name.nil? && !exists?
+
+        stored_org = deserialize_value(stored_org, field_name: :org_id) unless stored_org.nil?
+        stored_org.to_s == org_id.to_s ? :stored : :moved
       end
 
       # Replace this copy's validation_strategy with the stored value, so a
@@ -143,12 +166,12 @@ module Onetime
       #   passing check is on record for this domain (#txt_pass_recorded?,
       #   from verified_confirmed_at). VerifyDomain writes that epoch only
       #   for a pass from a strategy that proves ownership
-      #   (Operations::VerifyDomain::ConfirmationWindow#record_settled).
+      #   (Operations::VerifyDomain::ConfirmationWindow#settled).
       #
       # ownership_verified alone is not evidence, even under a TXT strategy.
       # A passthrough pass sets it for any name the organization registers,
       # without a DNS lookup, and records no confirmation
-      # (ConfirmationWindow#record_skipped); ADR-049 calls that operator
+      # (ConfirmationWindow#skipped); ADR-049 calls that operator
       # policy "an authorization basis, not evidence that the customer owns
       # the hostname". A domain verified before v0.26.14, when the
       # confirmation field did not exist, and not checked since has the flag

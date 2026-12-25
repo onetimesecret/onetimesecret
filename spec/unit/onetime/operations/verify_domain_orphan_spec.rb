@@ -17,6 +17,8 @@ require 'spec_helper'
 require 'securerandom'
 require 'onetime/operations/verify_domain'
 require 'onetime/operations/domains/transfer'
+require 'onetime/domain_validation/approximated_strategy'
+require 'onetime/models/colonel_audit_event'
 
 RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organization', :datastore do
   include LegacyCustomDomainRecords
@@ -122,6 +124,26 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
     expect(result.respond_to?(:skipped) && result.skipped).to be(true)
   end
 
+  # Only a record stored before names were checked can carry a name with no
+  # A-label form. Its check still has to be stored: a failed one is what
+  # withdraws ownership_verified.
+  it 'stores the result for a legacy record whose name has no A-label form', :aggregate_failures do
+    name = "#{'a' * 64}-#{suffix}.example.com"
+    id   = write_legacy_custom_domain(
+      name, org_id: org.objid,
+            fields: { 'txt_validation_host' => '_onetime-challenge-x', 'txt_validation_value' => 'old-value',
+                      'ownership_verified' => true, 'resolving' => true }
+    )
+    legacy << [id, name]
+    allow(strategy).to receive(:validate_ownership)
+      .and_return({ validated: false, message: 'TXT record not found', data: { 'txt' => 'none' } })
+
+    result = described_class.new(domain: reload(id), strategy: strategy, persist: true).call
+
+    expect([result.error, result.persisted, result.demoted?]).to eq([nil, true, true])
+    expect(reload(id).ownership_verified).to be(false)
+  end
+
   # A verification must not bring back a domain removed while its ownership
   # check runs. Saving the copy loaded before the removal would write the
   # record back and take its name again.
@@ -162,8 +184,8 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
 
   # The provider has no virtual host for the name (Teardown deleted it with
   # the record), so a check that verifies ownership creates one
-  # (check_status, ensure_vhost_exists) and stores its data with a save of
-  # the copy. That save runs before persist_changes reads the record again.
+  # (check_status, ensure_vhost_exists) and stores its data. That write
+  # comes before the one that stores the result of the check.
   context 'when the provider has no virtual host for the name' do
     let(:strategy) do
       instance_double(
@@ -406,6 +428,69 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       model.dbclient.del(model.vhost_lock(name).dbkey)
     end
 
+    context 'when Approximated returns a host after the name lease expires' do
+      let(:client) { class_double(Onetime::DomainValidation::ApproximatedClient) }
+      let(:strategy) { Onetime::DomainValidation::ApproximatedStrategy.new(client: client) }
+      let(:rec) { owned('lost-receipt') }
+      let(:data) { { 'id' => 741, 'incoming_address' => rec.display_domain, 'extra' => 'omitted' } }
+      let(:response_code) { 201 }
+      let(:audit) { Onetime::ColonelAuditEvent }
+
+      before do
+        allow(Onetime::DomainValidation::Features).to receive_messages(api_key: 'spec', vhost_target: 'origin.example.com')
+        allow(strategy).to receive(:validate_ownership).and_return(passing_check)
+        allow(client).to receive(:get_vhost_by_incoming_address)
+          .and_raise(HTTParty::ResponseError, 'Could not find Virtual Host: example')
+        allow(client).to receive(:create_vhost) do
+          reload(rec.identifier).destroy!
+          drop_name_lock(rec.display_domain)
+          double(code: response_code, parsed_response: { 'data' => data })
+        end
+        allow(client).to receive(:delete_vhost)
+        allow(audit).to receive(:record_security).and_call_original
+      end
+
+      def verify_after_removal
+        described_class.new(domain: reload(rec.identifier), strategy: strategy, persist: true).call
+      end
+
+      it 'retains a targeted audit receipt even after removal without deleting or storing the host', :aggregate_failures do
+        result = verify_after_removal
+
+        expect(result.error).to include('Domain vhost lock lost')
+        expect(client).to have_received(:create_vhost).once
+        expect(client).not_to have_received(:delete_vhost)
+        expect(reload(rec.identifier)).to be_nil
+        event = audit.recent_security.find { |e| e['target'] == rec.extid }
+        expect(event).to include(
+          'verb' => 'domain.vhost_lease_lost',
+          'detail' => { 'hostname' => rec.display_domain, 'vhost_id' => 741, 'create_status' => 201 }
+        )
+      end
+
+      it 'retains the lease error even when the audit path fails', :aggregate_failures do
+        allow(audit).to receive(:record_security).and_raise(Redis::CannotConnectError)
+        expect(verify_after_removal.error).to include('Domain vhost lock lost')
+        expect(client).not_to have_received(:delete_vhost)
+      end
+
+      it 'records a pre-existing host separately from a newly created one' do
+        allow(self).to receive(:response_code).and_return(200)
+        verify_after_removal
+        expect(audit).to have_received(:record_security).with(hash_including(
+          detail: hash_including(create_status: 200, vhost_id: 741)
+        ))
+      end
+
+      it 'omits the provider ID if the reply names another host' do
+        data['incoming_address'] = 'other.example.com'
+        verify_after_removal
+        expect(audit).to have_received(:record_security).with(hash_including(
+          detail: hash_including(vhost_id: nil)
+        ))
+      end
+    end
+
     # The name lock's key is gone (a failover that dropped it, or it ran
     # out) after the check that no record has the name. Without the lock
     # the delete could reach a new registration's virtual host, so it does
@@ -452,6 +537,51 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       expect(log).not_to have_received(:error).with('Error creating vhost', anything)
     end
 
+    # The lock is lost once the result is saved: the lease checks it a last
+    # time after the save. The record already carries the result, so the
+    # run reports what it stored instead of a failed check.
+    it 'reports the result it saved after losing the name lock once the save is done', :aggregate_failures do
+      rec   = owned('lock-lost-after-save')
+      stale = reload(rec.identifier)
+      allow(strategy).to receive(:check_status)
+        .and_return({ ready: true, has_ssl: true, is_resolving: true, data: { 'status' => 'ACTIVE_SSL' } })
+      allow(stale).to receive(:store_check_result).and_wrap_original do |original, *args, **options|
+        original.call(*args, **options).tap { drop_name_lock(rec.display_domain) }
+      end
+      operation = described_class.new(domain: stale, strategy: strategy, persist: true)
+      log       = instance_spy(SemanticLogger::Logger)
+      allow(operation).to receive(:logger).and_return(log)
+
+      result = operation.call
+      now    = reload(rec.identifier)
+
+      expect([now.ownership_verified, now.resolving]).to eq([true, true])
+      expect([result.persisted, result.error, result.changed?, result.current_state, result.ssl_ready])
+        .to eq([true, nil, true, :verified, true])
+      expect(log).to have_received(:warn)
+        .with('Domain vhost verification lock lost after the result was saved', hash_including(:error))
+      expect(log).not_to have_received(:error)
+    end
+
+    # A save that failed stored nothing, so a lock lost by then is still
+    # reported as the failed run it is.
+    it 'still fails after losing the name lock when the save did not go through', :aggregate_failures do
+      rec   = owned('lock-lost-failed-save')
+      stale = reload(rec.identifier)
+      allow(strategy).to receive(:check_status)
+        .and_return({ ready: true, has_ssl: true, is_resolving: true, data: { 'status' => 'ACTIVE_SSL' } })
+      allow(stale).to receive(:store_check_result) do
+        drop_name_lock(rec.display_domain)
+        raise Redis::CannotConnectError, 'datastore unavailable'
+      end
+
+      result = described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+      expect(result.persisted).to be(false)
+      expect(result.error).to match(/Domain vhost lock lost/)
+      expect(reload(rec.identifier).resolving).not_to be(true)
+    end
+
     it 'keeps the move, and the virtual host, of a domain moved to another organization while it was being created',
       :aggregate_failures do
       other = Onetime::Organization.new(display_name: "Verify other #{suffix}").tap(&:save)
@@ -472,9 +602,9 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
     # override or the install's. The domain is overridden to Approximated on
     # an install whose own strategy is another one (+caddy+ here). An
     # operator clears the override while Approximated creates the virtual
-    # host; the copy reads the cleared override again before its save, and
-    # the record is removed right after that read, so the save finds it
-    # gone. The virtual host is Approximated's, so Approximated deletes it.
+    # host, and the record is removed just before the virtual host is
+    # stored, so that write finds it gone. The virtual host is
+    # Approximated's, so Approximated deletes it.
     context 'when the override is cleared while the virtual host is created' do
       let(:caddy) do
         instance_double(
@@ -502,12 +632,11 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
         end
       end
 
-      # The second reload_validation_strategy! is the one before the save in
-      # ensure_vhost_exists (the first starts verify_single).
-      def removed_after_strategy_reread(stale, rec)
-        reads = 0
-        allow(stale).to receive(:reload_validation_strategy!).and_wrap_original do |original|
-          original.call.tap { reload(rec.identifier).destroy! if (reads += 1) == 2 }
+      # The first store_check_result is the one that stores the virtual host.
+      def removed_before_vhost_is_stored(stale, rec)
+        allow(stale).to receive(:store_check_result).and_wrap_original do |original, *args, **options|
+          reload(rec.identifier)&.destroy!
+          original.call(*args, **options)
         end
       end
 
@@ -515,7 +644,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
         rec   = overridden('override-cleared-during-vhost')
         stale = reload(rec.identifier)
         change_during_vhost_request { model.dbclient.hdel(rec.dbkey, 'validation_strategy') }
-        removed_after_strategy_reread(stale, rec)
+        removed_before_vhost_is_stored(stale, rec)
 
         described_class.new(domain: stale, persist: true).call
 

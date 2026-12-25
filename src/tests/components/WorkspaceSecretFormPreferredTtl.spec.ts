@@ -30,19 +30,10 @@ vi.mock('@/shared/composables/useSecretConcealer', () => ({
   })),
 }));
 
-vi.mock('@/shared/composables/useCharCounter', () => ({
-  useCharCounter: vi.fn(() => ({
-    isHovering: ref(false),
-    formatNumber: (n: number) => String(n),
-  })),
-}));
-
 vi.mock('@/shared/composables/useTextarea', () => ({
   useTextarea: vi.fn(() => ({
     content: ref(''),
-    charCount: ref(0),
     textareaRef: ref(null),
-    checkContentLength: vi.fn(),
     clearTextarea: vi.fn(),
   })),
 }));
@@ -61,7 +52,7 @@ vi.mock('vue-i18n', () => ({
   })),
 }));
 
-const mountForm = (preferredTtl: number | null) =>
+const mountForm = (preferredTtl: number | null, bootstrap: Record<string, unknown> = {}) =>
   mount(WorkspaceSecretForm, {
     global: {
       plugins: [
@@ -70,6 +61,7 @@ const mountForm = (preferredTtl: number | null) =>
           initialState: {
             bootstrap: {
               secret_options: { default_ttl: 604800, ttl_options: [3600, 86400, 604800] },
+              ...bootstrap,
             },
             localReceipt: { preferredTtl },
           },
@@ -104,6 +96,17 @@ describe('WorkspaceSecretForm - remembered lifetime', () => {
   it('falls back to the default for a lifetime over the 365-day bound', () => {
     mountForm(3600 * 24 * 366);
     expect(ttlUpdates()).toEqual([604800]);
+  });
+
+  // G12-V1-1: the server publishes the demo purge interval as the
+  // organization's limit; an unlimited one (-1) kept the remembered 7 days.
+  it('falls back to the organization limit for a remembered lifetime over it', () => {
+    mountForm(604800, {
+      authenticated: true,
+      organization: { extid: 'on-demo', limits: { secret_lifetime: 1200 } },
+      secret_options: { default_ttl: 1200, ttl_options: [300, 1200] },
+    });
+    expect(ttlUpdates()).toEqual([1200]);
   });
 
   it('uses the default when nothing is remembered', () => {

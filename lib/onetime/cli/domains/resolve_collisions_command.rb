@@ -221,7 +221,11 @@ module Onetime
             audit records refuse the run; changed identity, billing, verification,
             routing or use evidence skips the group. An empty keep is allowed
             only for freshly confirmed all-orphans, and keep never names an
-            orphan.
+            orphan or a record whose removal has started (domains doctor:
+            removal_unfinished). The rule can propose such a record: set keep
+            to another one that has an organization. When there is none, skip
+            the group and finish the removal with the command that
+            domains doctor --all prints.
 
             Shared sender identities are retained, including references outside
             the selected groups. SendGrid/Lettermint identity checks read the

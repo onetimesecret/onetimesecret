@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'auth/account_statuses'
 require 'auth/lib/logging'
 require 'auth/operations/bind_sso_identity'
 require 'auth/operations/mfa_state_checker'
@@ -36,6 +37,10 @@ require 'auth/operations/detect_mfa_requirement'
 #     its email must STILL normalize to the token's email. A drift (account re-emailed,
 #     or the row gone) fails closed (:link_conflict / :link_expired) rather than
 #     binding onto an account the mailbox proof no longer matches.
+#   - OPEN ACCOUNTS ONLY: the account must be verified when the link is used, the
+#     condition every other sign-in has. The status is read here, not only when the
+#     mail is sent, because an operator can un-verify the account in between. An
+#     unverified account is :account_unverified, a closed one :link_expired.
 #   - CREDENTIAL-CHANGE INVALIDATION (criterion 3): the token snapshots
 #     Customer#last_password_update at issuance; if it advanced (any password
 #     set/reset/change stamps it via UpdatePasswordMetadata) the token is rejected
@@ -53,6 +58,7 @@ require 'auth/operations/detect_mfa_requirement'
 # Returns a Result (see below). The route maps status -> HTTP:
 #   :ok             -> establish session (or MFA hand-off); 200
 #   :link_expired   -> 401 (token missing / consumed / expired, or account vanished)
+#   :account_unverified -> 403 (the account is not verified; the answer /auth/login has)
 #   :link_conflict  -> 409 (account/email drift, or the identity is owned elsewhere)
 #   :link_invalidated -> 409 (a credential change advanced the watermark since issuance)
 #   :link_error     -> 409 (the watermark could not be READ — our outage, not their
@@ -61,8 +67,8 @@ require 'auth/operations/detect_mfa_requirement'
 module Auth
   module Operations
     class ConfirmSsoLink
-      # @!attribute status [Symbol] :ok | :link_expired | :link_conflict |
-      #   :link_invalidated | :link_error
+      # @!attribute status [Symbol] :ok | :link_expired | :account_unverified |
+      #   :link_conflict | :link_invalidated | :link_error
       # @!attribute account_id [String, nil] the bound/target account id (for the route's login)
       # @!attribute email [String, nil] the normalized login the route logs in as
       # @!attribute provider [String, nil] provider name (logging + response context)
@@ -140,6 +146,13 @@ module Auth
         # mailbox proof no longer matches — never bind.
         if OT::Utils.normalize_email(account[:email]) != verification.email.to_s
           return conflict(verification)
+        end
+
+        # Before the bind and before the MFA hand-off: both end in a sign-in.
+        case account[:status_id]
+        when Auth::AccountStatuses::VERIFIED   then nil
+        when Auth::AccountStatuses::UNVERIFIED then return unverified(verification)
+        else return expired
         end
 
         # CREDENTIAL-CHANGE INVALIDATION (criterion 3). Tri-state on purpose: an
@@ -304,6 +317,23 @@ module Auth
 
       def expired
         Result.new(status: :link_expired, bound: false, second_factor_pending: false)
+      end
+
+      def unverified(verification)
+        Auth::Logging.log_auth_event(
+          :sso_link_verification_account_unverified,
+          level: :warn,
+          email: OT::Utils.obscure_email(verification.email),
+          provider: verification.provider,
+          account_id: verification.account_id,
+        )
+        Result.new(
+          status: :account_unverified,
+          account_id: verification.account_id,
+          provider: verification.provider,
+          bound: false,
+          second_factor_pending: false,
+        )
       end
 
       def conflict(verification)

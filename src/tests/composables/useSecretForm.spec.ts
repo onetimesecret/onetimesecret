@@ -80,6 +80,37 @@ describe('useSecretForm validation messages', () => {
     );
   });
 
+  it('updates a rejected passphrase as the sender edits it until the form resets', () => {
+    const { validation, operations } = setup({ minimum_length: 4 }, { passphrase_required: true });
+    operations.updateField('passphrase', 'x');
+    expect(validation.errors.size).toBe(0);
+    expect(validation.validate()).toBe(false);
+
+    operations.updateField('passphrase', '');
+    expect(validation.errors.get('passphrase')).toBe('web.secrets.error_passphrase_required');
+    operations.updateField('passphrase', 'x'.repeat(4));
+    expect(validation.errors.has('passphrase')).toBe(false);
+    operations.updateField('passphrase', 'x');
+    expect(validation.errors.get('passphrase')).toBe(
+      'web.secrets.error_passphrase_too_short{"length":4}'
+    );
+
+    operations.reset();
+    operations.updateField('passphrase', 'x');
+    expect(validation.errors.size).toBe(0);
+  });
+
+  it('clears an optional passphrase error without requiring content for Generate', () => {
+    const { validation, operations } = setup({ minimum_length: 4 });
+    operations.updateField('secret', '');
+    operations.updateField('passphrase', 'x');
+    expect(validation.validateGenerate()).toBe(false);
+    expect(validation.errors.has('passphrase')).toBe(true);
+
+    operations.updateField('passphrase', '');
+    expect(validation.errors.size).toBe(0);
+  });
+
   it('reports a passphrase above the maximum, with the maximum', () => {
     const { validation, operations } = setup({ minimum_length: 4, maximum_length: 12 });
     operations.updateField('passphrase', 'x'.repeat(13));

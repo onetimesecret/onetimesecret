@@ -219,10 +219,6 @@
     "text": "Eltávolítja a domaint?",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "Ez véglegesen törli a(z) {domain} domaint és annak márkajelzését, DNS és konfigurációs rekordjait. Ez nem vonható vissza. A folytatáshoz írja be újra a domain nyilvános azonosítóját.",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "Domain eltávolítva.",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "Alkalmazza a javítást?",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "Ez újraírja a szervezeti kapcsolatot a(z) {domain} domain esetében. A folytatáshoz írja be újra a domain nyilvános azonosítóját.",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "Javítás alkalmazva.",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "Áthelyezi a domaint?",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "Ez áthelyezi a(z) {domain} domaint a(z) {org} szervezethez. A folytatáshoz írja be újra a domain nyilvános azonosítóját.",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Domain áthelyezve.",
@@ -534,6 +522,10 @@
   "web.admin.domains.configs.fields.grant_org_scope": {
     "text": "Szervezeti hatókör megadása",
     "source_hash": "698ea5de"
+  },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Igazolt tulajdonú e-mail-domainek megkövetelése",
+    "source_hash": "b0d0b22b"
   },
   "web.admin.domains.configs.fields.provider": {
     "text": "Szolgáltató",

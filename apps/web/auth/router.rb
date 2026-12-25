@@ -15,6 +15,8 @@ require 'onetime/session/customer_session_evaluator'
 require 'onetime/session/failure_code'
 require 'onetime/sso_provider/flow_session_keys'
 
+require_relative '../core/views/helpers/vite_manifest'
+
 require_relative 'config'
 require_relative 'error_translator'
 require_relative 'session_recheck'
@@ -32,6 +34,7 @@ module Auth
   # This is the Roda application, which handles all routing for the auth service.
   class Router < Roda
     include Onetime::LoggerMethods
+    include Core::Views::ViteManifest # vite_stylesheets, for views/layout.erb
 
     # IP privacy is mounted once in the universal MiddlewareStack
     # (lib/onetime/application/middleware_stack.rb), which resolves the
@@ -76,6 +79,10 @@ module Auth
     # plugin :sessions,
     #   key: 'onetime.session',
     #   secret: ENV.fetch('SESSION_SECRET', SecureRandom.hex(64))
+
+    # Use our consent form, error page and layout. The gem's form submits
+    # offline_access as a hidden field. Other views fall back to the gem.
+    plugin :render, views: File.expand_path('views', __dir__)
 
     # All Rodauth configuration is now in apps/web/auth/config.rb
     # Use its Config class for all authentication configuration.
@@ -380,8 +387,8 @@ module Auth
       # — do not mount it here.
       #
       # See: apps/web/auth/config/features/oauth.rb
-      # See: rodauth-oauth-1.6.4/lib/rodauth/features/oidc.rb:188
-      # See: rodauth-oauth-1.6.4/lib/rodauth/features/oauth_base.rb:150
+      # See: load_openid_configuration_route in rodauth-oauth's oidc.rb
+      # See: load_oauth_server_metadata_route in rodauth-oauth's oauth_base.rb
       #
       # Gated on the features Auth::Config was built with, not on live
       # config: Auth::Config configures once per process, so a later
@@ -390,7 +397,7 @@ module Auth
       if rodauth.features.include?(:oidc)
         rodauth.load_openid_configuration_route
         # Called without an issuer arg: the optional positional is a path
-        # suffix appended to base_url (oauth_base.rb:746–748), not a full
+        # suffix appended to the issuer (features/oauth.rb), not a full
         # issuer URI. Passing rodauth.oauth_jwt_issuer fails because that
         # method is private at the routing-instance level.
         rodauth.load_oauth_server_metadata_route

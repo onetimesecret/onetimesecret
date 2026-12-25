@@ -853,10 +853,6 @@
     "text": "Haere tonu ki te takiuru",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Kāore taua kupuhipa e ōrite ana ki tēnei pūkete. Ngana anō.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Kua pau te wā o tēnei tono hono, kua whakamahia kē rānei. Takiurua mā tō kupuhipa kua noho, kātahi honoa tēnei kaiwhakarato mai i ō tautuhinga pūkete.",
     "source_hash": "541f9127"

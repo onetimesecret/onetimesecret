@@ -16,6 +16,11 @@
 # Onetime::Middleware::SessionFailureCode renders the result onto the 401.
 # No route, hook, or feature file needs to know about it.
 #
+# The same call names the reason in the JSON body, under `reason`, for the
+# few reasons Auth::CredentialFailureCode::BODY_REASONS lists. Rodauth sets
+# the reason before the message and renders json_response afterwards, so
+# the key is in the body it sends.
+#
 
 require_relative '../../credential_failure_code'
 
@@ -25,6 +30,9 @@ module Auth::Config::Overrides
       auth.set_error_reason do |reason|
         super(reason)
         Auth::CredentialFailureCode.record(request.env, reason)
+
+        body_reason            = Auth::CredentialFailureCode.body_reason(reason)
+        json_response[:reason] = body_reason if body_reason && use_json?
       end
     end
   end

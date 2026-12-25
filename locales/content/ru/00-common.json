@@ -612,14 +612,6 @@
     "text": "Произошла ошибка",
     "source_hash": "ddf785b7"
   },
-  "web.COMMON.copy_secret_to_clipboard": {
-    "text": "Копировать секрет в буфер обмена",
-    "source_hash": "a2ceff6d"
-  },
-  "web.COMMON.secret_copied_to_clipboard": {
-    "text": "Секрет скопирован в буфер обмена",
-    "source_hash": "da84ff02"
-  },
   "web.COMMON.double_check_that_passphrase": {
     "text": "Проверьте кодовую фразу ещё раз",
     "source_hash": "b582f3a6"
@@ -1427,14 +1419,6 @@
   "web.COMMON.success": {
     "text": "Успешно",
     "source_hash": "c88a0b90"
-  },
-  "web.COMMON.need_help": {
-    "text": "Нужна помощь",
-    "source_hash": "4ca0ca38"
-  },
-  "web.COMMON.open_help_dialog": {
-    "text": "Открыть окно справки",
-    "source_hash": "55cd1515"
   },
   "web.COMMON.focus_is_now_in_the_main_text_area": {
     "text": "Фокус теперь находится в основном текстовом поле",

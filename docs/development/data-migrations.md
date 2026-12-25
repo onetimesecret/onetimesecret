@@ -480,8 +480,10 @@ issuer sentinel. Parameterized, operator-run repairs of auth data do
 not belong in this directory; they are `Auth::Operations` classes with a
 `bin/ots` command in front, as `sso backfill-issuer`,
 `customers role reconcile`, `customers normalize-emails`,
-`customers prune-closed-accounts` and `customers finish-closures` are. See the
+`customers prune-closed-accounts`, `customers prune-unverified-accounts`,
+`customers clear-pending-passwords` and `customers finish-closures` are. See the
 [auth migration guide](../../apps/web/auth/migrations/README.md).
+`customers unproven-passwords` is a report next to them and repairs nothing.
 
 ### Mixed-case SSO account emails (`bin/ots customers normalize-emails`)
 
@@ -577,6 +579,150 @@ after upgrading; re-running reports nothing to prune. Export the audit rows
 first if a compliance requirement needs them; nothing keeps them after the
 run.
 
+### Unverified accounts without a customer record (`bin/ots customers prune-unverified-accounts`)
+
+Full auth mode only. Release 0.27.0 used a Redis key TTL to expire the customer
+record of an account that was never verified. The Rodauth `accounts` row, its
+verification key and the `customer:email_index` entry stayed behind. The
+expiry of unverified accounts (`Auth::Operations::Customers::ExpireUnverified`)
+finds an account through its customer record and does not see these rows. This
+command deletes them, through
+`Auth::Operations::Customers::PruneUnverifiedAccounts`.
+
+```bash
+bin/ots customers prune-unverified-accounts              # dry run: one line per row
+bin/ots customers prune-unverified-accounts --json       # {dry_run, period, results}
+bin/ots customers prune-unverified-accounts --confirm    # delete
+```
+
+A row is deleted only when its status is 1 (Unverified), its `created_at` is
+longer ago than `AUTH_UNVERIFIED_ACCOUNT_TTL` by the database's clock, and no
+customer record exists under its `external_id` or its address. With a TTL of
+0 no row is selected. Each row goes in a transaction of its own, which ends
+with a second lookup of the customer record: a record that Resend created in
+the meantime keeps the row. A lookup that fails stops the run and keeps the
+row. A row is reported as `blocked`, and the exit code is 1, when its address
+cannot be released from the email index. Review the dry run first: a process
+that reads the wrong Redis database finds no customer record for any row.
+
+The default workspace of such an account is not touched.
+`bin/ots organizations doctor --all` lists it, and while it exists a new
+account with the same address gets no default workspace. Run the command once
+after upgrading from 0.27.0; re-running reports nothing to prune.
+
+### Passwords of pending sign-ups (`bin/ots customers clear-pending-passwords`)
+
+Full auth mode only. Release 0.27.0 stored the password at sign-up. Since
+0.27.1 the owner chooses it with the emailed link. The password of a sign-up
+that is still pending is replaced at that moment, or removed when the link is
+redeemed with a passkey or when an SSO sign-in or an operator verifies the
+account. Until then it stays in the auth database, also after an upgrade. This
+command deletes the passwords of all pending sign-ups, through
+`Auth::Operations::Customers::ClearPendingPasswords`.
+
+```bash
+bin/ots customers clear-pending-passwords              # dry run: one line per account
+bin/ots customers clear-pending-passwords --json       # {dry_run, results}
+bin/ots customers clear-pending-passwords --confirm    # delete; cannot be undone
+```
+
+Running it is optional, because these passwords do not work after the account is
+verified either. Run it after the last 0.27.0 process has stopped, since one that
+still runs stores a password for each new sign-up.
+
+A pending sign-up is an account with status 1 (Unverified) and a row in
+`account_verification_keys`. Only a sign-up makes that row, and redeeming the
+emailed link deletes it. These accounts therefore keep their password, here and
+when an operator verifies them:
+
+- one that is verified already;
+- one made by `bin/ots customers create --no-verified`, which signs in with the
+  password the operator chose;
+- one an operator un-verified after its owner had verified it;
+- one that signed up in simple auth mode, whose password is on the customer
+  record and works after an operator verifies the account, as it does in simple
+  mode.
+
+A verification by an operator leaves the row in place. If that account becomes
+unverified again, because an operator un-verifies it or changes its email
+address, it counts as pending again. A password its owner has chosen since is
+then deleted by this command or by the next verification by an operator, and the
+owner needs the password reset, which passkey-only and SSO-only installs do not
+serve. `bin/ots customers verify` says when it removed a password, and the audit
+event has `sign_up_password_removed`.
+
+Each account is locked and read again before its password is deleted, so the
+site can stay in use during the run. Each deletion is logged, so a run that
+stops part way leaves a record.
+
+Migration 016 deleted the hashes of all unverified accounts in the 0.27.1
+release candidates and is now empty.
+
+### Passwords of accounts that are open already (`bin/ots customers unproven-passwords`)
+
+Full auth mode only. Read-only: it has no `--confirm`. Release 0.27.0 and
+earlier kept the password of the sign-up when something other than the emailed
+link opened the account, so a password can be from someone who never proved the
+address. `clear-pending-passwords` does not touch such an account, because it is
+verified. This report lists them, through
+`Auth::Operations::Customers::UnprovenPasswords`.
+
+```bash
+bin/ots customers unproven-passwords           # the accounts, with the reason for each
+bin/ots customers unproven-passwords --json    # {accounts, left_out, without_customer, without_evidence}
+```
+
+An account is listed when it is verified, has a password, and has one of these:
+
+- an SSO identity;
+- `verified_by` "sso" on the customer record, and no SSO identity left;
+- a sign-up with an invitation, on the customer record;
+- `verified_by` "autoverify" on the customer record: a sign-up in simple auth mode
+  that asked for no verification;
+- a row in `account_verification_keys`, which a verification by an operator
+  leaves in place;
+- none of these, but `Account created` in the audit log without
+  `Account verified`. This finds sign-ups in full auth mode without verification,
+  and accounts whose SSO identity was removed.
+
+The other values of `verified_by` are no reason. `cli_provision` and
+`colonel_admin` can be on an account whose password an operator chose with
+`customers create`, and `legacy` says that it is not known how the account was
+verified.
+
+It is left out, and counted, when the audit log has `Password reset completed`
+or `Account verified`. Only a row that is there counts, because the audit log
+can be trimmed and has nothing from simple auth mode. `Password changed` is shown
+but does not count: the change asks for the earlier password.
+`account_password_hashes.created_at` is shown as the date a password was first
+stored; a later password keeps that date.
+
+The list does not show who chose a password. An owner who signed up with one and
+used SSO later is listed as well, and so is each invitation sign-up made after
+the upgrade. An owner who followed the emailed link of a sign-up that was not
+theirs is not found: that account looks like any other.
+
+Two more groups are counted and not listed. An account is in one of them at most:
+
+- `without_customer`: no customer record, no proof in the audit log, and nothing
+  else lists the account. It cannot be checked for an invitation, for
+  `verified_by` or for a password from simple auth mode. If you did not expect
+  that, check that the command reads the right Redis database.
+- `without_evidence`: a password and a customer record, but none of the reasons
+  above, and no sign-up, emailed link or password reset in the audit log. After a
+  change from simple to full auth mode the number can be large, because accounts
+  that were verified in simple auth mode are normally in it. So are accounts from
+  `customers create`. A sign-up from simple auth mode that an operator verified
+  is in it too, and its password can be from someone else.
+  `bin/ots customers show EMAIL` prints `verified_by`; "email" there says that the
+  address was proven, not who chose the password. When in doubt, have the owner
+  reset the password. The account is then not counted for as long as the audit log
+  has the reset.
+
+The report changes no account or customer data. Like every `bin/ots` command, its
+start stores the check value of `SECRET` if the Redis database has none. So run
+it with the `SECRET` of the install.
+
 ### Interrupted closures (`bin/ots customers finish-closures`)
 
 Export `AUTHENTICATION_MODE=full` or `AUTHENTICATION_MODE=simple` to match the
@@ -615,8 +761,10 @@ left as it is; the exit code is then 1.
 
 A new sign-up with the address of such a record does not wait for this
 command: it finishes the closure itself (the same purge, attributed to the
-record) and gets a new record, on the password path and on the paths that
-adopt an existing record by email (SSO first sign-in, invites).
+record) and gets a new record, on the password path and on a first SSO
+sign-in. A customer record that is not marked is not finished or replaced:
+sign-up with its address creates nothing, and a first SSO sign-in is answered
+as one that finds an existing account.
 
 ## Moving keys between Redis databases or instances
 

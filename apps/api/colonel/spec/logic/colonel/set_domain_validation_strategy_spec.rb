@@ -139,6 +139,32 @@ RSpec.describe ColonelAPI::Logic::Colonel::SetDomainValidationStrategy do
     end
   end
 
+  # A request that leaves the parameter out, or misspells it, must not read
+  # as "clear the domain's strategy": with a valid confirmation that would
+  # move the domain back to the install strategy.
+  describe 'the strategy parameter' do
+    let(:custom_domain) { domain(stored: 'caddy_on_demand') }
+
+    it 'is required on a dry run' do
+      expect { logic_for }.to raise_error(Onetime::FormError, /strategy is required/i)
+    end
+
+    it 'is required when applying, and nothing is written', :aggregate_failures do
+      expect { logic_for({ 'dry_run' => 'false' }, confirm_token: 'secrets.example.com') }
+        .to raise_error(Onetime::FormError, /strategy is required/i)
+      expect(custom_domain.validation_strategy).to eq('caddy_on_demand')
+      expect(custom_domain.saved_fields).to be_empty
+    end
+
+    it 'is not satisfied by a misspelled name', :aggregate_failures do
+      params = { 'stratgy' => 'caddy_on_demand', 'dry_run' => 'false' }
+
+      expect { logic_for(params, confirm_token: 'secrets.example.com') }
+        .to raise_error(Onetime::FormError) { |error| expect(error.field).to eq(:strategy) }
+      expect(custom_domain.saved_fields).to be_empty
+    end
+  end
+
   describe 'dry run (the default)' do
     it 'needs no confirmation and writes nothing' do
       data = run({ 'strategy' => 'caddy_on_demand' })
@@ -228,10 +254,10 @@ RSpec.describe ColonelAPI::Logic::Colonel::SetDomainValidationStrategy do
     context 'when clearing the domain strategy' do
       let(:custom_domain) { domain(stored: 'caddy_on_demand') }
 
+      # The parameter is present each time: null and blank are the clear.
       [nil, '', '   '].each do |blank|
         it "returns the domain to the install strategy for #{blank.inspect}" do
-          params = blank.nil? ? {} : { 'strategy' => blank }
-          data   = apply(params)
+          data = apply('strategy' => blank)
 
           expect(data[:details]).to include(
             status: 'changed', previous: 'caddy_on_demand', requested: nil,

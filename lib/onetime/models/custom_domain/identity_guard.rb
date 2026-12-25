@@ -41,10 +41,11 @@ module Onetime
     # between the read and the write is not stored again: Redis discards the
     # EXEC, the read runs again, finds nothing, and the write is refused.
     # A record another writer changed in between is read and written again.
-    # Without a connection pool (partial boots) the WATCH does not hold, and
-    # the write behaves as a plain save. The guard ends with UNWATCH, so a
-    # caller must not hold its own WATCH on the pinned connection across a
-    # full write.
+    # Without a connection pool (the boot stopped before the pool was set up,
+    # which a bin/ots command and the console can go on after) the WATCH and
+    # the MULTI may use two connections, so a guarded write is refused with
+    # Onetime::Problem. The guard ends with UNWATCH, so a caller must not hold
+    # its own WATCH on the pinned connection across a full write.
     #
     # The WATCH only covers a destroy! that runs during the write. A copy
     # that came from a stored record (loaded by a finder or load_multi,
@@ -62,8 +63,8 @@ module Onetime
     # A partial write of such a copy is refused too: Familia writes the
     # named fields and lists the record in instances again whether or not
     # its key exists, which would leave a hash of those fields alone
-    # (FetchDomainFavicon's outcome, SetValidationStrategy, the fast
-    # writers VerifyDomain uses). The read and transactional write share
+    # (FetchDomainFavicon's outcome, SetValidationStrategy, VerifyDomain's
+    # result). The read and transactional write share
     # a pinned connection and WATCH; fast writers on loaded copies use the
     # same transactional path instead of a bare HSET. Like Familia's
     # fast writers, they return true for both inserts and overwrites,
@@ -78,8 +79,20 @@ module Onetime
     # and a partial write would change, on the old organization's behalf, a
     # record that now belongs to another. Domains::Transfer itself writes
     # from a copy whose stored org_id is still the one it loaded. org_id is
-    # written only by full writes and atomic_write, which record the value
-    # they wrote; a partial write that names it is refused.
+    # written only by full writes, atomic_write and move_to_organization,
+    # which record the value they wrote; a partial write that names it is
+    # refused.
+    #
+    # A removal (Domains::Teardown) deletes a record in several transactions
+    # and cannot check its name lock in each. It first marks the record
+    # (mark_removal_started), in a write that needs the lock, and from then
+    # on every write that would give the record an organization is refused:
+    # move_to_organization, an adoption (CustomDomain.claim_orphaned_domain),
+    # and a full write or atomic_write that changes org_id. So is a write
+    # that lists the record in an organization (list_in_organization). Each
+    # reads the mark after WATCH on the record key. Without this, a removal that
+    # stalled past the lock's TTL could delete a record another organization
+    # had just been given. Other writes are not affected by the mark.
     #
     # A stale copy raises Onetime::RecordNotFound, so a request that loaded
     # the record before the removal or the move answers 404. An unrelated
@@ -90,16 +103,36 @@ module Onetime
     # the plumbing the writers above use inside their own transactions.
     # Writes to the related keys (brand, logo, icon) are not guarded either:
     # a copy of a removed or moved record can still write those keys.
-    # UpdateDomainBrand and RemoveDomainImage save the record first, so the
-    # guard refuses before they touch them. UpdateDomainImage and
-    # FetchDomainFavicon write them with no guarded write just before, so a
-    # removal or move during those calls is not refused here.
+    # UpdateDomainBrand (save_brand_settings), RemoveDomainImage
+    # (remove_uploaded_image) and UpdateDomainImage (save_uploaded_image)
+    # write them in the guarded transaction that stores the record's
+    # timestamp, so the stale-copy check and the related writes are one EXEC.
+    # FetchDomainFavicon writes the related keys separately.
     #
     # Prepended so the fast writers Familia generates for each field can be
     # wrapped, and so the guard runs before CustomDomain#save's own checks.
+    # rubocop:disable-next Metrics/ModuleLength
     module IdentityGuard
       # The fields derived from, or equal to, the domain name.
       IDENTITY_FIELDS = [:display_domain, :base_domain, :subdomain, :trd, :tld, :sld].freeze
+
+      # The fields the TXT result of a domain check decides
+      # (store_check_result).
+      OWNERSHIP_FIELDS = [
+        :ownership_verified, :verified_by_override, :verified_confirmed_at, :verified_unconfirmed_since,
+        :ownership_lookup_at, :unconfirmed_lookup_at
+      ].freeze
+
+      # `resolving` as a status read found it, and when that read started.
+      STATUS_READ_FIELDS = [:resolving, :resolving_read_at].freeze
+
+      # What store_check_result found stored when it wrote.
+      #
+      # before [CustomDomain, nil] the record as stored before the write; nil
+      #   when no TXT result was given
+      # superseded [Boolean] a later lookup's result was stored, so this
+      #   one's was not
+      CheckWrite = Data.define(:before, :superseded)
 
       # Fields a partial write may not name.
       FULL_WRITE_ONLY_FIELDS = (IDENTITY_FIELDS + [:org_id]).freeze
@@ -110,6 +143,28 @@ module Onetime
       module ClassMethods
         def instantiate_from_hash(...)
           super.tap { |instance| instance.send(:mark_synced!) }
+        end
+
+        # The time by the datastore's clock, which all hosts that check
+        # domains share.
+        #
+        # @return [Integer] microseconds since the epoch
+        def datastore_microseconds
+          seconds, microseconds = dbclient.time
+          (seconds * 1_000_000) + microseconds
+        end
+
+        # Whether a stored time is +time+ or later. A stored time ahead of the
+        # datastore's clock (the clock was set back, or the data comes from
+        # another server) orders nothing: what is stored with it would
+        # otherwise stay until the clock caught up.
+        #
+        # @param stored [Integer, nil] datastore_microseconds
+        # @param time [Integer, nil] datastore_microseconds
+        def stored_since?(stored, time)
+          return false if stored.nil? || time.nil? || stored < time
+
+          stored <= datastore_microseconds
         end
       end
 
@@ -212,6 +267,7 @@ module Onetime
             block_result                             = yield
             # Inside the MULTI: compares with the values read above, no reads here.
             refuse_identity_change!(stored)
+            refuse_stored_owner_change_during_removal!(stored)
             block_result
           ensure
             Fiber[:custom_domain_atomic_write_guard] = previous
@@ -224,6 +280,260 @@ module Onetime
       def save_fields(*names, **)
         refuse_identity_partial_write!(names)
         guard_partial_write { super }
+      end
+
+      # Keep the timestamp, image and derived cache in one EXEC. A full
+      # atomic_write would also persist unrelated fields loaded before upload.
+      def save_uploaded_image(field, attributes, lease:)
+        raise ArgumentError, 'Unknown domain image' unless [:logo, :icon].include?(field)
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        lease.with_write_guard do |key, check_token|
+          guard_partial_write(watch_keys: [key], pre_check: check_token) do
+            transaction do
+              image = public_send(field)
+              image.update(attributes)
+              image.remove_field('encoded_favicon')
+              hset('updated', serialize_value(OT.now.to_i))
+            end
+          end
+        end
+      end
+
+      # Brand settings and the record's timestamp in one EXEC, under the
+      # WATCH of the record key and after the stale-copy check. A nil value
+      # removes its key.
+      #
+      # A record removed or moved since this copy read it is refused and its
+      # brand hash is left as it is. destroy! deletes the record and its
+      # related keys in one MULTI, and Domains::Transfer writes org_id to
+      # the record; either one discards this EXEC, and the check then runs
+      # again. A save in place of this would write back every scalar field
+      # as this copy loaded it (a check result stored since, for one), and
+      # brand writes after it would run with no check at all.
+      #
+      # @param settings [Hash{String => Object, nil}]
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved record
+      # @raise [Familia::OptimisticLockError] when the record changed at
+      #   every one of ATTEMPTS tries; nothing was written
+      def save_brand_settings(settings)
+        write_related_keys do
+          settings.each { |key, value| value.nil? ? brand.remove(key) : brand[key] = value }
+        end
+      end
+
+      # Delete a stored image (the whole hash key) and store the record's
+      # timestamp, in one EXEC guarded as in save_brand_settings.
+      #
+      # @param field [Symbol] :logo or :icon
+      def remove_uploaded_image(field)
+        raise ArgumentError, 'Unknown domain image' unless [:logo, :icon].include?(field)
+
+        write_related_keys { public_send(field).delete! }
+      end
+
+      # The write Domains::Transfer makes when it moves a record from one
+      # organization to another: org_id and the timestamp, in one EXEC with
+      # the commands the block queues (both organization listings, the
+      # owners index). No other field of this copy is written, so a check
+      # result stored since the copy was read stays as it is. atomic_write
+      # in its place would write back every scalar field as this copy
+      # loaded it.
+      #
+      # Guarded like a partial write: the record key is watched together
+      # with +watch_keys+, and the stale-copy check and +pre_check+ run
+      # after WATCH on every attempt. In memory, org_id and updated change
+      # once the EXEC went through, and the copy then counts as loaded for
+      # the new organization.
+      #
+      # @param new_org_id [String] objid of the organization taking the record
+      # @param watch_keys [Array<String>] keys to watch besides the record key
+      # @param pre_check [#call, nil] called with the connection after WATCH
+      # @yield queues the related writes inside the MULTI
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved record
+      # @raise [Onetime::Problem] when a removal of the record has started
+      # @raise [Familia::OptimisticLockError] when a watched key changed at
+      #   every one of ATTEMPTS tries; nothing was written
+      def move_to_organization(new_org_id, watch_keys: [], pre_check: nil)
+        raise ArgumentError, 'An organization is required' if new_org_id.to_s.empty?
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        check        = ->(conn) {
+          refuse_new_owner_during_removal!
+          pre_check&.call(conn)
+        }
+        now          = OT.now.to_i
+        result       = guard_partial_write(watch_keys: watch_keys, pre_check: check) do
+          transaction do
+            yield
+            hset('org_id', serialize_value(new_org_id))
+            hset('updated', serialize_value(now))
+            touch_instances!
+          end
+        end
+        self.org_id  = new_org_id
+        self.updated = now
+        clear_dirty!(:org_id, :updated)
+        mark_synced!
+        result
+      end
+
+      # Adds the record to an organization's domains collection
+      # (Organization#add_domain, which Domains::Repair uses to list a record
+      # in its own organization again). The listing is another key than the
+      # record, so it is written in the guarded transaction: a record that a
+      # removal has marked, or deleted since this copy was read, is not
+      # listed. No field of the record is written.
+      #
+      # @param org [Onetime::Organization]
+      # @yield reads that decide whether to list the record, made after WATCH
+      #   on every attempt; raising refuses the write
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved
+      #   record, and for a record that was never stored
+      # @raise [Onetime::Problem] when a removal of the record has started
+      # @raise [Familia::OptimisticLockError] when a watched key changed at
+      #   every one of ATTEMPTS tries; nothing was written
+      def list_in_organization(org)
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        check = ->(_conn) {
+          refuse_new_owner_during_removal!
+          yield if block_given?
+        }
+        guard_partial_write(watch_keys: [participations.dbkey], pre_check: check) do
+          transaction { add_to_organization_domains(org, Familia.now.to_f) }
+        end
+      end
+
+      # Takes the record out of the domains collection of an organization it
+      # does not belong to (the repair of bin/ots domains doctor). Written in
+      # the guarded transaction: a move that gives the record to +org+ after
+      # this copy was read makes the listing its own, and is refused here.
+      #
+      # @param org [Onetime::Organization]
+      # @return [Boolean] whether the collection had the record
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved
+      #   record, and for a record that was never stored
+      # @raise [Familia::OptimisticLockError] when a watched key changed at
+      #   every one of ATTEMPTS tries; nothing was written
+      def unlist_from_organization(org)
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        result = guard_partial_write(watch_keys: [participations.dbkey]) do
+          transaction { remove_from_organization_domains(org) }
+        end
+        [true, 1].include?(result.results.first)
+      end
+
+      # Stores what a check of the domain found (Operations::VerifyDomain), in
+      # one EXEC: the fields in +status+ as given, and the ownership fields
+      # its TXT result changes. No other field of this copy is written, so
+      # what another writer stored since the copy was read stays.
+      #
+      # Of two TXT lookups, the later one decides ownership. Two checks can
+      # overlap, and each looks up before it can take the name lock, so the
+      # one that saves last may have looked up first. The comparison is made
+      # after WATCH on every attempt, against the record as stored, and so
+      # are the decisions that depend on what is stored (an operator
+      # override, the confirmation window). A superseded result changes no
+      # ownership field.
+      #
+      # It makes CHECK_ATTEMPTS tries, more than other writes: a failed
+      # check withdraws ownership_verified, and writers that change other
+      # fields of the record must not be able to prevent that.
+      #
+      # With +lease+ the write is made only while the lock is still the
+      # caller's, as in mark_removal_started. In memory, the written fields
+      # change once the EXEC went through, and with +txt_result+ the
+      # ownership fields then read as stored.
+      #
+      # display_domain_index is treated as in a save: a missing entry for the
+      # name is added, and a record whose name the index gives to another
+      # record is refused. Such a record gets no status and no confirmation
+      # (both would count for its organization), but ownership_verified is
+      # stored before the refusal, so a failed check still withdraws it.
+      #
+      # @param status [Hash{Symbol => Object}] fields to write; nil removes one
+      # @param txt_result [Operations::VerifyDomain::TxtResult, nil]
+      # @param lease [Onetime::Operations::SenderIdentityLease, nil] the
+      #   caller's lease on the name lock
+      # @param lost [Onetime::Operations::SenderIdentityLease::Lost, nil] for
+      #   a check that lost its lease: a pass is then stored only when it
+      #   replaces an override, and +status+ only when no later read of the
+      #   status is stored. The record decides both, not this copy: an
+      #   operator can have removed the verification since it was loaded.
+      # @return [CheckWrite]
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved
+      #   record, and for a record that was never stored
+      # @raise [Onetime::Operations::SenderIdentityLease::Lost] when the lock
+      #   expired or another change has it: nothing was written. +lost+ for a
+      #   pass that is not stored: nothing was written but +status+
+      # @raise [Familia::RecordExistsError] when the index gives the name to
+      #   another record
+      # @raise [Familia::OptimisticLockError] when a watched key changed at
+      #   every one of CHECK_ATTEMPTS tries; nothing was written
+      def store_check_result(status, txt_result: nil, lease: nil, lost: nil)
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        status = status.merge(updated: OT.now.to_i)
+        return write_check_result(status, txt_result, lost: lost) unless lease
+
+        lease.with_write_guard do |lock_key, check_token|
+          write_check_result(status, txt_result, watch_keys: [lock_key], pre_check: check_token)
+        end
+      end
+
+      # The first write of a removal (Domains::Teardown), made before
+      # anything is deleted: stores the time in removal_started_at. From then
+      # on the record is not given another organization (see the module
+      # comment).
+      #
+      # Written only while the removal has the name lock: the lock key is
+      # watched with the record key and the lease token is checked after
+      # WATCH. A mark an earlier removal left is kept as it is.
+      #
+      # @param lease [Onetime::Operations::SenderIdentityLease] the removal's
+      #   lease on the name lock
+      # @return [Boolean] whether this call wrote the mark; false when the
+      #   record had one
+      # @raise [Onetime::Operations::SenderIdentityLease::Lost] when the lock
+      #   expired or another change has it; nothing was written
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved record
+      # @raise [Familia::OptimisticLockError] when a watched key changed at
+      #   every one of ATTEMPTS tries; nothing was written
+      def mark_removal_started(lease:)
+        result = write_removal_mark(lease) { hsetnx('removal_started_at', serialize_value(OT.now.to_i)) }
+        [true, 1].include?(result.results.first)
+      end
+
+      # Takes the mark back after a removal that failed, under the same
+      # guards as mark_removal_started. The record can then be moved or
+      # adopted again.
+      def clear_removal_mark(lease:)
+        write_removal_mark(lease) { remove_field('removal_started_at') }
+        nil
+      end
+
+      # Refuses to give this record an organization once a removal has marked
+      # it. Call it after WATCH on the record key and before the MULTI: a
+      # removal that marks the record in between then discards the write.
+      #
+      # A bare Onetime::Problem: the message is written for the operator, and
+      # the operator endpoints answer it as a form error. It names the record
+      # and does not say to remove the domain: when two records have this
+      # name, `domains remove NAME` can find, and delete, the other one. Only
+      # `domains doctor --all` is sure to read this record.
+      #
+      # @param mark [String, nil] removal_started_at as stored; read here
+      #   when not given
+      # @raise [Onetime::Problem] when the record has a mark
+      def refuse_new_owner_during_removal!(mark = hget('removal_started_at'))
+        return if mark.nil?
+
+        OT.lw "[CustomDomain] Refused to give #{extid} an organization: its removal started at #{mark}"
+        raise Onetime::Problem,
+          "#{display_domain} is being removed (record #{objid}). If the removal stopped, " \
+          'bin/ots domains doctor --all prints the command that finishes it.'
       end
 
       def multi_field_update(**fields)
@@ -256,6 +566,9 @@ module Onetime
       # key that keeps changing under it.
       ATTEMPTS = 3
 
+      # The same for store_check_result. One try takes a few milliseconds.
+      CHECK_ATTEMPTS = 50
+
       private
 
       def guard_multi_field_write(fields, &)
@@ -274,24 +587,140 @@ module Onetime
         queued
       end
 
-      def guard_partial_write
+      # Queue the block's writes to this record's related keys, and the
+      # record's timestamp, in one guarded transaction.
+      def write_related_keys
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        guard_partial_write do
+          transaction do
+            yield
+            hset('updated', serialize_value(OT.now.to_i))
+          end
+        end
+      end
+
+      # The compare-and-write of store_check_result.
+      def write_check_result(status, txt_result, watch_keys: nil, pre_check: nil, lost: nil)
+        index  = self.class.display_domain_index
+        before = superseded = withheld = fields = named = nil
+        decide = ->(conn) {
+          pre_check&.call(conn)
+          before = stored_for_comparison if txt_result
+
+          fields, superseded, withheld = check_fields(before, status, txt_result, lost)
+
+          fields = fields.to_h { |name, value| [name, coerce_field(name, value)] }
+          named  = index.get(display_domain) || identifier
+          fields = fields.slice(:ownership_verified, :ownership_lookup_at) unless named == identifier
+        }
+        guard_partial_write(watch_keys: watch_keys, pre_check: decide, attempts: CHECK_ATTEMPTS) do
+          transaction do
+            fields.each { |name, value| value.nil? ? remove_field(name) : hset(name, serialize_value(value)) }
+            index.hsetnx(display_domain, identifier)
+            touch_instances!
+          end
+        end
+
+        # What the check does not write can have changed since this copy was
+        # loaded, and the copy is what the caller answers with.
+        synced  = [*OWNERSHIP_FIELDS, *STATUS_READ_FIELDS, :vhost, :vhost_fetch_failed_at]
+        current = before ? synced.to_h { |name| [name, before.public_send(name)] } : {}
+        current = current.merge(fields)
+        current.each { |name, value| public_send(:"#{name}=", value) }
+        clear_dirty!(*current.keys)
+        raise Familia::RecordExistsError, dbkey unless named == identifier
+        raise lost if withheld
+
+        CheckWrite.new(before: before, superseded: superseded)
+      end
+
+      # What a check changes on the record as stored (see store_check_result).
+      #
+      # @return [Array(Hash, Boolean, Boolean)] the fields, whether a later
+      #   lookup's result is stored, and whether a pass is left out because
+      #   the check lost its lease
+      # @raise [Onetime::Operations::SenderIdentityLease::Lost] when a pass is
+      #   left out and nothing else is to be stored
+      def check_fields(before, status, txt_result, lost)
+        return [status, false, false] unless txt_result
+
+        status     = status.except(*STATUS_READ_FIELDS) if lost && later_read_stored?(before, status)
+        withheld   = !lost.nil? && txt_result.passed? && !txt_result.replaces_override?(before)
+        superseded = later_lookup_stored?(before, txt_result)
+        raise lost if withheld && !status.key?(:resolving)
+
+        [withheld || superseded ? status : status.merge(txt_result.changes(before)), superseded, withheld]
+      end
+
+      # Read after WATCH, so a change made since discards the EXEC.
+      def stored_for_comparison
+        self.class.find_by_identifier(identifier) ||
+          raise(Onetime::RecordNotFound, 'The custom domain no longer exists')
+      end
+
+      # Whether the stored result came from a later lookup than +txt_result+.
+      #
+      # Of two lookups with the same time a fail is kept.
+      def later_lookup_stored?(stored, txt_result)
+        time = stored.ownership_lookup_at
+        return false unless txt_result.ordered? && self.class.stored_since?(time, txt_result.looked_up_at)
+
+        time > txt_result.looked_up_at || !txt_result.failed?
+      end
+
+      # Whether the stored `resolving` came from a later read of the status
+      # than the one in +status+.
+      def later_read_stored?(stored, status)
+        read_at = status[:resolving_read_at]
+        stored.resolving_read_at != read_at && self.class.stored_since?(stored.resolving_read_at, read_at)
+      end
+
+      # The conversion a field's setter makes (see guard_fast_writers).
+      def coerce_field(name, value)
+        type = self.class.field_types.fetch(name)
+        type.respond_to?(:coerce) ? type.coerce(value) : value
+      end
+
+      # One command on the removal mark, written while the lease's lock is
+      # still the caller's (see mark_removal_started).
+      #
+      # @return [Familia::MultiResult]
+      def write_removal_mark(lease, &)
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        lease.with_write_guard do |lock_key, check_token|
+          guard_partial_write(watch_keys: [lock_key], pre_check: check_token) do
+            transaction(&)
+          end
+        end
+      end
+
+      # @param watch_keys [Array<String>, nil] keys to watch besides the
+      #   record key
+      # @param pre_check [#call, nil] called with the connection after WATCH
+      #   and the stale-copy check, on every attempt
+      # @param attempts [Integer]
+      def guard_partial_write(watch_keys: nil, pre_check: nil, attempts: ATTEMPTS)
         return yield unless stored_record?
 
         if Fiber[:familia_transaction] || Fiber[:familia_pipeline]
-          return yield if Fiber[:custom_domain_atomic_write_guard].equal?(self)
+          return yield if !pre_check && Fiber[:custom_domain_atomic_write_guard].equal?(self)
 
           raise Familia::OperationModeError,
             'A stored custom domain cannot be partially written inside a transaction or pipeline. ' \
             'Write it separately or use setters inside its own atomic_write block.'
         end
 
+        keys = [dbkey, *Array(watch_keys)].uniq
         with_guarded_connection do |conn|
-          ATTEMPTS.times do
-            conn.watch(dbkey)
+          attempts.times do
+            conn.watch(*keys)
             capture  = { record: self, result: nil }
             previous = Fiber[:custom_domain_partial_transaction]
             begin
               refuse_partial_write_of_stale_copy!
+              pre_check&.call(conn)
               Fiber[:custom_domain_partial_transaction] = capture
               result                                    = yield
             ensure
@@ -307,7 +736,7 @@ module Onetime
             raise Familia::Problem, 'The partial custom domain write did not complete'
           end
 
-          raise Familia::OptimisticLockError, "#{dbkey} changed during #{ATTEMPTS} attempts"
+          raise Familia::OptimisticLockError, "#{dbkey} changed during #{attempts} attempts"
         end
       end
 
@@ -348,6 +777,7 @@ module Onetime
               raise Familia::RecordExistsError, dbkey if create_only
 
               refuse_identity_change!(stored)
+              refuse_stored_owner_change_during_removal!(stored)
               result = yield
             ensure
               # No-op after EXEC; otherwise clears a WATCH that would follow
@@ -368,11 +798,11 @@ module Onetime
       end
 
       # WATCH, the read and the write must share one connection. Without a
-      # pool Familia may answer each call with another client, and the WATCH
-      # does not hold.
+      # pool Familia may answer each call with another client, so the pin
+      # raises and nothing is written.
+      #
+      # @raise [Onetime::Problem] without a connection pool
       def with_guarded_connection
-        return yield(dbclient) unless Onetime::Runtime.infrastructure.database_pool
-
         Onetime.with_pinned_dbclient { yield dbclient }
       end
 
@@ -435,13 +865,23 @@ module Onetime
         OT.le "[CustomDomain] Kept the ASCII claim for #{extid}: #{ex.class}: #{ex.message}"
       end
 
-      # @return [Hash{Symbol => String, nil}, nil] raw stored identity values
-      #   and org_id, or nil when the record is not stored
+      # @return [Hash{Symbol => String, nil}, nil] raw stored identity values,
+      #   org_id and the removal mark, or nil when the record is not stored
       def stored_identity
-        raw = dbclient.hmget(dbkey, *FULL_WRITE_ONLY_FIELDS.map(&:to_s))
+        names = [*FULL_WRITE_ONLY_FIELDS, :removal_started_at]
+        raw   = dbclient.hmget(dbkey, *names.map(&:to_s))
         return nil if raw.all?(&:nil?) && !exists?
 
-        FULL_WRITE_ONLY_FIELDS.zip(raw).to_h
+        names.zip(raw).to_h
+      end
+
+      # For a full write or atomic_write that would store an organization
+      # other than the stored one.
+      def refuse_stored_owner_change_during_removal!(stored)
+        return if stored[:removal_started_at].nil? || org_id.to_s.empty?
+        return if stored_value_matches?(stored[:org_id], org_id, :org_id)
+
+        refuse_new_owner_during_removal!(stored[:removal_started_at])
       end
 
       def refuse_identity_change!(stored)

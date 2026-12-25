@@ -1405,4 +1405,83 @@ RSpec.describe Onetime::DomainValidation::CaddyOnDemandStrategy do
       end
     end
   end
+
+  # The status report without the handshake, for a caller that must not
+  # start an ACME order (VerifyDomain while an initial issuance failure is
+  # current). The instance double has no #probe stubbed, so a handshake
+  # would fail the example.
+  describe '#check_resolution' do
+    subject(:result) { strategy.check_resolution(custom_domain) }
+
+    let(:probe_result_class) { Onetime::DomainValidation::TlsProbe::Result }
+    let(:tls_probe) { instance_double(Onetime::DomainValidation::TlsProbe) }
+    let(:now) { Time.utc(2026, 9, 18, 12, 0, 0) }
+    let(:strategy) do
+      described_class.new(txt_verifier: txt_verifier, tls_probe: tls_probe, clock: -> { now })
+    end
+
+    def stub_resolution(**attrs)
+      allow(tls_probe).to receive(:resolve_only)
+        .with('example.com')
+        .and_return(probe_result_class.new(message: 'lookup message', **attrs))
+    end
+
+    context 'when the name resolves' do
+      before { stub_resolution(is_resolving: true, has_ssl: nil, addresses: ['93.184.216.34']) }
+
+      it 'reports resolving with has_ssl unknown' do
+        expect(result).to include(ready: false, is_resolving: true, has_ssl: nil, mode: 'caddy_on_demand')
+      end
+
+      it 'writes a blob that follows the lookup and makes no has_ssl claim' do
+        expect(result[:data]).to include(
+          'status' => 'PENDING_SSL', 'is_resolving' => true, 'dns_pointed_at' => '93.184.216.34',
+          'source' => 'tls_probe', 'ssl_inconclusive' => true, 'last_monitored_unix' => now.to_i
+        )
+        expect(result[:data]).not_to have_key('has_ssl')
+      end
+
+      context 'with a stored blob from before the name resolved' do
+        let(:stored_vhost) do
+          { 'source' => 'tls_probe', 'status' => 'DNS_INCORRECT', 'is_resolving' => false, 'has_ssl' => false }
+        end
+
+        it 'refreshes status and is_resolving and leaves has_ssl as stored' do
+          expect(result[:data]).to include('status' => 'PENDING_SSL', 'is_resolving' => true, 'has_ssl' => false)
+        end
+      end
+    end
+
+    context 'when the name does not resolve' do
+      before { stub_resolution(is_resolving: false, has_ssl: false) }
+
+      it 'reports both as false' do
+        expect(result).to include(ready: false, is_resolving: false, has_ssl: false, mode: 'caddy_on_demand')
+        expect(result[:data]).to include('status' => 'DNS_INCORRECT', 'is_resolving' => false)
+      end
+    end
+
+    context 'when the lookup could not tell' do
+      before { stub_resolution(is_resolving: nil, has_ssl: nil) }
+
+      it 'returns neither :mode nor :data, so VerifyDomain stores nothing' do
+        expect(result).to include(ready: false, is_resolving: nil, has_ssl: nil, message: 'lookup message')
+        expect(result).not_to have_key(:mode)
+        expect(result).not_to have_key(:data)
+      end
+    end
+
+    context 'when the lookup raises' do
+      before do
+        allow(tls_probe).to receive(:resolve_only).and_raise(RuntimeError, 'boom')
+        allow(OT).to receive(:le)
+      end
+
+      it 'is indeterminate and logged' do
+        expect(result).to include(ready: false, is_resolving: nil, has_ssl: nil)
+        expect(result).not_to have_key(:mode)
+        expect(OT).to have_received(:le).with(/Error checking status for example\.com: RuntimeError: boom/)
+      end
+    end
+  end
 end

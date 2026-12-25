@@ -5,9 +5,9 @@
   import ContactLink from '@/shared/components/ui/ContactLink.vue';
   import JurisdictionToggle from '@/shared/components/ui/JurisdictionToggle.vue';
   import LanguageToggle from '@/shared/components/ui/LanguageToggle.vue';
+  import FooterAttribution from '@/shared/components/layout/FooterAttribution.vue';
   import FooterLinks from '@/shared/components/layout/FooterLinks.vue';
   import ThemeToggle from '@/shared/components/ui/ThemeToggle.vue';
-  import { NEUTRAL_BRAND_DEFAULTS } from '@/shared/constants/brand';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useProductIdentity } from '@/shared/stores/identityStore';
   import { useFooterAnchor } from '@/shared/composables/useFooterConfig';
@@ -28,10 +28,7 @@
     regions_enabled,
     regions,
     i18n_enabled,
-    ot_version,
-    ot_version_long,
     ui,
-    brand_product_name,
   } = storeToRefs(bootstrapStore);
 
   const { isCustom } = storeToRefs(useProductIdentity());
@@ -76,38 +73,15 @@
         ]">
         <!-- Version and Powered By -->
         <!-- prettier-ignore-attribute class -->
-        <div
+        <FooterAttribution
           v-if="hasAnchor"
+          :show-version="showVersion"
+          :show-powered-by="showPoweredBy"
+          :show-separator="showSeparator"
           class="
-          flex w-full
-          flex-wrap items-center justify-center
+          w-full flex-wrap justify-center
           text-center
-          text-xs text-gray-600 dark:text-gray-400 md:w-auto md:justify-start md:text-left">
-          <span
-            v-if="showVersion"
-            :title="`${t('web.homepage.onetime_secret_literal')} ${t('web.COMMON.version')}`">
-            <a
-              :href="`https://github.com/onetimesecret/onetimesecret/releases/tag/v${ot_version}`"
-              :aria-label="t('web.layout.release_notes')">
-              v{{ ot_version_long }}
-            </a>
-          </span>
-          <span
-            v-if="showSeparator"
-            class="flex items-center justify-center px-2">
-            -
-          </span>
-          <span
-            v-if="showPoweredBy"
-            :title="`${t('web.homepage.onetime_secret_literal', { product_name: brand_product_name ?? NEUTRAL_BRAND_DEFAULTS.product_name })} ${t('web.COMMON.version')}`">
-            <a
-              :href="t('web.COMMON.website_url')"
-              target="_blank"
-              rel="noopener noreferrer">
-              {{ t('web.branding.powered_by_onetime_secret', { product_name: brand_product_name ?? NEUTRAL_BRAND_DEFAULTS.product_name }) }}
-            </a>
-          </span>
-        </div>
+          text-xs text-gray-600 dark:text-gray-400 md:w-auto md:justify-start md:text-left" />
 
         <!-- Toggles Section -->
         <!-- prettier-ignore-attribute class -->

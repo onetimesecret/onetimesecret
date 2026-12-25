@@ -211,13 +211,25 @@ module Onetime
             unless in_collection
               issues << "org_id is #{@domain.org_id} but not in organization's domains collection"
               repairs << -> do
-                org.add_domain(@domain)
+                list_again(org)
                 "Added to organization #{@domain.org_id} collection"
               end
             end
           end
 
           [issues, repairs, nil]
+        end
+
+        # Organization#add_domain refuses a record that is being removed or is
+        # gone. A record that changed at every attempt gets the answer an
+        # adoption gives then.
+        def list_again(org)
+          org.add_domain(@domain)
+        rescue Familia::OptimisticLockError => ex
+          OT.lw "[Domains::Repair] #{@domain.display_domain}: #{ex.message}"
+          raise Onetime::TemporarilyUnavailable.new(
+            "#{@domain.display_domain} kept changing during the repair. Try again.", reason: :concurrent_write
+          )
         end
 
         # Same verb/target/actor as the success event. Best-effort: never break

@@ -45,6 +45,15 @@ module Core
       # preload window, and browsers warn about each one.
       PRELOADED_FONTS = %r{\Aassets/fonts/zs/ZillaSlab-(Regular|Bold)\.woff2\z}
 
+      # These sender views are lazy so recipients do not download them. On
+      # direct visits, start the matching view alongside the customer entry
+      # instead of waiting for Vue Router to discover it after startup.
+      INITIAL_VIEWS = {
+        '/' => 'apps/secret/conceal/Homepage.vue',
+        '/dashboard' => 'apps/workspace/dashboard/DashboardMain.vue',
+        '/recent' => 'apps/workspace/dashboard/DashboardRecent.vue',
+      }.freeze
+
       # Generates HTML tags for all required Vite assets.
       #
       # @param nonce [String, nil] Content Security Policy nonce
@@ -53,8 +62,9 @@ module Core
       #   'main.ts' (the customer bundle); the admin shell passes 'admin.ts'.
       #   The key is the source path relative to the Vite root (src/), which is
       #   why it is the '.ts' filename and not the input object key.
+      # @param path [String, nil] Request path for initial view preloading
       # @return [String] HTML tags for all required assets
-      def vite_assets(nonce: nil, development: nil, entry: 'main.ts')
+      def vite_assets(nonce: nil, development: nil, entry: 'main.ts', path: nil)
         nonce     ||= self['nonce'] if respond_to?(:[]) # we allow overriding the nonce for testing
         development = self['frontend_development'] if development.nil? && respond_to?(:[])
 
@@ -64,10 +74,41 @@ module Core
         end
 
         # Production mode: use manifest
-        build_prod_assets(nonce, entry)
+        view = INITIAL_VIEWS[path] if entry == 'main.ts'
+        build_prod_assets(nonce, entry, view)
+      end
+
+      # Generates only the stylesheet links, for a server-rendered page that
+      # loads no script and whose policy is `default-src 'self'` (the auth app's
+      # views). Such a page has no nonce, and works without styles, so a missing
+      # build gives no tags instead of the script that vite_assets emits.
+      #
+      # @param development [Boolean] Whether to use the Vite dev server
+      # @return [String] HTML link tags, or an empty string
+      def vite_stylesheets(development: false)
+        files = development ? ['assets/style.css'] : stylesheet_files(vite_manifest, 'main.ts')
+        files.map { |file| %(<link rel="stylesheet" href="/dist/#{file}">) }.join("\n")
       end
 
       private
+
+      # @return [Hash, nil] Vite manifest data, or nil when there is no build
+      def vite_manifest
+        return @manifest_cache if @manifest_cache
+
+        path            = File.join(PUBLIC_DIR, 'dist', '.vite', 'manifest.json')
+        @manifest_cache = Familia::JsonSerializer.parse(File.read(path)) if File.exist?(path)
+      end
+
+      # @param manifest [Hash, nil] Vite manifest data
+      # @param entry [String] Vite manifest entry key
+      # @return [Array<String>] CSS file paths of the entry and the shared stylesheet
+      def stylesheet_files(manifest, entry)
+        return [] unless manifest
+
+        # style.css may not exist as its own key
+        [*Array(manifest.dig(entry, 'css')), manifest.dig('style.css', 'file')].compact.uniq
+      end
 
       # Builds development mode asset tags (Vite dev server)
       #
@@ -86,63 +127,60 @@ module Core
       # @param nonce [String] Content Security Policy nonce
       # @param entry [String] Vite manifest entry key to resolve (e.g. 'main.ts'
       #   or 'admin.ts'). Both entries are built in one pass and share chunks.
+      # @param view [String, nil] Optional manifest key of the initial view
       # @return [String] HTML tags for production assets
-      def build_prod_assets(nonce, entry = 'main.ts')
-        manifest_path = File.join(PUBLIC_DIR, 'dist', '.vite', 'manifest.json')
+      def build_prod_assets(nonce, entry, view)
+        manifest = vite_manifest
 
-        unless File.exist?(manifest_path)
+        unless manifest
           app_logger.error 'Vite manifest not found - frontend assets unavailable',
             {
-              manifest_path: manifest_path,
+              manifest_path: File.join(PUBLIC_DIR, 'dist', '.vite', 'manifest.json'),
               instruction: 'Run `pnpm run build` to generate assets',
             }
           return error_script(nonce, 'Vite manifest.json not found. Run `pnpm run build`')
         end
 
-        @manifest_cache ||= Familia::JsonSerializer.parse(File.read(manifest_path))
-        manifest          = @manifest_cache
-        entry_data        = manifest[entry]
-        style_entry       = manifest['style.css'] # may not exist
+        entry_data = manifest[entry]
 
         return error_script(nonce, "Entry '#{entry}' not found in Vite manifest") unless entry_data
 
         assets = []
         assets << build_csp_nonce_meta(nonce)
-        assets << build_script_tag(entry_data['file'], nonce)
 
-        # The entry's static imports, transitively. The browser would discover
-        # them anyway, one level per round trip as each chunk is parsed;
-        # preloading fetches them all at once. These links need the nonce (see
-        # the module comment).
-        imported_chunk_files(manifest, entry).each do |file|
-          assets << build_modulepreload_tag(file, nonce)
+        # Discover the render-blocking stylesheet before the module requests
+        # compete for the first connections on a cold load.
+        stylesheet_files(manifest, entry).each do |css_file|
+          assets << build_css_tag(css_file, nonce)
         end
 
-        # The stylesheet. With cssCodeSplit:false the whole build emits one,
-        # exposed under the manifest's `style.css` key; a chunk's own `css`
-        # list is included for completeness and deduplicated against it.
-        [*Array(entry_data['css']), style_entry&.dig('file')].compact.uniq.each do |css_file|
-          assets << build_css_tag(css_file, nonce)
+        assets << build_script_tag(entry_data['file'], nonce)
+
+        # A view can import the entry and chunks it shares with other views.
+        # Walk both sets of imports once, excluding the script already above.
+        imports  = Array(entry_data['imports'])
+        imports += [view] if view && manifest.key?(view)
+        imported_chunk_files(manifest, imports, { entry => true }).each do |file|
+          assets << build_modulepreload_tag(file, nonce)
         end
 
         assets.concat(build_font_preloads(manifest, nonce))
         assets.join("\n")
       end
 
-      # Static imports of a manifest entry, transitively and without
-      # duplicates, as dist-relative file paths. Dynamic imports are left to
-      # Vite's preload helper at runtime.
+      # Follow static imports only. Vite handles subsequent navigation.
       #
       # @param manifest [Hash] Vite manifest data
-      # @param key [String] Manifest key of the chunk to start from
+      # @param keys [Array<String>] Manifest keys to preload
       # @param seen [Hash] Keys already visited (shared across the recursion)
       # @return [Array<String>] Chunk file paths in preload order
-      def imported_chunk_files(manifest, key, seen = {})
-        Array(manifest.dig(key, 'imports')).flat_map do |dep|
-          next [] if seen[dep]
+      def imported_chunk_files(manifest, keys, seen)
+        keys.flat_map do |key|
+          next [] if seen[key]
 
-          seen[dep] = true
-          [manifest.dig(dep, 'file'), *imported_chunk_files(manifest, dep, seen)]
+          seen[key] = true
+          imports   = Array(manifest.dig(key, 'imports'))
+          [manifest.dig(key, 'file'), *imported_chunk_files(manifest, imports, seen)]
         end.compact
       end
 

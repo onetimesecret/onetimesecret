@@ -11,22 +11,35 @@ module Incoming
     # Domain-aware: canonical domains return global YAML recipients;
     # custom domains return per-domain Redis recipients.
     #
-    # @example Response
+    # @example Response on a custom domain
     #   {
     #     config: {
     #       enabled: true,
     #       memo_max_length: 50,
+    #       memo_label: "Ticket number",
+    #       memo_prompt: null,
+    #       memo_required: true,
     #       secret_max_length: 10000,
     #       default_ttl: 604800,
+    #       passphrase_input_required: false,
     #       recipients: [
-    #         { hash: "abc123...", name: "Support Team" }
+    #         { digest: "abc123...", display_name: "Support Team" }
     #       ]
     #     }
     #   }
     #
-    # @api Retrieve the incoming secrets feature configuration, including
-    #   whether the feature is enabled, memo length limits, default TTL,
-    #   and the list of available recipients identified by hash.
+    # memo_label, memo_prompt and memo_required are returned on custom
+    # domains only. A null label or prompt means the form shows its own
+    # translated text. passphrase_input_required is true when the sender
+    # has to enter a passphrase. Recipient email addresses are never
+    # returned: each recipient is a digest and a display name.
+    #
+    # @api Retrieve the incoming secrets feature configuration: whether
+    #   the feature is enabled, the memo and secret length limits, the
+    #   default TTL, whether the sender must enter a passphrase, and the
+    #   available recipients, each identified by a digest with a display
+    #   name. Custom domains also return their memo label, memo
+    #   placeholder and whether a memo is required.
     class GetConfig < Incoming::Logic::Base
       SCHEMAS = { response: 'incomingConfig' }.freeze
 

@@ -114,6 +114,8 @@ RSpec.describe Core::Views::ConfigSerializer do
       mfa_enabled?: false,
       email_auth_enabled?: false,
       webauthn_enabled?: false,
+      verify_account_loaded?: false,
+      webauthn_verify_account_loaded?: false,
       sso_enabled?: false,
       sso_only_enabled?: false,
       restrict_to: nil,
@@ -152,6 +154,48 @@ RSpec.describe Core::Views::ConfigSerializer do
     it 'includes sso in features' do
       result = described_class.serialize(base_view_vars)
       expect(result['features']).to have_key('sso')
+    end
+
+    it 'identifies passkey verification separately from password verification' do
+      allow(mock_auth_config).to receive_messages(
+        verify_account_loaded?: true,
+        webauthn_verify_account_loaded?: true,
+      )
+
+      result = described_class.serialize(base_view_vars)
+      expect(result['authentication']).to include(
+        'set_password_on_verify' => false,
+        'verify_with_passkey' => true,
+      )
+    end
+
+    it 'keeps password verification when passkey verification is not loaded' do
+      allow(mock_auth_config).to receive_messages(
+        verify_account_loaded?: true,
+        webauthn_verify_account_loaded?: false,
+      )
+
+      result = described_class.serialize(base_view_vars)
+      expect(result['authentication']).to include(
+        'set_password_on_verify' => true,
+        'verify_with_passkey' => false,
+      )
+    end
+
+    # The raw flags are YAML values: nil for a key with no value, a string
+    # when quoted. The bootstrap schema takes a Boolean for both fields, so
+    # the serializer reads the predicate that answers with one.
+    it 'answers with Booleans whatever the raw passkey flags are' do
+      allow(mock_auth_config).to receive_messages(
+        verify_account_loaded?: true,
+        webauthn_enabled?: true,
+        webauthn_verify_account_enabled?: nil,
+        webauthn_verify_account_loaded?: false,
+      )
+
+      authentication = described_class.serialize(base_view_vars)['authentication']
+      expect(authentication['verify_with_passkey']).to be(false)
+      expect(authentication['set_password_on_verify']).to be(true)
     end
 
     # The web UI filters durations against the server-resolved guest ceiling.
@@ -205,6 +249,17 @@ RSpec.describe Core::Views::ConfigSerializer do
           expect(secret_options.fetch('host_sharing_policy')).to eq(
             'max_ttl' => 600, 'passphrase_required' => true,
           )
+        end
+
+        # R4-01: a demo share is removed at the purge interval whatever the
+        # tenant allows, so the host policy must not publish a longer limit.
+        it 'publishes no lifetime longer than the demo purge interval' do
+          allow(Onetime).to receive(:demo_mode).and_return(
+            Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'DEMO_PURGE_INTERVAL' => '120'),
+          )
+
+          expect(secret_options.fetch('host_sharing_policy')).to include('max_ttl' => 120)
+          expect(secret_options['ttl_max_anonymous']).to eq(120)
         end
 
         it 'keeps the page and explicit host restrictions available when the billing plan is missing' do
@@ -345,6 +400,69 @@ RSpec.describe Core::Views::ConfigSerializer do
             .with('extended_default_expiration').and_return(true)
 
           expect(secret_options['ttl_max_anonymous']).to eq(2_592_000)
+        end
+      end
+
+      # R4-01: demo mode removes every share at the purge interval
+      # (Receipt.spawn_pair caps what is stored). A form that offered or
+      # preselected a longer lifetime would show a period the share never
+      # gets.
+      context 'in demo mode' do
+        let(:ttl_view_vars) do
+          base_view_vars.merge(
+            'site' => base_view_vars['site'].merge(
+              'secret_options' => { 'default_ttl' => 604_800, 'ttl_options' => [60, 300, 3600, 2_592_000] },
+            ),
+          )
+        end
+
+        def stub_demo(interval)
+          allow(Onetime).to receive(:demo_mode).and_return(
+            Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'DEMO_PURGE_INTERVAL' => interval.to_s),
+          )
+        end
+
+        before { allow(OT.billing_config).to receive(:enabled?).and_return(false) }
+
+        it 'offers and preselects nothing longer than the purge interval' do
+          stub_demo(1200)
+
+          expect(secret_options).to include(
+            'default_ttl' => 1200,
+            'ttl_options' => [60, 300, 1200],
+            'ttl_max_anonymous' => 1200,
+          )
+        end
+
+        it 'keeps the configured options when the interval is longer than all of them' do
+          stub_demo(5_000_000)
+
+          expect(secret_options).to include(
+            'default_ttl' => 604_800,
+            'ttl_options' => [60, 300, 3600, 2_592_000],
+            'ttl_max_anonymous' => default_ceiling,
+          )
+        end
+
+        # The create form cannot express less than the creation floor
+        # (SecretSharingPolicy::MIN_TTL), and a ceiling under it makes the
+        # form refuse to submit. The share is still stored with the interval.
+        it 'offers the shortest lifetime the form accepts for an interval below it' do
+          stub_demo(30)
+
+          expect(secret_options).to include(
+            'default_ttl' => 60,
+            'ttl_options' => [60],
+            'ttl_max_anonymous' => 60,
+          )
+        end
+
+        it 'does not change the site config hash' do
+          stub_demo(1200)
+          site_options = ttl_view_vars['site']['secret_options']
+          secret_options
+
+          expect(site_options).to eq('default_ttl' => 604_800, 'ttl_options' => [60, 300, 3600, 2_592_000])
         end
       end
     end

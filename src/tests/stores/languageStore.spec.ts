@@ -268,6 +268,17 @@ describe('Language Store', () => {
       expect(store.determineLocale('nl')).toBe('nl');
     });
 
+    it('applies the language and sends nothing while the API is disabled', async () => {
+      bootstrapStore.$patch({ api: { enabled: false } });
+      const store = useLanguageStore();
+      store.init();
+      await store.updateLanguage('nl');
+      expect(store.currentLocale).toBe('nl');
+      expect(store.savingLocale).toBeNull();
+      expect(store.localeSaveFailure).toBeNull();
+      expect(axiosMock?.history.post).toHaveLength(0);
+    });
+
     it('should handle updateLanguage correctly', async () => {
       axiosMock?.onPost('/api/account/update-locale').reply(200, {});
 

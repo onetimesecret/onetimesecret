@@ -3,7 +3,7 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
 import ShowReceipt from '@/apps/secret/reveal/ShowReceipt.vue';
 import BurnButtonForm from '@/apps/secret/components/receipt/BurnButtonForm.vue';
 import { hasUnrecoverableContent } from '@/utils/unrecoverableContent';
@@ -26,18 +26,12 @@ vi.mock('@/shared/composables/useReceipt', () => ({
     isLoading: isLoadingRef,
     passphrase: ref(''),
     error: ref(null),
+    isUnavailable: ref(false),
     canBurn: ref(true),
     fetch: vi.fn(),
     burn: vi.fn(),
     reset: vi.fn(),
   })),
-}));
-
-vi.mock('@/shared/composables/useSecretExpiration', () => ({
-  useSecretExpiration: vi.fn(() => ({
-    onExpirationEvent: vi.fn(),
-  })),
-  EXPIRATION_EVENTS: { EXPIRED: 'expired', WARNING: 'warning' },
 }));
 
 vi.mock('vue-i18n', () => ({
@@ -113,23 +107,34 @@ describe('ShowReceipt - burn capability gating', () => {
     vi.clearAllMocks();
   });
 
-  it('hides the Burn action when ui.capabilities.burn is false', () => {
+  it('hides the Burn action when ui.capabilities.burn is false', async () => {
     const wrapper = mountReceipt(false);
+    await nextTick();
     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(false);
   });
 
-  it('shows the Burn action when ui.capabilities.burn is true', () => {
+  it('shows the Burn action when ui.capabilities.burn is true', async () => {
     const wrapper = mountReceipt(true);
+    await nextTick();
     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(true);
   });
 
-  it('shows the Burn action when the capability flag is unset (default enabled)', () => {
+  it('shows the Burn action when the capability flag is unset (default enabled)', async () => {
     const wrapper = mountReceipt(undefined);
+    await nextTick();
     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(true);
   });
 
-  it('keeps the Burn action hidden for an unavailable receipt regardless of capability', () => {
+  it('respects server expiry even before the local deadline', async () => {
+    const wrapper = mountReceipt(true, { ...availableRecord(), is_expired: true });
+    await nextTick();
+    expect(wrapper.find('[data-testid="receipt-secret-link"]').exists()).toBe(false);
+    expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(false);
+  });
+
+  it('keeps the Burn action hidden for an unavailable receipt regardless of capability', async () => {
     const wrapper = mountReceipt(true, burnedRecord());
+    await nextTick();
     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(false);
   });
 });

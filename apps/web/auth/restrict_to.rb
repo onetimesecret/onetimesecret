@@ -122,11 +122,16 @@ module Auth
     }.freeze
 
     # Rodauth's webauthn_verify_account feature changes the signup ceremony
-    # without changing its route names: create_account_set_password? and
-    # verify_account_set_password? become false, verification registers a
-    # WebAuthn credential, and its autologin is marked as `webauthn`. Resending
-    # the verification email must follow the same classification so that a
-    # WebAuthn-only signup can complete after an expired or lost email.
+    # without changing its route names: verify_account_set_password? becomes
+    # false, verification registers a WebAuthn credential in place of a
+    # password, and its autologin is marked as `webauthn`. While email
+    # verification is on, an ordinary sign-up stores no password with or
+    # without the feature (create_account_set_password? is true for a valid
+    # invitation only, config/features/account_management.rb); what the
+    # feature changes is the credential the verification page sets.
+    # Resending the verification email must follow the same classification
+    # so that a WebAuthn-only signup can complete after an expired or lost
+    # email.
     WEBAUTHN_VERIFY_ACCOUNT_ROUTES = [
       :create_account,
       :verify_account,

@@ -26,14 +26,22 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+  import EncryptionBadge from '@/apps/secret/components/EncryptionBadge.vue';
+  import ReceiptMemoInput from '@/apps/secret/components/ReceiptMemoInput.vue';
+  import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
-  import { shareLinkFor, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
-  import { formatTTL } from '@/utils/formatters';
+  import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
+  import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
+  import { useReceiptTime } from '@/shared/composables/useReceiptTime';
+  import {
+    receiptRouteFor,
+    shareLinkFor,
+    type RecentSecretRecord,
+  } from '@/shared/composables/useRecentSecrets';
   import { ttlPercentage } from '@/utils/ttlUrgency';
-  import { formatDistanceToNow } from 'date-fns';
   import { storeToRefs } from 'pinia';
   import { useRouter } from 'vue-router';
-  import { ref, computed, nextTick, onMounted } from 'vue';
+  import { ref, computed, onMounted } from 'vue';
 
   const router = useRouter();
 
@@ -57,11 +65,8 @@
     'update:memo': [id: string, memo: string];
   }>();
 
-  // Track if this row's content was copied
-  const isCopied = ref(false);
-
-  // Layer 3: Encryption tooltip visibility
-  const showEncryptionTooltip = ref(false);
+  // Copy button: failure message, status text for screen readers, timer cleanup
+  const { isCopied, copyStatus, copyShareLink } = useShareLinkCopy();
 
   // Layer 2: Observe viewport entry for EAP pulse animation
   onMounted(() => {
@@ -80,38 +85,23 @@
     observer.observe(rowRef.value);
   });
 
-  // Memo editing state
-  const isEditingMemo = ref(false);
-  const memoInputValue = ref('');
-  const memoInputRef = ref<HTMLInputElement | null>(null);
-
-  const startEditingMemo = async () => {
-    memoInputValue.value = props.record.memo || '';
-    isEditingMemo.value = true;
-    await nextTick();
-    memoInputRef.value?.focus();
-  };
-
-  const saveMemo = () => {
-    const trimmed = memoInputValue.value.trim();
-    if (trimmed !== (props.record.memo || '')) {
-      emit('update:memo', props.record.id, trimmed);
-    }
-    isEditingMemo.value = false;
-  };
-
-  const cancelEditingMemo = () => {
-    isEditingMemo.value = false;
-    memoInputValue.value = props.record.memo || '';
-  };
-
-  const handleMemoKeydown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter') {
-      saveMemo();
-    } else if (event.key === 'Escape') {
-      cancelEditingMemo();
-    }
-  };
+  // Memo editing: state and handlers shared by every row variant
+  const {
+    isEditingMemo,
+    displayedMemo,
+    isSavingMemo,
+    canEditMemo,
+    memoInputValue,
+    memoInvalid,
+    memoInputRef,
+    memoButtonRef,
+    startEditingMemo,
+    saveMemo,
+    handleMemoKeydown,
+  } = useMemoEditor(
+    () => props.record,
+    (id, memo) => emit('update:memo', id, memo)
+  );
 
   const bootstrapStore = useBootstrapStore();
   const { site_host } = storeToRefs(bootstrapStore);
@@ -123,26 +113,19 @@
 
   const handleCopy = async () => {
     if (!isActive.value || !shareLink.value) return;
-    try {
-      await navigator.clipboard.writeText(shareLink.value);
-      isCopied.value = true;
-      emit('copy');
-      setTimeout(() => {
-        isCopied.value = false;
-      }, 1500);
-    } catch (err) {
-      console.error('Failed to copy text: ', err);
-    }
+    if (await copyShareLink(shareLink.value)) emit('copy');
   };
 
-  // Format creation date
-  const formattedDate = computed(() =>
-    formatDistanceToNow(props.record.createdAt, { addSuffix: true })
-  );
+  const { formatTTL, formatLifespan, formatRelativeTime } = useReceiptTime();
+  const formattedDate = computed(() => formatRelativeTime(props.record.createdAt));
 
   // Compute security status and time remaining
   const hasPassphrase = computed(() => props.record.hasPassphrase);
-  const timeRemaining = computed(() => formatTTL(props.record.ttl));
+  const expiryLabel = computed(() =>
+    props.record.source === 'local'
+      ? t('web.secrets.expiresIn', { duration: formatTTL(props.record.ttl) })
+      : formatLifespan(props.record.ttl)
+  );
 
   // Secret state computations
   const isExpired = computed(() => props.record.isExpired || props.record.ttl <= 0);
@@ -157,12 +140,12 @@
 
   /**
    * Determine item state based on receipt state.
-   * Priority: expired > burned > revealed > previewed > new
+   * A recorded burn or reveal takes precedence over a nonpositive TTL.
    */
   const itemState = computed((): 'new' | 'previewed' | 'revealed' | 'burned' | 'expired' => {
-    if (isExpired.value) return 'expired';
     if (isBurned.value) return 'burned';
     if (isRevealed.value) return 'revealed';
+    if (isExpired.value) return 'expired';
     if (isPreviewed.value) return 'previewed';
     return 'new';
   });
@@ -232,23 +215,27 @@
     () => !!props.record.shareDomain && props.record.shareDomain !== site_host.value
   );
 
-  // Receipt route for this record
-  const receiptRoute = computed(() => `/receipt/${props.record.extid}`);
+  // Receipt page for this record. Null when there is none to open (receiptRouteFor).
+  const receiptRoute = computed(() => receiptRouteFor(props.record));
 
   // Navigate to receipt when clicking the row background
   // Interactive elements (buttons, links) use @click.stop to prevent this
   const handleRowClick = () => {
-    router.push(receiptRoute.value);
+    if (receiptRoute.value) router.push(receiptRoute.value);
   };
 
-  const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opacity-60']);
+  const rowClasses = computed(() => [
+    'font-mono text-sm',
+    receiptRoute.value && 'cursor-pointer',
+    isTerminal.value && 'opacity-60',
+  ]);
 </script>
 
 <template>
   <li
     ref="rowRef"
     :class="rowClasses"
-    class="group/row relative cursor-pointer transition-all duration-150 hover:shadow-sm"
+    class="group/row relative transition-all duration-150 hover:shadow-sm"
     @click="handleRowClick">
     <!-- Content wrapper: contains everything except separator, for watermark positioning -->
     <div class="relative">
@@ -270,69 +257,21 @@
       <!-- Header line: #N  🔒  SYMBOL STATUS  Memo/ID -->
       <div class="relative flex items-start gap-2">
         <!-- Index prefix (links to receipt) -->
-        <router-link
+        <ReceiptRowLink
           :to="receiptRoute"
-          :aria-label="`${t('web.receipt.view_receipt')} #${index}`"
-          class="cursor-pointer select-none px-1 py-0.5 text-gray-400 no-underline hover:underline dark:text-gray-500"
+          :label="`${t('web.receipt.view_receipt')} #${index}`"
+          :class="receiptRoute && 'cursor-pointer hover:underline'"
+          class="select-none px-1 py-0.5 text-gray-400 no-underline dark:text-gray-500"
           @click.stop>
           #{{ index }}
-        </router-link>
+        </ReceiptRowLink>
 
         <!--
         LAYER 1 & 2: Encryption iconography
         - All items show padlock (EO baseline)
         - EAP items add keyhole badge with pulse animation
       -->
-        <div
-          class="group/encrypt relative flex-shrink-0"
-          @mouseenter="showEncryptionTooltip = true"
-          @mouseleave="showEncryptionTooltip = false"
-          @focus="showEncryptionTooltip = true"
-          @blur="showEncryptionTooltip = false"
-          tabindex="0"
-          role="img"
-          :aria-label="
-            hasPassphrase
-              ? `${t('web.LABELS.encrypted')} + ${t('web.LABELS.passphrase_protected')}`
-              : t('web.LABELS.encrypted')
-          ">
-          <!-- Padlock icon (always shown, mid-gray, same saturation for EO and EAP) -->
-          <OIcon
-            v-if="hasPassphrase"
-            collection="tabler"
-            name="lock-check"
-            size="5" />
-          <OIcon
-            v-else
-            collection="tabler"
-            name="lock"
-            size="5" />
-
-          <!-- LAYER 3: Tooltip on hover/focus -->
-          <Transition
-            enter-active-class="transition duration-150 ease-out"
-            enter-from-class="opacity-0 translate-y-1"
-            enter-to-class="opacity-100 translate-y-0"
-            leave-active-class="transition duration-100 ease-in"
-            leave-from-class="opacity-100 translate-y-0"
-            leave-to-class="opacity-0 translate-y-1">
-            <div
-              v-if="showEncryptionTooltip"
-              class="absolute -top-8 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded bg-gray-800 px-2 py-1 text-xs font-medium text-white shadow-lg dark:bg-gray-700">
-              <template v-if="hasPassphrase">
-                {{ t('web.LABELS.encrypted') }}
-                <span class="text-teal-300"> + {{ t('web.LABELS.passphrase_protected') }}</span>
-              </template>
-              <template v-else>
-                {{ t('web.LABELS.encrypted') }}
-              </template>
-              <!-- Tooltip arrow -->
-              <div
-                class="absolute -bottom-1 left-1/2 size-2 -translate-x-1/2 rotate-45 bg-gray-800 dark:bg-gray-700"
-                aria-hidden="true"></div>
-            </div>
-          </Transition>
-        </div>
+        <EncryptionBadge :has-passphrase="hasPassphrase" />
 
         <!-- Status label -->
         <span :class="['font-semibold tracking-wide', statusConfig.colorClass]">
@@ -343,32 +282,32 @@
         <div
           class="min-w-0 flex-1"
           @click.stop>
-          <template v-if="isEditingMemo">
-            <input
-              ref="memoInputRef"
-              v-model="memoInputValue"
-              type="text"
-              maxlength="100"
-              :placeholder="t('web.LABELS.add_memo')"
-              class="w-full max-w-xs rounded border border-gray-300 bg-white px-2 py-0.5 font-mono text-sm text-gray-900 placeholder-gray-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder-gray-500"
-              @keydown="handleMemoKeydown"
-              @blur="saveMemo" />
-          </template>
+          <ReceiptMemoInput
+            v-if="isEditingMemo"
+            ref="memoInputRef"
+            v-model="memoInputValue"
+            :invalid="memoInvalid"
+            compact
+            class="max-w-xs"
+            @keydown="handleMemoKeydown"
+            @blur="saveMemo" />
           <template v-else>
             <button
+              ref="memoButtonRef"
               type="button"
+              :disabled="!canEditMemo"
               @click="startEditingMemo"
               class="group/memo inline-flex max-w-full items-center gap-1 text-left transition-colors hover:text-gray-600 dark:hover:text-gray-300"
-              :title="t('web.LABELS.edit_memo')">
+              :title="canEditMemo ? t('web.LABELS.edit_memo') : undefined">
               <span
-                v-if="record.memo"
+                v-if="displayedMemo"
                 :class="[
                   'truncate',
                   isActive
                     ? 'text-gray-900 dark:text-gray-100'
                     : 'text-gray-600 dark:text-gray-400',
                 ]">
-                {{ record.memo }}
+                {{ displayedMemo }}
               </span>
               <span
                 v-else
@@ -376,6 +315,13 @@
                 {{ displayKey }}
               </span>
               <span
+                v-if="isSavingMemo"
+                class="flex-shrink-0 text-xs font-normal italic text-gray-500 dark:text-gray-400"
+                data-testid="memo-saving">
+                {{ t('web.LABELS.saving') }}
+              </span>
+              <span
+                v-if="canEditMemo"
                 class="text-xs text-gray-300 transition-opacity group-hover/memo:text-gray-200 dark:text-gray-600 dark:group-hover/memo:text-gray-300">
                 <OIcon
                   collection="heroicons"
@@ -391,9 +337,10 @@
           v-if="isActive"
           class="flex flex-shrink-0 items-center gap-1 sm:gap-2"
           @click.stop>
-          <!-- No share link in memory (restored after a reload): the receipt page has it -->
+          <!-- No share link (restored after a reload, or withheld): offer the
+               receipt page, when there is one to open -->
           <router-link
-            v-if="!shareLink"
+            v-if="!shareLink && receiptRoute"
             :to="receiptRoute"
             data-test-id="receipt-fallback"
             class="rounded border border-gray-300 bg-white p-1.5 text-gray-700 no-underline
@@ -410,7 +357,7 @@
             <span class="sr-only">{{ t('web.receipt.view_receipt') }}</span>
           </router-link>
 
-          <template v-else>
+          <template v-else-if="shareLink">
             <!-- Copy button: icon-only on mobile, text on sm+ -->
             <button
               type="button"
@@ -439,6 +386,9 @@
                 {{ isCopied ? '[ COPIED ]' : '[ COPY ]' }}
               </span>
             </button>
+            <span
+              class="sr-only"
+              role="status">{{ copyStatus }}</span>
 
             <!-- Open link button: icon-only on mobile, text on sm+ -->
             <a
@@ -483,7 +433,6 @@
                 aria-hidden="true"
                 >└─</span
               >
-              <span>expires:</span>
               <span
                 :class="[
                   'ml-1',
@@ -491,7 +440,7 @@
                     ? 'font-semibold text-amber-600 dark:text-amber-400'
                     : 'text-gray-700 dark:text-gray-300',
                 ]">
-                {{ timeRemaining }}
+                {{ expiryLabel }}
               </span>
             </div>
 
@@ -523,7 +472,9 @@
             <span class="ml-1 text-gray-500 dark:text-gray-400">{{ record.shareDomain }}</span>
           </div>
 
-          <div class="flex items-center justify-between">
+          <div
+            v-if="record.terminalAt"
+            class="flex items-center justify-between">
             <div class="flex items-center">
               <span
                 class="mr-2 select-none text-gray-300 dark:text-gray-600"
@@ -532,10 +483,14 @@
               >
               <span v-if="itemState === 'revealed'">viewed:</span>
               <span v-else-if="itemState === 'burned'">destroyed:</span>
-              <span v-else>expired:</span>
+              <span v-else>{{ t('web.STATUS.expired') }}:</span>
               <span class="ml-1 text-gray-500 dark:text-gray-400">
-                <time :datetime="record.createdAt.toISOString()">
-                  {{ formattedDate }}
+                <time :datetime="record.terminalAt.toISOString()">
+                  {{
+                    record.source === 'local'
+                      ? record.terminalAt.toLocaleString()
+                      : formatRelativeTime(record.terminalAt)
+                  }}
                 </time>
               </span>
             </div>

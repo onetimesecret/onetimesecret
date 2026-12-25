@@ -549,6 +549,10 @@ the install lanes.
 - Bundler cache keyed on `Gemfile.lock` and the Ruby version, so the preview
   toolchain does not share gems with the default one. pnpm store keyed on
   `pnpm-lock.yaml`. Pre-commit environments. Consumers use `policy: pull`.
+  The self-hosted runners start every job on a new VM and have no shared cache
+  store, so the Bundler cache is never restored there. Since 2026-12-23 the
+  lanes and browser suites take the gems from the `ruby-bundle` job as an
+  artifact instead.
 - Today the Bundler cache is on for lane jobs and off in the lint jobs; the
   pnpm store cache is off in the test workflows (`bump-api-docs.yml:95-101`
   still caches it). Both have the comment "disabled to rule
@@ -565,7 +569,10 @@ groups. Schedule and tag pipelines set `auto_cancel` to `none` through
 the same concurrency group (inferred), and the nightly is the only scheduled
 run with billing coverage. GitLab's docs do not say whether a schedule
 pipeline is cancelled by a later push; its source code indicates it is unless
-the pipeline opts out.
+the pipeline opts out. A push to `develop` is `conservative` (since
+2026-12-23): the next merge cancels its pipeline until an auth browser suite,
+which is `interruptible: false` there, has started. `main`, merge train and
+promotion pipelines are `none`.
 
 **Runner tags** come from variables, so the fleet can change without editing
 jobs (§4.12).
@@ -581,7 +588,7 @@ jobs (§4.12).
 | `billing_nightly` | `NIGHTLY`, set for schedule, tag and manual `run_all` |
 | `[ci-all]` commit flag | label `ci:all` |
 | `[ci-skip]` commit flag, which must not produce a passing verdict | GitLab's skip: `[skip ci]` in a commit message for push pipelines, in the merge request title for merge request pipelines. A skipped pipeline does not satisfy the gate (§4.5). |
-| A change under `.github/workflows/**` or `.github/actions/**` forces every path-selected job; billing stays on the nightly, tags and a manual `run_all` | A change to `.gitlab-ci.yml`, `.gitlab/ci/**`, `docker/ci/**`, `tools/ci/**` or `bin/ci` does the same |
+| A change under `.github/workflows/**` or `.github/actions/**` forces every path-selected job; billing stays on the nightly, tags and a manual `run_all` | A change to `.gitlab-ci.yml`, `.gitlab/ci/**`, `docker/ci/**`, `tools/ci/**` or `bin/ci` does the same. Since Dec 23 2026 a file in `.gitlab/ci/` that no other file uses selects its own jobs only (`rules.yml`, the `ci` list) |
 | The `oci` filter (`ci.yml:230-235`): `Dockerfile*`, `docker/**`, `scripts/entrypoint.sh`, `etc/**`, `config.ru` | the same list plus `tools/oci/**` and `bin/oci`; the container e2e fragment gets `tools/oci/**` (its list already has `bin/**`, `e2e.yml:126`) |
 
 - In a merge request pipeline `rules:changes` compares against the target
@@ -815,8 +822,7 @@ commits are mirrored there (inferred).
 
 - The GitLab release is created by the `gitlab-release` job, alone in the
   last stage of the tag pipeline (`bin/ci gitlab-release`).
-  Its description is `docs/release-notes/<tag>.md`, when the tag has that
-  file, followed by the tag's section of `CHANGELOG.rst` converted to
+  Its description is the tag's section of `CHANGELOG.rst` converted to
   Markdown. The scriv section for a version exists only after someone runs
   `scriv collect` and commits it before tagging, so a tag with no suffix
   and no section fails the job, and with it the pipeline and GitHub's
@@ -886,7 +892,7 @@ add diff annotations; it is optional and not part of parity.
 
 | Area | Today | Proposal |
 |---|---|---|
-| Ruby dependencies | bundler-audit on every PR, with no ignore list by policy | keep as is |
+| Ruby dependencies | bundler-audit on every PR, with no ignore list by policy | keep, with no ignore list. Since 2026-12-23 it fails a merge request that changes the gems, `main`, a release tag and the nightly, and warns elsewhere (`lint-gems` in `.gitlab/ci/rules.yml`) |
 | JavaScript dependencies | no audit in CI | add `osv-scanner` on `pnpm-lock.yaml`; re-record the advisories accepted in `pnpm-workspace.yaml` |
 | SAST | CodeQL through GitHub's default setup, which has no workflow file: `Analyze` checks for Ruby, JavaScript and TypeScript, Python and Actions on pull requests | GitLab SAST. CodeQL's pull request checks stop with the pull requests on GitHub; whether its default setup keeps scanning mirrored pushes was not checked. Compare the two sets of findings while both run |
 | Secrets | `detect-private-key` hook only | GitLab pipeline secret detection |

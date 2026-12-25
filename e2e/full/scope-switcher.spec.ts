@@ -108,22 +108,6 @@ async function selectWorkspace(page: Page, workspace: CreatedOrganization): Prom
   await expect(orgSwitcher.dropdown(page)).toBeHidden();
 }
 
-/**
- * Click a row's settings gear. The gear is display:none until the row is
- * hovered (group-hover), so a locator click fails whenever its
- * scroll-into-view step moves the row out from under the pointer. Hover the
- * row, wait for the gear, then click at its position with the mouse, which
- * does not scroll.
- */
-async function clickRowGear(page: Page, row: Locator, label: string): Promise<void> {
-  await row.hover();
-  const gear = row.getByRole('button', { name: label });
-  await expect(gear).toBeVisible();
-  const box = await gear.boundingBox();
-  expect(box, `the ${label} gear has a position`).not.toBeNull();
-  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
-}
-
 /** Open a user-menu entry. Navigates inside the SPA, without a page load. */
 async function openFromUserMenu(page: Page, item: string): Promise<void> {
   await userMenu.trigger(page).click();
@@ -377,8 +361,10 @@ test.describe('Scope Switcher - switching behavior', () => {
     const other = otherWorkspace(owner, current);
 
     await orgSwitcher.trigger(page).click();
-    const row = orgSwitcher.row(page, other.extid);
-    await clickRowGear(page, row, 'Organization Settings');
+    await orgSwitcher
+      .dropdown(page)
+      .getByRole('menuitem', { name: `Organization Settings – ${other.name}`, exact: true })
+      .click();
 
     await expect(page).toHaveURL(new RegExp(`/org/${other.extid}$`));
     await expect(orgSwitcher.dropdown(page)).toBeHidden();
@@ -497,7 +483,7 @@ test.describe('Scope Switcher - keyboard and accessibility', () => {
     const itemIds = await dropdown
       .getByRole('menuitem')
       .evaluateAll((items) => items.map((item) => item.id));
-    expect(itemIds.length, 'two workspace rows and the Manage link').toBe(3);
+    expect(itemIds.length, 'two workspaces, their settings and the Manage link').toBe(5);
     await expect(dropdown).toHaveAttribute('aria-activedescendant', itemIds[0]);
 
     await page.keyboard.press('ArrowDown');
@@ -506,6 +492,34 @@ test.describe('Scope Switcher - keyboard and accessibility', () => {
     await page.keyboard.press('Escape');
     await expect(dropdown).toBeHidden();
     await expect(trigger).toBeFocused();
+  });
+
+  test('TC-SS-075: ArrowDown then Enter opens the first workspace settings', async ({
+    ownerPage: page,
+    owner,
+  }) => {
+    await page.goto('/dashboard');
+    await orgSwitcher.trigger(page).press('Enter');
+    const menu = orgSwitcher.dropdown(page);
+    await expect(menu).toBeFocused();
+
+    const first = menu.getByRole('menuitem').first();
+    const id = await first.getAttribute('data-testid');
+    const workspace = [owner.defaultWorkspace, owner.secondWorkspace].find(
+      (w) => id === `org-menu-item-${w.extid}`
+    );
+    expect(workspace).toBeDefined();
+    const settings = menu.getByRole('menuitem', {
+      name: `Organization Settings – ${workspace!.name}`,
+      exact: true,
+    });
+    await expect(settings).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await expect(menu).toHaveAttribute('aria-activedescendant', (await settings.getAttribute('id'))!);
+    await page.keyboard.press('Enter');
+
+    await expect(menu).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`/org/${workspace!.extid}$`));
   });
 
   test('TC-SS-070: The org switcher trigger has an accessible name', async ({
@@ -537,7 +551,15 @@ test.describe('Scope Switcher - keyboard and accessibility', () => {
     await orgSwitcher.trigger(page).click();
 
     const items = orgSwitcher.dropdown(page).getByRole('menuitem');
-    await expect(items).toHaveCount(3);
+    await expect(items).toHaveCount(5);
+    for (const workspace of [owner.defaultWorkspace, owner.secondWorkspace]) {
+      await expect(
+        orgSwitcher.dropdown(page).getByRole('menuitem', {
+          name: `Organization Settings – ${workspace.name}`,
+          exact: true,
+        })
+      ).toBeVisible();
+    }
     await expect(orgSwitcher.row(page, owner.defaultWorkspace.extid)).toHaveAttribute(
       'role',
       'menuitem'
@@ -638,11 +660,10 @@ test.describe('Scope Switcher - domain switcher with custom domains', () => {
   test('TC-SS-010: A domain detail page shows the domain switcher, enabled', async ({ page }) => {
     await page.goto('/dashboard');
     await domainSwitcher.trigger(page).click();
-    const row = domainSwitcher
+    await domainSwitcher
       .dropdown(page)
-      .getByRole('menuitem')
-      .filter({ hasText: customDomain() });
-    await clickRowGear(page, row, 'Domain settings');
+      .getByRole('menuitem', { name: `Domain settings – ${customDomain()}`, exact: true })
+      .click();
 
     await expect(page).toHaveURL(/\/org\/[^/]+\/domains\/[^/]+$/);
     await expect(domainSwitcher.trigger(page)).toBeEnabled();
@@ -732,8 +753,12 @@ test.describe('Scope Switcher - domain switcher with custom domains', () => {
     await domainSwitcher.trigger(page).click();
     const row = domainSwitcher.dropdown(page).getByRole('menuitem').filter({ hasText: canonical });
     await expect(row).toHaveCount(1);
-    await row.hover();
-    await expect(row.getByRole('button', { name: 'Domain settings' })).toHaveCount(0);
+    await expect(
+      domainSwitcher.dropdown(page).getByRole('menuitem', {
+        name: `Domain settings – ${canonical}`,
+        exact: true,
+      })
+    ).toHaveCount(0);
   });
 
   test('TC-SS-061: The selected domain carries into in-app navigation', async ({ page }) => {
@@ -819,6 +844,7 @@ test.describe('Scope Switcher - two workspaces with custom domains', () => {
  * | TC-SS-072  | Dropdown is a menu labelled by its trigger              | Medium   | Automated  |
  * | TC-SS-073  | Rows and Manage link are menu items                     | Medium   | Automated  |
  * | TC-SS-074  | Tab closes the dropdown                                 | Medium   | Automated  |
+ * | TC-SS-075  | Keyboard opens workspace settings                       | High     | Automated  |
  *
  * Automated* = runs only when E2E_CUSTOM_DOMAINS is set; test.fixme otherwise.
  *

@@ -160,7 +160,7 @@ module Onetime
       def config_data
         defaults = Onetime::CustomDomain::IncomingConfig::DEFAULTS
         if @domain_strategy == :custom
-          settings = incoming_config&.settings || {}
+          settings = incoming_config&.settings || Onetime::CustomDomain::IncomingConfig::SETTING_DEFAULTS
           ttl      = defaults[:default_ttl]
           memo_max = defaults[:memo_max_length]
         else
@@ -173,11 +173,15 @@ module Onetime
         ceiling            = [guest_ceiling, settings[:max_ttl]].compact.min
         required           = settings[:passphrase_required] || policy.passphrase_required?
         default_passphrase = OT.conf.get('features.incoming.default_passphrase', nil)
+        # The form shows this lifetime and creation stores it, so in demo mode
+        # it is the lifetime the share gets (Onetime::DemoMode#cap_lifetime).
+        lifetime           = policy.clamp_ttl(ttl || defaults[:default_ttl], ceiling: ceiling)
         {
           enabled: enabled?,
           memo_max_length: memo_max,
+          **settings.slice(:memo_label, :memo_prompt, :memo_required),
           secret_max_length: secret_max_length,
-          default_ttl: policy.clamp_ttl(ttl || defaults[:default_ttl], ceiling: ceiling),
+          default_ttl: Onetime.demo_mode.cap_lifetime(lifetime),
           passphrase_input_required: required && !default_passphrase.to_s.match?(/[^[:space:]]/),
           recipients: public_recipients,
         }

@@ -23,9 +23,15 @@
 # A job that needs the Docker daemon and no gems: the image of .ruby-job,
 # which bin/ci toolchain is written for, without its bundle cache, on the
 # medium runner class (.gitlab-ci.yml, `variables:`).
+#
+# The image is linux/amd64 in every pipeline (bin/oci stage), and an ARM64
+# runner neither builds nor runs it without emulation. So the three jobs
+# take their tags from the .amd64 map (rules.yml): the class tag on hosted
+# runners, whose tags name the architecture, and the class tag with
+# RUNNER_AMD64 on a self-managed class.
 .image-job:
   extends: .ruby-job
-  tags: [$RUNNER_MEDIUM]
+  tags: !reference [.amd64, medium]
   cache: []
   variables:
     # The daemon bin/ci docker up starts; see tools/ci/docker.sh.
@@ -77,7 +83,7 @@ image-build:
   # Only the report, and only from a job that pushed. It is kept as long as
   # the registry keeps the image (tools/oci/README.md, "Registry cleanup").
   artifacts:
-    expire_in: 7 days
+    expire_in: 1 day
     reports:
       dotenv: tmp/ci/oci-image.env
 
@@ -88,7 +94,7 @@ image-build:
 container-validation:
   extends: .image-job
   stage: test
-  tags: [$RUNNER_LIGHT_DOCKER]
+  tags: !reference [.amd64, light_docker]
   needs:
     - job: image-build
       artifacts: true

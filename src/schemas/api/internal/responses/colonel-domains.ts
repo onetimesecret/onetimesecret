@@ -54,10 +54,26 @@ export const colonelDomainVerifyDetailsSchema = z.object({
   dns_validated: z.boolean(),
   dns_indeterminate: z.boolean().optional(),
   dns_message: z.string().nullable().optional(),
+  // `skipped`: a domain without an organization, which is not checked.
   dns_outcome: z
-    .enum(['validated', 'confirmation_expired', 'indeterminate', 'override_held', 'failed'])
+    .enum([
+      'validated',
+      'confirmation_expired',
+      'indeterminate',
+      'override_held',
+      'failed',
+      'skipped',
+    ])
     .optional(),
+  // Whether the result was saved. When false, dns_outcome is what the lookup
+  // found (or `skipped`) and the record is the domain as stored. Absent on
+  // older servers.
+  persisted: z.boolean().optional(),
   ssl_ready: z.boolean().nullable(),
+  // The check made no TLS handshake, after a recent failed certificate
+  // issuance, and a check from tls_probe_retry_at (epoch seconds) on makes it.
+  tls_probe_skipped: z.boolean().optional(),
+  tls_probe_retry_at: z.number().int().nullable().optional(),
   is_resolving: z.boolean().nullable(),
   error: z.string().nullable(),
   message: z.string(),
@@ -219,7 +235,16 @@ export const colonelDomainValidationSchema = z.object({
     vhost_fetch_failed_at: z.number().nullable(),
   }),
   certificate: z.object({
+    /**
+     * The domain's lifecycle state (ownership accepted and resolving). It does
+     * not say a certificate exists; `has_ssl` does.
+     */
     ready: z.boolean(),
+    /**
+     * Whether the last stored edge status saw a certificate. Null when no
+     * stored status says; absent on an older server.
+     */
+    has_ssl: z.boolean().nullable().optional(),
     /** caddy_on_demand only: a certificate was issued after the last status check. */
     certificate_obtained_since_probe: z.boolean().nullable().optional(),
   }),

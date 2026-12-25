@@ -1,19 +1,28 @@
 <!-- src/shared/components/forms/BasicFormAlerts.vue -->
 
 <script setup lang="ts">
+  import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
-import OIcon from '@/shared/components/icons/OIcon.vue';
 
-const { t } = useI18n();
+  const { t } = useI18n();
 
-defineProps({
-  success: [String, Array],
-  error: [String, Array],
-  errors: {
-    type: Array as () => string[],
-    default: () => []
-  }
-});
+  type ErrorItem = { id?: string; message: string };
+
+  const props = defineProps({
+    success: [String, Array],
+    error: [String, Array as () => string[]],
+    errors: {
+      type: Array as () => (string | ErrorItem)[],
+      default: () => [],
+    },
+  });
+
+  const errorItems = computed(() => {
+    const items = props.errors.length ? props.errors : props.error;
+    if (!Array.isArray(items)) return [];
+    return items.map((item): ErrorItem => (typeof item === 'string' ? { message: item } : item));
+  });
 </script>
 
 <template>
@@ -40,9 +49,14 @@ defineProps({
             </p>
 
             <!-- Array of errors -->
-            <ul v-else-if="errors.length > 0 || (error && Array.isArray(error))" class="list-disc space-y-1 pl-5">
-              <li v-for="(err, index) in errors.length > 0 ? errors : error" :key="index">
-                {{ err }}
+            <ul
+              v-else-if="errorItems.length"
+              class="list-disc space-y-1 pl-5">
+              <li
+                v-for="(item, index) in errorItems"
+                :key="item.id ?? index"
+                :id="item.id">
+                {{ item.message }}
               </li>
             </ul>
           </div>

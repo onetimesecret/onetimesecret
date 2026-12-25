@@ -5,6 +5,7 @@
 require 'sanitize'
 require 'timeout'
 
+require 'onetime/jobs/publisher'
 require 'onetime/mail'
 require 'onetime/refinements/stripe_refinements'
 require 'onetime/logic/organization_context'
@@ -523,21 +524,30 @@ module Onetime
       #   - Core::Logic::Authentication::AuthenticateSession (implicit cust)
       #   - AccountAPI::Logic::Authentication::ResetPasswordRequest (explicit)
       #
-      # @return [Boolean] true when the email was delivered; false when the
-      #   address's verification window was already claimed or delivery
-      #   raised
+      # The email is sent outside the request: queued for the worker, or handed
+      # to a thread when jobs are off. A sign-up that waited for the mail server
+      # took longer than one for a registered address, which sends nothing, and
+      # so told the caller which addresses are registered (review finding
+      # R3-07). A failed delivery is therefore not known here. The worker logs
+      # it, and for the thread Onetime::Jobs::Publisher does.
+      #
+      # @return [true, false, :throttled] true when the email was handed over
+      #   for delivery; false when that failed; :throttled when the address
+      #   already got its verification email for the window, so nothing was
+      #   attempted. :throttled is truthy: a caller that reports a mail failure
+      #   compares with false.
       def send_verification_email(_token = nil, customer: cust)
         # One verification email per address per window, whichever path
         # asks (Onetime::Security::VerificationEmailWindow). Checked before
         # the secret is minted, so a skipped send rotates nothing.
-        return false unless Onetime::Security::VerificationEmailWindow.claim?(customer&.email)
+        return :throttled unless Onetime::Security::VerificationEmailWindow.claim?(customer&.email)
 
         msg = format("Thanks for verifying your account. We got you a secret fortune cookie!\n\n\"%s\"", OT::Utils.random_fortune)
 
         # Not on the expiration timeline: the owner is never warned that their
         # own verification link is about to expire.
         _receipt, secret = Onetime::Receipt.spawn_pair(
-          customer&.objid, 24.days, msg, expiration_notifications: false
+          customer&.objid, 24.days, msg, expiration_notifications: false, account_mechanics: true
         )
 
         secret.verification    = true
@@ -562,21 +572,22 @@ module Onetime
         # kind and needs no pointer (Customer#mailbox_proof_secret?).
         customer.record_verification_pointer!(secret)
 
-        # @locale can arrive blank ("") from params (see #initialize) — an empty
-        # string is truthy, so it slips past a bare `||` into an invalid I18n
-        # lookup (:"") that raises I18n::InvalidLocale, which the rescue below
-        # swallows as a silent delivery failure. This synchronous path bypasses
-        # the EmailWorker locale-normalization chokepoint, so normalize here. (#3812)
+        # @locale can arrive blank ("") from params (see #initialize): an empty
+        # string is truthy, so a bare `||` would let it through. (#3812)
         email_locale = locale.to_s.strip.empty? ? OT.default_locale : locale
 
         begin
-          Onetime::Mail::Mailer.deliver(
+          # The secret goes by its identifier: the message can travel as JSON.
+          # enqueue_email answers false when it used the thread, which is a
+          # hand-over like any other, so its answer is not returned.
+          Onetime::Jobs::Publisher.enqueue_email(
             :welcome,
             {
               email_address: customer.email,
-              secret: secret,
+              secret: secret.identifier,
+              locale: email_locale,
             },
-            locale: email_locale,
+            fallback: :async_thread,
           )
           true
         rescue StandardError => ex

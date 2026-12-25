@@ -13,6 +13,8 @@ declare module 'vue-router' {
     requiresAuth?: boolean;
     layout?: Component;
     layoutProps?: LayoutProps | ImprovedLayoutProps;
+    /** Recompute custom-domain layout overrides on every navigation. */
+    customDomainLayout?: (hasDomainLogo: boolean) => LayoutProps;
 
     // TODO: Do a find for this key and replace with data loading approach
     initialData?: AxiosResponse<unknown>;
@@ -38,6 +40,9 @@ declare module 'vue-router' {
     /** SSO-flow route — stays reachable in SSO-only mode; full doc in src/types/router.ts. */
     requiredInSsoOnly?: boolean;
 
+    /** Works while API_ENABLED=false; full doc in src/types/router.ts. */
+    availableWithoutApi?: boolean;
+
     /**
      * Minimum org membership role required to access this route.
      *
@@ -53,11 +58,12 @@ declare module 'vue-router' {
 
     /**
      * When true, this route requires the signed-in customer to have the
-     * `colonel` role. Set on every admin-console route (src/apps/admin).
+     * `colonel` role, and the server to report it as in force
+     * (`colonel_authority`). Set on every admin-console route (src/apps/admin).
      *
      * Enforced by handleColonelRequirement in guards.routes.ts as client-side
      * defence-in-depth (the backend already gates /colonel on role=colonel and
-     * returns 403s for admin APIs). Non-colonels are hard-navigated out of the
+     * returns 403s for admin APIs). Everyone else is hard-navigated out of the
      * admin bundle to '/' — the admin router has no /dashboard or /signin route
      * to SPA-redirect to.
      */
@@ -78,5 +84,8 @@ declare module 'vue-router' {
      * page shows (:extid): a new record must get a fresh instance.
      */
     keepMountedAcrossParams?: readonly string[];
+
+    /** When set, only these query keys affect the view key and the fragment is ignored. */
+    viewKeyQuery?: readonly string[];
   }
 }

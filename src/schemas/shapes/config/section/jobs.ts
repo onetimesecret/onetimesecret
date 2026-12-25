@@ -28,6 +28,7 @@ import {
   jobsDlqConsumerSchema,
   jobsDomainRefreshSchema,
   jobsExpirationWarningsSchema,
+  jobsUnverifiedExpirySchema,
   jobsMaintenanceSchema,
   workerConfigSchema,
 } from '@/schemas/contracts/config/section/jobs';
@@ -42,6 +43,7 @@ export {
   jobsDlqConsumerSchema,
   jobsDomainRefreshSchema,
   jobsExpirationWarningsSchema,
+  jobsUnverifiedExpirySchema,
   jobsMaintenanceSchema,
   workerConfigSchema,
 };
@@ -87,6 +89,13 @@ const jobsExpirationWarningsShape = augment(jobsExpirationWarningsSchema, {
   check_interval: (s) => s.default('1h'),
   warning_hours: (n) => n.int().positive().default(24),
   min_ttl_hours: (n) => n.int().positive().default(48),
+  batch_size: (n) => n.int().positive().default(100),
+});
+
+// On by default, like the Ruby job: it runs unless enabled is false.
+const jobsUnverifiedExpiryShape = augment(jobsUnverifiedExpirySchema, {
+  enabled: (b) => b.default(true),
+  check_interval: (s) => s.default('1h'),
   batch_size: (n) => n.int().positive().default(100),
 });
 
@@ -170,6 +179,11 @@ const jobsShape = augment(jobsSchema, {
     min_ttl_hours: (n) => n.int().positive().default(48),
     batch_size: (n) => n.int().positive().default(100),
   },
+  unverified_expiry: {
+    enabled: (b) => b.default(true),
+    check_interval: (s) => s.default('1h'),
+    batch_size: (n) => n.int().positive().default(100),
+  },
   maintenance: {
     enabled: (b) => b.default(false),
     phantom_cleanup: maintenancePhantomCleanupTree,
@@ -191,6 +205,7 @@ export {
   jobsDlqConsumerShape,
   jobsDomainRefreshShape,
   jobsExpirationWarningsShape,
+  jobsUnverifiedExpiryShape,
   jobsMaintenanceShape,
   workerConfigShape,
 };

@@ -74,18 +74,7 @@ module ColonelAPI
           @previous_verified  = custom_domain.verified.to_s == 'true'
           @previous_resolving = custom_domain.resolving.to_s == 'true'
 
-          # Apply changes atomically
-          custom_domain.atomic_write do
-            unless verified_param.nil?
-              custom_domain.verified             = verified_param
-              # Marks the flag as operator-asserted so VerifyDomain (refresh
-              # job, customer/colonel/CLI verify) does not demote it on the
-              # next failed TXT check. Overriding to false clears the marker.
-              custom_domain.verified_by_override = verified_param
-            end
-            custom_domain.resolving = resolving_param unless resolving_param.nil?
-            custom_domain.updated   = OT.now.to_i
-          end
+          apply_override
 
           record_audit_event
 
@@ -122,6 +111,44 @@ module ColonelAPI
         end
 
         private
+
+        # Writes the flags the operator named and the timestamp, in one
+        # guarded write (CustomDomain::IdentityGuard#save_fields). A domain
+        # check can finish after this request read the record: a write of the
+        # whole copy would put the earlier ownership result, status and
+        # virtual host back. The record is read again after the write, so the
+        # audit event and the answer give the flags as stored.
+        #
+        # @raise [Onetime::RecordNotFound] when the domain was removed or
+        #   moved to another organization since it was read
+        def apply_override
+          fields = []
+          unless verified_param.nil?
+            custom_domain.verified             = verified_param
+            # Marks the flag as operator-asserted so VerifyDomain (refresh
+            # job, customer/colonel/CLI verify) does not demote it on the
+            # next failed TXT check. Overriding to false clears the marker.
+            custom_domain.verified_by_override = verified_param
+            fields.push(:verified, :verified_by_override)
+          end
+          unless resolving_param.nil?
+            custom_domain.resolving = resolving_param
+            fields << :resolving
+          end
+          custom_domain.updated = OT.now.to_i
+          custom_domain.save_fields(*fields, :updated)
+          read_stored_flags
+        end
+
+        # The override is stored by now. When the record cannot be read again,
+        # the audit event and the answer give this copy, which has the flags
+        # the operator named.
+        def read_stored_flags
+          custom_domain.refresh!
+        rescue StandardError => ex
+          OT.le "[OverrideDomainVerification] #{custom_domain.display_domain} overridden, " \
+                "but not read again: #{ex.class}: #{ex.message}"
+        end
 
         def record_audit_event
           Onetime::ColonelAuditEvent.record(

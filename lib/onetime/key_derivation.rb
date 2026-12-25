@@ -21,7 +21,8 @@ module Onetime
   #       ├── verifiable-id  ← HKDF(SECRET, info="verifiable-id", len=32)  → IDENTIFIER_SECRET
   #       ├── familia-enc    ← HKDF(SECRET, info="familia-enc",   len=32)  [runtime only]
   #       ├── key-verifier   ← HKDF(SECRET, info="key-verifier",  len=32)  [runtime only]
-  #       └── paseto-signing ← HKDF(SECRET, info="paseto-v4-public-signing", len=32) [runtime only]
+  #       ├── paseto-signing ← HKDF(SECRET, info="paseto-v4-public-signing", len=32) [runtime only]
+  #       └── oauth-paseto   ← HKDF(SECRET, info="oauth-paseto-v4-public-signing", len=32) [runtime only]
   #
   module KeyDerivation
     SALT = 'onetimesecret-v1'
@@ -48,8 +49,10 @@ module Onetime
       # Ed25519 seed for the v3 API bearer tokens (PASETO v4.public, #2427).
       # Runtime only: the key pair and its `kid` are derived from the seed at
       # boot (Onetime::Paseto::Keyring), nothing is written to .env or the
-      # datastore. Rotation rides SECRET_PREVIOUS like the Familia keys do.
+      # datastore. Only the current SECRET signs and verifies bearer tokens.
       paseto_signing: { info: 'paseto-v4-public-signing', length: 32 },
+      # OAuth access tokens use a distinct Ed25519 key from API v3.
+      oauth_paseto_signing: { info: 'oauth-paseto-v4-public-signing', length: 32 },
     }.freeze
 
     # Derive raw bytes for a given purpose.

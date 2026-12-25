@@ -34,10 +34,12 @@ require 'onetime/operations/domains/upsert_domain_config'
 @timestamp = Familia.now.to_i
 @klass     = Onetime::CustomDomain::SignupConfig
 
-# The op only reads #identifier (record keying) and #extid (audit target),
-# so a struct double stands in for a full CustomDomain.
-@domain_race  = Struct.new(:identifier, :extid).new("upsert_race_r_#{@timestamp}", "cd_upsertr#{@timestamp}")
-@domain_valid = Struct.new(:identifier, :extid).new("upsert_race_v_#{@timestamp}", "cd_upsertv#{@timestamp}")
+# The op ties its write to the domain's stored record
+# (GuardedConfigWrites.for_domain), so these are stored domains.
+@owner        = Onetime::Customer.create!(email: generate_unique_test_email('upsert_race'))
+@org          = Onetime::Organization.create!('Upsert Race Org', @owner, generate_unique_test_email('upsert_race_contact'))
+@domain_race  = Onetime::CustomDomain.create!("upsert-race-r-#{@timestamp}.example.com", @org.objid)
+@domain_valid = Onetime::CustomDomain.create!("upsert-race-v-#{@timestamp}.example.com", @org.objid)
 
 # ----------------------------------------------------------------
 # Genuine duplicate-create race -> update path
@@ -140,3 +142,4 @@ end
 # ----------------------------------------------------------------
 Onetime::CustomDomain::SignupConfig.delete_for_domain!(@domain_race.identifier)  rescue nil
 Onetime::CustomDomain::SignupConfig.delete_for_domain!(@domain_valid.identifier) rescue nil
+[@domain_race, @domain_valid, @org, @owner].each { |obj| obj.destroy! rescue nil }

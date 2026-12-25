@@ -106,7 +106,7 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::SendTestEmail do
     context 'when test email succeeds' do
       before do
         allow(logic).to receive(:build_test_backend).and_return(mock_backend)
-        allow(mock_backend).to receive(:deliver).and_return(true)
+        allow(mock_backend).to receive(:deliver_or_raise).and_return(true)
       end
 
       it 'calls ColonelAuditEvent.record_security with result: :success, never the operator trail' do
@@ -171,7 +171,7 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::SendTestEmail do
 
       before do
         allow(logic).to receive(:build_test_backend).and_return(mock_backend)
-        allow(mock_backend).to receive(:deliver).and_raise(delivery_error)
+        allow(mock_backend).to receive(:deliver_or_raise).and_raise(delivery_error)
       end
 
       it 'calls ColonelAuditEvent.record_security with result: :failure' do
@@ -204,7 +204,7 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::SendTestEmail do
 
       before do
         allow(logic).to receive(:build_test_backend).and_return(mock_backend)
-        allow(mock_backend).to receive(:deliver).and_raise(transient_error)
+        allow(mock_backend).to receive(:deliver_or_raise).and_raise(transient_error)
       end
 
       it 'records transient_error as error_code' do
@@ -223,7 +223,7 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::SendTestEmail do
     context 'when test email fails with unexpected error' do
       before do
         allow(logic).to receive(:build_test_backend).and_return(mock_backend)
-        allow(mock_backend).to receive(:deliver).and_raise(StandardError, 'Something broke')
+        allow(mock_backend).to receive(:deliver_or_raise).and_raise(StandardError, 'Something broke')
       end
 
       it 'records unexpected_error as error_code' do
@@ -236,6 +236,52 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::SendTestEmail do
             detail: hash_including(error_code: 'unexpected_error'),
           ),
         )
+      end
+    end
+
+    # G12-Q1: the backend did nothing with the message and returned nil. The
+    # response said it was sent.
+    context 'when the backend sends nothing' do
+      it 'reports a turned-off transport as not sent, with the reason', :aggregate_failures do
+        allow(logic).to receive(:build_test_backend).and_return(Onetime::Mail::Delivery::Disabled.new)
+
+        logic.raise_concerns
+        response = logic.process
+
+        expect(response).to include(success: false, message: 'Failed to send test email')
+        expect(response[:details]).to include(error_code: 'not_dispatched', description: /turned off/)
+        expect(Onetime::ColonelAuditEvent).to have_received(:record_security).once.with(
+          hash_including(result: :failure, detail: hash_including(error_code: 'not_dispatched')),
+        )
+      end
+
+      # G24-Q1: the backend wrote the message to the log. The customer would
+      # wait for mail that no provider was given.
+      it 'reports a log-only transport as not mailed', :aggregate_failures do
+        allow(logic).to receive(:build_test_backend).and_return(Onetime::Mail::Delivery::Logger.new)
+
+        logic.raise_concerns
+        response = logic.process
+
+        expect(response).to include(success: false, message: 'Test email was not mailed')
+        expect(response[:details]).to include(error_code: 'log_only', description: /written to the server log/)
+        expect(Onetime::ColonelAuditEvent).to have_received(:record_security).once.with(
+          hash_including(result: :failure, detail: hash_including(error_code: 'log_only')),
+        )
+      end
+
+      it 'reports a suppressed recipient as not sent, with the reason', :aggregate_failures do
+        backend = Onetime::Mail::Delivery::Smtp2go.new(api_key: 'test-api-key')
+        allow(backend).to receive(:perform_delivery)
+        allow(Onetime::EmailSuppression).to receive_messages(skip_send?: true, suppressed?: true)
+        allow(logic).to receive(:build_test_backend).and_return(backend)
+
+        logic.raise_concerns
+        response = logic.process
+
+        expect(response).to include(success: false)
+        expect(response[:details]).to include(error_code: 'not_dispatched', description: /suppression list/)
+        expect(backend).not_to have_received(:perform_delivery)
       end
     end
 
@@ -253,7 +299,7 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::SendTestEmail do
         # Simulate Lettermint 422 error (domain not provisioned)
         stub_const('Lettermint::HttpRequestError', Class.new(StandardError))
         allow(logic).to receive(:build_test_backend).and_return(mock_backend)
-        allow(mock_backend).to receive(:deliver).and_raise(domain_not_found_error)
+        allow(mock_backend).to receive(:deliver_or_raise).and_raise(domain_not_found_error)
         allow(domain_not_found_error.original_error).to receive(:is_a?)
           .with(Lettermint::HttpRequestError).and_return(true)
       end
@@ -327,7 +373,7 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::SendTestEmail do
       redis = Onetime::Customer.dbclient
       redis.del('sender_test_email:attempts:ext-cust123', 'sender_test_email:locked:ext-cust123')
       allow(logic).to receive(:build_test_backend).and_return(mock_backend)
-      allow(mock_backend).to receive(:deliver).and_return(true)
+      allow(mock_backend).to receive(:deliver_or_raise).and_return(true)
 
       begin
         logic.raise_concerns
@@ -342,7 +388,7 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::SendTestEmail do
           expect(error.max_attempts).to eq(1)
           expect(error.retry_after).to be_positive
         end
-        expect(mock_backend).to have_received(:deliver).once
+        expect(mock_backend).to have_received(:deliver_or_raise).once
       ensure
         redis.del('sender_test_email:attempts:ext-cust123', 'sender_test_email:locked:ext-cust123')
         OT.send(:conf=, saved_conf)

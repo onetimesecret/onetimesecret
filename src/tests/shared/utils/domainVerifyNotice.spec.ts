@@ -3,6 +3,7 @@
 import { customDomainDetailsSchema as domainsApiDetailsSchema } from '@/schemas/api/domains/responses/domains';
 import { customDomainDetailsSchema } from '@/schemas/api/v3/responses/domains';
 import { domainVerifyNotice, noticeOutdatedBy } from '@/shared/utils/domainVerifyNotice';
+import { formatDisplayDateTime } from '@/utils/format';
 import { describe, expect, it } from 'vitest';
 
 const COMPLETED = {
@@ -10,6 +11,7 @@ const COMPLETED = {
   severity: 'success',
 };
 const INCOMPLETE = { messageKey: 'web.domains.verify_outcome.indeterminate', severity: 'warning' };
+const NOT_SAVED = { messageKey: 'web.domains.verify_outcome.not_saved', severity: 'warning' };
 const RECORD_NOT_FOUND = {
   messageKey: 'web.domains.verify_outcome.record_not_found',
   severity: 'info',
@@ -117,6 +119,56 @@ describe('domainVerifyNotice', () => {
     expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual(OWNERSHIP_VERIFIED);
   });
 
+  // Within the cooldown after a failed first issuance the check makes no TLS
+  // handshake, so it asks for no new certificate.
+  describe('a check that left the TLS handshake out', () => {
+    const retryAt = 1_800_000_720;
+    const skipped = { ...validated, tls_probe_skipped: true, tls_probe_retry_at: retryAt };
+
+    it('says so, and when a check runs it again', () => {
+      expect(domainVerifyNotice(skipped, certificateFailed as never)).toEqual({
+        messageKey: 'web.domains.verify_outcome.certificate_check_skipped',
+        toastKey: 'web.domains.verify_outcome.certificate_check_skipped_short',
+        severity: 'info',
+        params: { time: formatDisplayDateTime(new Date(retryAt * 1000)) },
+      });
+    });
+
+    it('a domain that does not point at us is told that first', () => {
+      expect(domainVerifyNotice(skipped, dnsIncorrect as never)).toEqual(ROUTING_PENDING);
+    });
+
+    it('says nothing about it when the handshake ran', () => {
+      const ran = { ...validated, tls_probe_skipped: false, tls_probe_retry_at: null };
+
+      expect(domainVerifyNotice(ran, certificateFailed as never)).toEqual(OWNERSHIP_VERIFIED);
+    });
+
+    // The badge's signals do not know about the skipped handshake: a newer check
+    // that finds the same failed certificate changes nothing the notice says.
+    // The time in it counts from the failure the check saw.
+    const failedLater = {
+      ...certificateFailed,
+      certificate_issuance_failure: {
+        ...certificateFailed.certificate_issuance_failure,
+        failed_at: certificateFailed.certificate_issuance_failure.failed_at + 60,
+      },
+    };
+    it.each([
+      ['the same failed certificate', certificateFailed, false],
+      ['a later failed certificate request', failedLater, true],
+      ['no failure, and no current status', { ...pendingSsl, vhost_fetch_failed_at: nowSeconds() }, true],
+      ['a certificate on its way', pendingSsl, true],
+      ['a domain that does not point at us', dnsIncorrect, true],
+      ['a live domain', live, true],
+      ['a domain no longer verified', { ...certificateFailed, verified: false }, true],
+    ])('against a newer read with %s', (_label, domain, expected) => {
+      const notice = domainVerifyNotice(skipped, certificateFailed as never);
+
+      expect(noticeOutdatedBy(notice, domain as never, certificateFailed as never)).toBe(expected);
+    });
+  });
+
   it.each(['indeterminate', 'confirmation_expired'])(
     '%s reads as "could not complete the check", not as a missing record',
     (dns_outcome) => {
@@ -135,6 +187,21 @@ describe('domainVerifyNotice', () => {
     expect(domainVerifyNotice({ dns_outcome: 'something_new', dns_indeterminate: true })).toEqual(
       INCOMPLETE
     );
+  });
+
+  // What the lookup found does not say how the domain is stored.
+  it.each(['validated', 'indeterminate', 'failed', 'something_new'])(
+    'a result that was not saved says so, whatever the outcome (%s)',
+    (dns_outcome) => {
+      expect(domainVerifyNotice({ dns_outcome, persisted: false }, live as never)).toEqual(NOT_SAVED);
+    }
+  );
+
+  it('a saved result, and a server that does not say, read by outcome', () => {
+    expect(domainVerifyNotice({ dns_outcome: 'validated', persisted: true }, live as never)).toEqual(
+      ACTIVE
+    );
+    expect(domainVerifyNotice({ dns_outcome: 'validated' }, live as never)).toEqual(ACTIVE);
   });
 
   it.each([null, undefined, {}])('falls back to the neutral text without an outcome (%s)', (d) => {
@@ -161,12 +228,12 @@ describe('noticeOutdatedBy', () => {
     ['could not tell', INCOMPLETE, live, false],
     ['active', ACTIVE, live, false],
   ])('%s against %o: %s', (_label, notice, domain, expected) => {
-    expect(noticeOutdatedBy(notice as never, domain as never)).toBe(expected);
+    expect(noticeOutdatedBy(notice as never, domain as never, null)).toBe(expected);
   });
 
   it('nothing to judge without a notice or a domain', () => {
-    expect(noticeOutdatedBy(null, live as never)).toBe(false);
-    expect(noticeOutdatedBy(ROUTING_PENDING as never, null)).toBe(false);
+    expect(noticeOutdatedBy(null, live as never, null)).toBe(false);
+    expect(noticeOutdatedBy(ROUTING_PENDING as never, null, null)).toBe(false);
   });
 });
 
@@ -181,10 +248,16 @@ describe.each([
       cluster: { type: 'caddy_on_demand', validation_strategy: 'caddy_on_demand' },
       dns_outcome: 'indeterminate',
       dns_indeterminate: true,
+      persisted: false,
+      tls_probe_skipped: true,
+      tls_probe_retry_at: 1_800_000_720,
     });
 
+    expect(parsed.tls_probe_skipped).toBe(true);
+    expect(parsed.tls_probe_retry_at).toBe(1_800_000_720);
     expect(parsed.dns_outcome).toBe('indeterminate');
     expect(parsed.dns_indeterminate).toBe(true);
+    expect(parsed.persisted).toBe(false);
   });
 
   it('keeps the dns_target fields of the cluster', () => {

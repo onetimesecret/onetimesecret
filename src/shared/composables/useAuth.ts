@@ -38,12 +38,14 @@ import {
   type AsyncHandlerOptions,
 } from '@/shared/composables/useAsyncHandler';
 import { usePostAuthRedirect } from '@/shared/composables/usePostAuthRedirect';
+import { fetchWebAuthnChallenge } from '@/shared/composables/useWebAuthn';
 import { SIGNIN_VERIFIED_STATE_KEY } from '@/shared/constants/signin';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useCsrfStore } from '@/shared/stores/csrfStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import type { LockoutStatus } from '@/types/auth';
 import { isValidInternalPath } from '@/utils/redirect';
+import { startRegistration } from '@simplewebauthn/browser';
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
@@ -110,6 +112,9 @@ export function useAuth() {
 
   const isLoading = ref(false);
   const error = ref<string | null>(null);
+  // The `reason` the server put beside the message, for the few failures it
+  // names (see authErrorSchema). Null for every other error.
+  const errorReason = ref<string | null>(null);
   const fieldError = ref<[string, string] | null>(null);
   const lockoutStatus = ref<LockoutStatus | null>(null);
 
@@ -118,6 +123,7 @@ export function useAuth() {
    */
   function clearErrors() {
     error.value = null;
+    errorReason.value = null;
     fieldError.value = null;
     lockoutStatus.value = null;
   }
@@ -130,11 +136,17 @@ export function useAuth() {
     onError: (err) => {
       // Clear all error state first to avoid stale data from previous errors
       error.value = null;
+      errorReason.value = null;
       fieldError.value = null;
       lockoutStatus.value = null;
 
       // Set new error state
       error.value = err.message;
+
+      // Reason named in the Rodauth response body
+      if (typeof err.details?.reason === 'string') {
+        errorReason.value = err.details.reason;
+      }
 
       // Field errors from Rodauth response
       if (err.details?.['field-error']) {
@@ -191,6 +203,17 @@ export function useAuth() {
           'field-error': validated['field-error'],
           ...((validated as any).lockout ? { lockout: (validated as any).lockout } : {}),
         });
+      }
+
+      if ('next_action' in validated && validated.next_action === 'verify_email') {
+        await router.push(
+          signupDestination(validated, {
+            email,
+            ...billingParams,
+            ...(getRedirectParam() ? { redirect: getRedirectParam() } : {}),
+          })
+        );
+        return false;
       }
 
       // Check if MFA is required (Rodauth returns success but with mfa_required flag)
@@ -281,7 +304,7 @@ export function useAuth() {
       const signupRedirect = getRedirectParam();
       const response = await $api.post<CreateAccountResponse>('/auth/create-account', {
         login: email,
-        password: password,
+        ...(password ? { password } : {}),
         agree: termsAgreed,
         shrimp: csrfStore.shrimp,
         locale: locale.value,
@@ -434,14 +457,68 @@ export function useAuth() {
    * Verifies a user account with a verification key
    *
    * @param key - Account verification key from email
+   * @param password - Password chosen by the mailbox holder in password mode
+   * @param passkey - Complete the two-phase WebAuthn registration ceremony
    * @returns true if verification successful
    */
-  async function verifyAccount(key: string): Promise<boolean> {
+  async function passkeyVerificationPayload(key: string) {
+    if (typeof window === 'undefined' || !window.PublicKeyCredential) {
+      throw createError(t('web.auth.webauthn.notSupported'), 'human', 'error');
+    }
+
+    let challenge;
+    try {
+      challenge = await fetchWebAuthnChallenge(
+        $api,
+        '/auth/verify-account',
+        { key, shrimp: csrfStore.shrimp, locale: locale.value },
+        'webauthn_setup'
+      );
+    } catch (err: unknown) {
+      const response = (err as { response?: { data?: { error?: string; reason?: string } } })
+        .response;
+      if (response?.data?.error) {
+        // Keep the reason: it is how the page tells an invalid key from any
+        // other failure of this request.
+        throw createError(response.data.error, 'human', 'error', {
+          reason: response.data.reason,
+        });
+      }
+      throw err;
+    }
+    if (
+      !challenge.webauthn_setup ||
+      !challenge.webauthn_setup_challenge ||
+      !challenge.webauthn_setup_challenge_hmac
+    ) {
+      throw createError(t('web.auth.webauthn.setupFailed'), 'human', 'error');
+    }
+
+    let credential;
+    try {
+      credential = await startRegistration({ optionsJSON: challenge.webauthn_setup });
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'NotAllowedError') {
+        throw createError(t('web.auth.webauthn.cancelled'), 'human', 'error');
+      }
+      throw err;
+    }
+    return {
+      webauthn_setup: credential,
+      webauthn_setup_challenge: challenge.webauthn_setup_challenge,
+      webauthn_setup_challenge_hmac: challenge.webauthn_setup_challenge_hmac,
+    };
+  }
+
+  async function verifyAccount(key: string, password?: string, passkey = false): Promise<boolean> {
     clearErrors();
 
     const result = await wrap(async () => {
+      const passkeyPayload = passkey ? await passkeyVerificationPayload(key) : {};
       const response = await $api.post<VerifyAccountResponse>('/auth/verify-account', {
         key,
+        ...(password ? { password } : {}),
+        ...passkeyPayload,
         shrimp: csrfStore.shrimp,
         locale: locale.value,
       });
@@ -449,7 +526,10 @@ export function useAuth() {
       const validated = verifyAccountResponseSchema.parse(response.data);
 
       if (isAuthError(validated)) {
-        throw createError(validated.error, 'human', 'error');
+        throw createError(validated.error, 'human', 'error', {
+          'field-error': validated['field-error'],
+          reason: validated.reason,
+        });
       }
 
       // Success - show notification, then navigate to the sign-in page. The
@@ -459,7 +539,7 @@ export function useAuth() {
       // after showing the banner without remounting the fullPath-keyed view
       // (see Login.vue). The sign-in page renders a persistent success banner
       // (surviving longer than the transient toast) and defaults to the password
-      // tab so the user re-enters the password they just chose during signup.
+      // tab for password verification or passkey tab for passkey verification.
       notificationsStore.show(validated.success, 'success', 'top');
 
       // Carry the return destination across the last hop of the signup journey.
@@ -489,6 +569,8 @@ export function useAuth() {
 
     return result ?? false;
   }
+
+  const verifyAccountWithPasskey = (key: string) => verifyAccount(key, undefined, true);
 
   /**
    * Changes the authenticated user's password
@@ -703,6 +785,7 @@ export function useAuth() {
     // State
     isLoading,
     error,
+    errorReason,
     fieldError,
     lockoutStatus,
 
@@ -713,6 +796,7 @@ export function useAuth() {
     requestPasswordReset,
     resetPassword,
     verifyAccount,
+    verifyAccountWithPasskey,
     changePassword,
     closeAccount,
     requestEmailChange,

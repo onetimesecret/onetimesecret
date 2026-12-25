@@ -26,6 +26,10 @@ require_relative '../../mail/provider_registry'
 # Verification Semantics:
 #   - Changing from_address resets verified_at (DNS verification no longer applies)
 #   - Changing api_key, from_name, or reply_to does NOT reset verified_at
+#   - A verified sender stays verified while it is checked again, and when
+#     that check ends without an answer. Only a definite no demotes it
+#     (derive_verification_status). verification_status itself is the last
+#     known good state, so every reader of it agrees.
 #
 # DNS Data Storage (two-field design):
 #   - provider_dns_data (jsonkey): Raw provider response hash, shape varies by provider.
@@ -74,6 +78,16 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   # See: lib/onetime/jobs/workers/job_lifecycle.rb
   field :dns_check_status       # DnsRecordCheckWorker lifecycle
   field :provider_check_status  # DomainValidationWorker lifecycle
+
+  # Mark of the check request each status belongs to. ValidateSenderConfig
+  # writes a new one with every request and puts it in the queue messages,
+  # so a worker can tell a message of an earlier request from the current
+  # one (Jobs::Workers::SenderCheckRequest). One per check: the rollback of
+  # a request whose messages could not both be queued clears the mark of
+  # each check it restores. Also empty on a record last checked by a
+  # release that wrote no mark.
+  field :dns_check_request_id
+  field :provider_check_request_id
 
   # Verification outcome fields (track WHAT the result was)
   # nil = pending/unknown, true = passed, false = failed
@@ -155,17 +169,33 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     verification_status == 'verified'
   end
 
-  # Compute the effective verification status from outcome fields.
+  # Whether the sender is verified by an earlier check and the last one
+  # ended without an answer: a nameserver or the provider did not answer,
+  # or a check did not finish. The sender stays in use; the page says that
+  # the check could not be completed.
   #
-  # This provides backward compatibility: code that reads verification_status
-  # will get a value derived from the more granular outcome fields.
+  # @return [Boolean]
+  def last_check_inconclusive?
+    verified? && jobs_completed? && computed_verification_status != 'verified'
+  end
+
+  # Compute the verification status the two checks give by themselves,
+  # whatever the config read before them. derive_verification_status decides
+  # what is stored.
   #
   # Logic:
   #   - If either job is still active (queued/processing): 'pending'
-  #   - If both outcomes are true: 'verified'
+  #   - If both outcomes are true and both jobs completed: 'verified'
   #   - If either outcome is false: 'failed'
-  #   - If outcomes are nil but jobs completed: 'failed' (no data = failure)
+  #   - If both jobs are terminal otherwise: 'failed' (an unknown outcome,
+  #     or a failed job, is not a pass)
   #   - Default: 'pending'
+  #
+  # 'verified' needs both jobs COMPLETED, not only two true outcomes. An
+  # outcome field keeps what the last finished check stored, and a later
+  # run can end without writing one (the worker crashed, or its message
+  # was rejected), leaving that value beside a FAILED status. It is then
+  # not this check's result and does not count as a pass.
   #
   # @return [String] 'pending', 'verified', or 'failed'
   def computed_verification_status
@@ -177,11 +207,12 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     return 'pending' if lifecycle.active?(provider_check_status)
 
     # If we have outcome data, use it
-    dns_ok      = parse_boolean_field(dns_verified)
-    provider_ok = parse_boolean_field(provider_verified)
+    dns_ok         = parse_boolean_field(dns_verified)
+    provider_ok    = parse_boolean_field(provider_verified)
+    both_completed = [dns_check_status, provider_check_status].all?(lifecycle::COMPLETED)
 
-    # Both must pass for verified status
-    if dns_ok == true && provider_ok == true
+    # Both must pass, in checks that completed, for verified status
+    if dns_ok == true && provider_ok == true && both_completed
       'verified'
     elsif dns_ok == false || provider_ok == false ||
           (lifecycle.terminal?(dns_check_status) && lifecycle.terminal?(provider_check_status))
@@ -211,27 +242,46 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     lifecycle.active?(dns_check_status) || lifecycle.active?(provider_check_status)
   end
 
-  # Sets verification_status from the two outcome fields once both jobs
-  # are terminal. Assignment only: the job's guarded write
-  # (MailerConfig.record_job_result!) persists it with the job's own
-  # fields, so the job that finishes second always sees the other's result.
+  # Sets verification_status from the two outcome fields. Assignment only:
+  # the job's guarded write (MailerConfig.record_job_result!) persists it
+  # with the job's own fields, so the job that finishes second always sees
+  # the other's result. Call it in every write that closes a check or
+  # changes an outcome.
   #
-  # @return [String, nil] the derived status, nil while a job is active
-  def derive_verification_status
-    return nil unless jobs_completed?
+  # A verified config keeps its status until a check gives a definite no (an
+  # outcome of false). It is demoted in the write that stores that no, also
+  # while the other job is active: left for later, a second run of the same
+  # check that got no answer would replace the no. An unknown outcome (nil)
+  # or a job that failed says nothing about the sender. Changing the sender
+  # address resets the status, so 'verified' here is always for the current
+  # address.
+  #
+  # Any other config gets the status the two checks give, once both jobs
+  # are terminal. An unknown outcome does not verify it.
+  #
+  # @param refuted [Boolean] whether the check found a definite no that
+  #   neither outcome carries (CheckProviderVerification). A verified config
+  #   then gets the status the two checks give: it stays verified only when
+  #   both passed.
+  # @return [String, nil] the status, nil while a job is active
+  def derive_verification_status(refuted: false)
+    completed = jobs_completed?
+    refuted ||= [dns_verified, provider_verified].any? { |outcome| parse_boolean_field(outcome) == false }
 
-    self.verification_status = computed_verification_status
+    self.verification_status = computed_verification_status if verified? ? refuted : completed
+    verification_status if completed
   end
 
   # Update verification_status from the stored outcome fields and persist
-  # it (through record_job_result!, so from the record as stored now).
+  # it (through record_job_result!, so from the record as stored now), under
+  # the rule of derive_verification_status.
   #
   # @return [String, nil] the new verification_status value; nil when the
   #   record is gone or sends from another address
   def update_verification_status!
     _, status = self.class.record_job_result!(domain_id, from_address) do |stored|
-      stored.verification_status = stored.computed_verification_status
-      stored.updated             = Familia.now.to_i
+      stored.derive_verification_status
+      stored.updated = Familia.now.to_i
       stored.verification_status
     end
     adopt_stored_values!(verification_status: status) if status
@@ -268,10 +318,22 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   # (DKIM/SPF records are bound to the sender domain), so verified_at
   # is cleared and verification_status reverts to 'pending'.
   #
+  # Both check outcomes are cleared too (nil = unknown): they are the old
+  # address's, and verification_status is derived from them whenever a
+  # check closes (computed_verification_status). The sender config PUT and
+  # PATCH endpoints make the same reset in their own guarded writes.
+  #
   # @param new_address [String] The new sender email address
   # @return [void]
   def update_from_address(new_address)
-    update_stored!(from_address: new_address, verified_at: nil, verification_status: 'pending', updated: Familia.now.to_i)
+    update_stored!(
+      from_address: new_address,
+      verified_at: nil,
+      verification_status: 'pending',
+      dns_verified: nil,
+      provider_verified: nil,
+      updated: Familia.now.to_i,
+    )
   end
 
   # Load the associated CustomDomain record.
@@ -384,7 +446,6 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     provider_data          = provider_dns_data&.value || {}
     provider_records       = provider_data['dns_records'] || []
     domain_provider_status = provider_data['status']
-    current_status         = verification_status || 'pending'
 
     # SES provisions an MX and an SPF TXT record at the same name.
     # Match the facts to the exact input the worker checked.
@@ -405,7 +466,7 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
                           elsif is_optional || dns_checks.any?
                             'pending'
                           else
-                            current_status
+                            unchecked_record_status
                           end
 
       result             = {
@@ -425,6 +486,15 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
 
       result.compact
     end
+  end
+
+  # The status of a DNS record while no record has a check result. A verified
+  # sender stays verified while it is checked again, or when that check got no
+  # answer; its status does not say what the check found for a record.
+  def unchecked_record_status
+    return 'pending' if verified? && (jobs_in_progress? || last_check_inconclusive?)
+
+    verification_status || 'pending'
   end
 
   def ses_verification_details?(details, provider_records)
@@ -546,13 +616,52 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     # job's fields land on the record as stored now and the rest keep their
     # values; a deleted record is never recreated.
     #
+    # Inside GuardedConfigWrites.for_domain the domain counts too: once it
+    # was removed or moved to another organization, nothing is written. A
+    # definite no (+refuted+) is written after a move all the same. The
+    # config moves with the domain and sends from the same address, so
+    # without that write a verified sender would stay in use although the
+    # check found that it is not. An outcome of false can only demote
+    # (derive_verification_status).
+    #
     # @param domain_id [String]
     # @param from_address [String] the address the job checked
+    # @param refuted [Boolean] whether the outcome in the write is false
     # @yield [stored] the stored record; assign the job's fields
     # @return [Array(MailerConfig, Object), nil] the record as written and
     #   the block's value, or nil when nothing was written
-    def record_job_result!(domain_id, from_address, &)
+    def record_job_result!(domain_id, from_address, refuted: false, &)
+      if refuted
+        return Onetime::Models::Features::GuardedConfigWrites.for_domain(nil) do
+          record_job_result!(domain_id, from_address, &)
+        end
+      end
+
       update_for_domain_if(domain_id, ->(stored) { stored.from_address.to_s == from_address.to_s }, &)
+    rescue Onetime::RecordNotFound
+      nil # logged by the guard
+    end
+
+    # The outcome of a DNS record check (dns_verified) from its per-record
+    # facts (BaseSenderStrategy#check_dns_records):
+    #
+    # - true: at least one record was checked and every one matched.
+    # - false: a definite no. A record is missing, has another value, or
+    #   occurs twice where only one may. Also when no record was checked
+    #   (domain not provisioned, or every record optional): that is not a
+    #   lookup without an answer, and never a pass.
+    # - nil: no record was wrong, but a lookup got no answer (the fact has
+    #   the lookup's error).
+    #
+    # @param records [Array<Hash>, nil]
+    # @return [Boolean, nil]
+    def dns_outcome(records)
+      facts      = (records || []).map { |record| record.transform_keys(&:to_s) }
+      mismatched = facts.reject { |fact| fact['value_matches'] == true }
+      return facts.any? if mismatched.empty?
+
+      answered = mismatched.any? { |fact| fact['error'].nil? || fact['error'] == 'ambiguous_record_set' }
+      answered ? false : nil
     end
 
     # Find mailer config by domain ID.

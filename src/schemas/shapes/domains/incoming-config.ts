@@ -37,7 +37,19 @@ export const domainIncomingRecipientSchema = z.object({
 
 export type DomainIncomingRecipient = z.infer<typeof domainIncomingRecipientSchema>;
 
+export const MEMO_LABEL_LIMIT = 40;
+export const MEMO_PROMPT_LIMIT = 80;
+
+// The API accepts raw copy and checks length after normalizing it. Check
+// code points on the normalized response, independent of the browser DOM.
+const memoText = z.string().nullable().optional();
+const savedMemoText = (max: number) =>
+  memoText.refine((text) => text == null || Array.from(text).length <= max);
+
 const incomingSettings = {
+  memo_label: memoText,
+  memo_prompt: memoText,
+  memo_required: z.boolean().optional(),
   passphrase_required: z.boolean().optional(),
   max_ttl: z.number().int().min(60).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   email_disabled: z.boolean().optional()
@@ -82,6 +94,8 @@ const incomingSettings = {
  */
 export const customDomainIncomingConfigSchema = z.object({
   ...incomingSettings,
+  memo_label: savedMemoText(MEMO_LABEL_LIMIT),
+  memo_prompt: savedMemoText(MEMO_PROMPT_LIMIT),
   domain_id: z.string(),
   enabled: z.boolean(),
   recipients: z.array(domainIncomingRecipientSchema).default([]),

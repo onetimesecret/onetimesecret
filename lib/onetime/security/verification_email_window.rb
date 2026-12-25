@@ -24,8 +24,8 @@ module Onetime
     #     create-account, POST /auth/verify-account-resend and the uniform
     #     POST /api/account/resend-verification-email
     #   - simple mode: Logic::Base#send_verification_email, which covers
-    #     signup, duplicate signup, unverified sign-in and password reset
-    #     for a pending account
+    #     signup, duplicate signup, unverified sign-in, password reset for a
+    #     pending account and POST /api/account/resend-verification-email
     #
     # It is a Familia::Lock that is never released: the first send in a
     # window acquires it, and Redis expiry ends the window. While the lock
@@ -91,8 +91,10 @@ module Onetime
         value&.positive? ? value : WINDOW
       end
 
-      # End the address's window now. For operators (a person who lost the
-      # email and cannot wait) and for tests that send twice on purpose.
+      # End the address's window now. Called by tests that send twice on
+      # purpose. No operator command calls it: for a person who lost the
+      # email and cannot wait out the window, an operator can verify the
+      # account with `bin/ots customers verify`.
       #
       # @param address [String, nil]
       # @return [Boolean] true when a window was open

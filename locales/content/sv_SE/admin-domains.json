@@ -219,10 +219,6 @@
     "text": "Ta bort domän?",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "Detta raderar permanent {domain} och dess varumärkes-, DNS- och konfigurationsposter. Det kan inte ångras. Skriv om domänens publika ID för att fortsätta.",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "Domän borttagen.",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "Tillämpa reparation?",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "Detta skriver om organisationslänken för {domain}. Skriv om domänens publika ID för att fortsätta.",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "Reparation tillämpad.",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "Överför domän?",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "Detta flyttar {domain} till organisation {org}. Skriv om domänens publika ID för att fortsätta.",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Domän överförd.",
@@ -534,6 +522,10 @@
   "web.admin.domains.configs.fields.grant_org_scope": {
     "text": "Bevilja organisationsomfång",
     "source_hash": "698ea5de"
+  },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Kräv e-postdomäner med bevisat ägarskap",
+    "source_hash": "b0d0b22b"
   },
   "web.admin.domains.configs.fields.provider": {
     "text": "Leverantör",

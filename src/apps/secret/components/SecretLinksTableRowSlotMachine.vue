@@ -17,14 +17,21 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
+  import ReceiptMemoInput from '@/apps/secret/components/ReceiptMemoInput.vue';
+  import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
+  import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
+  import { useReceiptTime } from '@/shared/composables/useReceiptTime';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
-  import { shareLinkFor, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
-  import { formatTTL } from '@/utils/formatters';
+  import {
+    receiptRouteFor,
+    shareLinkFor,
+    type RecentSecretRecord,
+  } from '@/shared/composables/useRecentSecrets';
   import { ttlPercentage } from '@/utils/ttlUrgency';
-  import { formatDistanceToNow } from 'date-fns';
   import { storeToRefs } from 'pinia';
-  import { ref, computed, nextTick } from 'vue';
+  import { computed } from 'vue';
 
   const { t } = useI18n();
 
@@ -42,41 +49,26 @@
     'update:memo': [id: string, memo: string];
   }>();
 
-  // Track if this row's content was copied
-  const isCopied = ref(false);
+  // Copy button: failure message, status text for screen readers, timer cleanup
+  const { isCopied, copyStatus, copyShareLink } = useShareLinkCopy();
 
-  // Memo editing state
-  const isEditingMemo = ref(false);
-  const memoInputValue = ref('');
-  const memoInputRef = ref<HTMLInputElement | null>(null);
-
-  const startEditingMemo = async () => {
-    memoInputValue.value = props.record.memo || '';
-    isEditingMemo.value = true;
-    await nextTick();
-    memoInputRef.value?.focus();
-  };
-
-  const saveMemo = () => {
-    const trimmed = memoInputValue.value.trim();
-    if (trimmed !== (props.record.memo || '')) {
-      emit('update:memo', props.record.id, trimmed);
-    }
-    isEditingMemo.value = false;
-  };
-
-  const cancelEditingMemo = () => {
-    isEditingMemo.value = false;
-    memoInputValue.value = props.record.memo || '';
-  };
-
-  const handleMemoKeydown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter') {
-      saveMemo();
-    } else if (event.key === 'Escape') {
-      cancelEditingMemo();
-    }
-  };
+  // Memo editing: state and handlers shared by every row variant
+  const {
+    isEditingMemo,
+    displayedMemo,
+    isSavingMemo,
+    canEditMemo,
+    memoInputValue,
+    memoInvalid,
+    memoInputRef,
+    memoButtonRef,
+    startEditingMemo,
+    saveMemo,
+    handleMemoKeydown,
+  } = useMemoEditor(
+    () => props.record,
+    (id, memo) => emit('update:memo', id, memo)
+  );
 
   const bootstrapStore = useBootstrapStore();
   const { site_host } = storeToRefs(bootstrapStore);
@@ -86,24 +78,16 @@
   // page shows the link then.
   const shareLink = computed(() => shareLinkFor(props.record, site_host.value));
 
+  // Receipt page for this record. Null when there is none to open (receiptRouteFor).
+  const receiptRoute = computed(() => receiptRouteFor(props.record));
+
   const handleCopy = async () => {
     if (!isActive.value || !shareLink.value) return;
-    try {
-      await navigator.clipboard.writeText(shareLink.value);
-      isCopied.value = true;
-      emit('copy');
-      setTimeout(() => {
-        isCopied.value = false;
-      }, 1500);
-    } catch (err) {
-      console.error('Failed to copy text: ', err);
-    }
+    if (await copyShareLink(shareLink.value)) emit('copy');
   };
 
-  // Format creation date
-  const formattedDate = computed(() =>
-    formatDistanceToNow(props.record.createdAt, { addSuffix: true })
-  );
+  const { formatTTL, formatRelativeTime } = useReceiptTime();
+  const formattedDate = computed(() => formatRelativeTime(props.record.createdAt));
 
   // Compute security status and time remaining
   const hasPassphrase = computed(() => props.record.hasPassphrase);
@@ -258,39 +242,45 @@
           <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <!-- Left: Memo or shortid -->
             <div class="min-w-0 flex-1">
-              <template v-if="isEditingMemo">
-                <input
-                  ref="memoInputRef"
-                  v-model="memoInputValue"
-                  type="text"
-                  maxlength="100"
-                  :placeholder="t('web.LABELS.add_memo')"
-                  class="w-full max-w-sm rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 placeholder-gray-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder-gray-500"
-                  @keydown="handleMemoKeydown"
-                  @blur="saveMemo" />
-              </template>
+              <ReceiptMemoInput
+                v-if="isEditingMemo"
+                ref="memoInputRef"
+                v-model="memoInputValue"
+                :invalid="memoInvalid"
+                class="max-w-sm"
+                @keydown="handleMemoKeydown"
+                @blur="saveMemo" />
               <template v-else>
                 <button
+                  ref="memoButtonRef"
                   type="button"
+                  :disabled="!canEditMemo"
                   @click="startEditingMemo"
                   class="group/memo inline-flex max-w-full items-center gap-1.5 text-left transition-colors hover:text-gray-600 dark:hover:text-gray-300"
-                  :title="t('web.LABELS.edit_memo')">
+                  :title="canEditMemo ? t('web.LABELS.edit_memo') : undefined">
                   <span
-                    v-if="record.memo"
+                    v-if="displayedMemo"
                     :class="[
                       'truncate text-sm font-medium',
                       isActive
                         ? 'text-gray-900 dark:text-white'
                         : 'text-gray-600 dark:text-gray-400',
                     ]">
-                    {{ record.memo }}
+                    {{ displayedMemo }}
                   </span>
                   <span
                     v-else
                     class="font-mono text-sm text-gray-400 dark:text-gray-500">
                     {{ displayKey }}
                   </span>
+                  <span
+                    v-if="isSavingMemo"
+                    class="flex-shrink-0 text-xs font-normal italic text-gray-500 dark:text-gray-400"
+                    data-testid="memo-saving">
+                    {{ t('web.LABELS.saving') }}
+                  </span>
                   <OIcon
+                    v-if="canEditMemo"
                     collection="heroicons"
                     name="pencil-square"
                     class="size-3 flex-shrink-0 text-gray-300 opacity-0 transition-opacity group-hover/memo:opacity-100 dark:text-gray-600" />
@@ -312,13 +302,13 @@
               </span>
 
               <!-- Timestamp -->
-              <router-link
-                :to="`/receipt/${record.extid}`"
+              <ReceiptRowLink
+                :to="receiptRoute"
                 class="whitespace-nowrap text-xs tabular-nums text-gray-400 transition-colors hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300">
                 <time :datetime="record.createdAt.toISOString()">
                   {{ formattedDate }}
                 </time>
-              </router-link>
+              </ReceiptRowLink>
 
               <!-- Actions for active states with a share link in memory; after a
                    reload the timestamp links to the receipt -->
@@ -350,6 +340,9 @@
                       :class="['size-4', { 'text-emerald-500 dark:text-emerald-400': isCopied }]" />
                     <span class="sr-only">{{ t('web.LABELS.copy_to_clipboard') }}</span>
                   </button>
+                  <span
+                    class="sr-only"
+                    role="status">{{ copyStatus }}</span>
 
                   <!-- Copy tooltip -->
                   <Transition

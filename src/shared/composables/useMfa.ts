@@ -49,6 +49,7 @@ import {
   recoveryCodesResponseSchema,
   mfaStatusResponseSchema,
   isAuthError,
+  OTP_LOCKED_OUT_REASON,
   type OtpSetupResponse,
   type OtpEnableResponse,
   type OtpToggleResponse,
@@ -61,6 +62,7 @@ import type { ApplicationError } from '@/schemas/errors';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import type { OtpSetupData, MfaStatus } from '@/types/auth';
+import { isAxiosError } from 'axios';
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -82,6 +84,8 @@ export function useMfa() {
 
   const isLoading = ref(false);
   const error = ref<string | null>(null);
+  // Only an explicit code rejection should mark the recovery input invalid.
+  const recoveryCodeInvalid = ref(false);
   const mfaStatus = ref<MfaStatus | null>(null);
   const setupData = ref<OtpSetupData | null>(null);
   const recoveryCodes = ref<string[]>([]);
@@ -108,6 +112,18 @@ export function useMfa() {
     onError: (err: ApplicationError) => {
       error.value = null;
 
+      // The authenticator code is locked out. The server names this refusal
+      // in the body; a wrong code is a 401 without it. Another code cannot
+      // help, so the message points at the recovery codes instead, while one
+      // is left: MfaChallenge links to them on the same condition.
+      if (err.details?.reason === OTP_LOCKED_OUT_REASON) {
+        const hasRecoveryCodes = (mfaStatus.value?.recovery_codes_remaining ?? 0) > 0;
+        error.value = hasRecoveryCodes
+          ? t('web.auth.mfa.otp_locked_out')
+          : t('web.auth.mfa.otp_locked_out_no_recovery_codes');
+        return;
+      }
+
       // If the error message is already an i18n key (starts with 'web.'),
       // use it directly (these are errors we explicitly threw with translated messages)
       if (err.message && err.message.startsWith('web.')) {
@@ -127,6 +143,7 @@ export function useMfa() {
 
   function clearError() {
     error.value = null;
+    recoveryCodeInvalid.value = false;
   }
 
   /**
@@ -477,13 +494,25 @@ export function useMfa() {
     verifyResponse.value = null;
 
     const result = await wrap(async () => {
-      const response = await $api.post<OtpVerifyResponse>('/auth/recovery-auth', {
-        'recovery-code': code,
-      });
+      const response = await $api
+        .post<OtpVerifyResponse>('/auth/recovery-auth', { 'recovery-code': code })
+        .catch((err: unknown) => {
+          // Rodauth also returns 401 for an expired session. Only a field error
+          // identifies an invalid code. Keep the normal HTTP error handling.
+          if (isAxiosError(err) && err.response?.status === 401) {
+            const result = otpVerifyResponseSchema.safeParse(err.response.data);
+            recoveryCodeInvalid.value =
+              result.success &&
+              isAuthError(result.data) &&
+              result.data['field-error']?.[0] === 'recovery-code';
+          }
+          throw err;
+        });
 
       const validated = otpVerifyResponseSchema.parse(response.data);
 
       if (isAuthError(validated)) {
+        recoveryCodeInvalid.value = true;
         // Map server error to HTTP status code for consistent error handling
         // This avoids inspecting error message content directly, which could leak information
         // The onError callback will use mapMfaError() to translate the status code to i18n
@@ -529,6 +558,7 @@ export function useMfa() {
   return {
     isLoading,
     error,
+    recoveryCodeInvalid,
     mfaStatus,
     setupData,
     verifyResponse,

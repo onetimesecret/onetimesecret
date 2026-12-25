@@ -12,8 +12,11 @@ $ bin/ci prepare                # checkout modes, etc/ from etc/defaults, bundle
 $ bin/ci lane full-pg billing   # tests/lanes/run full-pg --overlay billing, CI log profile
 ```
 
-Two jobs use part of it. `rubocop` needs only the gems, and
-`frontend-build` (`.gitlab/ci/frontend.yml`) only the node modules:
+Three jobs use part of it. `ruby-bundle` and `rubocop` need only the gems,
+and `frontend-build` (`.gitlab/ci/frontend.yml`) only the node modules. The
+lanes and the browser suites take `ruby-bundle`'s `vendor/bundle/` as an
+artifact, so the gems are installed once per pipeline and `bin/ci prepare`
+finds them in place there:
 
 ```console
 $ bin/ci prepare bundle         # one or more of: checkout, etc, bundle, pnpm
@@ -79,10 +82,9 @@ $ bin/ci gitlab-release                         # in the tag pipeline: the relea
 $ bin/ci gitlab-release --tag v1.2.3 --dry-run  # print the description, call no API
 ```
 
-The description is `docs/release-notes/<tag>.md`, when the tag has that file,
-followed by the tag's section of `CHANGELOG.rst` as Markdown
-(`docs/release-notes/README.md`). GitHub's release page copies it
-(`.github/scripts/github-release.sh`).
+The description is the tag's section of `CHANGELOG.rst` as Markdown. GitHub's
+release page copies it (`.github/scripts/github-release.sh`). "Release pages",
+below, says how to edit a page or create one that is missing.
 
 The command exits 1 for a tag that cannot be released, and 75 when the tag
 is in order and GitLab refuses the request or does not answer. The job fails
@@ -117,7 +119,7 @@ their composite actions.
 | `wait-http <url> [...]` | requests the URL until it answers | the same |
 | `flaky-gate [<report>]` | reads the Playwright JSON report | the same |
 | `e2e <profile>` | boots the application on port 7143 and runs the suite | the same |
-| `compose-smoke <stack>` | refuses | brings the stack up as its documentation does and checks it answers; exits 110, which the job shows as a warning, when the image the stack pins is not published yet |
+| `compose-smoke <stack>` | refuses | Tests the simple and full stacks from source on develop and in merge requests. Scheduled sets on main check the published simple, pinned app and README images. GitHub runs these three checks weekly on main and after stable image publication. |
 | `fresh-clone` | refuses | runs `bin/setup`, its doctor, `bin/setup --test`, the unit and browser lanes and Vitest in the checkout, then requires a clean `git status` |
 | `bash32-gate` | runs `bash -n` over the install scripts in a `bash:3.2` container | the same |
 | `devcontainer` | refuses | builds the devcontainer with the devcontainer CLI as a non-root user and runs its test lane |
@@ -275,3 +277,45 @@ writes when that step is run in the suite, and the Playwright command with
 the workflow's. `secrets-test.sh`, `wait-http-test.sh`, `flaky-gate-test.sh`
 and `services-test.sh` cover the commands of those names. A real boot of the
 application, and `bin/visual`, run only in a job.
+
+## Release pages
+
+A release that exists is never replaced by the job. To change one, or to add
+text that isn't in the changelog, edit it on GitLab. Then run the "GitHub
+release (mirror)" workflow by hand with the tag: it copies the GitLab text
+into a page it created, and leaves a page a person wrote alone.
+
+### A tag with no release
+
+A tag has no GitLab release when its pipeline was skipped or failed, or when
+its branch does not have the `gitlab-release` job, such as the `rel/0.26`
+hotfix line. Create the release with a token that can write to the project:
+
+```console
+$ GITLAB_TOKEN=... bin/ci gitlab-release --tag v1.2.3
+```
+
+The command reads the changelog from the tag, so it runs from any checkout
+that has the command and the tag: for a hotfix tag, a `develop` checkout after
+`git fetch --tags`. It dates the release at the tag.
+
+On a branch without the job, create the release as soon as the tag's pipeline
+has passed. GitHub's release job waits five minutes for it, then creates a
+page that links to the tag's changelog, and warns.
+
+Then run the GitHub workflow by hand with the tag. For a tag with no GitHub
+page, it creates one only if GHCR has the tag's three images. If it does not,
+re-run the image workflow's run for the tag, and the page follows it.
+
+### When the release job fails
+
+The job log has the reason.
+
+- **The tag cannot be released** (exit 1): it has no suffix and `CHANGELOG.rst`
+  has no section for it. The pipeline fails and GitHub publishes no images.
+  Write the release on GitLab by hand, then retry the job: it finds the
+  release and passes. On GitHub, re-run the `gitlab-gate` job of the image
+  workflow's run for the tag. The images are published and the page follows.
+- **GitLab refused the request or did not answer** (exit 75). The pipeline
+  passes with a warning and GitHub publishes the images. Create the release
+  with the command above, then run the GitHub workflow by hand with the tag.

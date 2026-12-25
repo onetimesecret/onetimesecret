@@ -15,7 +15,9 @@ import { computed, ref } from 'vue';
 import { z } from 'zod';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
-import type { IncomingConfigFormState } from '@/shared/composables/useIncomingConfig';
+import { incomingMemoLength } from '@/shared/utils/incomingMemo';
+import { MEMO_LABEL_LIMIT, MEMO_PROMPT_LIMIT } from '@/schemas/shapes/domains/incoming-config';
+import { hasIncomingSettings, type IncomingConfigFormState } from '@/shared/composables/useIncomingConfig';
 import { useInheritedPassphraseRequirement } from '@/shared/composables/useInheritedPassphraseRequirement';
 
 const emailSchema = z.string().email();
@@ -48,6 +50,9 @@ const emit = defineEmits<{
   (e: 'update:enabled', value: boolean): void;
   (e: 'update:passphraseRequired', value: boolean): void;
   (e: 'update:maxTtl', value: number | null): void;
+  (e: 'update:memoLabel', value: string): void;
+  (e: 'update:memoPrompt', value: string): void;
+  (e: 'update:memoRequired', value: boolean): void;
   (e: 'save'): void;
   (e: 'delete'): void;
   (e: 'discard'): void;
@@ -104,16 +109,26 @@ const isAddFormValid = computed(() => {
 
 const hasAnyRecipients = computed(() => recipientCount.value > 0);
 
-/**
- * Whether there's persisted state worth deleting. True when the saved
- * snapshot has any recipients or the saved enabled flag is true — i.e.
- * the server holds an IncomingConfig record.
- */
-const canDelete = computed(() => {
-  const saved = props.savedFormState;
-  if (!saved) return false;
-  return saved.recipients.length > 0 || saved.enabled || saved.passphrase_required || saved.max_ttl != null;
-});
+const canDelete = computed(() => hasIncomingSettings(props.savedFormState));
+
+const memoFields = computed(() => [
+  {
+    id: 'incoming-memo-label',
+    label: t('web.domains.incoming.memo_label'),
+    value: props.formState.memo_label,
+    limit: MEMO_LABEL_LIMIT,
+    update: (value: string) => emit('update:memoLabel', value),
+  },
+  {
+    id: 'incoming-memo-prompt',
+    label: t('web.domains.incoming.memo_prompt'),
+    value: props.formState.memo_prompt,
+    limit: MEMO_PROMPT_LIMIT,
+    update: (value: string) => emit('update:memoPrompt', value),
+  },
+].map((field) => ({ ...field, count: incomingMemoLength(field.value) })));
+
+const memoTooLong = computed(() => memoFields.value.some((field) => field.count > field.limit));
 
 // ---------------------------------------------------------------------------
 // Validation
@@ -147,6 +162,7 @@ function validateEmail(email: string): string | null {
 // ---------------------------------------------------------------------------
 
 function handleAddRecipient(): void {
+  if (props.isSaving || props.isDeleting) return;
   const email = newEmail.value.trim();
   const name = newName.value.trim() || undefined;
 
@@ -175,7 +191,7 @@ function handleRemoveRecipient(index: number): void {
 }
 
 function handleSave(): void {
-  if (!props.hasUnsavedChanges || props.isSaving) return;
+  if (!props.hasUnsavedChanges || props.isSaving || props.isDeleting || memoTooLong.value) return;
   emit('save');
 }
 
@@ -214,9 +230,16 @@ function updateMaxTtl(event: Event): void {
       v-if="error"
       :error="error" />
 
+    <p
+      v-if="error && savedFormState && formState.enabled !== savedFormState.enabled"
+      role="alert"
+      class="text-sm text-red-700 dark:text-red-300">
+      {{ t('web.domains.incoming.toggle_unconfirmed') }}
+    </p>
+
     <!-- Disabled State Banner (hidden when error present to avoid contradictory messages) -->
     <div
-      v-else-if="!isEnabled"
+      v-else-if="!error && !isEnabled"
       class="flex items-start gap-3 rounded-md bg-blue-50 px-4 py-3 dark:bg-blue-900/20">
       <OIcon
         collection="heroicons"
@@ -226,6 +249,63 @@ function updateMaxTtl(event: Event): void {
       <p class="flex-1 text-sm text-blue-700 dark:text-blue-300">
         {{ t('web.domains.incoming.disabled_notice') }}
       </p>
+    </div>
+
+    <div class="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-700/50">
+      <div>
+        <label
+          for="incoming-enabled"
+          class="text-sm font-medium text-gray-900 dark:text-white">
+          {{ t('web.domains.enabled') }}
+        </label>
+        <p
+          id="incoming-enabled-hint"
+          class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          {{ t('web.domains.incoming.enabled_hint') }}
+        </p>
+      </div>
+      <button
+        id="incoming-enabled"
+        type="button"
+        role="switch"
+        :disabled="isSaving || isDeleting"
+        :aria-checked="isEnabled"
+        aria-describedby="incoming-enabled-hint"
+        @click="handleToggleEnabled"
+        :class="[
+          'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800',
+          isEnabled ? 'bg-brand-600' : 'bg-gray-200 dark:bg-gray-600',
+        ]">
+        <span class="sr-only">{{ t('web.domains.enabled') }}</span>
+        <span
+          :class="[
+            'pointer-events-none relative inline-block size-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+            isEnabled ? 'translate-x-5' : 'translate-x-0',
+          ]">
+          <span
+            :class="[
+              'absolute inset-0 flex h-full w-full items-center justify-center transition-opacity',
+              isEnabled ? 'opacity-0 duration-100 ease-out' : 'opacity-100 duration-200 ease-in',
+            ]"
+            aria-hidden="true">
+            <OIcon
+              collection="heroicons"
+              name="x-mark"
+              class="size-3 text-gray-400" />
+          </span>
+          <span
+            :class="[
+              'absolute inset-0 flex h-full w-full items-center justify-center transition-opacity',
+              isEnabled ? 'opacity-100 duration-200 ease-in' : 'opacity-0 duration-100 ease-out',
+            ]"
+            aria-hidden="true">
+            <OIcon
+              collection="heroicons"
+              name="check"
+              class="size-3 text-brand-600" />
+          </span>
+        </span>
+      </button>
     </div>
 
     <!-- Form Container -->
@@ -367,7 +447,7 @@ function updateMaxTtl(event: Event): void {
           <button
             type="button"
             @click="handleAddRecipient"
-            :disabled="!isAddFormValid || isSaving"
+            :disabled="!isAddFormValid || isSaving || isDeleting"
             class="btn-secondary">
             <OIcon
               collection="heroicons"
@@ -395,7 +475,7 @@ function updateMaxTtl(event: Event): void {
       </p>
     </div>
 
-    <!-- Enabled Toggle -->
+    <!-- Sharing settings -->
     <fieldset :disabled="isSaving || isDeleting" class="space-y-4">
       <div>
         <div class="flex items-center gap-3">
@@ -445,70 +525,88 @@ function updateMaxTtl(event: Event): void {
       </div>
     </fieldset>
 
-    <div class="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-700/50">
+    <fieldset
+      :disabled="isSaving || isDeleting"
+      class="min-w-0 space-y-4 border-t border-gray-200 pt-5 dark:border-gray-700"
+      aria-labelledby="incoming-memo-title">
       <div>
-        <label
-          for="incoming-enabled"
-          class="text-sm font-medium text-gray-900 dark:text-white">
-          {{ t('web.domains.enabled') }}
-        </label>
-        <p
-          id="incoming-enabled-hint"
-          class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          {{ t('web.domains.incoming.enabled_hint') }}
+        <h3 id="incoming-memo-title" class="text-base font-semibold text-gray-900 dark:text-white">
+          {{ t('web.domains.incoming.memo_title') }}
+        </h3>
+        <p id="incoming-memo-guidance" class="mt-1 field-hint">
+          {{ t('web.domains.incoming.memo_guidance') }}
         </p>
       </div>
-      <button
-        id="incoming-enabled"
-        type="button"
-        role="switch"
-        :aria-checked="isEnabled"
-        aria-describedby="incoming-enabled-hint"
-        @click="handleToggleEnabled"
-        :class="[
-          'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800',
-          isEnabled ? 'bg-brand-600' : 'bg-gray-200 dark:bg-gray-600',
-        ]">
-        <span class="sr-only">{{ t('web.domains.enabled') }}</span>
-        <span
-          :class="[
-            'pointer-events-none relative inline-block size-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-            isEnabled ? 'translate-x-5' : 'translate-x-0',
-          ]">
-          <span
-            :class="[
-              'absolute inset-0 flex h-full w-full items-center justify-center transition-opacity',
-              isEnabled ? 'opacity-0 duration-100 ease-out' : 'opacity-100 duration-200 ease-in',
-            ]"
-            aria-hidden="true">
-            <OIcon
-              collection="heroicons"
-              name="x-mark"
-              class="size-3 text-gray-400" />
-          </span>
-          <span
-            :class="[
-              'absolute inset-0 flex h-full w-full items-center justify-center transition-opacity',
-              isEnabled ? 'opacity-100 duration-200 ease-in' : 'opacity-0 duration-100 ease-out',
-            ]"
-            aria-hidden="true">
-            <OIcon
-              collection="heroicons"
-              name="check"
-              class="size-3 text-brand-600" />
-          </span>
-        </span>
-      </button>
-    </div>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div v-for="field in memoFields"
+:key="field.id"
+class="min-w-0">
+          <div class="flex items-baseline justify-between gap-2">
+            <label :for="field.id" class="field-label">{{ field.label }}</label>
+            <span
+              :id="field.id + '-count'"
+              class="text-xs tabular-nums"
+              :class="field.count > field.limit
+                ? 'font-semibold text-red-600 dark:text-red-400'
+                : 'text-gray-500 dark:text-gray-400'">
+              {{ field.count }}/{{ field.limit }}
+            </span>
+          </div>
+          <input
+            :id="field.id"
+            type="text"
+            :value="field.value"
+            :aria-invalid="field.count > field.limit"
+            :aria-describedby="`incoming-memo-guidance ${field.id}-count ${field.id}-error`"
+            :placeholder="t('web.domains.incoming.memo_default')"
+            class="mt-1 field-input"
+            @input="field.update(($event.target as HTMLInputElement).value)" />
+          <p
+            :id="field.id + '-error'"
+            role="alert"
+            class="text-sm text-red-600 dark:text-red-400">
+            <template v-if="field.count > field.limit">
+              {{ t('web.domains.incoming.memo_length_error', { max: field.limit }) }}
+            </template>
+          </p>
+        </div>
+      </div>
+      <div>
+        <div class="flex items-center gap-3">
+          <input
+            id="incoming-memo-required"
+            type="checkbox"
+            :checked="formState.memo_required"
+            aria-describedby="incoming-memo-order"
+            class="field-check rounded"
+            @change="emit('update:memoRequired', ($event.target as HTMLInputElement).checked)" />
+          <label for="incoming-memo-required" class="field-label">
+            {{ t('web.domains.incoming.memo_required') }}
+          </label>
+        </div>
+        <p id="incoming-memo-order"
+class="mt-1 field-hint"
+aria-live="polite">
+          {{ formState.memo_required
+            ? t('web.domains.incoming.memo_before')
+            : t('web.domains.incoming.memo_after') }}
+        </p>
+      </div>
+      <div class="flex items-start gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-900/20 dark:text-amber-200">
+        <OIcon collection="heroicons"
+name="information-circle"
+class="mt-0.5 size-5 shrink-0"
+aria-hidden="true" />
+        <p>{{ t('web.domains.incoming.memo_warning') }}</p>
+      </div>
+    </fieldset>
 
-    <!-- Action Buttons: recipients + enabled auto-save, so this row only
-         appears when there's a deletable config or an unsaved change to
-         retry (e.g. after an auto-save failure). -->
+    <!-- Explicit save also retries any failed immediate action. -->
     <div
       v-if="canDelete || showDeleteConfirm || hasUnsavedChanges"
-      class="flex items-center justify-between border-t border-gray-200 pt-6 dark:border-gray-700">
+      class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-6 dark:border-gray-700">
       <!-- Left: Delete + Discard -->
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-3">
         <!-- Delete button (only when there's a persisted config to remove) -->
         <template v-if="canDelete && !showDeleteConfirm">
           <button
@@ -526,14 +624,14 @@ function updateMaxTtl(event: Event): void {
         </template>
 
         <!-- Delete confirmation -->
-        <div v-if="showDeleteConfirm" class="flex items-center gap-2">
+        <div v-if="showDeleteConfirm" class="flex flex-wrap items-center gap-2">
           <span class="text-sm text-gray-600 dark:text-gray-400">
             {{ t('web.domains.incoming.remove_all_confirmation') }}
           </span>
           <button
             type="button"
             @click="handleDelete"
-            :disabled="isDeleting"
+            :disabled="isDeleting || isSaving"
             class="inline-flex items-center rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-red-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400">
             {{ isDeleting ? t('web.COMMON.processing') : t('web.COMMON.yes_delete') }}
           </button>
@@ -557,11 +655,11 @@ function updateMaxTtl(event: Event): void {
         </button>
       </div>
 
-      <!-- Right: Save (retry affordance when auto-save left unsaved changes) -->
+      <!-- Right: Save -->
       <button
         v-if="hasUnsavedChanges"
         type="submit"
-        :disabled="!hasUnsavedChanges || isSaving || isDeleting"
+        :disabled="!hasUnsavedChanges || isSaving || isDeleting || memoTooLong"
         class="btn-primary">
         <OIcon
           v-if="isSaving"

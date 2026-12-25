@@ -31,10 +31,6 @@
     "text": "Kratek opis (npr. Zahteva za ponastavitev gesla)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Pomagajte nam usmeriti vaše sporočilo pravi osebi",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "Pošlji",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "Počisti obrazec",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "Uspešno poslano",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Vaše varno sporočilo je bilo dostavljeno.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "Referenčni ID",
