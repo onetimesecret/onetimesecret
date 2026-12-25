@@ -179,7 +179,7 @@ gem 'omniauth-saml', '~> 2.2'
 gem 'ruby-saml', '= 1.18.1'
 
 # Web server and middleware
-gem 'puma', '>= 7.2.3', '< 8.0'
+gem 'puma', '>= 7.2.5', '< 8.0'
 gem 'rack', '>= 3.2.8', '< 4.0'
 gem 'rack-contrib', '~> 2.5.0'
 # Mounted directly in MiddlewareStack (JSON/form body parsing); was transitive via otto < 2.10.
@@ -361,8 +361,8 @@ group :test do
   gem 'parallel_tests', '~> 5.0', require: false
   gem 'rack-test', require: false
   gem 'rspec', '4.0.0.beta1'
-  gem 'simplecov', require: false
-  gem 'simplecov-cobertura', '~> 3.2', require: false # Cobertura XML output for GitHub Code Quality
+  gem 'simplecov', '~> 1.3', '>= 1.3.3', require: false
+  gem 'simplecov-cobertura', '~> 4.0', require: false # Cobertura XML output for GitHub Code Quality
   gem 'timecop', '~> 0.9'
   gem 'tryouts', '~> 4.0.0.pre1', require: false
   gem 'vcr', '~> 6.0'
