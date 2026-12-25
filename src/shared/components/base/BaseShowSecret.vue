@@ -153,6 +153,7 @@
             :record="record"
             :details="details"
             :error="state.error"
+            :error-code="state.errorCode"
             :is-loading="state.isLoading"
             :on-confirm="handleUserConfirmed"></slot>
 
