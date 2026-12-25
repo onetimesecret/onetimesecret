@@ -179,7 +179,7 @@ gem 'omniauth-saml', '~> 2.2'
 gem 'ruby-saml', '= 1.18.1'
 
 # Web server and middleware
-gem 'puma', '>= 7.2.3', '< 8.0'
+gem 'puma', '>= 7.2.5', '< 8.0'
 gem 'rack', '>= 3.2.8', '< 4.0'
 gem 'rack-contrib', '~> 2.5.0'
 # Mounted directly in MiddlewareStack (JSON/form body parsing); was transitive via otto < 2.10.
