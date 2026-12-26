@@ -315,6 +315,19 @@ describe('useRecentSecrets', () => {
       );
     });
 
+    it('keeps HTTPS on a loopback site with SSL enabled', () => {
+      const config = { ...site, site_host: 'localhost:3000', site_ssl: true };
+      expect(shareLinkFor({ secretExtid: 'abc123' }, config)).toBe(
+        'https://localhost:3000/secret/abc123'
+      );
+    });
+
+    it('keeps HTTPS on a different loopback share host even when site SSL is off', () => {
+      const config = { ...site, site_host: 'localhost:3000', site_ssl: false };
+      const record = { secretExtid: 'abc123', shareDomain: '127.0.0.1:7143' };
+      expect(shareLinkFor(record, config)).toBe('https://127.0.0.1:7143/secret/abc123');
+    });
+
     it('offers no link without a usable host', () => {
       expect(shareLinkFor({ secretExtid: 'abc123' }, { ...site, site_host: '' })).toBeNull();
     });
