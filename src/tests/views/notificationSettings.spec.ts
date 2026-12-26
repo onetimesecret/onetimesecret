@@ -1,9 +1,11 @@
 // src/tests/views/notificationSettings.spec.ts
 
+import NotificationSettings from '@/apps/workspace/account/settings/NotificationSettings.vue';
+import { flushPromises, mount } from '@vue/test-utils';
 import { useAccountStore } from '@/shared/stores/accountStore';
 import type AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setupTestPinia } from '../setup';
+import { createTestI18n, setupTestPinia, type TestPiniaSetup } from '../setup';
 
 /**
  * Creates a complete account response fixture matching V3 Zod schema.
@@ -46,16 +48,196 @@ function deferred() {
 }
 
 describe('NotificationSettings', () => {
+  let setup: TestPiniaSetup;
   let axiosMock: AxiosMockAdapter | null;
 
   beforeEach(async () => {
-    const setup = await setupTestPinia();
+    setup = await setupTestPinia();
     axiosMock = setup.axiosMock;
   });
 
   afterEach(() => {
     if (axiosMock) axiosMock.reset();
     vi.restoreAllMocks();
+  });
+
+  describe('returning to Notifications during a save', () => {
+    const openSettings = () =>
+      mount(NotificationSettings, {
+        global: {
+          plugins: [setup.pinia, createTestI18n()],
+          provide: { api: setup.api },
+          stubs: { SettingsLayout: { template: '<slot />' }, OIcon: true },
+        },
+      });
+
+    it.each([false, true])(
+      'waits for the first write before accepting another choice (initially %s)',
+      async (initial) => {
+        let saved = initial;
+        const write = deferred();
+        const read = deferred();
+        axiosMock!
+          .onGet('/api/account')
+          .replyOnce(200, createAccountFixture({ notify_on_reveal: saved }));
+        axiosMock!.onGet('/api/account').reply(async () => {
+          const snapshot = saved;
+          if (snapshot !== initial) await read.pending;
+          return [200, createAccountFixture({ notify_on_reveal: snapshot })];
+        });
+        axiosMock!.onPost('/api/account/update-notification-preference').reply(async (config) => {
+          if (axiosMock!.history.post.length === 1) await write.pending;
+          saved = JSON.parse(config.data).value;
+          return [200, { record: { notify_on_reveal: saved } }];
+        });
+
+        const first = openSettings();
+        await flushPromises();
+        await first.get('[role="switch"]').trigger('click');
+        await flushPromises();
+        first.unmount();
+
+        const returning = openSettings();
+        try {
+          await flushPromises();
+          const toggle = returning.get('[role="switch"]');
+          expect(toggle.attributes('aria-busy')).toBe('true');
+          expect(axiosMock!.history.get).toHaveLength(1);
+          await toggle.trigger('click');
+          expect(axiosMock!.history.post).toHaveLength(1);
+
+          write.release();
+          await flushPromises();
+          expect(axiosMock!.history.get).toHaveLength(2);
+          expect(toggle.attributes('aria-disabled')).toBe('true');
+          await toggle.trigger('click');
+          expect(axiosMock!.history.post).toHaveLength(1);
+
+          read.release();
+          await flushPromises();
+          expect(toggle.attributes('aria-checked')).toBe(String(!initial));
+          expect(toggle.attributes('aria-disabled')).toBe('false');
+          await toggle.trigger('click');
+          await flushPromises();
+          expect(axiosMock!.history.post).toHaveLength(2);
+          expect(saved).toBe(initial);
+          expect(toggle.attributes('aria-checked')).toBe(String(saved));
+        } finally {
+          write.release();
+          read.release();
+          returning.unmount();
+        }
+      }
+    );
+
+    it('supersedes a stalled verification read after the write has finished', async () => {
+      const store = useAccountStore();
+      const write = deferred();
+      const check = deferred();
+      const saved = createAccountFixture({ notify_on_reveal: true });
+      axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
+      await store.fetch();
+      axiosMock!.onPost('/api/account/update-notification-preference').replyOnce(async () => {
+        await write.pending;
+        return [200, { record: { notify_on_reveal: true } }];
+      });
+      const saving = store.updateNotificationPreference('notify_on_reveal', true);
+      // API Settings loads the account before the write takes effect.
+      axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
+      await store.fetch();
+      axiosMock!.onGet('/api/account').replyOnce(async () => {
+        await check.pending;
+        return [200, createAccountFixture()];
+      });
+      write.release();
+      await flushPromises();
+      expect(axiosMock!.history.get).toHaveLength(3);
+
+      axiosMock!.onGet('/api/account').replyOnce(200, saved);
+      const returning = openSettings();
+      try {
+        await flushPromises();
+        const toggle = returning.get('[role="switch"]');
+        expect(toggle.attributes('aria-disabled')).toBe('false');
+        expect(toggle.attributes('aria-checked')).toBe('true');
+        expect(axiosMock!.history.get).toHaveLength(4);
+      } finally {
+        check.release();
+        await saving;
+        returning.unmount();
+      }
+      expect(store.account?.cust.notify_on_reveal).toBe(true);
+    });
+
+    it('bounds the pending write and reads the saved choice after a timeout', async () => {
+      axiosMock!.onGet('/api/account').reply(200, createAccountFixture());
+      const write = deferred();
+      axiosMock!.onPost('/api/account/update-notification-preference').replyOnce(async () => {
+        await write.pending;
+        throw new Error('timeout');
+      });
+      const store = useAccountStore();
+      await store.fetch();
+      const saving = store.updateNotificationPreference('notify_on_reveal', true);
+      const returning = openSettings();
+      await flushPromises();
+      const toggle = returning.get('[role="switch"]');
+      expect(toggle.attributes('aria-disabled')).toBe('true');
+      write.release();
+      await expect(saving).rejects.toThrow();
+      await flushPromises();
+      expect(toggle.attributes('aria-disabled')).toBe('false');
+      expect(axiosMock!.history.get).toHaveLength(2);
+      returning.unmount();
+      expect(axiosMock!.history.post[0].timeout).toBe(10_000);
+    });
+
+    it('does not reload a reset account when a pending save clears', async () => {
+      axiosMock!.onGet('/api/account').reply(200, createAccountFixture());
+      const write = deferred();
+      axiosMock!.onPost('/api/account/update-notification-preference').replyOnce(async () => {
+        await write.pending;
+        return [200, { record: { notify_on_reveal: true } }];
+      });
+      const store = useAccountStore();
+      await store.fetch();
+      const saving = store.updateNotificationPreference('notify_on_reveal', true);
+      const returning = openSettings();
+      store.$reset();
+      write.release();
+      await saving;
+      await flushPromises();
+      returning.unmount();
+
+      expect(axiosMock!.history.get).toHaveLength(1);
+      expect(store.account).toBeNull();
+    });
+
+    it('reads the saved choice after a rejected write, only for the current view', async () => {
+      axiosMock!.onGet('/api/account').reply(200, createAccountFixture());
+      const write = deferred();
+      axiosMock!.onPost('/api/account/update-notification-preference').replyOnce(async () => {
+        await write.pending;
+        return [503, {}];
+      });
+      const first = openSettings();
+      await flushPromises();
+      await first.get('[role="switch"]').trigger('click');
+      first.unmount();
+      const intermediate = openSettings();
+      await flushPromises();
+      intermediate.unmount();
+      const current = openSettings();
+      write.release();
+      await flushPromises();
+
+      const toggle = current.get('[role="switch"]');
+      expect(toggle.attributes('aria-disabled')).toBe('false');
+      expect(toggle.attributes('aria-checked')).toBe('false');
+      expect(axiosMock!.history.get).toHaveLength(2);
+      expect(axiosMock!.history.post).toHaveLength(1);
+      current.unmount();
+    });
   });
 
   describe('accountStore.updateNotificationPreference', () => {

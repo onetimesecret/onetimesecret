@@ -6,8 +6,9 @@ import { useApi } from '@/shared/composables/useApi';
 import { gracefulParse } from '@/utils/schemaValidation';
 import type { AxiosInstance } from 'axios';
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, reactive, ref, type Ref } from 'vue';
 
+const NOTIFICATION_SAVE_TIMEOUT_MS = 10_000;
 const NOTIFICATION_PREFERENCE_URL = '/api/account/update-notification-preference';
 
 async function fetchAccount(api: AxiosInstance, signal: AbortSignal) {
@@ -26,44 +27,25 @@ async function recheckPreference(api: AxiosInstance, signal: AbortSignal, custom
   return latest?.cust.notify_on_reveal ?? null;
 }
 
-function useAccountRecord($api: AxiosInstance) {
-  // State
-  const account = ref<Account | null>(null);
-  const abortController = ref<AbortController | null>(null);
-  // Saves can overlap when a sender leaves Settings and comes back.
-  const saves = { started: 0, confirmed: 0 };
+function useNotificationSaves(
+  $api: AxiosInstance,
+  account: Ref<Account | null>,
+  abortController: Ref<AbortController | null>,
+  fetch: () => Promise<Account>
+) {
+  let started = 0;
+  const pending = reactive(new Set<number>());
+  const notificationSaving = computed(() => pending.size > 0);
+  let confirmed = 0;
   const unverified = ref<boolean | null>(null);
   const notificationNeedsReload = computed(
     () => unverified.value !== null && unverified.value !== account.value?.cust.notify_on_reveal
   );
 
-  // Actions
-  function abort() {
-    abortController.value?.abort();
-    abortController.value = null;
-  }
-
-  async function fetch() {
-    abort();
-    abortController.value = new AbortController();
-
-    const revision = saves.confirmed;
-    const record = await fetchAccount($api, abortController.value.signal);
-    const current = account.value?.cust;
-    if (revision === saves.confirmed || !current || current.extid !== record.cust.extid) {
-      unverified.value = null;
-    } else if (unverified.value === null) {
-      // Only a verified save can override an earlier read that finishes late.
-      record.cust.notify_on_reveal = current.notify_on_reveal;
-    }
-    account.value = record;
-    return account.value;
-  }
-
   function confirmPreference(request: number, saved: boolean, preference: boolean | null) {
     if (!account.value) return;
     // If the check failed, compare the reply with the returning read, even if it is still pending.
-    saves.confirmed = request;
+    confirmed = request;
     unverified.value = preference === null ? saved : null;
     if (preference !== null) account.value.cust.notify_on_reveal = preference;
   }
@@ -71,9 +53,20 @@ function useAccountRecord($api: AxiosInstance) {
   async function updateNotificationPreference(field: string, value: boolean) {
     const customerId = account.value?.cust.extid;
     const readAtStart = abortController.value;
-    const request = ++saves.started;
-    const superseded = () => request < saves.confirmed || account.value?.cust.extid !== customerId;
-    const { data } = await $api.post(NOTIFICATION_PREFERENCE_URL, { field, value });
+    const request = ++started;
+    pending.add(request);
+    const superseded = () => request < confirmed || account.value?.cust.extid !== customerId;
+    const payload = { field, value };
+    let response;
+    try {
+      response = await $api.post(NOTIFICATION_PREFERENCE_URL, payload, {
+        timeout: NOTIFICATION_SAVE_TIMEOUT_MS,
+      });
+    } finally {
+      // A returning page can replace a stalled verification read once the write settles.
+      pending.delete(request);
+    }
+    const { data } = response;
     if (superseded()) return data;
 
     const saved: unknown = data?.record?.notify_on_reveal;
@@ -95,13 +88,68 @@ function useAccountRecord($api: AxiosInstance) {
     return data;
   }
 
+  function reset() {
+    pending.clear();
+    unverified.value = null;
+    confirmed = ++started; // Ignore late replies, even if the same account returns.
+  }
+
+  return {
+    get confirmed() {
+      return confirmed;
+    },
+    unverified,
+    reset,
+    notificationSaving,
+    notificationNeedsReload,
+    updateNotificationPreference,
+  };
+}
+
+function useAccountRecord($api: AxiosInstance) {
+  // State
+  const account = ref<Account | null>(null);
+  const abortController = ref<AbortController | null>(null);
+  const saves = useNotificationSaves($api, account, abortController, fetch);
+
+  // Actions
+  function abort() {
+    abortController.value?.abort();
+    abortController.value = null;
+  }
+
+  async function fetch() {
+    abort();
+    abortController.value = new AbortController();
+
+    const revision = saves.confirmed;
+    const record = await fetchAccount($api, abortController.value.signal);
+    const current = account.value?.cust;
+    if (revision === saves.confirmed || !current || current.extid !== record.cust.extid) {
+      saves.unverified.value = null;
+    } else if (saves.unverified.value === null) {
+      // Only a verified save can override an earlier read that finishes late.
+      record.cust.notify_on_reveal = current.notify_on_reveal;
+    }
+    account.value = record;
+    return account.value;
+  }
+
   function $reset() {
     abort();
-    unverified.value = null;
+    saves.reset();
     account.value = null;
   }
 
-  return { account, notificationNeedsReload, fetch, updateNotificationPreference, abort, $reset };
+  return {
+    account,
+    fetch,
+    abort,
+    $reset,
+    notificationSaving: saves.notificationSaving,
+    notificationNeedsReload: saves.notificationNeedsReload,
+    updateNotificationPreference: saves.updateNotificationPreference,
+  };
 }
 
 export const useAccountStore = defineStore('account', () => {
