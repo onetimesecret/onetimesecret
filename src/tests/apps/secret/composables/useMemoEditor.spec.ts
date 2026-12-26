@@ -118,6 +118,37 @@ describe('useMemoEditor', () => {
     ]);
   });
 
+  it('keeps a draft on blur when the saved memo changes before the failure arrives', async () => {
+    const { record, save, editor } = setup({ memo: 'first' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'second';
+    editor.saveMemo();
+    record.pendingMemo = 'second';
+    record.memo = 'third';
+    await nextTick();
+    record.pendingMemo = undefined;
+    record.failedMemo = 'second';
+    await nextTick();
+
+    editor.saveMemo();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(editor.isEditingMemo.value).toBe(true);
+    expect(editor.memoInputValue.value).toBe('second');
+  });
+
+  it('keeps an unsaved edit on blur if the memo was cleared elsewhere', async () => {
+    const { record, save, editor } = setup({ memo: 'first' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'second';
+    record.memo = undefined;
+    editor.saveMemo();
+
+    expect(save).not.toHaveBeenCalled();
+    expect(editor.isEditingMemo.value).toBe(true);
+    await editor.handleMemoKeydown(key('Escape'));
+    expect(editor.displayedMemo.value).toBe('');
+  });
+
   it('leaves text that is being typed alone when an earlier save fails', async () => {
     const { record, editor } = setup({ memo: 'accepted memo', pendingMemo: 'first try' });
     await editor.startEditingMemo();

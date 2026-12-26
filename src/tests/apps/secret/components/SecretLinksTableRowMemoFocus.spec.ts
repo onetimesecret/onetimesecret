@@ -176,6 +176,48 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
       expect(document.activeElement).toBe(reopened.element);
     });
 
+    it.each(['Enter', 'Escape', 'Save', 'Cancel'])(
+      'keeps a failed draft until %s if the saved memo changes',
+      async (choice) => {
+        const { wrapper, input, onUpdateMemo } = await openMemo();
+        await input.trigger('keydown', { key: 'Enter' });
+        const failed = { ...record, source: 'api' as const, failedMemo: 'changed memo' };
+        await wrapper.setProps({ record: failed });
+        await wrapper.vm.$nextTick();
+        const reopened = wrapper.get<HTMLInputElement>(memoInput);
+        expect(document.activeElement).toBe(reopened.element);
+
+        // A background refresh brings in another tab's edit.
+        await wrapper.setProps({ record: { ...failed, memo: 'newer memo' } });
+        outside.focus();
+        await wrapper.vm.$nextTick();
+        expect(onUpdateMemo).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).toBe(outside);
+        expect(wrapper.get<HTMLInputElement>(memoInput).element.value).toBe('changed memo');
+        const notice = wrapper.get('[role="status"][id]');
+        expect(notice.text()).toContain('newer memo');
+        expect(reopened.attributes('aria-describedby')).toBe(notice.attributes('id'));
+
+        if (choice === 'Save' || choice === 'Cancel') {
+          const button = wrapper.findAll('button').find((el) =>
+            el.text() === `web.LABELS.${choice.toLowerCase()}`
+          );
+          if (!button) throw new Error(`Missing ${choice} button`);
+          button.element.focus();
+          await button.trigger('click');
+        } else {
+          reopened.element.focus();
+          await reopened.trigger('keydown', { key: choice });
+        }
+        await wrapper.vm.$nextTick();
+        const replace = choice === 'Enter' || choice === 'Save';
+        expect(onUpdateMemo).toHaveBeenCalledTimes(replace ? 2 : 1);
+        expect(onUpdateMemo).toHaveBeenLastCalledWith(record.id, 'changed memo');
+        expect(document.activeElement).toBe(wrapper.get(memoButton).element);
+        if (!replace) expect(wrapper.get(memoButton).text()).toContain('newer memo');
+      }
+    );
+
     it('leaves focus where it is when the save fails with focus outside the row', async () => {
       const { wrapper } = await openMemo();
       outside.focus();
