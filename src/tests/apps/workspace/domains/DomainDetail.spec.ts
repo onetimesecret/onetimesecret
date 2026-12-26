@@ -119,7 +119,7 @@ describe('DomainDetail - removing a domain', () => {
   beforeEach(() => {
     mockDomain.value = { ...domain };
     mockInitialize.mockReset();
-    mockDeleteDomain.mockReset();
+    mockDeleteDomain.mockReset().mockResolvedValue(true);
     mockPush.mockReset();
   });
 
@@ -197,6 +197,56 @@ describe('DomainDetail - removing a domain', () => {
     expect(mockDeleteDomain).not.toHaveBeenCalled();
   });
 
+  it('stays on the detail page after a rejected removal', async () => {
+    mockDeleteDomain.mockResolvedValueOnce(false);
+    const wrapper = mountDetail();
+    await remove(wrapper)!.trigger('click');
+    await wrapper.get(confirm).trigger('click');
+    await flushPromises();
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(remove(wrapper)?.element.disabled).toBe(false);
+  });
+
+  it('waits for the homepage save and its refresh before removal', async () => {
+    let finish!: () => void;
+    mockUpdateHomepageConfig.mockResolvedValueOnce({ enabled: true });
+    const wrapper = mountDetail();
+    mockInitialize.mockReturnValueOnce(new Promise<void>((resolve) => {
+      finish = resolve;
+    }));
+    wrapper.getComponent({ name: 'DomainHomepageSelector' }).vm.$emit('update:modelValue', 'create');
+    await flushPromises();
+    expect(mockInitialize).toHaveBeenCalledTimes(2);
+    expect(remove(wrapper)?.element.disabled).toBe(true);
+    finish();
+    await flushPromises();
+    expect(remove(wrapper)?.element.disabled).toBe(false);
+  });
+
+  it.each([
+    [false, false],
+    [true, false],
+    [true, true],
+  ])('checks unsaved rules before sending (discard %s, removed %s)', async (discard, removed) => {
+    const prompt = vi.spyOn(window, 'confirm').mockReturnValue(discard);
+    try {
+      mockDeleteDomain.mockResolvedValueOnce(removed);
+      const wrapper = mountDetail();
+      wrapper.getComponent({ name: 'DomainHomepageNetworkAccess' }).vm.$emit('update:dirty', true);
+      await remove(wrapper)!.trigger('click');
+      await wrapper.get(confirm).trigger('click');
+      await flushPromises();
+      expect(prompt).toHaveBeenCalledOnce();
+      expect(mockDeleteDomain).toHaveBeenCalledTimes(discard ? 1 : 0);
+      expect(mockPush).toHaveBeenCalledTimes(removed ? 1 : 0);
+      const leave = vi.mocked(onBeforeRouteLeave).mock.lastCall![0] as unknown as () => boolean;
+      prompt.mockReturnValue(false);
+      expect(leave()).toBe(removed);
+    } finally {
+      prompt.mockRestore();
+    }
+  });
+
   it('prevents a second removal and leaves later navigation alone', async () => {
     let finish!: () => void;
     mockDeleteDomain.mockReturnValueOnce(new Promise<void>((resolve) => {
@@ -208,6 +258,8 @@ describe('DomainDetail - removing a domain', () => {
     await flushPromises();
     expect(mockDeleteDomain).toHaveBeenCalledExactlyOnceWith(domain.extid);
     expect(remove(wrapper)?.element.disabled).toBe(true);
+    expect(wrapper.getComponent({ name: 'DomainHomepageSelector' }).props('disabled')).toBe(true);
+    expect(wrapper.getComponent({ name: 'DomainHomepageNetworkAccess' }).props('disabled')).toBe(true);
     wrapper.unmount();
     finish();
     await flushPromises();

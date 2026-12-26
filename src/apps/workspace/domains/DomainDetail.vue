@@ -82,45 +82,7 @@ const canAdmin = computed(() => {
 
 // Removing a domain is owner-only — admins manage configuration but not lifecycle.
 const isOwner = computed(() => organization.value?.current_user_role === 'owner');
-
-const pageScope = getCurrentScope();
 const removing = ref(false);
-const removalStatus = ref<HTMLElement | null>(null);
-const displayedDomain = computed<CustomDomain | null>(() => {
-  const domain = customDomainRecord.value;
-  return domain?.extid === props.extid && domain.display_domain?.trim() ? domain : null;
-});
-const removalTarget = computed(() => {
-  const domain = displayedDomain.value;
-  if (!isOwner.value || domainLoading.value || !domain) return null;
-  return { host: domain.display_domain, extid: domain.extid, orgid: props.orgid };
-});
-
-const reloadDomain = () => {
-  // Reload disappears during the read. Keep Tab next to the action that replaces it.
-  removalStatus.value?.focus();
-  return initializeDomain();
-};
-
-// A confirmation belongs to the name and route the owner saw when it opened.
-watch(removalTarget, () => {
-  if (isRevealed.value) cancel();
-});
-
-const handleRemoveDomain = async () => {
-  const target = removalTarget.value;
-  if (!target || removing.value || isRevealed.value) return;
-  const { isCanceled } = await reveal();
-  if (isCanceled || !pageScope?.active || target !== removalTarget.value) return;
-
-  removing.value = true;
-  try {
-    await deleteDomain(target.extid);
-    if (pageScope.active && target === removalTarget.value) handleBack();
-  } finally {
-    removing.value = false;
-  }
-};
 
 // ---------------------------------------------------------------------------
 // Homepage experience (private landing / create form / incoming form)
@@ -173,7 +135,7 @@ const incomingConfigRoute = computed(() => ({
 
 const handleHomepageSelect = async (choice: HomepageChoice) => {
   const domain = customDomainRecord.value;
-  if (!domain || homepageSaving.value) return;
+  if (!domain || removing.value || homepageSaving.value) return;
 
   // 'private' sends enabled only — merge semantics preserve the stored
   // secrets_mode, so re-enabling later restores the operator's selection.
@@ -248,7 +210,7 @@ useUnsavedInputGuard(homepageNetworkDirty);
 
 const handleHomepageNetworkSave = async (rules: HomepageNetworkRules) => {
   const domain = customDomainRecord.value;
-  if (!domain || homepageNetworkSaving.value || homepageSaving.value) return;
+  if (!domain || removing.value || homepageNetworkSaving.value || homepageSaving.value) return;
 
   homepageNetworkSaving.value = true;
   try {
@@ -270,6 +232,61 @@ const handleHomepageNetworkSave = async (rules: HomepageNetworkRules) => {
     }
   } finally {
     homepageNetworkSaving.value = false;
+  }
+};
+
+const pageScope = getCurrentScope();
+const removalStatus = ref<HTMLElement | null>(null);
+const displayedDomain = computed<CustomDomain | null>(() => {
+  const domain = customDomainRecord.value;
+  return domain?.extid === props.extid && domain.display_domain?.trim() ? domain : null;
+});
+const removalTarget = computed(() => {
+  const domain = displayedDomain.value;
+  if (!isOwner.value || domainLoading.value || !domain) return null;
+  return { host: domain.display_domain, extid: domain.extid, orgid: props.orgid };
+});
+
+const removalDisabled = computed(
+  () => !removalTarget.value || removing.value || homepageSaving.value || homepageNetworkSaving.value
+);
+
+const isCurrentRoute = (target: { extid: string; orgid: string }) =>
+  target.extid === props.extid && target.orgid === props.orgid;
+
+const confirmDiscardRules = () =>
+  !homepageNetworkDirty.value || window.confirm(t('web.domains.unsaved_changes_confirmation'));
+
+const reloadDomain = () => {
+  // Reload disappears during the read. Keep Tab next to the action that replaces it.
+  removalStatus.value?.focus();
+  return initializeDomain();
+};
+
+// A confirmation belongs to the name and route the owner saw when it opened.
+watch(removalTarget, () => {
+  if (isRevealed.value) cancel();
+});
+
+const handleRemoveDomain = async () => {
+  const target = removalTarget.value;
+  if (!target || isRevealed.value || removalDisabled.value) return;
+  const { isCanceled } = await reveal();
+  if (isCanceled || !pageScope?.active || target !== removalTarget.value) return;
+
+  // Ask before the destructive request. Keep staged rules if removal fails.
+  if (removalDisabled.value || !confirmDiscardRules()) return;
+
+  removing.value = true;
+  const removed = await deleteDomain(target.extid);
+  if (!removed) {
+    removing.value = false;
+    return;
+  }
+
+  if (pageScope.active && isCurrentRoute(target)) {
+    homepageNetworkDirty.value = false;
+    handleBack();
   }
 };
 
@@ -462,7 +479,7 @@ onMounted(() => {
               class="border-t border-gray-100 px-5 py-4 dark:border-gray-700/50">
               <DomainHomepageSelector
                 :model-value="homepageChoice"
-                :disabled="domainLoading || homepageSaving || homepageNetworkSaving || !canAdmin"
+                :disabled="domainLoading || removing || homepageSaving || homepageNetworkSaving || !canAdmin"
                 :incoming-available="homepageIncomingAvailable"
                 :incoming-ready="homepageIncomingReady"
                 :incoming-config-route="canManageIncoming ? incomingConfigRoute : undefined"
@@ -474,7 +491,7 @@ onMounted(() => {
                 class="mt-5 border-t border-gray-100 pt-4 dark:border-gray-700/50"
                 :allowed-cidrs="homepageAllowedCidrs"
                 :denied-cidrs="homepageDeniedCidrs"
-                :disabled="domainLoading || homepageSaving || !canAdmin"
+                :disabled="domainLoading || removing || homepageSaving || !canAdmin"
                 :saving="homepageNetworkSaving"
                 :lock-reason="homepageNetworkLockReason"
                 :incoming-mode="homepageChoice === 'incoming'"
@@ -622,7 +639,7 @@ onMounted(() => {
             <button
               v-else
               type="button"
-              :disabled="!removalTarget || removing"
+              :disabled="removalDisabled"
               class="shrink-0 rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm
                 font-medium text-red-600 transition-colors hover:bg-red-50 focus:ring-2
                 focus:ring-red-500 focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed

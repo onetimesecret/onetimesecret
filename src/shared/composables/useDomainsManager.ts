@@ -8,8 +8,9 @@ import type { CustomDomain } from '@/schemas/shapes/v3';
 import { useDomainsStore, useNotificationsStore } from '@/shared/stores';
 import { domainVerifyNotice } from '@/shared/utils/domainVerifyNotice';
 import { isDomainOwnershipChecked } from '@/utils/features';
+import { isAxiosError } from 'axios';
 import { storeToRefs } from 'pinia';
-import { computed, onScopeDispose, ref } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -27,6 +28,7 @@ export function useDomainsManager() {
   const store = useDomainsStore();
   const notifications = useNotificationsStore();
   const router = useRouter();
+  const pageScope = getCurrentScope();
   const route = useRoute();
   const goBack = () => router.back();
   const { records, details } = storeToRefs(store);
@@ -68,7 +70,7 @@ export function useDomainsManager() {
     setLoading: (loading) => (isLoading.value = loading),
     onError: (err) => {
       // 404: resource not found - redirect to NotFound page
-      if (err.code === 404) {
+      if (err.code === 404 && pageScope?.active !== false) {
         return router.push({ name: 'NotFound' });
       }
 
@@ -222,14 +224,26 @@ export function useDomainsManager() {
       }
     });
 
-  const deleteDomain = async (domainId: string) =>
-    wrap(async () => {
-      await store.deleteDomain(domainId);
+  const deleteDomain = async (domainId: string): Promise<boolean> => {
+    let removed = false;
+    await wrap(async () => {
+      try {
+        await store.deleteDomain(domainId);
+      } catch (err) {
+        // RemoveDomain can report a conflict after committing the removal.
+        // Preserve that warning and avoid offering to remove the same domain again.
+        removed = isAxiosError(err) && err.response?.status === 422 &&
+          err.response.data?.details?.removal_committed === true;
+        throw err;
+      }
+      removed = true;
       notifications.show(t('web.domains.domain_removed_successfully'), 'success', 'top');
-      // Drop the removed domain from the picker, and move the selection off
-      // it if it was selected; see useDomainContext.refreshDomains.
-      await refreshDomainContext();
     });
+
+    // A failed picker refresh does not change the outcome of the removal.
+    if (removed) await wrap(() => refreshDomainContext());
+    return removed;
+  };
 
   const pendingOrgRole = ref<string | null>(null);
 
