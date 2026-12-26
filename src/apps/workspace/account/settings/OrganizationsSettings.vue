@@ -146,7 +146,9 @@
       if (axios.isCancel(error)) return;
       console.error('[OrganizationsSettings] Error setting default organization:', error);
       notifications.show(
-        t('web.organizations.make_default_error', { name: org.display_name }),
+        organizationStore.defaultUnconfirmed
+          ? t('web.organizations.make_default_unconfirmed')
+          : t('web.organizations.make_default_error', { name: org.display_name }),
         'error',
         'top'
       );
@@ -262,7 +264,11 @@
                     flag change cannot drop keyboard focus before a retry.
                   -->
                   <span
-                    v-if="org.is_current_user_default && pendingDefaultObjid !== org.objid"
+                    v-if="
+                      org.is_current_user_default &&
+                        !organizationStore.defaultUnconfirmed &&
+                        pendingDefaultObjid !== org.objid
+                    "
                     :data-testid="`org-default-badge-${org.extid}`"
                     class="inline-flex items-center rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 dark:bg-blue-900/20 dark:text-blue-400">
                     {{ t('web.organizations.default') }}

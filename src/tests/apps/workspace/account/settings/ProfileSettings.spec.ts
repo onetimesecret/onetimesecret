@@ -76,6 +76,7 @@ const organizationStore = reactive({
   organizations: [] as Organization[],
   isListFetched: true,
   isListLoading: false,
+  defaultUnconfirmed: false,
   loading: false,
   fetchOrganizations: vi.fn(),
   setDefaultOrganization: vi.fn(),
@@ -120,6 +121,7 @@ beforeEach(() => {
   organizationStore.organizations = [];
   organizationStore.isListFetched = true;
   organizationStore.isListLoading = false;
+  organizationStore.defaultUnconfirmed = false;
   organizationStore.loading = false;
   organizationStore.fetchOrganizations.mockResolvedValue([]);
   organizationStore.setDefaultOrganization.mockReset();
@@ -320,6 +322,36 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
     await save();
     expect(description()).not.toContain('Org b');
     expect(saveButton().attributes('aria-disabled')).toBe('true');
+  });
+
+  it('lets the user explicitly save the previous default after an unconfirmed change', async () => {
+    await mountWith([org('a', { is_current_user_default: true }), org('b')]);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async () => {
+      organizationStore.defaultUnconfirmed = true;
+      throw new Error('No reply');
+    });
+
+    await choose('b');
+    await save();
+    errorSpy.mockRestore();
+    expect(select().element.value).toBe('b');
+    expect(description()).not.toContain('Org a');
+    expect(description()).toContain('web.organizations.make_default_unconfirmed');
+    await choose('a');
+    expect(saveButton().attributes('aria-disabled')).toBe('false');
+    expect(organizationStore.setDefaultOrganization).toHaveBeenCalledTimes(1);
+
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async () => {
+      organizationStore.defaultUnconfirmed = false;
+      return { organization_id: 'a' };
+    });
+    await save();
+    expect(organizationStore.setDefaultOrganization).toHaveBeenLastCalledWith(
+      expect.objectContaining({ objid: 'a' })
+    );
+    expect(saveButton().attributes('aria-disabled')).toBe('true');
+    expect(description()).not.toContain('web.organizations.make_default_unconfirmed');
   });
 
   it('marks Save unavailable while the choice is the saved default', async () => {

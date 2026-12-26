@@ -59,6 +59,10 @@
     "text": "{name} is no longer available in your workspace list.",
     "content_hash": "9fb33a9a"
   },
+  "web.organizations.make_default_unconfirmed": {
+    "text": "We couldn’t confirm your default workspace. Choose the one you want and save it again.",
+    "content_hash": "dd1f0e26"
+  },
   "web.organizations.make_default_error": {
     "text": "Could not make {name} your default workspace. Please try again.",
     "content_hash": "fb61d78e"

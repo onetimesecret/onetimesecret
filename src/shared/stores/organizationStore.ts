@@ -31,7 +31,7 @@ import {
   updateOrganizationPayloadSchema,
 } from '@/types/organization';
 import { gracefulParse } from '@/utils/schemaValidation';
-import { CanceledError } from 'axios';
+import { CanceledError, isAxiosError, isCancel } from 'axios';
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { z } from 'zod';
@@ -103,6 +103,11 @@ type SelectionReply = 'accepted' | 'refused' | 'unanswered';
 
 const DEFAULT_CHANGE_FAILED = 'Unable to update the default organization. Please try again.';
 
+function defaultChangeRefused(error: unknown): boolean {
+  const status = isAxiosError(error) ? error.response?.status : undefined;
+  return status !== undefined && status >= 400 && status < 500 && status !== 408;
+}
+
 /* eslint-disable max-lines-per-function */
 export const useOrganizationStore = defineStore('organization', () => {
   const $api = useApi();
@@ -110,6 +115,9 @@ export const useOrganizationStore = defineStore('organization', () => {
   // State
   const organizations = ref<Organization[]>([]);
   const currentOrganization = ref<Organization | null>(null);
+  // Both the save and the check failed. Keep the last list for navigation,
+  // but don't use its default flag to prevent an explicit retry.
+  const defaultUnconfirmed = ref(false);
   const currentOrganizationId = computed(() => currentOrganization.value?.objid);
   const invitations = ref<OrganizationInvitation[]>([]);
   const _initialized = ref(false);
@@ -213,6 +221,7 @@ export const useOrganizationStore = defineStore('organization', () => {
         throw new Error('Unable to load organizations. Please try again.');
       }
       organizations.value = result.data.records;
+      defaultUnconfirmed.value = false;
       _listFetched.value = true;
       resumePendingSelection();
       return organizations.value;
@@ -631,7 +640,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   function postDefaultOrganization(
     payload: UpdateDefaultOrganizationRequest,
     generation: number
-  ): Promise<unknown> {
+  ): Promise<UpdateDefaultOrganizationResponse> {
     return new Promise((resolve, reject) => {
       void joinChain(async (ticket) => {
         if (generation !== syncGeneration) {
@@ -640,7 +649,15 @@ export const useOrganizationStore = defineStore('organization', () => {
         }
         try {
           const response = await $api.post('/api/account/update-default-organization', payload);
-          resolve(response.data);
+          const result = gracefulParse(
+            updateDefaultOrganizationResponseSchema,
+            response.data,
+            'UpdateDefaultOrganizationResponse'
+          );
+          if (!result.ok || result.data.organization_id !== payload.organization_id) {
+            throw new Error(DEFAULT_CHANGE_FAILED);
+          }
+          resolve(result.data);
         } catch (error) {
           reject(error);
         }
@@ -674,6 +691,32 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
+  // A lost reply can follow a successful write. Check the personal flag
+  // once, without posting again or treating the list fallback as evidence.
+  async function checkDefaultAfterError(
+    org: Organization,
+    error: unknown,
+    { generation, selections }: { generation: number; selections: number }
+  ): Promise<UpdateDefaultOrganizationResponse> {
+    if (generation !== syncGeneration || isCancel(error)) throw new CanceledError();
+    if (defaultChangeRefused(error)) throw error;
+
+    const shown = currentOrganizationId.value;
+    const changes = defaultChangesMade;
+    const refreshed = await refreshAfterDefaultChange(generation, changes);
+    if (generation !== syncGeneration || changes !== defaultChangesMade) throw new CanceledError();
+    defaultUnconfirmed.value = !refreshed;
+    const saved = getOrganizationById.value(org.objid);
+    if (!refreshed || !saved?.is_current_user_default) throw error;
+
+    defaultChangesMade += 1;
+    if (selectionsMade === selections) {
+      writePendingSelection(null);
+      if (currentOrganizationId.value === shown) currentOrganization.value = saved;
+    }
+    return { organization_id: saved.objid };
+  }
+
   /**
    * Make `org` this user's default organization. The server records the
    * default and also selects the org for the current session, so the write
@@ -693,19 +736,18 @@ export const useOrganizationStore = defineStore('organization', () => {
     const generation = syncGeneration;
     const selections = selectionsMade;
 
-    const result = gracefulParse(
-      updateDefaultOrganizationResponseSchema,
-      await postDefaultOrganization(payload, generation),
-      'UpdateDefaultOrganizationResponse'
-    );
-    if (!result.ok) {
-      throw new Error(DEFAULT_CHANGE_FAILED);
+    let result: UpdateDefaultOrganizationResponse;
+    try {
+      result = await postDefaultOrganization(payload, generation);
+    } catch (error) {
+      return checkDefaultAfterError(org, error, { generation, selections });
     }
     // Logged out or switched account since: nothing here is that account's.
-    if (generation !== syncGeneration) return result.data;
+    if (generation !== syncGeneration) return result;
     // Counted once accepted, so a later change the server refuses can't keep
     // this one from moving the tab.
     defaultChangesMade += 1;
+    defaultUnconfirmed.value = false;
     const changes = defaultChangesMade;
     // Earlier selections have been answered by now and may have moved the
     // tab; the server holds this choice after them.
@@ -721,7 +763,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     if (selectionsMade === selections) writePendingSelection(null);
     const refreshed = await refreshAfterDefaultChange(generation, changes);
 
-    if (generation !== syncGeneration || defaultChangesMade !== changes) return result.data;
+    if (generation !== syncGeneration || defaultChangesMade !== changes) return result;
 
     // Preserve a later choice or route change, unless it selected the very
     // workspace the refreshed list just ruled out.
@@ -730,13 +772,13 @@ export const useOrganizationStore = defineStore('organization', () => {
     const selected = getOrganizationById.value(org.objid);
     if (refreshed && !selected && (untouched || current === org.objid)) {
       currentOrganization.value = defaultOrganization.value;
-      return { ...result.data, unavailable: true };
+      return { ...result, unavailable: true };
     }
     if (untouched) {
       currentOrganization.value = selected ?? { ...org, is_current_user_default: true };
     }
 
-    return result.data;
+    return result;
   }
 
   /**
@@ -848,6 +890,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     invitations.value = [];
     _initialized.value = false;
     _listFetched.value = false;
+    defaultUnconfirmed.value = false;
     _listLoading.value = false;
     loading.value = false;
   }
@@ -936,6 +979,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     getOrganizationById,
     getOrganizationByExtid,
     defaultOrganization,
+    defaultUnconfirmed,
     isInitialized,
     isListFetched,
     isListLoading,
