@@ -90,6 +90,9 @@ const inheritedPassphraseHint = computed(() => {
 const newEmail = ref('');
 const newName = ref('');
 const emailError = ref<string | null>(null);
+const hasRecipientDraft = computed(() => !!(newEmail.value.trim() || newName.value.trim()));
+
+defineExpose({ hasRecipientDraft });
 
 // ---------------------------------------------------------------------------
 // Computed
