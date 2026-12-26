@@ -18,6 +18,8 @@ const mockEntitlementCapture: {
   onError: ((err: ApplicationError) => void) | null;
 } = { onError: null };
 
+const mockDefaultCapture: typeof mockEntitlementCapture = { onError: null };
+
 // Mock Setup
 // The fixtures are v3-shaped while MockDependencies (src/tests/types.d) still
 // types the store with the v2 CustomDomain shape; bridge the two here.
@@ -135,6 +137,8 @@ vi.mock('@/shared/composables/useAsyncHandler', () => ({
     // capture its onError so tests can invoke it with classified errors.
     if (options?.notify === false && options?.onError) {
       mockEntitlementCapture.onError = options.onError;
+    } else if (options?.onError) {
+      mockDefaultCapture.onError = options.onError;
     }
     return mockDependencies.errorHandler;
   },
@@ -187,6 +191,7 @@ describe('useDomainsManager', () => {
     currentRouteParams = { orgid: 'test-org-id' };
     // Reset entitlement capture
     mockEntitlementCapture.onError = null;
+    mockDefaultCapture.onError = null;
     // The strategy is module state in the support helper, so re-assert the default.
     setDomainValidationStrategy('approximated');
   });
@@ -540,7 +545,7 @@ describe('useDomainsManager', () => {
         mockDependencies.confirmDialog.mockResolvedValueOnce(true);
         const { deleteDomain } = mountComposable(() => useDomainsManager());
 
-        await deleteDomain('domain-1');
+        expect(await deleteDomain('domain-1')).toBe(true);
 
         expect(mockDependencies.domainsStore.deleteDomain).toHaveBeenCalledWith('domain-1');
         expect(mockDependencies.notificationsStore.show).toHaveBeenCalledWith(
@@ -557,8 +562,40 @@ describe('useDomainsManager', () => {
       });
 
       describe('error handling', () => {
-        it.skip('handles API errors during deletion', async () => {
-          // Implementation doesn't handle errors this way
+        it.each([
+          [500, {}, false],
+          [422, {}, false],
+          [422, { removal_committed: true, lease_lost: true }, true],
+        ] as const)('reports the removal outcome for HTTP %i with %o', async (status, details, committed) => {
+          const failure = new AxiosError('Removal error', undefined, undefined, undefined, {
+            status, statusText: 'Error', data: { details }, headers: {},
+            config: { headers: new AxiosHeaders() },
+          });
+          mockDependencies.domainsStore.deleteDomain.mockRejectedValueOnce(failure);
+          // The real async handler reports the error and resolves to undefined.
+          mockDependencies.errorHandler.wrap.mockImplementationOnce(async (fn) => {
+            await expect(fn()).rejects.toBe(failure);
+          });
+          const { deleteDomain } = mountComposable(() => useDomainsManager());
+          expect(await deleteDomain('domain-1')).toBe(committed);
+          expect(mockDependencies.notificationsStore.show).not.toHaveBeenCalled();
+          expect(mockDomainContext.refreshDomains).toHaveBeenCalledTimes(committed ? 1 : 0);
+        });
+
+        it('does not redirect on a 404 after the requesting page unmounts', async () => {
+          const wrapper = mount(defineComponent({
+            setup() {
+              useDomainsManager();
+              return () => null;
+            },
+          }));
+          const notFound = { code: 404 } as ApplicationError;
+          const onError = mockDefaultCapture.onError!;
+          onError(notFound);
+          expect(mockDependencies.router.push).toHaveBeenCalledExactlyOnceWith({ name: 'NotFound' });
+          wrapper.unmount();
+          onError(notFound);
+          expect(mockDependencies.router.push).toHaveBeenCalledTimes(1);
         });
 
         it.skip('handles confirmation dialog errors', async () => {
