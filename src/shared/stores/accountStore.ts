@@ -19,9 +19,14 @@ async function fetchAccount(api: AxiosInstance, signal: AbortSignal) {
   return result.data.record;
 }
 
-export const useAccountStore = defineStore('account', () => {
-  const $api = useApi();
+async function recheckPreference(api: AxiosInstance, signal: AbortSignal, customerId: string) {
+  // A failed check must not report the successful write as a failure.
+  const latest = await fetchAccount(api, signal).catch(() => null);
+  if (!latest || signal.aborted || latest.cust.extid !== customerId) return;
+  return latest.cust.notify_on_reveal;
+}
 
+function useAccountRecord($api: AxiosInstance) {
   // State
   const account = ref<Account | null>(null);
   const abortController = ref<AbortController | null>(null);
@@ -49,6 +54,46 @@ export const useAccountStore = defineStore('account', () => {
     return account.value;
   }
 
+  async function updateNotificationPreference(field: string, value: boolean) {
+    const customerId = account.value?.cust.extid;
+    const readAtStart = abortController.value;
+    const request = ++saves.started;
+    const superseded = () => request < saves.confirmed || account.value?.cust.extid !== customerId;
+    const { data } = await $api.post(NOTIFICATION_PREFERENCE_URL, { field, value });
+    if (superseded()) return data;
+
+    const saved: unknown = data?.record?.notify_on_reveal;
+    if (!account.value || field !== 'notify_on_reveal' || typeof saved !== 'boolean') {
+      await fetch();
+      return data;
+    }
+
+    // A returning page may have read before this write or after a later edit in another tab.
+    // Share its cancellation signal without cancelling the page load or replacing the account.
+    const read = abortController.value;
+    const preference =
+      read && read !== readAtStart
+        ? await recheckPreference($api, read.signal, account.value.cust.extid)
+        : saved;
+    if (preference === undefined || superseded()) return data;
+
+    saves.confirmed = request;
+    account.value.cust.notify_on_reveal = preference;
+    return data;
+  }
+
+  function $reset() {
+    abort();
+    account.value = null;
+  }
+
+  return { account, fetch, updateNotificationPreference, abort, $reset };
+}
+
+export const useAccountStore = defineStore('account', () => {
+  const $api = useApi();
+  const { account, fetch, updateNotificationPreference, abort, $reset } = useAccountRecord($api);
+
   async function updateLocale(locale: string) {
     const response = await $api.post('/api/account/update-locale', { locale });
     await fetch();
@@ -72,26 +117,6 @@ export const useAccountStore = defineStore('account', () => {
     }
     await fetch();
     return result.data;
-  }
-
-  async function updateNotificationPreference(field: string, value: boolean) {
-    const customerId = account.value?.cust.extid;
-    const request = ++saves.started;
-    const { data } = await $api.post(NOTIFICATION_PREFERENCE_URL, { field, value });
-    if (request < saves.confirmed || account.value?.cust.extid !== customerId) return data;
-
-    // A failed follow-up read must not turn a confirmed save into a failure.
-    const saved: unknown = data?.record?.notify_on_reveal;
-    if (account.value && field === 'notify_on_reveal' && typeof saved === 'boolean') {
-      saves.confirmed = request;
-      account.value.cust.notify_on_reveal = saved;
-    } else await fetch();
-    return data;
-  }
-
-  function $reset() {
-    abort();
-    account.value = null;
   }
 
   return {
