@@ -496,6 +496,14 @@
     "text": "Email Not Verified",
     "content_hash": "53955e0e"
   },
+  "web.auth.account.checking_verification": {
+    "text": "Checking email verification…",
+    "content_hash": "d85cb60b"
+  },
+  "web.auth.account.verification_unavailable": {
+    "text": "Email verification status is unavailable.",
+    "content_hash": "a471dd70"
+  },
   "web.auth.account.verify_email": {
     "text": "Verify Email Address",
     "content_hash": "d261b9df"

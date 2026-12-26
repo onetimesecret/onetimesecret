@@ -43,14 +43,17 @@ vi.mock('@/apps/workspace/layouts/SettingsLayout.vue', () => ({
   default: { name: 'SettingsLayout', template: '<div class="mock-settings-layout"><slot /></div>' },
 }));
 
-// useAccount composable
-const fetchAccountInfo = vi.fn().mockResolvedValue(undefined);
-vi.mock('@/shared/composables/useAccount', () => ({
-  useAccount: () => ({
-    accountInfo: ref({ email_verified: true, created_at: '2024-01-01T00:00:00Z' }),
-    fetchAccountInfo,
-  }),
-}));
+// Exercise useAccount and its response validation with a local API stub.
+const getAccount = vi.fn();
+const account = {
+  id: 1,
+  email: 'user@example.com',
+  created_at: '2024-01-01T00:00:00Z',
+  status: 2,
+  email_verified: true,
+  mfa_enabled: false,
+  recovery_codes_count: 0,
+};
 
 // Bootstrap store — exposes i18n_enabled / has_password via storeToRefs
 const bootstrapStore = {
@@ -114,6 +117,7 @@ let wrapper: VueWrapper | undefined;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getAccount.mockReset().mockResolvedValue({ data: account });
   bootstrapStore.authenticated = true;
   bootstrapStore.has_password.value = true;
   bootstrapStore.i18n_enabled.value = false;
@@ -132,9 +136,11 @@ afterEach(() => {
   wrapper = undefined;
 });
 
-const mountComponent = () => {
+const mountComponent = (attachTo?: HTMLElement) => {
   wrapper = mount(ProfileSettings, {
+    attachTo,
     global: {
+      provide: { api: { get: getAccount } },
       plugins: [i18n, createTestingPinia({ createSpy: vi.fn, stubActions: false })],
     },
   });
@@ -147,15 +153,18 @@ describe('ProfileSettings', () => {
       mountComponent();
       await flushPromises();
 
-      expect(fetchAccountInfo).toHaveBeenCalledTimes(1);
+      expect(getAccount).toHaveBeenCalledTimes(1);
+      expect(getAccount).toHaveBeenCalledWith('/auth/account');
     });
   });
 
   describe('Email verification status', () => {
     // green-600 small text on the translucent card is ~3.2:1 and fails the
     // axe color-contrast rule; green-700 (light) / green-400 (dark) pass AA.
-    it('renders the verified label with AA-contrast green classes', () => {
-      const label = mountComponent()
+    it('renders the verified label with AA-contrast green classes', async () => {
+      const profile = mountComponent();
+      await flushPromises();
+      const label = profile
         .findAll('span.text-sm')
         .find((el) => el.text().includes('web.auth.account.verified'));
       expect(label).toBeDefined();
@@ -163,6 +172,62 @@ describe('ProfileSettings', () => {
         expect.arrayContaining(['text-green-700', 'dark:text-green-400'])
       );
       expect(label!.classes()).not.toContain('text-green-600');
+    });
+
+    it('waits for an explicit false before showing the unverified label', async () => {
+      getAccount.mockResolvedValueOnce({ data: { ...account, email_verified: false } });
+      const profile = mountComponent();
+      expect(profile.text()).not.toContain('web.auth.account.not_verified');
+      expect(profile.text()).toContain('web.auth.account.checking_verification');
+      await flushPromises();
+      expect(profile.text()).toContain('web.auth.account.not_verified');
+      expect(profile.text()).not.toContain('web.auth.session.retry');
+    });
+
+    it('offers a retry for a response missing the verification flag', async () => {
+      getAccount.mockResolvedValueOnce({ data: { ...account, email_verified: undefined } });
+      const profile = mountComponent();
+      await flushPromises();
+      expect(profile.text()).not.toContain('web.auth.account.not_verified');
+      expect(profile.text()).toContain('web.auth.account.verification_unavailable');
+      expect(profile.text()).toContain('web.auth.session.retry');
+    });
+
+    it('retries a failed read once and moves focus to the confirmed status', async () => {
+      let finish!: () => void;
+      getAccount
+        .mockRejectedValueOnce(new Error('Service unavailable'))
+        .mockImplementationOnce(() => new Promise((resolve) => {
+          finish = () => resolve({ data: account });
+        }));
+      const profile = mountComponent(document.body);
+      await flushPromises();
+      expect(profile.text()).not.toContain('web.auth.account.not_verified');
+      const status = profile.get('[role="status"]');
+      expect(status.text()).toBe('web.auth.account.verification_unavailable');
+      const retry = profile.get('section button');
+      expect(retry.text()).toBe('web.auth.session.retry');
+      (retry.element as HTMLButtonElement).focus();
+      await retry.trigger('click');
+      expect(status.text()).toBe('web.auth.account.checking_verification');
+      expect(retry.attributes('aria-disabled')).toBe('true');
+      await retry.trigger('click');
+      expect(getAccount).toHaveBeenCalledTimes(2);
+      finish();
+      await flushPromises();
+      expect(status.text()).toBe('web.auth.account.verified');
+      expect(document.activeElement).toBe(status.element);
+      expect(profile.text()).not.toContain('web.auth.session.retry');
+    });
+
+    it('keeps the SSO label without a retry when account details are unavailable', async () => {
+      bootstrapStore.has_password.value = false;
+      getAccount.mockRejectedValueOnce(new Error('Service unavailable'));
+      const profile = mountComponent();
+      await flushPromises();
+      expect(profile.text()).toContain('web.auth.account.sso_linked');
+      expect(profile.text()).not.toContain('web.auth.account.verification_unavailable');
+      expect(profile.text()).not.toContain('web.auth.session.retry');
     });
   });
 });
