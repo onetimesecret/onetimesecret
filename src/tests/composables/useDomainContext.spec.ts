@@ -2067,6 +2067,85 @@ describe('useDomainContext', () => {
       return mod;
     }
 
+    it('keeps the last choice made before the first permissions response', async () => {
+      const primary = 'primary.example.com';
+      const alternate = 'alternate.example.com';
+      setupBootstrapStore({ link_domains: [primary, alternate], domain_context: primary });
+      let finish!: (response: BulkPermissionsResponse) => void;
+      mockFetchAllPermissions.mockReturnValueOnce(
+        new Promise<BulkPermissionsResponse>((resolve) => {
+          finish = resolve;
+        })
+      );
+      const { useDomainContext } = await importWithMockApi();
+      const { currentContext, initialized, setContext } = useDomainContext();
+
+      await setContext(alternate);
+      finish(buildPermissionsResponse('org-ext-test-123', ['custom.example.com']));
+      await initialized;
+
+      expect(currentContext.value.domain).toBe(alternate);
+      expect(mockSessionStorage.getItem('domainContext')).toBe(alternate);
+      expect(mockApiPost).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the chosen pool domain during and after an organization switch', async () => {
+      const primary = 'primary.example.com';
+      const alternate = 'alternate.example.com';
+      setupBootstrapStore({ link_domains: [primary, alternate], domain_context: primary });
+      mockSessionStorage.setItem('domainContext', alternate);
+      const { useDomainContext } = await importWithMockApi();
+      const { currentContext, initialized, setContext, refreshDomains } = useDomainContext();
+      await initialized;
+
+      // The server preference still wins over old tab state on first load.
+      expect(currentContext.value.domain).toBe(primary);
+      await setContext(alternate);
+      mockOrganizationStoreState.currentOrganization = { objid: 'org-2', extid: 'org-ext-2' };
+      setMockDomains('org-ext-2', ['second.example.com']);
+      const loading = refreshDomains();
+      expect.soft(currentContext.value.domain).toBe(alternate);
+      await expect(loading).resolves.toBe(true);
+      expect(currentContext.value.domain).toBe(alternate);
+      expect(mockSessionStorage.getItem('domainContext')).toBe(alternate);
+      expect(mockApiPost).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses the new account preference after an account change', async () => {
+      const primary = 'primary.example.com';
+      const alternate = 'alternate.example.com';
+      const { bootstrapStore } = setupBootstrapStore({ link_domains: [primary, alternate] });
+      bootstrapStore.custid = 'first';
+      const { useDomainContext } = await importWithMockApi();
+      const { currentContext, initialized, setContext, refreshDomains } = useDomainContext();
+      await initialized;
+      await setContext(alternate);
+
+      bootstrapStore.custid = 'second';
+      bootstrapStore.domain_context = primary;
+      mockOrganizationStoreState.currentOrganization = { objid: 'org-2', extid: 'org-ext-2' };
+      setMockDomains('org-ext-2', []);
+      await refreshDomains();
+      expect(currentContext.value.domain).toBe(primary);
+    });
+
+    it('drops a workspace-only selection when switching to another workspace', async () => {
+      const custom = 'custom.example.com';
+      setupBootstrapStore({ custom_domains: [custom] });
+      setMockDomains('org-ext-test-123', [custom]);
+      const { useDomainContext } = await importWithMockApi();
+      const { currentContext, initialized, setContext, refreshDomains } = useDomainContext();
+      await initialized;
+      await setContext(custom);
+
+      mockOrganizationStoreState.currentOrganization = { objid: 'org-2', extid: 'org-ext-2' };
+      setMockDomains('org-ext-2', ['second.example.com']);
+      const loading = refreshDomains();
+      expect(currentContext.value.domain).toBe('onetimesecret.com');
+      await loading;
+      expect(currentContext.value.domain).toBe('second.example.com');
+    });
+
     it('selecting a custom domain triggers POST to update-domain-context', async () => {
       setupBootstrapStore({
         domains_enabled: true,

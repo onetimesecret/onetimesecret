@@ -44,6 +44,9 @@ const isLoadingDomains = ref(false);
 
 let fetchGeneration = 0;
 let domainsOrganization: string | undefined;
+// A choice on this page supersedes the preference received at bootstrap.
+// Automatic fallbacks never become the user's choice.
+let chosenDomain = '';
 
 // Track whether module-level watcher has been set up (only do once)
 let watcherScope: EffectScope | undefined;
@@ -282,6 +285,7 @@ async function persistDomainContext(
   domain: string,
   skipBackendSync: boolean
 ): Promise<void> {
+  chosenDomain = domain;
   const { customDomains, linkDomains } = getConfig();
   if (customDomains.includes(domain) || linkDomains.includes(domain)) {
     sessionStorage.setItem('domainContext', domain);
@@ -347,6 +351,10 @@ async function resetDomainContext($api: AxiosInstance | undefined): Promise<void
   await persistDomainContext($api, domain, false);
 }
 
+function availableChoice(available: string[]): string {
+  return available.includes(chosenDomain) ? chosenDomain : '';
+}
+
 /**
  * Create domain fetcher using the permissions API.
  * Extracts domains for the current organization from the bulk permissions response.
@@ -360,8 +368,9 @@ function createPermissionsFetcher(
     const orgExtid = organizationStore.currentOrganization?.extid;
     if (domainsOrganization !== orgExtid) {
       domainsOrganization = orgExtid;
-      currentDomain.value = '';
+      // Only the offerable link pool is known before the new permissions arrive.
       confirmedOrganization.value = undefined;
+      currentDomain.value = availableChoice(getOfferableLinkDomains());
       isInitialized.value = false;
     }
     isLoadingDomains.value = false;
@@ -401,16 +410,17 @@ function createPermissionsFetcher(
 
 /**
  * Select the best domain from available options.
- * Priority: server preference > sessionStorage > preferred domain (first custom or canonical)
+ * A fresh page prefers the server over old tab state. A new choice takes precedence.
  */
 function selectBestDomain(available: string[]): string {
+  if (chosenDomain) return availableChoice(available) || getPreferredDomain(available);
+
   const { serverDomainContext } = getConfig();
   // Normalized: a value stored by an older build (or by a server that kept the
   // configured spelling) must still match the normalized `available` list.
   const localContext = normalizeDomainHost(sessionStorage.getItem('domainContext'));
 
   if (serverDomainContext && available.includes(serverDomainContext)) {
-    // Server-side preference takes priority
     sessionStorage.setItem('domainContext', serverDomainContext); // Sync sessionStorage
     return serverDomainContext;
   } else if (localContext && available.includes(localContext)) {
@@ -491,11 +501,18 @@ export function useDomainContext() {
     // The snapshot is shared across route components. Its watcher must
     // survive the unmount of the component that first initialized it.
     watcherScope = effectScope(true);
-    watcherScope.run(() => watch(
-      () => organizationStore.currentOrganization?.extid,
-      () => { void fetchDomainsForOrganization(); },
-      { flush: 'sync' }
-    ));
+    watcherScope.run(() => {
+      watch(
+        () => getBootstrapStore().custid,
+        () => { chosenDomain = ''; },
+        { flush: 'sync' }
+      );
+      watch(
+        () => organizationStore.currentOrganization?.extid,
+        () => { void fetchDomainsForOrganization(); },
+        { flush: 'sync' }
+      );
+    });
   }
 
   /**
@@ -583,6 +600,7 @@ export function __resetDomainContextForTesting(): void {
   watcherScope = undefined;
   ++fetchGeneration;
   domainsOrganization = undefined;
+  chosenDomain = '';
   bootstrapStoreInstance = null;
   confirmedOrganization.value = undefined;
   permissionsInstance = null;
