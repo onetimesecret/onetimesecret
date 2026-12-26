@@ -6,7 +6,7 @@ import { useApi } from '@/shared/composables/useApi';
 import { gracefulParse } from '@/utils/schemaValidation';
 import type { AxiosInstance } from 'axios';
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 
 const NOTIFICATION_PREFERENCE_URL = '/api/account/update-notification-preference';
 
@@ -26,12 +26,33 @@ async function recheckPreference(api: AxiosInstance, signal: AbortSignal, custom
   return latest?.cust.notify_on_reveal ?? null;
 }
 
+// Track writes for this account store across Settings mounts, including any verification read.
+function useNotificationSaves<T>(
+  save: (request: number, field: string, value: boolean) => Promise<T>
+) {
+  let started = 0;
+  const pendingSaves = reactive(new Set<number>());
+  const notificationSaving = computed(() => pendingSaves.size > 0);
+
+  async function updateNotificationPreference(field: string, value: boolean) {
+    const request = ++started;
+    pendingSaves.add(request);
+    try {
+      return await save(request, field, value);
+    } finally {
+      pendingSaves.delete(request);
+    }
+  }
+
+  return { pendingSaves, notificationSaving, updateNotificationPreference };
+}
+
 function useAccountRecord($api: AxiosInstance) {
   // State
   const account = ref<Account | null>(null);
   const abortController = ref<AbortController | null>(null);
-  // Saves can overlap when a sender leaves Settings and comes back.
-  const saves = { started: 0, confirmed: 0 };
+  const { pendingSaves, ...notifications } = useNotificationSaves(savePreference);
+  let confirmed = 0;
   const unverified = ref<boolean | null>(null);
   const notificationNeedsReload = computed(
     () => unverified.value !== null && unverified.value !== account.value?.cust.notify_on_reveal
@@ -47,10 +68,10 @@ function useAccountRecord($api: AxiosInstance) {
     abort();
     abortController.value = new AbortController();
 
-    const revision = saves.confirmed;
+    const revision = confirmed;
     const record = await fetchAccount($api, abortController.value.signal);
     const current = account.value?.cust;
-    if (revision === saves.confirmed || !current || current.extid !== record.cust.extid) {
+    if (revision === confirmed || !current || current.extid !== record.cust.extid) {
       unverified.value = null;
     } else if (unverified.value === null) {
       // Only a verified save can override an earlier read that finishes late.
@@ -63,16 +84,16 @@ function useAccountRecord($api: AxiosInstance) {
   function confirmPreference(request: number, saved: boolean, preference: boolean | null) {
     if (!account.value) return;
     // If the check failed, compare the reply with the returning read, even if it is still pending.
-    saves.confirmed = request;
+    confirmed = request;
     unverified.value = preference === null ? saved : null;
     if (preference !== null) account.value.cust.notify_on_reveal = preference;
   }
 
-  async function updateNotificationPreference(field: string, value: boolean) {
+  async function savePreference(request: number, field: string, value: boolean) {
     const customerId = account.value?.cust.extid;
     const readAtStart = abortController.value;
-    const request = ++saves.started;
-    const superseded = () => request < saves.confirmed || account.value?.cust.extid !== customerId;
+    const superseded = () =>
+      !pendingSaves.has(request) || request < confirmed || account.value?.cust.extid !== customerId;
     const { data } = await $api.post(NOTIFICATION_PREFERENCE_URL, { field, value });
     if (superseded()) return data;
 
@@ -97,11 +118,12 @@ function useAccountRecord($api: AxiosInstance) {
 
   function $reset() {
     abort();
+    pendingSaves.clear();
     unverified.value = null;
     account.value = null;
   }
 
-  return { account, notificationNeedsReload, fetch, updateNotificationPreference, abort, $reset };
+  return { account, notificationNeedsReload, fetch, ...notifications, abort, $reset };
 }
 
 export const useAccountStore = defineStore('account', () => {

@@ -68,7 +68,20 @@
     if (needed && revealSwitch.value?.matches(':focus')) void focusReload();
   });
 
-  onMounted(loadPreference);
+  onMounted(() => {
+    if (!accountStore.notificationSaving) return loadPreference();
+
+    // A previous visit may still be saving. Read after it settles, even on failure.
+    // Vue stops this watcher if we leave again before the save finishes.
+    watch(
+      () => accountStore.notificationSaving,
+      () => {
+        // Resetting the account also clears pending saves.
+        if (accountStore.account) void loadPreference();
+      },
+      { once: true }
+    );
+  });
 </script>
 
 <template>
