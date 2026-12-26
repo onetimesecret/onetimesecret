@@ -46,6 +46,14 @@ export type IncomingStore = {
   $reset: () => void;
 } & PiniaCustomProperties;
 
+function parseConfig(data: unknown): IncomingConfig {
+  const result = gracefulParse(incomingConfigSchema, data, 'IncomingConfig');
+  if (!result.ok) {
+    throw new Error('Unable to load incoming configuration. Please try again.');
+  }
+  return result.data;
+}
+
 /**
  * Store for managing incoming secrets feature configuration and operations
  */
@@ -59,6 +67,10 @@ export const useIncomingStore = defineStore('incoming', () => {
   const configError = ref<string | null>(null);
   const entitlementError = ref<EntitlementError | null>(null);
   const _initialized = ref(false);
+
+  // Clear Form and a newly opened form share this store. Only the latest
+  // settings request may update the form or report an error to its caller.
+  let configRequestId = 0;
 
   // Getters
   const isInitialized = computed(() => _initialized.value);
@@ -87,20 +99,23 @@ export const useIncomingStore = defineStore('incoming', () => {
    * is captured in `entitlementError` for the UI to render an
    * upgrade prompt instead of the form.
    *
-   * @returns Validated incoming config response or undefined on error
+   * @returns Validated settings, or undefined for a superseded or entitlement-blocked request
+   * @throws If the current request fails for another reason
    */
   const loadConfig = async () => {
+    const requestId = ++configRequestId;
     configError.value = null;
     entitlementError.value = null;
     try {
       const response = await $api.get('/api/incoming/config');
-      const result = gracefulParse(incomingConfigSchema, response.data.config, 'IncomingConfig');
-      if (!result.ok) {
-        throw new Error('Unable to load incoming configuration. Please try again.');
-      }
-      config.value = result.data;
-      return result.data;
+      if (requestId !== configRequestId) return undefined;
+
+      const settings = parseConfig(response.data.config);
+      config.value = settings;
+      return settings;
     } catch (error: unknown) {
+      if (requestId !== configRequestId) return undefined;
+
       if (
         axios.isAxiosError(error) &&
         error.response?.status === 403 &&
@@ -164,6 +179,7 @@ export const useIncomingStore = defineStore('incoming', () => {
   }
 
   function clear() {
+    configRequestId++;
     config.value = null;
     configError.value = null;
     entitlementError.value = null;
@@ -174,10 +190,7 @@ export const useIncomingStore = defineStore('incoming', () => {
    * Resets the store state to its initial values
    */
   function $reset() {
-    config.value = null;
-    configError.value = null;
-    entitlementError.value = null;
-    isLoading.value = false;
+    clear();
     _initialized.value = false;
   }
 

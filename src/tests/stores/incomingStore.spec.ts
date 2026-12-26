@@ -230,6 +230,54 @@ describe('incomingStore', () => {
     });
   });
 
+  describe('overlapping settings requests', () => {
+    const endpoint = '/api/incoming/config';
+
+    function delaySettings() {
+      let reply!: (response: [number, unknown]) => void;
+      const pending = new Promise<[number, unknown]>((resolve) => { reply = resolve; });
+      axiosMock.onGet(endpoint).replyOnce(() => pending);
+      return { request: store.loadConfig(), reply };
+    }
+
+    it.each([
+      ['disabled form', 200, { config: { enabled: false } }],
+      ['old recipients and lifetime', 200, { config: { ...mockConfig, recipients: [] } }],
+      ['entitlement error', 403, { entitlement: 'incoming_secrets', error: 'Unavailable' }],
+      ['failed read', 503, {}],
+    ] as const)('keeps the reopened form when a late reply reports %s', async (_, status, data) => {
+      const earlier = delaySettings();
+      const current = { ...mockConfig, default_ttl: 300 };
+      axiosMock.onGet(endpoint).replyOnce(200, { config: current });
+      await store.loadConfig();
+
+      earlier.reply([status, data]);
+      await expect(earlier.request).resolves.toBeUndefined();
+      expect(store.config).toEqual(current);
+      expect(store.isEntitlementBlocked).toBe(false);
+    });
+
+    it('ignores an older success even if the newer request is still pending', async () => {
+      const earlier = delaySettings();
+      const current = delaySettings();
+      earlier.reply([200, { config: mockConfig }]);
+      await earlier.request;
+      expect(store.config).toBeNull();
+
+      current.reply([403, { entitlement: 'incoming_secrets', error: 'Unavailable' }]);
+      await current.request;
+      expect(store.isEntitlementBlocked).toBe(true);
+    });
+
+    it.each(['clear', '$reset'] as const)('keeps pending reads from undoing %s', async (action) => {
+      const earlier = delaySettings();
+      store[action]();
+      earlier.reply([200, { config: mockConfig }]);
+      await earlier.request;
+      expect(store.config).toBeNull();
+    });
+  });
+
   describe('loadConfig() - Error Handling', () => {
     it('throws on network error', async () => {
       axiosMock.onGet('/api/incoming/config').networkError();
