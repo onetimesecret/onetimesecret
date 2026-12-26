@@ -102,19 +102,21 @@ export function useSecretActivity(orgExtid: Ref<string>) {
       requestedOffset = Math.max(0, targetOffset);
       const url = `/api/organizations/${orgExtid.value}/secret-activity`;
       const params = { offset: requestedOffset, limit: limit.value };
-      const readPage = async () => {
-        const { data } = await $api.get(url, { params, signal: controller.signal });
-        return gracefulParse(secretActivityResponseSchema, data, 'SecretActivityResponse');
-      };
+      const readPage = () => $api.get(url, { params, signal: controller.signal });
+      const parsePage = (data: unknown) =>
+        gracefulParse(secretActivityResponseSchema, data, 'SecretActivityResponse');
 
-      let result = await readPage();
+      // Check cancellation before parsing, which reports malformed responses.
+      let response = await readPage();
       if (controller.signal.aborted) return;
+      let result = parsePage(response.data);
 
       // A concurrent trim can remove the last row between lookup and hydration.
       // Retry once under the same controller before replacing the visible page.
       if (result.ok && result.data.records.length === 0 && result.data.total > 0) {
-        result = await readPage();
+        response = await readPage();
         if (controller.signal.aborted) return;
+        result = parsePage(response.data);
       }
 
       if (!result.ok) {

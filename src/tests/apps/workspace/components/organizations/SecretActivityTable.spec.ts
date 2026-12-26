@@ -961,7 +961,8 @@ describe('SecretActivityTable', () => {
       expect(mockApi.get.mock.calls.map(([, config]) => config.params.offset)).toEqual([0, 50, 50]);
     });
 
-    it('ignores a late automatic retry after changing organizations', async () => {
+    it.each(['valid', 'malformed'])('ignores a late %s retry after an org switch', async (kind) => {
+      const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
       let finish!: (value: unknown) => void;
       mockApi.get
         .mockResolvedValueOnce({ data: buildResponse({ records: [], total: 1 }) })
@@ -972,9 +973,10 @@ describe('SecretActivityTable', () => {
       respondWith(buildResponse({ records: [] }));
       await wrapper.setProps({ orgExtid: 'on1def456' });
       expect(signal.aborted).toBe(true);
-      finish({ data: buildResponse() });
+      finish({ data: kind === 'valid' ? buildResponse() : { records: [] } });
       await flushPromises();
 
+      expect(diagnostic).not.toHaveBeenCalled();
       expect(wrapper.find('[data-testid="org-audit-empty"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="org-audit-row"]').exists()).toBe(false);
     });
