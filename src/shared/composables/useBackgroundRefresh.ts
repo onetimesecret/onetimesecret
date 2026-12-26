@@ -29,7 +29,8 @@ export interface BackgroundRefreshOptions {
  * tell them. A session that ended is handled by the API client, not here.
  *
  * Call `start()` once the initial, user-initiated load is done. If the user
- * returned to the tab during that load, refresh once if still visible.
+ * returned during that load or a background read, refresh once when the
+ * request and throttle window have both finished, if still visible.
  * Once `stop()` has run (explicitly or via
  * `onBeforeUnmount`), any subsequent `start()` is a no-op: this protects
  * callers whose `onMounted` awaits complete after the component has been
@@ -43,7 +44,8 @@ export function useBackgroundRefresh(
   const throttleMs = options.throttleMs ?? BACKGROUND_REFRESH_THROTTLE_MS;
 
   let timer: number | null = null;
-  let refreshOnStart = false;
+  let pendingReturn = false;
+  let returnTimer: number | null = null;
   let lastRun = 0;
   // A refresh may outlast the throttle window (slow network, backpressure).
   // Without this guard a visibility-change or a second interval tick could
@@ -57,17 +59,21 @@ export function useBackgroundRefresh(
   let stopped = false;
 
   const run = async () => {
-    if (stopped) return;
-    if (document.visibilityState !== 'visible') return;
-    // Wait for the initial snapshot before requesting a newer one.
-    if (timer === null) {
-      refreshOnStart = true;
-      return;
-    }
-    if (inFlight) return;
+    if (stopped || timer === null || inFlight || document.visibilityState !== 'visible') return;
 
     const now = Date.now();
-    if (now - lastRun < throttleMs) return;
+    const remaining = throttleMs - (now - lastRun);
+    if (remaining > 0) {
+      // Only a tab return needs a follow-up. Never queue missed interval ticks.
+      if (pendingReturn && returnTimer === null) {
+        returnTimer = window.setTimeout(() => {
+          returnTimer = null;
+          if (pendingReturn) void run();
+        }, remaining);
+      }
+      return;
+    }
+    pendingReturn = false;
     lastRun = now;
 
     inFlight = true;
@@ -77,7 +83,13 @@ export function useBackgroundRefresh(
       loggingService.debug('[useBackgroundRefresh] refresh failed', { error });
     } finally {
       inFlight = false;
+      if (pendingReturn) void run();
     }
+  };
+
+  const onVisibilityChange = () => {
+    pendingReturn = document.visibilityState === 'visible';
+    if (pendingReturn) void run();
   };
 
   const stop = () => {
@@ -85,7 +97,8 @@ export function useBackgroundRefresh(
       window.clearInterval(timer);
       timer = null;
     }
-    document.removeEventListener('visibilitychange', run);
+    if (returnTimer !== null) window.clearTimeout(returnTimer);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     stopped = true;
   };
 
@@ -93,14 +106,11 @@ export function useBackgroundRefresh(
     if (stopped) return;
     if (timer !== null) window.clearInterval(timer);
     timer = window.setInterval(run, intervalMs);
-    if (refreshOnStart) {
-      refreshOnStart = false;
-      void run();
-    }
+    if (pendingReturn) void run();
   };
 
   onMounted(() => {
-    if (!stopped) document.addEventListener('visibilitychange', run);
+    if (!stopped) document.addEventListener('visibilitychange', onVisibilityChange);
   });
   onBeforeUnmount(stop);
 

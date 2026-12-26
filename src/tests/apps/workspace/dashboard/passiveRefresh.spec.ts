@@ -18,7 +18,10 @@ import { requestInterceptor, SESSION_ACTIVITY_HEADER } from '@/plugins/axios/int
 import { _resetForTesting } from '@/services/bootstrap.service';
 import EmptyState from '@/shared/components/ui/EmptyState.vue';
 import ErrorDisplay from '@/shared/components/ui/ErrorDisplay.vue';
-import { BACKGROUND_REFRESH_INTERVAL_MS } from '@/shared/composables/useBackgroundRefresh';
+import {
+  BACKGROUND_REFRESH_INTERVAL_MS,
+  BACKGROUND_REFRESH_THROTTLE_MS,
+} from '@/shared/composables/useBackgroundRefresh';
 import { useReceiptList } from '@/shared/composables/useReceiptList';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -150,10 +153,10 @@ describe('dashboard receipt refreshes', () => {
     delete (window as unknown as Record<string, unknown>)[BOOTSTRAP_KEY];
   });
 
-  const delayFirstList = () => {
+  const delayNextList = (status = 200) => {
     let finish!: () => void;
     const pending = new Promise<[number, object]>((resolve) => {
-      finish = () => resolve([200, emptyList]);
+      finish = () => resolve([status, status === 200 ? emptyList : {}]);
     });
     axiosMock.resetHandlers();
     axiosMock.onGet(RECENT).replyOnce(() => pending);
@@ -168,7 +171,7 @@ describe('dashboard receipt refreshes', () => {
   it.each(['/dashboard', '/recent'])(
     'refreshes %s once after returning while the first list is still loading',
     async (path) => {
-      const finish = delayFirstList();
+      const finish = delayNextList();
       await mountWorkspace(path);
 
       // Another tab added a receipt after the first snapshot.
@@ -190,8 +193,40 @@ describe('dashboard receipt refreshes', () => {
     }
   );
 
+  it.each([
+    ['/dashboard', 200],
+    ['/dashboard', 503],
+    ['/recent', 200],
+    ['/recent', 503],
+  ] as const)(
+    'catches up on %s after a tab return during a background read that returns %i',
+    async (path, status) => {
+      if (status === 503) captureAppLogs();
+      await mountWorkspace(path);
+      const finish = delayNextList(status);
+      setVisibility('hidden');
+      setVisibility('visible');
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_THROTTLE_MS);
+
+      // A receipt was created elsewhere after the background request began.
+      setVisibility('hidden');
+      setVisibility('visible');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, 'passive']);
+
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, 'passive', 'passive']);
+      if (path === '/dashboard') {
+        expect(wrapper!.getComponent(SecretLinksTable).props('records')).toHaveLength(1);
+      } else {
+        expect(wrapper!.getComponent(SecretReceiptTable).props('pendingReceipts')).toHaveLength(1);
+      }
+    }
+  );
+
   it('waits for the next return if the tab is hidden again when the first read finishes', async () => {
-    const finish = delayFirstList();
+    const finish = delayNextList();
     await mountWorkspace('/recent');
     setVisibility('hidden');
     setVisibility('visible');
@@ -206,7 +241,7 @@ describe('dashboard receipt refreshes', () => {
   });
 
   it('discards an early return if the view unmounts before the first read finishes', async () => {
-    const finish = delayFirstList();
+    const finish = delayNextList();
     const router = await mountWorkspace('/dashboard');
     setVisibility('hidden');
     setVisibility('visible');
