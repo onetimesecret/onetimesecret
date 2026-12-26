@@ -46,8 +46,8 @@ function isCreatedLink(record: RecentSecretRecord) {
   );
 }
 
-// Number in chronological order as usual, then put the confirmed row first
-// with its own actions. A missing or withheld receipt never selects a row.
+// Guest rows keep their session numbers. For account rows, use the receipt
+// short ID, not record.shortid (which belongs to the secret).
 const rows = computed(() => {
   const sorted = [...props.records].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const numbered = sorted.map((record, i) => ({
@@ -75,7 +75,9 @@ const handleCopy = () => {
         :id="confirmationId"
         class="mb-2 block"
         data-testid="created-receipt">
-        {{ t('web.receipt.created_success_key', { shortKey: `#${rows[0].index}` }) }}
+        {{ t('web.receipt.created_success_key', {
+          shortKey: `#${rows[0].record.receiptReference ?? rows[0].index}`,
+        }) }}
       </span>
     </p>
 
@@ -107,7 +109,7 @@ const handleCopy = () => {
       <ul role="list" class="-mb-2">
         <SecretLinksTableRow
           v-for="({ record, index, created }, position) in rows"
-          :key="record.id"
+          :key="record.extid ? record.id : record.receiptReference ?? record.id"
           :record="record"
           :index="index"
           :is-last="position === rows.length - 1"

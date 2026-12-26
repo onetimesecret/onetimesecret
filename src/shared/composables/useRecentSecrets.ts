@@ -12,6 +12,7 @@ import {
 } from '@/shared/stores/receiptListStore';
 import { receiptEventTime } from '@/shared/utils/receiptEventTime';
 import { receiptPageEnabled } from '@/shared/utils/receiptPage';
+import { receiptReferences } from '@/shared/utils/receiptReferences';
 import type { LocalReceipt } from '@/types/ui/local-receipt';
 import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
 import { useDocumentVisibility } from '@vueuse/core';
@@ -38,6 +39,8 @@ export interface RecentSecretRecord {
    * receiptRouteFor(), and show no link when it returns null.
    */
   extid?: string;
+  /** Account receipt label, distinct from the secret's short ID below. */
+  receiptReference?: string;
   /** Short ID for display (truncated version) */
   shortid: string;
   /**
@@ -314,10 +317,13 @@ function useApiRecentSecrets(
   // Filter out records with missing secret_shortid to prevent broken share links
   const records = computed<RecentSecretRecord[]>(() => {
     if (!storeRecords.value) return [];
+    // A filtered row still appears in Recent Secrets and can share a short ID.
+    const references = receiptReferences(storeRecords.value);
     return storeRecords.value
       .filter((record) => !!record.secret_shortid)
       .map((record) => {
         const recent = transformApiRecord(record);
+        recent.receiptReference = references.get(record);
         recent.pendingMemo = store.pendingMemoFor(recent.id);
         recent.memoSave = store.memoSaveFor(recent.id);
         recent.failedMemo = store.failedMemoFor(recent.id);

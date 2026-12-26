@@ -79,5 +79,8 @@ test('the first Copy reached by keyboard belongs to the link created here', asyn
   await expect(copy).toBeFocused();
   await page.keyboard.press('Enter');
   await expect.poll(() => copiedOwn, { timeout: 2000 }).toBe(true);
-  await expect(copy).toHaveAccessibleDescription('Secret #1 created successfully!');
+  // The two receipts share a short ID. The confirmation must identify this tab's row.
+  const reference = own.identifier < other.identifier ? '#receipt-1' : '#receipt-2';
+  await expect(receipts.locator('li a[aria-label]').first()).toHaveText(reference);
+  await expect(copy).toHaveAccessibleDescription(`Secret ${reference} created successfully!`);
 });

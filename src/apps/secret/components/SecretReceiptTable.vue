@@ -11,7 +11,8 @@ import { useI18n } from 'vue-i18n';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import SecretReceiptTableItem from '@/apps/secret/components/SecretReceiptTableItem.vue';
 import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
-import { useId } from 'vue';
+import { receiptReferences } from '@/shared/utils/receiptReferences';
+import { computed, useId } from 'vue';
 
 const { t } = useI18n();
 const revealedHeadingId = `revealed-receipts-heading-${useId()}`;
@@ -22,7 +23,10 @@ interface Props {
   isLoading: boolean;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
+const references = computed(() =>
+  receiptReferences([...props.pendingReceipts, ...props.revealedReceipts])
+);
 </script>
 
 <template>
@@ -54,9 +58,10 @@ defineProps<Props>();
             :aria-label="t('web.dashboard.title_not_received')">
             <SecretReceiptTableItem
               v-for="(item, idx) in pendingReceipts"
-              :key="item.identifier ?? item.shortid ?? idx"
+              :key="item.identifier === item.shortid ? references.get(item) : item.identifier"
               :secret-receipt="item"
               :index="idx + 1"
+              :receipt-reference="references.get(item)"
               :is-last="idx === pendingReceipts.length - 1" />
           </ul>
         </div>
@@ -107,9 +112,10 @@ defineProps<Props>();
             :aria-label="t('web.dashboard.title_received')">
             <SecretReceiptTableItem
               v-for="(item, idx) in revealedReceipts"
-              :key="item.identifier ?? item.shortid ?? idx"
+              :key="item.identifier === item.shortid ? references.get(item) : item.identifier"
               :secret-receipt="item"
               :index="idx + 1"
+              :receipt-reference="references.get(item)"
               :is-last="idx === revealedReceipts.length - 1" />
           </ul>
         </div>

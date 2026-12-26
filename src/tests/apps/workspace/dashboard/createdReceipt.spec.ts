@@ -113,8 +113,8 @@ describe('Stay on page confirmation', () => {
     const confirmation = wrapper.get('[data-testid="created-receipt"]');
     expect(confirmation.text()).toContain('web.receipt.created_success_key');
     expect(copy.attributes('aria-describedby')).toBe(confirmation.attributes('id'));
-    expect(rows[0].get('a').text()).toBe('#1');
-    expect(rows[1].get('a').text()).toBe('#2');
+    expect(rows[0].get('a').text()).toBe('#short123-2');
+    expect(rows[1].get('a').text()).toBe('#short123-1');
     const otherCopy = rows[1].get('button[title="web.LABELS.copy_to_clipboard"]');
     expect(otherCopy.attributes('aria-describedby')).toBeUndefined();
   });

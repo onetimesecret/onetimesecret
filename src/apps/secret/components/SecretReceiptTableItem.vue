@@ -44,11 +44,14 @@ interface Props {
   secretReceipt: ReceiptList;
   /** Row index (1-based) for visual reference */
   index: number;
+  receiptReference?: string;
   /** Whether this is the last item (no connector line) */
   isLast?: boolean;
 }
 
 const props = defineProps<Props>();
+
+const reference = computed(() => props.receiptReference ?? props.index);
 
 const emit = defineEmits<{
   copy: [];
@@ -223,16 +226,18 @@ const rowClasses = computed(() => [
         </span>
       </div>
 
-      <!-- Header line: #N  padlock  SYMBOL STATUS  Memo/ID -->
+      <!-- Header line: #reference  padlock  SYMBOL STATUS  Memo/ID -->
       <div class="relative flex flex-wrap items-start gap-2">
-        <!-- Index prefix (links to receipt) -->
+        <!-- Receipt reference -->
         <ReceiptRowLink
           :to="receiptRoute"
-          :label="`${t('web.receipt.view_receipt')} #${index}`"
+          :label="`${t('web.receipt.view_receipt')} #${reference}`"
           :class="receiptRoute && 'cursor-pointer hover:underline'"
-          class="select-none px-1 py-0.5 text-gray-400 no-underline dark:text-gray-500"
+          dir="ltr"
+          class="px-1 py-0.5 whitespace-nowrap text-gray-400 no-underline select-none
+            dark:text-gray-500"
           @click.stop>
-          #{{ index }}
+          #{{ reference }}
         </ReceiptRowLink>
 
         <!--
@@ -248,7 +253,7 @@ const rowClasses = computed(() => [
         </span>
 
         <!-- Memo or shortid display -->
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1 basis-16">
           <span
             v-if="secretReceipt.memo"
             :class="[

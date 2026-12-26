@@ -56,6 +56,8 @@
     isLast?: boolean;
   }>();
 
+  const reference = computed(() => props.record.receiptReference ?? props.index);
+
   const emit = defineEmits<{
     copy: [];
     delete: [record: RecentSecretRecord];
@@ -255,16 +257,18 @@
         </span>
       </div>
 
-      <!-- Header line: #N  🔒  SYMBOL STATUS  Memo/ID -->
-      <div class="relative flex items-start gap-2">
-        <!-- Index prefix (links to receipt) -->
+      <!-- Header line: #reference  🔒  SYMBOL STATUS  Memo/ID -->
+      <div class="relative flex flex-wrap items-start gap-2">
+        <!-- Receipt reference -->
         <ReceiptRowLink
           :to="receiptRoute"
-          :label="`${t('web.receipt.view_receipt')} #${index}`"
+          :label="`${t('web.receipt.view_receipt')} #${reference}`"
           :class="receiptRoute && 'cursor-pointer hover:underline'"
-          class="select-none px-1 py-0.5 text-gray-400 no-underline dark:text-gray-500"
+          dir="ltr"
+          class="px-1 py-0.5 whitespace-nowrap text-gray-400 no-underline select-none
+            dark:text-gray-500"
           @click.stop>
-          #{{ index }}
+          #{{ reference }}
         </ReceiptRowLink>
 
         <!--
@@ -281,7 +285,7 @@
 
         <!-- Memo or shortid — stop propagation to prevent row click -->
         <div
-          class="min-w-0 flex-1"
+          class="min-w-0 flex-1 basis-16"
           @click.stop>
           <ReceiptMemoInput
             v-if="isEditingMemo"
@@ -338,7 +342,7 @@
         <!-- Actions (header line, right side) — stop propagation to prevent row click -->
         <div
           v-if="isActive"
-          class="flex flex-shrink-0 items-center gap-1 sm:gap-2"
+          class="ml-auto flex shrink-0 items-center gap-1 sm:gap-2"
           @click.stop>
           <!-- No share link (restored after a reload, or withheld): offer the
                receipt page, when there is one to open -->
