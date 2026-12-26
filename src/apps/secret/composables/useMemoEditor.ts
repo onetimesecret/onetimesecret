@@ -57,10 +57,12 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
   // An empty string means the memo was cleared, undefined means no conflict.
   const memoConflict = computed(() => {
     const current = savedMemo.value;
-    if (!hasEdit.value || current === savedAtStart.value || current === memoAtOpen.value) {
-      return undefined;
-    }
-    return current;
+    if (!hasEdit.value || current === memoAtOpen.value) return undefined;
+
+    // Until the pending save settles, or if it failed, the previous saved
+    // memo is expected. After success, going back to it is another edit.
+    const pendingOrFailed = record().pendingMemo !== undefined || memoAtOpen.value === undefined;
+    return pendingOrFailed && current === savedAtStart.value ? undefined : current;
   });
 
   const startDraft = () => {

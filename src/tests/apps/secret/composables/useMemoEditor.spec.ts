@@ -118,86 +118,6 @@ describe('useMemoEditor', () => {
     ]);
   });
 
-  it('keeps a draft on blur when the saved memo changes before the failure arrives', async () => {
-    const { record, save, editor } = setup({ memo: 'first' });
-    await editor.startEditingMemo();
-    editor.memoInputValue.value = 'second';
-    editor.saveMemo();
-    record.pendingMemo = 'second';
-    record.memo = 'third';
-    await nextTick();
-    record.pendingMemo = undefined;
-    record.failedMemo = 'second';
-    await nextTick();
-
-    editor.saveMemo();
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(editor.isEditingMemo.value).toBe(true);
-    expect(editor.memoInputValue.value).toBe('second');
-  });
-
-  it('keeps an unsaved edit on blur if the memo was cleared elsewhere', async () => {
-    const { record, save, editor } = setup({ memo: 'first' });
-    await editor.startEditingMemo();
-    editor.memoInputValue.value = 'second';
-    record.memo = undefined;
-    editor.saveMemo();
-
-    expect(save).not.toHaveBeenCalled();
-    expect(editor.isEditingMemo.value).toBe(true);
-    await editor.handleMemoKeydown(key('Escape'));
-    expect(editor.displayedMemo.value).toBe('');
-  });
-
-  it('does not queue a second draft over a refresh while the first save is pending', async () => {
-    const { record, save, editor } = setup({ memo: 'first' });
-    await editor.startEditingMemo();
-    editor.memoInputValue.value = 'second';
-    editor.saveMemo();
-    record.pendingMemo = 'second';
-    await editor.startEditingMemo();
-    editor.memoInputValue.value = 'third';
-
-    record.memo = 'another tab';
-    editor.saveMemo();
-    expect(save.mock.calls).toEqual([['rec-1', 'second']]);
-    expect(editor.memoConflict.value).toBe('another tab');
-
-    record.pendingMemo = undefined;
-    record.failedMemo = 'second';
-    await nextTick();
-    expect(editor.memoInputValue.value).toBe('third');
-    expect(editor.memoConflict.value).toBe('another tab');
-    await editor.handleMemoKeydown(key('Enter'));
-    expect(save).toHaveBeenLastCalledWith('rec-1', 'third');
-  });
-
-  it.each(['first', 'third'])('can retry a failed queued edit to "%s"', async (draft) => {
-    const { record, save, editor } = setup({ memo: 'first' });
-    await editor.startEditingMemo();
-    editor.memoInputValue.value = 'second';
-    editor.saveMemo();
-    record.pendingMemo = 'second';
-    await editor.startEditingMemo();
-    editor.memoInputValue.value = draft;
-    editor.saveMemo();
-    record.pendingMemo = draft;
-    record.memo = 'second';
-    await nextTick();
-
-    record.pendingMemo = undefined;
-    record.failedMemo = draft;
-    await nextTick();
-    expect(editor.memoConflict.value).toBeUndefined();
-    expect(editor.memoInputValue.value).toBe(draft);
-    await editor.handleMemoKeydown(key('Enter'));
-    expect(save.mock.calls).toEqual([
-      ['rec-1', 'second'],
-      ['rec-1', draft],
-      ['rec-1', draft],
-    ]);
-  });
-
   it('leaves text that is being typed alone when an earlier save fails', async () => {
     const { record, editor } = setup({ memo: 'accepted memo', pendingMemo: 'first try' });
     await editor.startEditingMemo();
@@ -336,5 +256,110 @@ describe('useMemoEditor', () => {
     await nextTick();
 
     expect(document.activeElement).toBe(button);
+  });
+});
+
+describe('useMemoEditor with overlapping edits', () => {
+  it('keeps a draft on blur when the saved memo changes before the failure arrives', async () => {
+    const { record, save, editor } = setup({ memo: 'first' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'second';
+    editor.saveMemo();
+    record.pendingMemo = 'second';
+    record.memo = 'third';
+    await nextTick();
+    record.pendingMemo = undefined;
+    record.failedMemo = 'second';
+    await nextTick();
+
+    editor.saveMemo();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(editor.isEditingMemo.value).toBe(true);
+    expect(editor.memoInputValue.value).toBe('second');
+  });
+
+  it('keeps an unsaved edit on blur if the memo was cleared elsewhere', async () => {
+    const { record, save, editor } = setup({ memo: 'first' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'second';
+    record.memo = undefined;
+    editor.saveMemo();
+
+    expect(save).not.toHaveBeenCalled();
+    expect(editor.isEditingMemo.value).toBe(true);
+    await editor.handleMemoKeydown(key('Escape'));
+    expect(editor.displayedMemo.value).toBe('');
+  });
+
+  it('does not queue a second draft over a refresh while the first save is pending', async () => {
+    const { record, save, editor } = setup({ memo: 'first' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'second';
+    editor.saveMemo();
+    record.pendingMemo = 'second';
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'third';
+
+    record.memo = 'another tab';
+    editor.saveMemo();
+    expect(save.mock.calls).toEqual([['rec-1', 'second']]);
+    expect(editor.memoConflict.value).toBe('another tab');
+
+    record.pendingMemo = undefined;
+    record.failedMemo = 'second';
+    await nextTick();
+    expect(editor.memoInputValue.value).toBe('third');
+    expect(editor.memoConflict.value).toBe('another tab');
+    await editor.handleMemoKeydown(key('Enter'));
+    expect(save).toHaveBeenLastCalledWith('rec-1', 'third');
+  });
+
+  it('protects a later clear after the pending memo was confirmed', async () => {
+    const { record, save, editor } = setup();
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'first';
+    editor.saveMemo();
+    record.pendingMemo = 'first';
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'second';
+
+    record.memo = 'first';
+    record.pendingMemo = undefined;
+    await nextTick();
+    expect(editor.memoConflict.value).toBeUndefined();
+    record.memo = undefined;
+    await nextTick();
+    editor.saveMemo();
+
+    expect(save.mock.calls).toEqual([['rec-1', 'first']]);
+    expect(editor.memoConflict.value).toBe('');
+    expect(editor.memoInputValue.value).toBe('second');
+    expect(editor.isEditingMemo.value).toBe(true);
+  });
+
+  it.each(['first', 'third'])('can retry a failed queued edit to "%s"', async (draft) => {
+    const { record, save, editor } = setup({ memo: 'first' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'second';
+    editor.saveMemo();
+    record.pendingMemo = 'second';
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = draft;
+    editor.saveMemo();
+    record.pendingMemo = draft;
+    record.memo = 'second';
+    await nextTick();
+
+    record.pendingMemo = undefined;
+    record.failedMemo = draft;
+    await nextTick();
+    expect(editor.memoConflict.value).toBeUndefined();
+    expect(editor.memoInputValue.value).toBe(draft);
+    await editor.handleMemoKeydown(key('Enter'));
+    expect(save.mock.calls).toEqual([
+      ['rec-1', 'second'],
+      ['rec-1', draft],
+      ['rec-1', draft],
+    ]);
   });
 });
