@@ -63,15 +63,18 @@ api-docs-diff:
 
 # The GitLab release of a v* tag (plan §4.6, "Release"). bin/ci
 # gitlab-release has the steps (tools/ci/gitlab-release.py): the description
-# is the tag's section of CHANGELOG.rst as Markdown.
+# is the Deployment Notes in the message of the annotated tag, followed by the
+# tag's section of CHANGELOG.rst as Markdown.
 #
 #   - It is alone in the last stage and names no `needs`, so it starts when
 #     every job before it has passed. A tag whose pipeline fails gets no
 #     release page.
-#   - A tag with no suffix needs a changelog section, or the job fails. The
-#     pipeline then fails too, and GitHub publishes no image for the tag: its
-#     gate (.github/scripts/gitlab-pipeline-gate.sh) waits for this pipeline.
-#     A tag with a suffix (v1.2.3-rc0) is a pre-release and may have none.
+#   - A tag with no suffix needs Deployment Notes and a changelog section, or
+#     the job fails. The pipeline then fails too, and GitHub publishes no
+#     image for the tag: its gate (.github/scripts/gitlab-pipeline-gate.sh)
+#     waits for this pipeline. A tag with a suffix (v1.2.3-rc0) is a
+#     pre-release and may have neither. A dry run of the local tag finds the
+#     gap before the push (tools/ci/README.md, "Release pages").
 #   - A tag that can be released, and a request GitLab refuses or does not
 #     answer: the command exits 75 and the job fails with a warning. The
 #     pipeline passes, so GitHub publishes the images, and the tag has no
@@ -107,7 +110,8 @@ gitlab-release:
   rules:
     - !reference [.rules, release-tag]
   variables:
-    # The link to the changes since the release before needs the earlier tags.
+    # The link to the changes since the release before needs the earlier tags,
+    # and the Deployment Notes are in this one's message.
     GIT_DEPTH: '0'
   script:
     - bin/ci gitlab-release
