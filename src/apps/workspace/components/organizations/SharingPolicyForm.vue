@@ -37,12 +37,12 @@
     ttlHint: `${uid}-ttl-hint`,
   };
 
-  watch(() => props.policy, (policy) => {
+  function resetDraft(policy: SharingPolicy) {
     mode.value = policy.recipient_email_mode;
     domains.value = policy.recipient_email_domains.join('\n');
     required.value = policy.passphrase_required;
     maxTtl.value = policy.max_ttl ?? '';
-  }, { immediate: true });
+  }
 
   const draftPolicy = computed<SharingPolicy>(() => ({
     recipient_email_mode: mode.value,
@@ -51,16 +51,20 @@
     max_ttl: maxTtl.value === '' ? null : maxTtl.value,
   }));
 
-  // An unreadable stored policy is shown as the strictest policy. Saving it
-  // unchanged still replaces the stored value, so allow that.
-  const changed = computed(() => {
-    if (props.invalid) return true;
-    const saved = props.policy;
+  function differsFrom(saved: SharingPolicy) {
     const draft = draftPolicy.value;
     return saved.recipient_email_mode !== draft.recipient_email_mode ||
       saved.passphrase_required !== draft.passphrase_required || saved.max_ttl !== draft.max_ttl ||
       saved.recipient_email_domains.join('\n') !== draft.recipient_email_domains.join('\n');
-  });
+  }
+
+  // A previous visit's save can advance the baseline during this edit.
+  watch(() => props.policy, (policy, previous) => {
+    if (!previous || !differsFrom(previous)) resetDraft(policy);
+  }, { immediate: true });
+
+  // An unreadable policy can be replaced even if the displayed values are unchanged.
+  const changed = computed(() => props.invalid || differsFrom(props.policy));
 
   async function save() {
     if (saving.value || !changed.value) return;
@@ -69,6 +73,7 @@
     success.value = '';
     try {
       const updated = await store.updateSharingPolicy(props.extid, draftPolicy.value);
+      if (updated.sharing_policy) resetDraft(updated.sharing_policy);
       emit('saved', updated);
       success.value = t('web.organizations.update_success');
     } catch (err) {
