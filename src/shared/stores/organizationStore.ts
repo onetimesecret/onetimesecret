@@ -522,6 +522,15 @@ export const useOrganizationStore = defineStore('organization', () => {
   // Numbers the writes that joined the chain; the highest is its end.
   let writesJoined = 0;
   let pendingSelectionResumed = false;
+  let keepWorkspaceOnRetry = false;
+
+  // A draft can start even before the list loads and starts the retry.
+  // Let the server settle that earlier choice, but keep this tab where
+  // the sender began editing. Explicit workspace choices still take effect.
+  function keepCurrentOrganizationOnRetry() {
+    keepWorkspaceOnRetry = true;
+  }
+
   // Counts selectOrganization calls, so a selection sent again can tell
   // whether the user has chosen since.
   let selectionsMade = 0;
@@ -573,7 +582,8 @@ export const useOrganizationStore = defineStore('organization', () => {
       generation === syncGeneration &&
       selections === selectionsMade &&
       currentOrganizationId.value === shown;
-    if (reply === 'accepted' && untouched) {
+    const wouldMoveDraft = keepWorkspaceOnRetry && shown !== undefined && shown !== org.objid;
+    if (reply === 'accepted' && untouched && !wouldMoveDraft) {
       // The list record may have been updated or removed during the retry.
       const latest = getOrganizationById.value(org.objid);
       if (latest) currentOrganization.value = latest;
@@ -965,6 +975,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     lastSettingsSave.value = null;
     abort();
     syncGeneration += 1;
+    keepWorkspaceOnRetry = false;
     queuedSelection = null;
     syncInFlight = null;
     writePendingSelection(null);
@@ -1077,6 +1088,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     updateSharingPolicy,
     deleteOrganization,
     setCurrentOrganization,
+    keepCurrentOrganizationOnRetry,
     selectOrganization,
     setDefaultOrganization,
     fetchInvitations,
