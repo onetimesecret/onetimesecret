@@ -74,21 +74,57 @@ describe('NotificationSettings', () => {
       });
     });
 
-    it('refetches account data after successful update', async () => {
-      axiosMock!.onPost('/api/account/update-notification-preference').reply(200, {
-        record: { notify_on_reveal: true },
-        old_value: false,
-      });
+    it.each([true, false])(
+      'shows the confirmed choice (%s) even if another account read would fail',
+      async (saved) => {
+        const store = useAccountStore();
+        axiosMock!
+          .onGet('/api/account')
+          .replyOnce(200, createAccountFixture({ notify_on_reveal: !saved }));
+        const account = await store.fetch();
+        axiosMock!.onGet('/api/account').reply(503);
+        axiosMock!.onPost('/api/account/update-notification-preference').reply(200, {
+          record: { notify_on_reveal: saved },
+          old_value: !saved,
+        });
 
-      axiosMock!.onGet('/api/account').reply(200, createAccountFixture({ notify_on_reveal: true }));
+        await store.updateNotificationPreference('notify_on_reveal', saved);
 
+        expect(store.account?.cust.notify_on_reveal).toBe(saved);
+        expect(store.account).toBe(account);
+        expect(axiosMock!.history.get).toHaveLength(1);
+      }
+    );
+
+    it('uses the returned boolean instead of assuming the requested value was saved', async () => {
       const store = useAccountStore();
+      axiosMock!.onGet('/api/account').reply(200, createAccountFixture());
+      await store.fetch();
+      axiosMock!.onPost('/api/account/update-notification-preference').reply(200, {
+        record: { notify_on_reveal: false },
+      });
 
       await store.updateNotificationPreference('notify_on_reveal', true);
 
-      // Verify fetch was called after update
+      expect(store.account?.cust.notify_on_reveal).toBe(false);
       expect(axiosMock!.history.get).toHaveLength(1);
-      expect(axiosMock!.history.get[0].url).toBe('/api/account');
+    });
+
+    it('refreshes an unconfirmed response instead of interpreting a string as a boolean', async () => {
+      const store = useAccountStore();
+      axiosMock!
+        .onGet('/api/account')
+        .replyOnce(200, createAccountFixture({ notify_on_reveal: true }));
+      await store.fetch();
+      axiosMock!.onPost('/api/account/update-notification-preference').reply(200, {
+        record: { notify_on_reveal: 'false' },
+      });
+      axiosMock!.onGet('/api/account').reply(200, createAccountFixture());
+
+      await store.updateNotificationPreference('notify_on_reveal', false);
+
+      expect(store.account?.cust.notify_on_reveal).toBe(false);
+      expect(axiosMock!.history.get).toHaveLength(2);
     });
 
     it('can toggle preference from true to false', async () => {
@@ -109,6 +145,44 @@ describe('NotificationSettings', () => {
         field: 'notify_on_reveal',
         value: false,
       });
+    });
+
+    it('keeps a confirmed save when an earlier account read finishes late', async () => {
+      const store = useAccountStore();
+      axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
+      await store.fetch();
+
+      let finishRead!: () => void;
+      const pendingRead = new Promise<void>((resolve) => {
+        finishRead = resolve;
+      });
+      axiosMock!.onGet('/api/account').replyOnce(async () => {
+        await pendingRead;
+        return [200, createAccountFixture()];
+      });
+      const reading = store.fetch();
+      axiosMock!.onPost('/api/account/update-notification-preference').reply(200, {
+        record: { notify_on_reveal: true },
+      });
+      await store.updateNotificationPreference('notify_on_reveal', true);
+      finishRead();
+      await reading;
+      expect(store.account?.cust.notify_on_reveal).toBe(true);
+    });
+
+    it('ignores a confirmation after the account store has been reset', async () => {
+      const store = useAccountStore();
+      axiosMock!.onGet('/api/account').reply(200, createAccountFixture());
+      await store.fetch();
+      axiosMock!.onPost('/api/account/update-notification-preference').reply(200, {
+        record: { notify_on_reveal: true },
+      });
+
+      const saving = store.updateNotificationPreference('notify_on_reveal', true);
+      store.$reset();
+      await saving;
+      expect(store.account).toBeNull();
+      expect(axiosMock!.history.get).toHaveLength(1);
     });
 
     it('throws error on server failure', async () => {

@@ -2,10 +2,22 @@
 
 import type { Account } from '@/schemas/api/account/responses/account';
 import { responseSchemas } from '@/schemas/api/v3/responses';
-import { gracefulParse } from '@/utils/schemaValidation';
 import { useApi } from '@/shared/composables/useApi';
+import { gracefulParse } from '@/utils/schemaValidation';
+import type { AxiosInstance } from 'axios';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+
+const NOTIFICATION_PREFERENCE_URL = '/api/account/update-notification-preference';
+
+async function fetchAccount(api: AxiosInstance, signal: AbortSignal) {
+  const response = await api.get('/api/account', { signal });
+  const result = gracefulParse(responseSchemas.account, response.data, 'AccountResponse');
+  if (!result.ok) {
+    throw new Error('Unable to load account. Please try again.');
+  }
+  return result.data.record;
+}
 
 export const useAccountStore = defineStore('account', () => {
   const $api = useApi();
@@ -13,27 +25,25 @@ export const useAccountStore = defineStore('account', () => {
   // State
   const account = ref<Account | null>(null);
   const abortController = ref<AbortController | null>(null);
+  let revealRevision = 0;
 
   // Actions
   function abort() {
-    if (abortController.value) {
-      abortController.value.abort();
-      abortController.value = null;
-    }
+    abortController.value?.abort();
+    abortController.value = null;
   }
 
   async function fetch() {
     abort();
     abortController.value = new AbortController();
 
-    const response = await $api.get('/api/account', {
-      signal: abortController.value.signal,
-    });
-    const result = gracefulParse(responseSchemas.account, response.data, 'AccountResponse');
-    if (!result.ok) {
-      throw new Error('Unable to load account. Please try again.');
-    }
-    account.value = result.data.record;
+    const revision = revealRevision;
+    const record = await fetchAccount($api, abortController.value.signal);
+    // An account read started before the save can finish after it.
+    const current = account.value?.cust;
+    if (revision !== revealRevision && current && current.extid === record.cust.extid)
+      record.cust.notify_on_reveal = current.notify_on_reveal;
+    account.value = record;
     return account.value;
   }
 
@@ -63,16 +73,19 @@ export const useAccountStore = defineStore('account', () => {
   }
 
   async function updateNotificationPreference(field: string, value: boolean) {
-    const response = await $api.post('/api/account/update-notification-preference', {
-      field,
-      value,
-    });
-    // NOTE: We refetch the full account rather than merging the response locally.
-    // This guarantees consistency but costs an extra request. If this becomes a
-    // pattern worth optimizing, consider having update endpoints return the full
-    // object or implementing optimistic local merges across the codebase.
-    await fetch();
-    return response.data;
+    const customerId = account.value?.cust.extid;
+    const { data } = await $api.post(NOTIFICATION_PREFERENCE_URL, { field, value });
+    if (account.value?.cust.extid !== customerId) return data;
+
+    // A failed follow-up read must not turn a confirmed save into a failure.
+    const saved: unknown = data?.record?.notify_on_reveal;
+    if (account.value && field === 'notify_on_reveal' && typeof saved === 'boolean') {
+      revealRevision++;
+      account.value.cust.notify_on_reveal = saved;
+    } else {
+      await fetch();
+    }
+    return data;
   }
 
   function $reset() {
