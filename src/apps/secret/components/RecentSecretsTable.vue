@@ -15,11 +15,14 @@
     showWorkspaceModeToggle?: boolean;
     /** Share a pending receipt read with WorkspaceLayout. */
     shareWorkspaceEntryRead?: boolean;
+    /** Receipt returned by the form on this dashboard. */
+    createdReceiptId?: string;
   }
 
   const props = withDefaults(defineProps<Props>(), {
     showWorkspaceModeToggle: true,
     shareWorkspaceEntryRead: false,
+    createdReceiptId: undefined,
   });
 
   const { t } = useI18n();
@@ -242,6 +245,7 @@
       <SecretLinksTable
         v-else
         :records="records"
+        :created-receipt-id="createdReceiptId"
         :aria-labelledby="'recent-secrets-heading'"
         @update:memo="handleUpdateMemo" />
     </div>

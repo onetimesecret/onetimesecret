@@ -4,7 +4,7 @@
 import { useI18n } from 'vue-i18n';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
-import { computed } from 'vue';
+import { computed, useId } from 'vue';
 
 import SecretLinksTableRow from './SecretLinksTableRow.vue';
 
@@ -14,6 +14,7 @@ const { t } = useI18n();
 // group below.
 const props = defineProps<{
   records: RecentSecretRecord[];
+  createdReceiptId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -28,12 +29,36 @@ const hasSecrets = computed(() => props.records.length > 0);
 // Account history can include receipts from earlier sessions.
 const onlyLocalReceipts = computed(() => props.records.every((record) => record.source === 'local'));
 
-// Sort secrets by creation time (most recent first)
-const sortedSecrets = computed(() =>
-  [...props.records].sort(
-    (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
-  )
-);
+const confirmationId = useId();
+
+// A refresh can retire the link while leaving its receipt in the list.
+// A preview alone still allows copying.
+function isCreatedLink(record: RecentSecretRecord) {
+  return (
+    !!props.createdReceiptId &&
+    record.extid === props.createdReceiptId &&
+    !!record.secretExtid &&
+    record.ttl > 0 &&
+    !record.isDestroyed &&
+    !record.isExpired &&
+    !record.isBurned &&
+    !record.isRevealed
+  );
+}
+
+// Number in chronological order as usual, then put the confirmed row first
+// with its own actions. A missing or withheld receipt never selects a row.
+const rows = computed(() => {
+  const sorted = [...props.records].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const numbered = sorted.map((record, i) => ({
+    record,
+    index: sorted.length - i,
+    created: isCreatedLink(record),
+  }));
+  const match = numbered.findIndex((row) => row.created);
+  if (match > 0) numbered.unshift(...numbered.splice(match, 1));
+  return numbered;
+});
 
 const handleCopy = () => {
   // Copy feedback is now handled by the tooltip in SecretLinksTableRow
@@ -42,6 +67,18 @@ const handleCopy = () => {
 
 <template>
   <div class="mt-6" role="group">
+    <p
+      role="status"
+      class="text-sm font-medium text-emerald-800 dark:text-emerald-300">
+      <span
+        v-if="rows[0]?.created"
+        :id="confirmationId"
+        class="mb-2 block"
+        data-testid="created-receipt">
+        {{ t('web.receipt.created_success_key', { shortKey: `#${rows[0].index}` }) }}
+      </span>
+    </p>
+
     <!-- No secrets state -->
     <div
       v-if="!hasSecrets"
@@ -69,11 +106,16 @@ const handleCopy = () => {
 
       <ul role="list" class="-mb-2">
         <SecretLinksTableRow
-          v-for="(record, idx) in sortedSecrets"
+          v-for="({ record, index, created }, position) in rows"
           :key="record.id"
           :record="record"
-          :index="sortedSecrets.length - idx"
-          :is-last="idx === sortedSecrets.length - 1"
+          :index="index"
+          :is-last="position === rows.length - 1"
+          :class="created && [
+            'rounded-md bg-emerald-50 dark:bg-emerald-950',
+            'ring-4 ring-emerald-50 dark:ring-emerald-950',
+          ]"
+          :copy-description-id="created ? confirmationId : undefined"
           @copy="handleCopy"
           @update:memo="handleUpdateMemo" />
       </ul>
