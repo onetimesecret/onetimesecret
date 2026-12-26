@@ -124,20 +124,6 @@ export interface UseRecentSecretsReturn {
 }
 
 /**
- * The share link for a record, or null when the record has no secret
- * identifier (a guest record restored from sessionStorage, or an identifier
- * the server withheld). Offer receiptRouteFor() in that case.
- */
-export function shareLinkFor(
-  record: Pick<RecentSecretRecord, 'secretExtid' | 'shareDomain'>,
-  siteHost: string | undefined
-): string | null {
-  if (!record.secretExtid) return null;
-  const shareDomain = record.shareDomain ?? siteHost;
-  return `https://${shareDomain}/secret/${record.secretExtid}`;
-}
-
-/**
  * The receipt page for a record, or null when its identifier was withheld or
  * the receipt page is turned off (ui.capabilities.receipt).
  */

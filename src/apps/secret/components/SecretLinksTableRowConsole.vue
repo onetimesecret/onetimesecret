@@ -33,13 +33,9 @@
   import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
   import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
   import { useReceiptTime } from '@/shared/composables/useReceiptTime';
-  import {
-    receiptRouteFor,
-    shareLinkFor,
-    type RecentSecretRecord,
-  } from '@/shared/composables/useRecentSecrets';
+  import { receiptRouteFor, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
+  import { shareLinkFor } from '@/shared/utils/receiptShareLink';
   import { ttlPercentage } from '@/utils/ttlUrgency';
-  import { storeToRefs } from 'pinia';
   import { useRouter } from 'vue-router';
   import { ref, computed, onMounted } from 'vue';
 
@@ -106,12 +102,11 @@
   );
 
   const bootstrapStore = useBootstrapStore();
-  const { site_host } = storeToRefs(bootstrapStore);
 
   // Create shareable link with proper domain. Null for a guest record restored
   // from sessionStorage, which keeps no secret identifier (M10); the receipt
   // page shows the link then.
-  const shareLink = computed(() => shareLinkFor(props.record, site_host.value));
+  const shareLink = computed(() => shareLinkFor(props.record, bootstrapStore));
 
   const handleCopy = async () => {
     if (!isActive.value || !shareLink.value) return;
@@ -214,7 +209,10 @@
   // Row styling based on state
   // Whether the secret was created on a different domain
   const hasDifferentDomain = computed(
-    () => !!props.record.shareDomain && props.record.shareDomain !== site_host.value
+    () =>
+      bootstrapStore.domains_enabled &&
+      !!props.record.shareDomain &&
+      props.record.shareDomain !== bootstrapStore.site_host
   );
 
   // Receipt page for this record. Null when there is none to open (receiptRouteFor).

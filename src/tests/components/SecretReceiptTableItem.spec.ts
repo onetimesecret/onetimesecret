@@ -75,7 +75,10 @@ function createReceipt(overrides: Partial<ReceiptList> = {}): ReceiptList {
   };
 }
 
-function mountComponent(receipt: ReceiptList) {
+function mountComponent(
+  receipt: ReceiptList,
+  site = { site_host: 'onetimesecret.com', site_ssl: true }
+) {
   return mount(SecretReceiptTableItem, {
     props: {
       secretReceipt: receipt,
@@ -90,7 +93,8 @@ function mountComponent(receipt: ReceiptList) {
           createSpy: vi.fn,
           initialState: {
             bootstrap: {
-              site_host: 'onetimesecret.com',
+              ...site,
+              domains_enabled: false,
             },
           },
         }),
@@ -105,6 +109,17 @@ function mountComponent(receipt: ReceiptList) {
 describe('SecretReceiptTableItem', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('opens the same local HTTP link as the receipt when custom domains are off', () => {
+    const wrapper = mountComponent(createReceipt({ share_domain: 'old.example' }), {
+      site_host: 'localhost:3000',
+      site_ssl: false,
+    });
+    expect(wrapper.get('a[target="_blank"]').attributes('href')).toBe(
+      'http://localhost:3000/secret/secret-xyz789'
+    );
+    expect(wrapper.text()).not.toContain('old.example');
   });
 
   describe('itemState priority', () => {

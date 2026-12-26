@@ -17,6 +17,7 @@ vi.mock('vue-i18n', () => ({
 vi.mock('@/shared/stores/bootstrapStore', () => ({
   useBootstrapStore: vi.fn(() => ({
     site_host: 'onetimesecret.com',
+    domains_enabled: true,
   })),
 }));
 
@@ -107,6 +108,7 @@ describe('SecretReceiptTableItem', () => {
     vi.doMock('@/shared/stores/bootstrapStore', () => ({
       useBootstrapStore: vi.fn(() => ({
         site_host: 'onetimesecret.com',
+        domains_enabled: true,
         uiCapabilities: uiCapabilities,
       })),
     }));
