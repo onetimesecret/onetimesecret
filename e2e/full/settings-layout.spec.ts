@@ -7,9 +7,8 @@ import { expect, type Page, test } from '@playwright/test';
  *
  * Validates SettingsLayout (src/apps/workspace/layouts/SettingsLayout.vue):
  * a page header (h1 "Account" + "Back to Dashboard" link), a horizontal tab
- * bar (nav "Settings navigation") and the section panel below it. Child
- * pages (Change Email, Change Password, ...) are reached through links in
- * the section panels, not through the tab bar.
+ * bar (nav "Settings navigation"), links between Profile or Region pages,
+ * and panel actions such as Change Email and Change Password.
  *
  * ## Prerequisites
  *
@@ -326,6 +325,26 @@ test.describe('E2E - Settings Layout', () => {
       }
 
       expect(foundNavLink).toBe(true);
+    });
+
+    test('keyboard users can reach reveal notifications on a narrow screen', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 740 });
+      await page.goto('/account');
+      const profile = page.getByRole('navigation', { name: 'Profile', exact: true });
+      const notifications = profile.getByRole('link', { name: 'Notification Settings' });
+      await expect(notifications).toBeInViewport();
+
+      await settingsNav(page).getByRole('link').last().focus();
+      for (const name of ['Preferences', 'Privacy Settings', 'Notification Settings']) {
+        await page.keyboard.press('Tab');
+        await expect(profile.getByRole('link', { name, exact: true })).toBeFocused();
+      }
+      await page.keyboard.press('Enter');
+
+      await expect(page).toHaveURL(/\/account\/settings\/profile\/notifications$/);
+      await expect(tab(page, 'Profile')).toHaveAttribute('aria-current', 'page');
+      await expect(notifications).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByRole('switch', { name: 'Secret Reveal Notifications' })).toBeEnabled();
     });
 
     test('Enter key activates navigation links', async ({ page }) => {
