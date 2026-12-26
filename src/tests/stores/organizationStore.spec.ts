@@ -1804,6 +1804,22 @@ describe('Organization Store', () => {
         expect(store.currentOrganization?.display_name).toBe('Third');
       });
 
+      it('keeps the client timeout for billing and lets a rename finish separately', async () => {
+        const release = delayFirst();
+        const billing_email = 'invoices@example.test';
+        const billing = store.updateOrganization('on123abc', { billing_email });
+        const name = rename('Latest');
+        try {
+          await flushPromises();
+          expect(axiosMock?.history.put.map(({ timeout }) => timeout)).toEqual([5000, 10_000]);
+          await name;
+        } finally {
+          release();
+        }
+        await Promise.all([billing, name]);
+        expect(store.currentOrganization).toMatchObject({ display_name: 'Latest', billing_email });
+      });
+
       it('allows another workspace to save independently', async () => {
         const release = delayFirst();
         const first = rename('First');

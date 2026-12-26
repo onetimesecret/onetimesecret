@@ -321,26 +321,36 @@ export const useOrganizationStore = defineStore('organization', () => {
     return putOrganization(extid, payload);
   }
 
-  // Both forms return a full organization. A response can predate a save
-  // on the other tab, so carry its confirmed fields into overlapping writes.
+  // Each form returns a full organization. Carry the confirmed fields of
+  // concurrent saves into later replies that may predate those changes.
+  type UpdateKind = 'general' | 'sharing' | 'billing';
   interface PendingUpdate {
     extid: string;
-    sharing: boolean;
+    kind: UpdateKind;
     done: Promise<void>;
     confirmed?: Partial<Organization>;
   }
   const pendingUpdates = new Set<PendingUpdate>();
 
+  function confirmedFields(kind: UpdateKind, record: Organization): Partial<Organization> {
+    switch (kind) {
+      case 'sharing':
+        return {
+          sharing_policy: record.sharing_policy,
+          sharing_policy_invalid: record.sharing_policy_invalid,
+        };
+      case 'billing':
+        return { billing_email: record.billing_email, contact_email: record.contact_email };
+      case 'general':
+        return { display_name: record.display_name, description: record.description };
+    }
+  }
+
   function applyUpdate(request: PendingUpdate, record: Organization): Organization {
     if (!pendingUpdates.has(request)) return record; // Store reset while awaiting the response.
     for (const other of pendingUpdates) {
-      if (other.extid !== request.extid || other.sharing === request.sharing) continue;
-      other.confirmed = request.sharing
-        ? {
-            sharing_policy: record.sharing_policy,
-            sharing_policy_invalid: record.sharing_policy_invalid,
-          }
-        : { display_name: record.display_name, description: record.description };
+      if (other.extid !== request.extid || other.kind === request.kind) continue;
+      other.confirmed = { ...other.confirmed, ...confirmedFields(request.kind, record) };
     }
 
     const updated = { ...record, ...request.confirmed };
@@ -351,23 +361,33 @@ export const useOrganizationStore = defineStore('organization', () => {
   }
 
   // Switching away and back creates a new editor while a PUT may still
-  // be in flight. Wait for the last save to the same workspace and endpoint.
-  function queueUpdate(extid: string, sharing: boolean) {
+  // be in flight. Wait for the last save from the same settings form.
+  function queueUpdate(extid: string, payload: object) {
+    let kind: UpdateKind = 'general';
+    if ('sharing_policy' in payload) kind = 'sharing';
+    else if ('billing_email' in payload) kind = 'billing';
     let previous: Promise<void> | undefined;
     for (const update of pendingUpdates) {
-      if (update.extid === extid && update.sharing === sharing) previous = update.done;
+      if (kind !== 'billing' && update.extid === extid && update.kind === kind) {
+        previous = update.done;
+      }
     }
 
     let finish!: () => void;
     const done = new Promise<void>((resolve) => { finish = resolve; });
-    const request: PendingUpdate = { extid, sharing, done };
+    const request: PendingUpdate = { extid, kind, done };
     pendingUpdates.add(request);
     return { request, previous, finish };
   }
 
   async function sendUpdate(request: PendingUpdate, payload: object): Promise<Organization> {
-    const path = `/api/organizations/${request.extid}${request.sharing ? '/sharing-policy' : ''}`;
-    const response = await $api.put(path, payload, { timeout: ORGANIZATION_UPDATE_TIMEOUT_MS });
+    const suffix = request.kind === 'sharing' ? '/sharing-policy' : '';
+    const path = `/api/organizations/${request.extid}${suffix}`;
+    // Billing can wait for Stripe after the local save. Keep its normal client timeout.
+    const config = request.kind === 'billing'
+      ? undefined
+      : { timeout: ORGANIZATION_UPDATE_TIMEOUT_MS };
+    const response = await $api.put(path, payload, config);
     const result = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
     if (!result.ok || result.data.record.extid !== request.extid) {
       throw new Error('Unable to update organization. Please try again.');
@@ -377,7 +397,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   }
 
   async function putOrganization(extid: string, payload: object): Promise<Organization> {
-    const { request, previous, finish } = queueUpdate(extid, 'sharing_policy' in payload);
+    const { request, previous, finish } = queueUpdate(extid, payload);
     loading.value = true;
 
     try {
