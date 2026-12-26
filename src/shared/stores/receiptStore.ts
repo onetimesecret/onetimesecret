@@ -1,11 +1,13 @@
 // src/shared/stores/receiptStore.ts
 
-import { createError } from '@/shared/composables/useAsyncHandler';
 import { responseSchemas } from '@/schemas/api/v3/responses';
 import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
-import { gracefulParse } from '@/utils/schemaValidation';
-import { useApi } from '@/shared/composables/useApi';
 import { loggingService } from '@/services/logging.service';
+import { useApi } from '@/shared/composables/useApi';
+import { createError } from '@/shared/composables/useAsyncHandler';
+import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
+import { useReceiptListStore } from '@/shared/stores/receiptListStore';
+import { gracefulParse } from '@/utils/schemaValidation';
 import { defineStore, PiniaCustomProperties } from 'pinia';
 import { computed, ref } from 'vue';
 
@@ -66,6 +68,17 @@ export class SupersededBurnError extends Error {
     super('The burn request failed after its view was left', { cause });
     this.name = 'SupersededBurnError';
   }
+}
+
+function confirmsBurn(key: string, row: Receipt) {
+  return (
+    !!key &&
+    row.identifier === key &&
+    row.key === key &&
+    row.state === RECEIPT_STATUS.BURNED &&
+    row.is_burned &&
+    row.is_destroyed
+  );
 }
 
 /**
@@ -270,6 +283,14 @@ export const useReceiptStore = defineStore('receipt', () => {
     }
   }
 
+  function trackListBurn(key: string) {
+    if (apiMode.value === 'public') {
+      const local = useLocalReceiptStore();
+      return () => local.markReceiptBurned(key);
+    }
+    return useReceiptListStore().trackBurn(key);
+  }
+
   /**
    * Burns (destroys) receipt identified by key.
    * Validates current state allows burning via canBurn.
@@ -296,6 +317,7 @@ export const useReceiptStore = defineStore('receipt', () => {
     // secret may still be active, so it is reported as a SupersededBurnError
     // without changing the state the newer view reads.
     const version = fetchVersion;
+    const updateList = trackListBurn(key);
     const request = $api.post(getEndpoint(`/receipt/${key}/burn`), {
       passphrase,
       continue: true,
@@ -303,9 +325,11 @@ export const useReceiptStore = defineStore('receipt', () => {
     const pending = pendingBurns.get(key) ?? new Set<Promise<unknown>>();
     pending.add(request);
     pendingBurns.set(key, pending);
-    let response;
+    let result;
     try {
-      response = await request;
+      const response = await request;
+      result = gracefulParse(responseSchemas.receipt, response.data, 'ReceiptResponse');
+      if (!result.ok) throw new Error('Unable to burn secret. Please try again.');
     } catch (error) {
       if (version !== fetchVersion) throw new SupersededBurnError(error);
       throw error;
@@ -313,19 +337,14 @@ export const useReceiptStore = defineStore('receipt', () => {
       pending.delete(request);
       if (!pending.size) pendingBurns.delete(key);
     }
+
+    // A confirmed burn still belongs to the list after Back. Never write
+    // the response into a different receipt page or trust a 2xx alone.
+    const row = result.data.record;
+    if (confirmsBurn(key, row)) updateList(row);
     if (version !== fetchVersion) return;
 
-    const result = gracefulParse(
-      responseSchemas.receipt,
-      response.data,
-      'ReceiptResponse'
-    );
-
-    if (!result.ok) {
-      throw new Error('Unable to burn secret. Please try again.');
-    }
-
-    record.value = result.data.record;
+    record.value = row;
     details.value = result.data.details ?? null;
 
     return result.data;
