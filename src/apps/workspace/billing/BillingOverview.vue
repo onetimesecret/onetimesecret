@@ -172,14 +172,13 @@ const handleSaveBillingEmail = async () => {
   success.value = '';
 
   try {
-    await organizationStore.updateOrganization(orgExtid.value, {
+    // The update returns the confirmed record. A second read can fail after a successful save.
+    selectedOrg.value = await organizationStore.updateOrganization(orgExtid.value, {
       billing_email: newEmail,
     });
 
     success.value = t('web.organizations.billing_email_updated');
     isEditingBillingEmail.value = false;
-    // Reload organization data to get the updated email
-    await loadOrganizationData(orgExtid.value);
     void restoreBillingFocus();
   } catch (err) {
     const classified = classifyError(err);

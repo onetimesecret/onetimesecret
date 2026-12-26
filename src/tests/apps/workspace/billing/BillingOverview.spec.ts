@@ -174,7 +174,9 @@ describe('BillingOverview', () => {
       const second = 'second@example.com';
       let finish!: () => void;
       const pending = new Promise<void>((resolve) => { finish = resolve; });
-      mockUpdateOrganization.mockReturnValueOnce(pending);
+      mockUpdateOrganization.mockReturnValueOnce(
+        pending.then(() => ({ ...mockOrganization, billing_email: first }))
+      );
       wrapper = await mountComponent({ attachTo: document.body });
       await wrapper.get(edit).trigger('click');
       const input = wrapper.get<HTMLInputElement>('#billing-email');
@@ -190,7 +192,6 @@ describe('BillingOverview', () => {
       expect(wrapper.get('#billing-email').element).toBe(input.element);
       expect(document.activeElement).toBe(input.element);
 
-      mockFetchOrganization.mockResolvedValueOnce({ ...mockOrganization, billing_email: first });
       finish();
       await flushPromises();
       expect(wrapper.text()).toContain(first);
@@ -201,7 +202,7 @@ describe('BillingOverview', () => {
       expect(correction.element.readOnly).toBe(false);
       expect(correction.element.value).toBe(first);
       await correction.setValue(second);
-      mockFetchOrganization.mockResolvedValueOnce({ ...mockOrganization, billing_email: second });
+      mockUpdateOrganization.mockResolvedValueOnce({ ...mockOrganization, billing_email: second });
       await wrapper.get(form).trigger('submit');
       await flushPromises();
       expect(mockUpdateOrganization).toHaveBeenCalledTimes(2);
@@ -209,6 +210,26 @@ describe('BillingOverview', () => {
         billing_email: second,
       });
       expect(wrapper.text()).toContain(second);
+    });
+
+    it('shows the confirmed address even if a follow-up read would fail', async () => {
+      wrapper = await mountComponent();
+      mockFetchOrganization.mockRejectedValue(new Error('Refresh unavailable'));
+      mockUpdateOrganization.mockResolvedValueOnce({
+        ...mockOrganization,
+        billing_email: 'confirmed@example.com',
+      });
+      await wrapper.get(edit).trigger('click');
+      await wrapper.get('#billing-email').setValue('Confirmed@example.com');
+      await wrapper.get(form).trigger('submit');
+      await flushPromises();
+
+      expect(wrapper.text()).toContain('confirmed@example.com');
+      expect(mockFetchOrganization).toHaveBeenCalledTimes(1);
+      expect(mockGetOverview).toHaveBeenCalledTimes(1);
+      await wrapper.get(edit).trigger('click');
+      expect(wrapper.get<HTMLInputElement>('#billing-email').element.value)
+        .toBe('confirmed@example.com');
     });
 
     it('lets the owner correct and retry a rejected save without leaving the field', async () => {
@@ -225,7 +246,7 @@ describe('BillingOverview', () => {
       expect(input.element.readOnly).toBe(false);
       expect(input.element.value).toBe('first@example.com');
       expect(document.activeElement).toBe(input.element);
-      mockFetchOrganization.mockResolvedValueOnce({
+      mockUpdateOrganization.mockResolvedValueOnce({
         ...mockOrganization,
         billing_email: 'retry@example.com',
       });
