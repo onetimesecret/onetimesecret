@@ -29,8 +29,10 @@ function onFailedSave(record: () => RecentSecretRecord, handle: (typed: string) 
 /** Compare the draft with the text it started from and the latest receipt. */
 function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo: string) => void) {
   const memoInputValue = ref('');
-  const memoAtOpen = ref('');
-  let submittedAgainst: string | undefined;
+  const memoAtOpen = ref<string>();
+  const savedMemo = computed(() => record().memo?.trim() ?? '');
+  const savedAtStart = ref(savedMemo.value);
+  let queuedAfter: string | undefined;
 
   /**
    * The memo the row shows. While a save is waiting for the server this is
@@ -50,29 +52,36 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
     return draft !== memoAtOpen.value && draft !== displayedMemo.value.trim();
   });
 
-  // An empty string means someone cleared the memo. Only undefined means
-  // there is no conflict. A pending save is still our own edit.
+  // A pending edit can hide a newer memo in the row. Compare with the
+  // receipt itself, allowing the pending text we opened to be confirmed.
+  // An empty string means the memo was cleared, undefined means no conflict.
   const memoConflict = computed(() => {
-    if (!hasEdit.value || record().pendingMemo !== undefined) return undefined;
-    const current = displayedMemo.value.trim();
-    return current !== memoAtOpen.value ? current : undefined;
+    const current = savedMemo.value;
+    if (!hasEdit.value || current === savedAtStart.value || current === memoAtOpen.value) {
+      return undefined;
+    }
+    return current;
   });
 
   const startDraft = () => {
     memoInputValue.value = displayedMemo.value;
     memoAtOpen.value = memoInputValue.value.trim();
+    if (record().pendingMemo === undefined) savedAtStart.value = savedMemo.value;
   };
 
   const submitDraft = () => {
     if (!hasEdit.value) return;
-    submittedAgainst = record().memo?.trim() ?? '';
+    savedAtStart.value = savedMemo.value;
+    queuedAfter = record().pendingMemo?.trim();
     save(record().id, memoInputValue.value.trim());
   };
 
-  // A refresh can bring in another edit before the failure arrives.
+  // A queued edit can fail after its predecessor succeeds. That confirmation
+  // is our own change. Even a draft undoing it must be eligible for retry.
   const retryDraft = () => {
-    memoAtOpen.value = submittedAgainst ?? displayedMemo.value.trim();
-    submittedAgainst = undefined;
+    if (savedMemo.value === queuedAfter) savedAtStart.value = savedMemo.value;
+    queuedAfter = undefined;
+    memoAtOpen.value = undefined;
   };
 
   return {
