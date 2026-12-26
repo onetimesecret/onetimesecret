@@ -139,6 +139,82 @@ it.each([
   });
 });
 
+describe('Clear Form on a custom domain', () => {
+  it.each([
+    { name: 'direct form', page: IncomingForm, recipients: [] },
+    {
+      name: 'branded homepage',
+      page: BrandedHomepage,
+      recipients: [{ digest: 'abc', display_name: 'Support' }],
+    },
+  ])('waits for settings before accepting a new draft on the $name', async ({ page, recipients }) => {
+    const { wrapper, api, memo, submit } = await openForm(page, {
+      ...ticket,
+      passphrase_input_required: true,
+    });
+    await memo.setValue('CASE-246');
+    let reply!: (response: [number, unknown]) => void;
+    const pending = new Promise<[number, unknown]>((resolve) => { reply = resolve; });
+    api.onGet('/api/incoming/config').reply(() => pending);
+
+    const reset = wrapper.get<HTMLButtonElement>('[data-testid="incoming-form-reset"]');
+    await reset.trigger('click');
+    await flushPromises();
+    const content = wrapper.get('textarea').element;
+    expect(content.value).toBe('');
+    expect(memo.element.value).toBe('');
+    expect(content.disabled).toBe(true);
+    expect(memo.element.disabled).toBe(true);
+    expect(wrapper.get<HTMLInputElement>('input[type="password"]').element.disabled).toBe(true);
+    expect(wrapper.get<HTMLButtonElement>('#incoming-recipient').element.disabled).toBe(true);
+    expect(submit.element.disabled).toBe(true);
+    expect(reset.element.disabled).toBe(true);
+    expect(reset.text()).toBe('incoming.loading_config');
+
+    reply([200, { config: { enabled: false, recipients } }]);
+    await flushPromises();
+    expect(wrapper.find('textarea').exists()).toBe(false);
+    expect(api.history.post).toHaveLength(0);
+  });
+
+  it('bounds the wait for settings and reopens the empty form on timeout', async () => {
+    const { wrapper, api } = await openForm(IncomingForm, {});
+    api.onGet('/api/incoming/config').timeoutOnce();
+    await wrapper.get('[data-testid="incoming-form-reset"]').trigger('click');
+    await flushPromises();
+
+    expect(api.history.get.at(-1)?.timeout).toBe(10_000);
+    expect(wrapper.get('textarea').element.disabled).toBe(false);
+    expect(wrapper.get('textarea').element.value).toBe('');
+  });
+
+  it.each([200, 503])('allows a fresh draft after the settings request returns %i', async (status) => {
+    const { wrapper, api, submit } = await openForm(IncomingForm, {});
+    api.onGet('/api/incoming/config').reply(status, {
+      config: { enabled: true, recipients: [{ digest: 'def', display_name: 'Billing' }], ...ticket },
+    });
+    const reset = wrapper.get<HTMLButtonElement>('[data-testid="incoming-form-reset"]');
+    reset.element.focus();
+    await reset.trigger('click');
+    dropFocus();
+    await flushPromises();
+
+    expect(document.activeElement).toBe(reset.element);
+    expect(reset.element.disabled).toBe(false);
+    expect(wrapper.get('textarea').element.disabled).toBe(false);
+    const memo = wrapper.get<HTMLInputElement>('#incoming-memo');
+    expect(memo.element.disabled).toBe(false);
+    expect(memo.element.required).toBe(status === 200);
+    await wrapper.get('#incoming-recipient').trigger('click');
+    const option = wrapper.get('[role="option"]');
+    expect(option.text()).toBe(status === 200 ? 'Billing' : 'Support');
+    await option.trigger('click');
+    await wrapper.get('textarea').setValue('new draft');
+    await memo.setValue('CASE-247');
+    expect(submit.element.disabled).toBe(false);
+  });
+});
+
 describe('Incoming memo', () => {
   it.each([
     { name: 'direct form', page: IncomingForm },
