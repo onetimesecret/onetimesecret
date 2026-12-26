@@ -1,7 +1,7 @@
 // src/shared/composables/useBackgroundRefresh.ts
 
 import { loggingService } from '@/services/logging.service';
-import { onBeforeUnmount } from 'vue';
+import { onBeforeUnmount, onMounted } from 'vue';
 
 /** How often a visible tab refreshes on its own. */
 export const BACKGROUND_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
@@ -28,8 +28,9 @@ export interface BackgroundRefreshOptions {
  * Failures are swallowed: nobody initiated the request, so there is nothing to
  * tell them. A session that ended is handled by the API client, not here.
  *
- * Call `start()` once the initial, user-initiated load is done. Stops itself
- * when the component unmounts. Once `stop()` has run (explicitly or via
+ * Call `start()` once the initial, user-initiated load is done. If the user
+ * returned to the tab during that load, refresh once if still visible.
+ * Once `stop()` has run (explicitly or via
  * `onBeforeUnmount`), any subsequent `start()` is a no-op: this protects
  * callers whose `onMounted` awaits complete after the component has been
  * torn down (Vue does not await async `onMounted` before unmount).
@@ -42,6 +43,7 @@ export function useBackgroundRefresh(
   const throttleMs = options.throttleMs ?? BACKGROUND_REFRESH_THROTTLE_MS;
 
   let timer: number | null = null;
+  let refreshOnStart = false;
   let lastRun = 0;
   // A refresh may outlast the throttle window (slow network, backpressure).
   // Without this guard a visibility-change or a second interval tick could
@@ -57,6 +59,11 @@ export function useBackgroundRefresh(
   const run = async () => {
     if (stopped) return;
     if (document.visibilityState !== 'visible') return;
+    // Wait for the initial snapshot before requesting a newer one.
+    if (timer === null) {
+      refreshOnStart = true;
+      return;
+    }
     if (inFlight) return;
 
     const now = Date.now();
@@ -84,16 +91,17 @@ export function useBackgroundRefresh(
 
   const start = () => {
     if (stopped) return;
-    // Idempotent: clear any prior interval/listener without flipping `stopped`.
-    if (timer !== null) {
-      window.clearInterval(timer);
-      timer = null;
-    }
-    document.removeEventListener('visibilitychange', run);
+    if (timer !== null) window.clearInterval(timer);
     timer = window.setInterval(run, intervalMs);
-    document.addEventListener('visibilitychange', run);
+    if (refreshOnStart) {
+      refreshOnStart = false;
+      void run();
+    }
   };
 
+  onMounted(() => {
+    if (!stopped) document.addEventListener('visibilitychange', run);
+  });
   onBeforeUnmount(stop);
 
   return { start, stop };
