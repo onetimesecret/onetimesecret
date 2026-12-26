@@ -41,7 +41,8 @@
   const mode = ref<ViewMode>('rendered');
 
   const modeButtonClass = (active: boolean) => [
-    'px-2.5 py-1 text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500 focus:z-10',
+    'flex-auto px-2.5 py-1 text-xs font-medium wrap-anywhere transition-colors',
+    'focus:ring-2 focus:ring-brand-500 focus:ring-inset focus:outline-none',
     active
       ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300'
       : 'bg-white text-gray-600 hover:bg-gray-50 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700',
@@ -50,10 +51,10 @@
 
 <template>
   <div>
-    <div class="mb-2 flex items-center justify-between gap-3">
+    <div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <!-- prettier-ignore-attribute class -->
       <span
-        class="inline-flex items-center gap-1.5 text-xs font-medium tracking-wide
+        class="inline-flex items-center gap-1.5 text-xs font-medium tracking-wide wrap-anywhere
           text-gray-500 uppercase dark:text-gray-400">
         <OIcon
           collection="mdi"
@@ -66,7 +67,7 @@
       <div
         role="group"
         :aria-label="t('web.secrets.markdown_display_mode')"
-        class="inline-flex overflow-hidden rounded-md ring-1 ring-gray-300 ring-inset
+        class="inline-flex flex-wrap overflow-hidden rounded-md ring-1 ring-gray-300 ring-inset
           dark:ring-gray-600">
         <button
           type="button"
