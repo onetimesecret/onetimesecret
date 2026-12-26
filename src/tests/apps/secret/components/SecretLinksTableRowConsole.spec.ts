@@ -448,6 +448,36 @@ describe.each([
     wrapper.unmount();
   });
 
+  it('clears the previous success while retrying and after a denial', async () => {
+    const errors = captureConsole('error');
+    const { wrapper, copy, notifications } = mountCopyRow();
+    const status = wrapper.get('[role="status"]');
+    await copy.trigger('click');
+    await flushPromises();
+    expect(status.text()).toBe('web.COMMON.copied_to_clipboard');
+
+    let deny!: () => void;
+    writeText.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        deny = () => reject(new DOMException('denied', 'NotAllowedError'));
+      })
+    );
+    await copy.trigger('click');
+    expect(status.text()).toBe('');
+    deny();
+    await flushPromises();
+
+    expect(status.text()).toBe('');
+    expect(wrapper.emitted('copy')).toHaveLength(1);
+    expect(notifications.show).toHaveBeenCalledExactlyOnceWith(
+      'web.receipt.copy_link_failed',
+      'error',
+      'top'
+    );
+    expect(errors).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
   it('leaves no timer behind when the row is removed after a copy', async () => {
     const { wrapper, copy } = mountCopyRow();
     // Exclude unrelated timers from test app startup.
