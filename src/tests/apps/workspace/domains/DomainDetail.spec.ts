@@ -249,8 +249,8 @@ describe('DomainDetail - removing a domain', () => {
 
   it('prevents a second removal and leaves later navigation alone', async () => {
     let finish!: () => void;
-    mockDeleteDomain.mockReturnValueOnce(new Promise<void>((resolve) => {
-      finish = resolve;
+    mockDeleteDomain.mockReturnValueOnce(new Promise<boolean>((resolve) => {
+      finish = () => resolve(true);
     }));
     const wrapper = mountDetail();
     await remove(wrapper)!.trigger('click');
