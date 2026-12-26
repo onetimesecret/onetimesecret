@@ -33,9 +33,8 @@ export function useDomainsManager() {
   const goBack = () => router.back();
   const { records, details } = storeToRefs(store);
   // Setup-time: useDomainContext injects the API client, which is only
-  // available during setup. The two paths below that touch the picker
-  // (verifyDomain, updateDomainContextAfterAdd) run after an await.
-  const { refreshDomains: refreshDomainContext, setContext: setDomainContext } =
+  // available during setup, before any async domain operations.
+  const { refreshDomains: refreshDomainContext, beginDomainAddition } =
     useDomainContext();
 
   // Track the pending redirect so it can be cleared on scope disposal
@@ -154,29 +153,6 @@ export function useDomainsManager() {
   };
 
   /**
-   * Follow the domain context the server set after adding a domain.
-   *
-   * The server sets one only when the new domain is served
-   * (CustomDomain#served_as_tenant?). Under a strategy that checks ownership
-   * a new domain is not served until verified, the server sets none, and the
-   * context stays where it was: it is the share_domain of the next secret,
-   * and secret creation refuses an unserved domain.
-   *
-   * The snapshot is re-read first either way: setContext only accepts a
-   * domain the snapshot offers, and the verification route that follows
-   * resolves the new record by extid from the same snapshot.
-   */
-  const updateDomainContextAfterAdd = async (
-    details: { domain_context?: string | null } | undefined
-  ) => {
-    await refreshDomainContext();
-    const contextFromServer = details?.domain_context;
-    if (!contextFromServer) return;
-    // Skip backend sync: the server already set the context
-    setDomainContext(contextFromServer, true);
-  };
-
-  /**
    * Route to the appropriate screen after a domain is added.
    *
    * Installs whose strategy checks ownership (approximated, caddy_on_demand)
@@ -198,11 +174,13 @@ export function useDomainsManager() {
 
   const handleAddDomain = async (domain: string) =>
     wrap(async () => {
+      const addition = beginDomainAddition();
       try {
         error.value = null;
         // Pass org_id from route params to ensure correct org context
         const result = await store.addDomain(domain, orgid.value);
         if (!result?.record) {
+          addition.cancel();
           error.value = createError(t('web.domains.failed_to_add_domain'), 'human', 'error');
           return null;
         }
@@ -212,10 +190,11 @@ export function useDomainsManager() {
         const message = isReclaimed ? 'web.domains.domain_claimed_successfully' : 'web.domains.domain_added_successfully';
         notifications.show(t(message), 'success', 'top');
 
-        await updateDomainContextAfterAdd(details);
+        await addition.finish(details?.domain_context);
         navigateAfterAdd(record);
         return record;
       } catch (err: unknown) {
+        addition.cancel();
         const axiosErr = err as { response?: { data?: { error?: string } }; message?: string };
         const errorMessage = axiosErr?.response?.data?.error || axiosErr?.message || '';
         const handled = await handleDomainExistsError(domain, errorMessage);
