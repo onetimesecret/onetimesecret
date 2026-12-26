@@ -1,7 +1,7 @@
 // src/shared/composables/useReceiptList.ts
 
 import { ApplicationError } from '@/schemas';
-import { useReceiptListStore } from '@/shared/stores/receiptListStore';
+import { useReceiptListStore, type FetchListOptions } from '@/shared/stores/receiptListStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
@@ -17,7 +17,7 @@ export function useReceiptList() {
   const notifications = useNotificationsStore();
 
   // Extract store refs
-  const { records, details, count } = storeToRefs(store);
+  const { records, details, count, listLoadFailed } = storeToRefs(store);
 
   // Access recordCount directly from store
   const recordCount = computed(() => store.recordCount());
@@ -35,10 +35,8 @@ export function useReceiptList() {
   // Composable async handler
   const { wrap } = useAsyncHandler(defaultAsyncHandlerOptions);
 
-  // Background handler: no toast, no loading flag (the list must not flip to
-  // its skeleton every few minutes) and no error state (a failed background
-  // refresh leaves the list the person was looking at in place).
-  const { wrap: wrapBackground } = useAsyncHandler({ notify: false });
+  // Keep the current list or retry panel in place during these reads.
+  const { wrap: wrapSilent } = useAsyncHandler({ notify: false });
 
   // A view shows its error panel in place of the list for as long as `error`
   // is set, so an error from an earlier attempt must not outlive a later
@@ -69,8 +67,20 @@ export function useReceiptList() {
   const refreshOnWorkspaceEntry = () =>
     wrap(() => {
       clearError();
-      return store.refreshOnWorkspaceEntry();
+      // The dashboard may have populated the cache before this navigation.
+      // Share the layout's read for this entry, even when rows are cached.
+      return store.refreshOnWorkspaceEntry(true);
     });
+
+  const refreshSilently = (options: FetchListOptions) =>
+    wrapSilent(async () => {
+      const list = await store.fetchList(options);
+      if (list) clearError();
+    });
+
+  // A click is active. The panel reports failure, including an invalid list,
+  // without a late toast if a newer background read has already succeeded.
+  const retry = () => refreshSilently({});
 
   /**
    * Reload the list for a timer or a tab-visibility change: nobody asked for
@@ -82,11 +92,7 @@ export function useReceiptList() {
    * already shown. One that returns a valid list clears that error: the list
    * is loaded now.
    */
-  const refreshInBackground = () =>
-    wrapBackground(async () => {
-      const list = await store.fetchList({ passive: true, silent: true });
-      if (list) clearError();
-    });
+  const refreshInBackground = () => refreshSilently({ passive: true, silent: true });
 
   /**
    * Reset the receipt list store
@@ -106,6 +112,7 @@ export function useReceiptList() {
     details,
     count,
     isLoading,
+    listLoadFailed,
     error,
 
     // Computed
@@ -115,6 +122,7 @@ export function useReceiptList() {
     fetch,
     refreshRecords,
     refreshOnWorkspaceEntry,
+    retry,
     refreshInBackground,
     reset,
   };

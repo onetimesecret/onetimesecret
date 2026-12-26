@@ -9,21 +9,53 @@
   import { useBackgroundRefresh } from '@/shared/composables/useBackgroundRefresh';
   import { useListCountAnnouncement } from '@/shared/composables/useListCountAnnouncement';
   import { useReceiptList } from '@/shared/composables/useReceiptList';
-  import { onMounted, computed, ref, useId } from 'vue';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
+  import { onMounted, computed, ref, useId, watch } from 'vue';
 
   // Define props
   interface Props {}
   defineProps<Props>();
 
   const { t } = useI18n(); // auto-import
-  const { details, recordCount, isLoading, refreshOnWorkspaceEntry, refreshInBackground, error } =
-    useReceiptList();
+  const {
+    details,
+    recordCount,
+    isLoading,
+    listLoadFailed,
+    refreshOnWorkspaceEntry,
+    refreshInBackground,
+    retry,
+    error,
+  } = useReceiptList();
 
   const sectionId = ref(`dashboard-recent-${Math.random().toString(36).substring(2, 9)}`);
   const recentHeadingId = `dashboard-recent-heading-${useId()}`;
+  const showRetry = computed(() => listLoadFailed.value || !!error.value);
   const hasVisibleHeading = computed(
-    () => !error.value && !isLoading.value && recordCount.value > 0
+    () => !showRetry.value && !isLoading.value && recordCount.value > 0
   );
+
+  const retrying = ref(false);
+  async function retryList() {
+    if (retrying.value) return;
+    retrying.value = true;
+    try {
+      await retry();
+    } finally {
+      retrying.value = false;
+    }
+  }
+
+  // Both a retry and a background refresh can remove the focused button.
+  // The named section is present even when the confirmed list is empty.
+  const section = ref<HTMLElement | null>(null);
+  const retryButton = ref<HTMLButtonElement | null>(null);
+  const focusList = useRestoreFocus(section);
+  watch(showRetry, async (visible) => {
+    if (visible || !retryButton.value?.matches(':focus')) return;
+    await focusList();
+    if (section.value?.matches(':focus')) section.value.scrollIntoView({ block: 'start' });
+  });
 
   // Add computed properties for revealed and pending receipts
   const revealedReceipts = computed(() => details.value?.revealed_receipts ?? []);
@@ -42,10 +74,9 @@
   );
 
   // The load on arrival is navigation: an ordinary, active request.
-  onMounted(() => {
-    void Promise.resolve(refreshOnWorkspaceEntry()).finally(() => {
-      initialLoadDone.value = true;
-    });
+  onMounted(async () => {
+    await refreshOnWorkspaceEntry();
+    initialLoadDone.value = true;
     backgroundRefresh.start();
   });
 </script>
@@ -54,6 +85,8 @@
   <div class="container mx-auto max-w-2xl">
     <section
       :id="sectionId"
+      ref="section"
+      tabindex="-1"
       :aria-labelledby="hasVisibleHeading ? recentHeadingId : undefined"
       :aria-label="hasVisibleHeading ? undefined : t('web.LABELS.title_recent_secrets')"
       class="mt-6">
@@ -65,12 +98,27 @@
         {{ countAnnouncement }}
       </p>
 
-      <ErrorDisplay
-        v-if="error"
-        :error="error" />
+      <TableSkeleton v-if="isLoading" />
 
-      <div v-else-if="isLoading">
-        <TableSkeleton />
+      <div
+        v-else-if="showRetry"
+        class="space-y-3 rounded-lg border border-gray-200 p-4 text-center dark:border-gray-700">
+        <div role="status">
+          <span v-if="retrying">{{ t('web.COMMON.loading') }}</span>
+          <ErrorDisplay
+            v-else-if="error"
+            :error="error" />
+          <span v-else>{{ t('web.dashboard.fetch_error_description') }}</span>
+        </div>
+        <button
+          ref="retryButton"
+          type="button"
+          class="btn-secondary"
+          data-testid="receipt-list-retry"
+          :aria-disabled="retrying"
+          @click="retryList">
+          {{ t('web.secrets.receipt_load_retry') }}
+        </button>
       </div>
 
       <div v-else>
