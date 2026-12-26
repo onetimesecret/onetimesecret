@@ -7,6 +7,7 @@
 
 import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
+import type { MemoSave } from '@/shared/stores/receiptListStore';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, reactive } from 'vue';
 
@@ -337,6 +338,70 @@ describe('useMemoEditor with overlapping edits', () => {
     expect(editor.isEditingMemo.value).toBe(true);
   });
 
+  it.each([false, true])('recognizes a normalized save before blur (refresh: %s)', async (refresh) => {
+    const { record, save, editor } = setup({ memo: 'first' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'two  spaces';
+    editor.saveMemo();
+    record.pendingMemo = 'two  spaces';
+    const pending = reactive<MemoSave>({ text: 'two  spaces', failed: false });
+    record.memoSave = pending;
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'next';
+
+    pending.confirmed = 'two spaces';
+    record.memo = 'two spaces';
+    record.pendingMemo = undefined;
+    record.memoSave = undefined;
+    await nextTick();
+    if (refresh) record.memo = 'first';
+    editor.saveMemo();
+
+    expect(editor.isEditingMemo.value).toBe(refresh);
+    expect(save).toHaveBeenCalledTimes(refresh ? 1 : 2);
+    if (refresh) expect(editor.memoConflict.value).toBe('first');
+    else expect(save).toHaveBeenLastCalledWith('rec-1', 'next');
+  });
+
+  async function editWhileThirdMemoIsPending() {
+    const { record, save, editor } = setup({ memo: 'first' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'second';
+    editor.saveMemo();
+    record.pendingMemo = 'second';
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'third';
+    editor.saveMemo();
+    record.pendingMemo = 'third';
+
+    record.memo = 'second';
+    record.memoSave = { text: 'third', failed: false, confirmed: 'second' };
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'fourth';
+    return { record, save, editor };
+  }
+
+  it('saves on blur after an earlier edit in the queue is confirmed', async () => {
+    const { save, editor } = await editWhileThirdMemoIsPending();
+    editor.saveMemo();
+
+    expect(editor.isEditingMemo.value).toBe(false);
+    expect(save.mock.calls).toEqual([
+      ['rec-1', 'second'],
+      ['rec-1', 'third'],
+      ['rec-1', 'fourth'],
+    ]);
+  });
+
+  it('protects a refresh back to the original memo after an earlier save succeeds', async () => {
+    const { record, save, editor } = await editWhileThirdMemoIsPending();
+    record.memo = 'first';
+    editor.saveMemo();
+    expect(editor.memoConflict.value).toBe('first');
+    expect(editor.isEditingMemo.value).toBe(true);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
   it.each(['first', 'third'])('can retry a failed queued edit to "%s"', async (draft) => {
     const { record, save, editor } = setup({ memo: 'first' });
     await editor.startEditingMemo();
@@ -348,8 +413,11 @@ describe('useMemoEditor with overlapping edits', () => {
     editor.saveMemo();
     record.pendingMemo = draft;
     record.memo = 'second';
+    const pending = reactive<MemoSave>({ text: draft, failed: false, confirmed: 'second' });
+    record.memoSave = pending;
     await nextTick();
 
+    pending.failed = true;
     record.pendingMemo = undefined;
     record.failedMemo = draft;
     await nextTick();

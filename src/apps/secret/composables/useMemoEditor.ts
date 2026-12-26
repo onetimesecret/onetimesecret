@@ -2,7 +2,7 @@
 
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
 import { incomingMemoHasMarkup } from '@/shared/utils/incomingMemo';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 
 /** Whether `el` is the element that has focus in its document. */
 function hasFocus(el: HTMLElement | null): boolean {
@@ -32,7 +32,7 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
   const memoAtOpen = ref<string>();
   const savedMemo = computed(() => record().memo?.trim() ?? '');
   const savedAtStart = ref(savedMemo.value);
-  let queuedAfter: string | undefined;
+  const saveAtOpen = shallowRef<RecentSecretRecord['memoSave']>();
 
   /**
    * The memo the row shows. While a save is waiting for the server this is
@@ -59,8 +59,10 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
     const current = savedMemo.value;
     if (!hasEdit.value || current === memoAtOpen.value) return undefined;
 
-    // Until the pending save settles, or if it failed, the previous saved
-    // memo is expected. After success, going back to it is another edit.
+    // Use the server's text even if it normalized the submission. Earlier
+    // saves also advance this value while a later draft is still queued.
+    const confirmed = saveAtOpen.value?.confirmed?.trim();
+    if (confirmed !== undefined) return current === confirmed ? undefined : current;
     const pendingOrFailed = record().pendingMemo !== undefined || memoAtOpen.value === undefined;
     return pendingOrFailed && current === savedAtStart.value ? undefined : current;
   });
@@ -68,21 +70,19 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
   const startDraft = () => {
     memoInputValue.value = displayedMemo.value;
     memoAtOpen.value = memoInputValue.value.trim();
+    saveAtOpen.value = record().pendingMemo === undefined ? undefined : record().memoSave;
     if (record().pendingMemo === undefined) savedAtStart.value = savedMemo.value;
   };
 
   const submitDraft = () => {
     if (!hasEdit.value) return;
     savedAtStart.value = savedMemo.value;
-    queuedAfter = record().pendingMemo?.trim();
     save(record().id, memoInputValue.value.trim());
   };
 
-  // A queued edit can fail after its predecessor succeeds. That confirmation
-  // is our own change. Even a draft undoing it must be eligible for retry.
+  // Even a draft undoing the preceding save must be eligible for retry.
   const retryDraft = () => {
-    if (savedMemo.value === queuedAfter) savedAtStart.value = savedMemo.value;
-    queuedAfter = undefined;
+    saveAtOpen.value = record().memoSave;
     memoAtOpen.value = undefined;
   };
 

@@ -1,6 +1,7 @@
 // src/tests/composables/useRecentSecrets.spec.ts
 
 import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
+import type { MemoSave } from '@/shared/stores/receiptListStore';
 import type { LocalReceipt } from '@/types/ui/local-receipt';
 import { createTestingPinia } from '@pinia/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,6 +33,7 @@ const mockWorkspaceMode = ref(false);
 const mockHasMessages = ref(false);
 const mockIsInitialized = ref(false);
 const mockPendingMemos = ref(new Map<string, string>());
+const mockMemoSaves = ref(new Map<string, MemoSave>());
 const mockFailedMemos = ref(new Map<string, string>());
 
 vi.mock('@/shared/stores/localReceiptStore', () => ({
@@ -67,6 +69,7 @@ vi.mock('@/shared/stores/receiptListStore', () => ({
       mockApiRecords.value = [];
     }),
     pendingMemoFor: (id: string) => mockPendingMemos.value.get(id),
+    memoSaveFor: (id: string) => mockMemoSaves.value.get(id),
     failedMemoFor: (id: string) => mockFailedMemos.value.get(id),
   })),
 }));
@@ -139,6 +142,7 @@ describe('useRecentSecrets', () => {
     mockIsInitialized.value = false;
     mockApiRecords.value = [];
     mockPendingMemos.value.clear();
+    mockMemoSaves.value.clear();
     mockFailedMemos.value.clear();
 
     // Default to unauthenticated
@@ -496,9 +500,17 @@ describe('useRecentSecrets', () => {
       const { records } = useRecentSecrets();
 
       mockPendingMemos.value.set(receipt.identifier, '');
-      expect(records.value[0]).toMatchObject({ memo: 'accepted memo', pendingMemo: '' });
+      const edit = { text: '', failed: false, confirmed: 'earlier save' };
+      mockMemoSaves.value.set(receipt.identifier, edit);
+      expect(records.value[0]).toMatchObject({
+        memo: 'accepted memo',
+        pendingMemo: '',
+        memoSave: edit,
+      });
       mockPendingMemos.value.delete(receipt.identifier);
+      mockMemoSaves.value.delete(receipt.identifier);
       expect(records.value[0].pendingMemo).toBeUndefined();
+      expect(records.value[0].memoSave).toBeUndefined();
       expect(records.value[0].memo).toBe('accepted memo');
     });
 
