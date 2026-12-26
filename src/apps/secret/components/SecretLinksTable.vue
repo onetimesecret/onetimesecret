@@ -1,6 +1,7 @@
 <!-- src/apps/secret/components/SecretLinksTable.vue -->
 
 <script setup lang="ts">
+import { useMemoNavigation } from '@/apps/secret/composables/useMemoNavigation';
 import { useI18n } from 'vue-i18n';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
@@ -9,6 +10,7 @@ import { computed, useId } from 'vue';
 import SecretLinksTableRow from './SecretLinksTableRow.vue';
 
 const { t } = useI18n();
+useMemoNavigation();
 
 // The caller's aria-labelledby is not a prop: it falls through to the root
 // group below.

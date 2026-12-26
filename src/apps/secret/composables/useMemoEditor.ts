@@ -115,7 +115,7 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
 function useMemoInput(record: () => RecentSecretRecord, draft: ReturnType<typeof useMemoDraft>) {
   const { memoInputValue } = draft;
   const isEditingMemo = ref(false);
-  const memoInputRef = ref<{ input: HTMLInputElement | null } | null>(null);
+  const memoInputRef = ref<{ input: HTMLInputElement | null; editVersion?: number } | null>(null);
   const memoButtonRef = ref<HTMLButtonElement | null>(null);
 
   // The server may omit the receipt identifier needed for edits.
@@ -168,12 +168,16 @@ export function useMemoEditor(
   const { memoInputValue, displayedMemo, memoInvalid, memoConflict } = draft;
   const input = useMemoInput(record, draft);
   const { isEditingMemo, memoInputRef, memoButtonRef } = input;
-  const deferred = shallowRef<{ text: string; explicit: boolean }>();
+  const deferred = shallowRef<{ text: string; explicit: boolean; version?: number }>();
 
   const commitMemo = (explicit: boolean) => {
     if (!isEditingMemo.value || memoInvalid.value) return;
     if (memoConflict.value?.kind === 'pending') {
-      deferred.value = { text: memoInputValue.value, explicit };
+      deferred.value = {
+        text: memoInputValue.value,
+        explicit,
+        version: memoInputRef.value?.editVersion,
+      };
       return;
     }
     if (memoConflict.value && !explicit) return;
@@ -197,23 +201,25 @@ export function useMemoEditor(
 
   // A blur or Enter before the reply cannot confirm an unseen change.
   // Resume only the same draft, and leave a refocused input alone.
-  watch(
-    [deferred, () => record().memoRefresh],
-    ([request, refresh]) => {
-      if (!request || refresh === 'pending') return;
-      deferred.value = undefined;
-      if (request.text !== memoInputValue.value || memoConflict.value) return;
-      if (request.explicit) void resolveMemo('save');
-      else if (!hasFocus(memoInputRef.value?.input ?? null)) saveMemo();
-    }
-  );
+  watch([deferred, () => record().memoRefresh], ([request, refresh]) => {
+    if (!request || refresh === 'pending') return;
+    deferred.value = undefined;
+    if (request.version !== memoInputRef.value?.editVersion) return;
+    if (request.text !== memoInputValue.value || memoConflict.value) return;
+    if (request.explicit) void resolveMemo('save');
+    else if (!hasFocus(memoInputRef.value?.input ?? null)) saveMemo();
+  });
 
   const handleMemoKeydown = async (event: KeyboardEvent) => {
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key !== 'Enter' && event.key !== 'Escape') return;
 
     // Enter would otherwise activate the button when focus returns to it.
-    if (event.key === 'Enter') event.preventDefault();
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      // A held key cannot confirm a warning that appeared after the press.
+      if (event.repeat) return;
+    }
     await resolveMemo(event.key === 'Enter' ? 'save' : 'cancel');
   };
 

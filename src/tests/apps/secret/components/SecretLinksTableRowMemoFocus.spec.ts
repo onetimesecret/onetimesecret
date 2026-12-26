@@ -218,6 +218,48 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
       }
     );
 
+    it('requires a fresh Enter to replace a memo after a refresh', async () => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      const api = { ...record, source: 'api' as const };
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'pending' } });
+      await input.trigger('keydown', { key: 'Enter' });
+      await wrapper.setProps({ record: { ...api, memo: 'other edit' } });
+      await input.trigger('keydown', { key: 'Enter', repeat: true });
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      await input.trigger('keydown', { key: 'Enter' });
+      expect(onUpdateMemo).toHaveBeenCalledExactlyOnceWith(record.id, 'changed memo');
+    });
+
+    it.each(['save', 'cancel'])('keeps focus in the editor if another read hides %s', async (choice) => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      const api = { ...record, source: 'api' as const, memo: 'other edit' };
+      await wrapper.setProps({ record: api });
+      const button = wrapper.findAll('button').find((el) => el.text() === `web.LABELS.${choice}`);
+      if (!button) throw new Error('Missing memo decision');
+      button.element.focus();
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'pending' } });
+      expect(document.activeElement).toBe(input.element);
+      await wrapper.setProps({ record: api });
+      expect(document.activeElement).toBe(input.element);
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+    });
+
+    it.each(['undo', 'composition'])('cancels a pending Enter after %s', async (action) => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      const api = { ...record, source: 'api' as const };
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'pending' } });
+      await input.trigger('keydown', { key: 'Enter' });
+      if (action === 'undo') {
+        await input.setValue('another letter');
+        await input.setValue('  changed memo  ');
+      } else {
+        await input.trigger('compositionstart');
+      }
+      await wrapper.setProps({ record: api });
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(input.element);
+    });
+
     it('returns focus after Enter only when the refresh confirms an unchanged memo', async () => {
       const { wrapper, input, onUpdateMemo } = await openMemo();
       const api = { ...record, source: 'api' as const };
