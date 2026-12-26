@@ -169,6 +169,8 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     notify: (message, severity) => notifications.show(message, severity, 'top'),
     setLoading: (loading) => (isLoading.value = loading),
     onError: (err) => {
+      // Only the active editor can redirect on a late 404.
+      if (scope?.active === false) return;
       if (err.code === 404) {
         return router.push({ name: 'NotFound' });
       }

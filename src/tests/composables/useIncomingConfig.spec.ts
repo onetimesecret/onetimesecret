@@ -63,11 +63,12 @@ vi.mock('vue-i18n', () => ({
 // directly. The composable does not need notification/loading orchestration
 // in unit tests.
 vi.mock('@/shared/composables/useAsyncHandler', () => ({
-  useAsyncHandler: () => ({
+  useAsyncHandler: ({ onError }: { onError: (error: unknown) => void }) => ({
     wrap: vi.fn(async (fn: () => Promise<unknown>) => {
       try {
         return await fn();
-      } catch {
+      } catch (error) {
+        onError(error);
         return undefined;
       }
     }),
@@ -141,6 +142,38 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
       expect(readsBeforeFailure).toBe(1);
       expect(mockGetConfig).toHaveBeenCalledTimes(2);
       expect(reopened.formState.value.recipients).toEqual(mockSingleRecipientConfigResponse.record.recipients);
+    });
+
+    it('stays in the reopened editor when an earlier delete returns 404', async () => {
+      mockGetConfig.mockResolvedValueOnce(mockSingleRecipientConfigResponse);
+      const page = effectScope();
+      const editor = page.run(() => useIncomingConfig('first'))!;
+      await editor.initialize();
+      const { pending, finish } = delayWrite();
+      mockDeleteConfig.mockImplementationOnce(async () => {
+        await pending;
+        throw Object.assign(new Error('Already deleted'), { code: 404 });
+      });
+      const deleting = editor.deleteConfig();
+      page.stop();
+
+      mockGetConfig.mockResolvedValueOnce(mockEmptyConfigResponse);
+      const reopened = useIncomingConfig('first');
+      const loading = reopened.initialize();
+      finish();
+      expect(await deleting).toBe(false);
+      await loading;
+
+      expect(mockRouterPush).not.toHaveBeenCalled();
+      expect(reopened.savedFormState.value).toEqual(emptyFormState);
+    });
+
+    it('still redirects when the current editor loads a missing domain', async () => {
+      mockGetConfig.mockRejectedValueOnce({ code: 404 });
+      const page = effectScope();
+      await page.run(() => useIncomingConfig('missing').initialize());
+      expect(mockRouterPush).toHaveBeenCalledWith({ name: 'NotFound' });
+      page.stop();
     });
 
     it('loads empty settings when a pending deletion succeeds', async () => {
