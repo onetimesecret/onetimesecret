@@ -199,8 +199,16 @@ function handleSave(): void {
   emit('save');
 }
 
-function handleDiscard(): void {
+function resetMaxTtlDraft(): void {
+  // An incomplete number like "1e" already reads as ''. Vue can skip
+  // writing the saved blank, leaving the browser in the badInput state.
+  const input = maxTtlInput.value;
+  if (input?.validity.badInput) input.value = '';
   invalidMaxTtl.value = null;
+}
+
+function handleDiscard(): void {
+  resetMaxTtlDraft();
   emit('discard');
 }
 
@@ -225,7 +233,7 @@ function handleToggleEnabled(): void {
 
 // Keep the draft if deletion failed or an unrelated immediate action succeeded.
 watch(() => props.isDeleting, (deleting) => {
-  if (!deleting && !canDelete.value) invalidMaxTtl.value = null;
+  if (!deleting && !canDelete.value) resetMaxTtlDraft();
 });
 
 function showMaxTtlError(): void {

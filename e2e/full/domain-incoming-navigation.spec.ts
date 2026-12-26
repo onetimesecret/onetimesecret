@@ -154,3 +154,25 @@ test('an invalid incoming lifetime cannot save a previous edit or clear the limi
   await expect(save).toHaveCount(0);
   expect(writes).toEqual([60]);
 });
+
+test('discarding an incomplete lifetime allows a later label edit', async ({ page }) => {
+  const { lifetime, save, writes } = await openIncoming(page);
+  const label = page.getByRole('textbox', { name: 'Field label' });
+  await label.fill('Ticket');
+  await lifetime.pressSequentially('1e');
+  await lifetime.press('Tab');
+  await expect(save).toBeDisabled();
+  await page.getByRole('button', { name: 'Discard Changes' }).click();
+  await expect(label).toHaveValue('');
+  await expect(lifetime).toHaveValue('');
+  expect(await lifetime.evaluate((field: HTMLInputElement) => field.validity.valid)).toBe(true);
+  expect(writes).toEqual([]);
+
+  await label.fill('Case');
+  await save.click();
+  await expect.poll(() => writes.length).toBe(1);
+  await expect(label).toBeEnabled();
+  await expect(save).toHaveCount(0);
+  // The label-only request omits max_ttl.
+  expect(writes).toEqual([undefined]);
+});
