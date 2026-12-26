@@ -3,10 +3,10 @@
 <script setup lang="ts">
   import BaseSecretDisplay from '@/apps/secret/components/branded/BaseSecretDisplay.vue';
   import SecretMarkdownContent from '@/apps/secret/components/SecretMarkdownContent.vue';
+  import { useSecretCopy } from '@/apps/secret/composables/useSecretCopy';
   import { SecretDisplayType } from '@/schemas/contracts/secret';
   import { brandSettingsSchema } from '@/schemas/shapes/v3/custom-domain';
   import type { Secret, SecretDetails } from '@/schemas/shapes/v3/secret';
-  import { useSecretCopy } from '@/apps/secret/composables/useSecretCopy';
   import { useProductIdentity } from '@/shared/stores/identityStore';
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -150,60 +150,63 @@
     </template>
 
     <template #action-button>
-      <button
-        @click="copySecretContent(record?.secret_value)"
-        :aria-disabled="writing"
-        :aria-busy="writing"
-        :title="copyButtonText"
-        class="inline-flex flex-wrap items-center justify-center gap-x-2 rounded-md
-          bg-brand-500 px-[min(1rem,5vw)] py-2.5 text-sm font-medium shadow-sm
-          transition-colors duration-150 ease-in-out hover:bg-brand-600 hover:shadow
-          focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none
-          disabled:cursor-not-allowed disabled:opacity-50"
-        :class="[
-          { 'cursor-wait opacity-60': writing },
-          fontFamilyClass,
-          cornerClass,
-          productIdentity.buttonTextLight ? 'text-white' : 'text-gray-900',
-        ]">
-        <svg
-          v-if="!isCopied"
-          xmlns="http://www.w3.org/2000/svg"
-          class="size-5"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          aria-hidden="true">
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-        </svg>
-        <svg
-          v-else
-          xmlns="http://www.w3.org/2000/svg"
-          class="size-5"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          aria-hidden="true">
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M5 13l4 4L19 7" />
-        </svg>
-        <span>{{ copyButtonText }}</span>
-      </button>
-      <p
-        ref="statusEl"
-        :id="copyStatusId"
-        role="status"
-        aria-live="polite"
-        :class="copyFailed ? 'mt-2 text-sm text-red-700 dark:text-red-300' : 'sr-only'">
-        {{ copyStatus }}
-      </p>
+      <!-- Keep the label beside the icon when it has room to wrap on its own. -->
+      <div class="@container">
+        <button
+          @click="copySecretContent(record?.secret_value)"
+          :aria-disabled="writing"
+          :aria-busy="writing"
+          :title="copyButtonText"
+          class="inline-flex flex-wrap items-center justify-center gap-x-2 rounded-md bg-brand-500
+            px-[min(1rem,5vw)] py-2.5 text-sm font-medium shadow-sm transition-colors
+            duration-150 ease-in-out hover:bg-brand-600 hover:shadow focus:ring-2
+            focus:ring-brand-500 focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed
+            disabled:opacity-50 @min-[14rem]:flex-nowrap"
+          :class="[
+            { 'cursor-wait opacity-60': writing },
+            fontFamilyClass,
+            cornerClass,
+            productIdentity.buttonTextLight ? 'text-white' : 'text-gray-900',
+          ]">
+          <svg
+            v-if="!isCopied"
+            xmlns="http://www.w3.org/2000/svg"
+            class="size-5"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            aria-hidden="true">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+          </svg>
+          <svg
+            v-else
+            xmlns="http://www.w3.org/2000/svg"
+            class="size-5"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            aria-hidden="true">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M5 13l4 4L19 7" />
+          </svg>
+          <span>{{ copyButtonText }}</span>
+        </button>
+        <p
+          ref="statusEl"
+          :id="copyStatusId"
+          role="status"
+          aria-live="polite"
+          :class="copyFailed ? 'mt-2 text-sm text-red-700 dark:text-red-300' : 'sr-only'">
+          {{ copyStatus }}
+        </p>
+      </div>
     </template>
   </BaseSecretDisplay>
 </template>
