@@ -23,7 +23,7 @@
   import { computed, ref, onMounted, useId, watch } from 'vue';
 
   const { t } = useI18n();
-  const { accountInfo, fetchAccountInfo } = useAccount();
+  const { accountInfo, error: accountError, fetchAccountInfo } = useAccount();
   const organizationStore = useOrganizationStore();
   const notifications = useNotificationsStore();
 
@@ -37,9 +37,30 @@
     () => bootstrapStore.email
   );
 
-  const emailVerified = computed(
-    () => accountInfo.value?.email_verified ?? false
-  );
+  const emailVerified = computed(() => accountInfo.value?.email_verified);
+  const verificationStatus = ref<HTMLElement | null>(null);
+  const verificationStatusId = useId();
+  const verificationLabel = computed(() => {
+    if (accountError.value) return t('web.auth.account.verification_unavailable');
+    if (emailVerified.value === undefined) return t('web.auth.account.checking_verification');
+    return emailVerified.value ? t('web.auth.account.verified') : t('web.auth.account.not_verified');
+  });
+
+  // Keep the retry button mounted while fetchAccountInfo clears the previous error.
+  const retrying = ref(false);
+  const retryAccountInfo = async (event: MouseEvent) => {
+    if (retrying.value) return;
+    const button = event.currentTarget;
+    retrying.value = true;
+    try {
+      const account = await fetchAccountInfo();
+      if (account && document.activeElement === button) {
+        verificationStatus.value?.focus({ preventScroll: true });
+      }
+    } finally {
+      retrying.value = false;
+    }
+  };
 
   const accountCreatedDate = computed(() => {
     if (!accountInfo.value?.created_at) return '';
@@ -245,8 +266,7 @@
                   {{ currentEmail }}
                 </p>
                 <div
-                  class="mt-1 flex items-center
-                    gap-1.5">
+                  class="mt-1 flex flex-wrap items-center gap-1.5">
                   <!-- SSO users: show linked status -->
                   <template v-if="!has_password">
                     <OIcon
@@ -273,20 +293,28 @@
                         dark:text-green-400"
                       aria-hidden="true" />
                     <span
+                      :id="verificationStatusId"
+                      ref="verificationStatus"
+                      role="status"
+                      tabindex="-1"
                       :class="[
                         'text-sm',
                         emailVerified
                           ? 'text-green-700 dark:text-green-400'
-                          : 'text-gray-500 dark:text-gray-400',
+                          : 'text-gray-600 dark:text-gray-400',
                       ]">
-                      {{
-                        emailVerified
-                          ? t('web.auth.account.verified')
-                          : t(
-                            'web.auth.account.not_verified'
-                          )
-                      }}
+                      {{ verificationLabel }}
                     </span>
+                    <button
+                      v-if="accountError || retrying"
+                      type="button"
+                      :aria-describedby="verificationStatusId"
+                      :aria-disabled="retrying"
+                      class="min-h-6 text-sm font-medium text-brand-700 underline
+                        underline-offset-2 aria-disabled:cursor-wait dark:text-brand-300"
+                      @click="retryAccountInfo">
+                      {{ t('web.auth.session.retry') }}
+                    </button>
                   </template>
                 </div>
               </div>
