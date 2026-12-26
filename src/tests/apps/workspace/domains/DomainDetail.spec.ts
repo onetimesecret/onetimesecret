@@ -12,7 +12,7 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('vue-router', () => ({
   useRoute: vi.fn(() => ({ path: '/', query: {}, params: {} })),
-  useRouter: vi.fn(() => ({ push: vi.fn() })),
+  useRouter: vi.fn(() => ({ push: mockPush })),
   onBeforeRouteLeave: vi.fn(),
   onBeforeRouteUpdate: vi.fn(),
   RouterLink: {
@@ -22,13 +22,9 @@ vi.mock('vue-router', () => ({
   },
 }));
 
-vi.mock('@vueuse/core', () => ({
-  useConfirmDialog: () => ({
-    isRevealed: { value: false },
-    reveal: vi.fn(),
-    confirm: vi.fn(),
-    cancel: vi.fn(),
-  }),
+// Keep the real confirmation and its buttons. The focus trap requires browser layout.
+vi.mock('focus-trap-vue', () => ({
+  FocusTrap: { template: '<div><slot /></div>' },
 }));
 
 // Bypass Pinia's storeToRefs plumbing — feed it plain objects of refs.
@@ -37,6 +33,10 @@ vi.mock('pinia', () => ({
 }));
 
 const mockDomain = ref<Record<string, unknown> | null>(null);
+const mockLoading = ref(false);
+const mockRole = ref('owner');
+const mockPush = vi.fn();
+const mockDeleteDomain = vi.fn();
 const mockInitialize = vi.fn();
 const mockUpdateHomepageConfig = vi.fn();
 const mockNotifyShow = vi.fn();
@@ -48,14 +48,14 @@ vi.mock('@/shared/composables/useResourcePermissions', () => ({
 vi.mock('@/shared/composables/useDomain', () => ({
   useDomain: () => ({
     domain: mockDomain,
-    isLoading: ref(false),
+    isLoading: mockLoading,
     initialize: mockInitialize,
   }),
 }));
 
 vi.mock('@/shared/composables/useDomainsManager', () => ({
   useDomainsManager: () => ({
-    deleteDomain: vi.fn(),
+    deleteDomain: mockDeleteDomain,
     updateHomepageConfig: mockUpdateHomepageConfig,
   }),
 }));
@@ -72,7 +72,7 @@ vi.mock('@/shared/stores/notificationsStore', () => ({
 
 vi.mock('@/shared/stores/organizationStore', () => ({
   useOrganizationStore: () => ({
-    organizations: ref([{ extid: 'org_ext_123', current_user_role: 'owner' }]),
+    organizations: ref([{ extid: 'org_ext_123', current_user_role: mockRole }]),
   }),
 }));
 
@@ -89,10 +89,6 @@ vi.mock('@/apps/workspace/components/dashboard/DomainHeader.vue', () => ({
   default: { name: 'DomainHeader', template: '<div />', props: ['domain', 'hasUnsavedChanges', 'orgid', 'externalPath'] },
 }));
 
-vi.mock('@/shared/components/modals/ConfirmDialog.vue', () => ({
-  default: { name: 'ConfirmDialog', template: '<div />' },
-}));
-
 vi.mock('@/shared/components/icons/OIcon.vue', () => ({
   default: { name: 'OIcon', template: '<span />', props: ['collection', 'name', 'class'] },
 }));
@@ -105,11 +101,119 @@ vi.mock('@/apps/workspace/components/domains/DomainHomepageSelector.vue', () => 
   },
 }));
 
-function mountDetail() {
+function mountDetail(attachTo?: HTMLElement) {
   return mount(DomainDetail, {
+    attachTo,
     props: { extid: 'dm-test-extid', orgid: 'org_ext_123' },
+    global: { stubs: { teleport: true } },
   });
 }
+
+describe('DomainDetail - removing a domain', () => {
+  const domain = { extid: 'dm-test-extid', display_domain: 'north.example.test' };
+  const button = (wrapper: ReturnType<typeof mountDetail>, key: string) =>
+    wrapper.findAll('button').find((item) => item.text() === key);
+  const remove = (wrapper: ReturnType<typeof mountDetail>) => button(wrapper, 'web.COMMON.remove');
+  const confirm = '[data-testid="confirm-dialog-confirm"]';
+
+  beforeEach(() => {
+    mockDomain.value = { ...domain };
+    mockInitialize.mockReset();
+    mockDeleteDomain.mockReset();
+    mockPush.mockReset();
+  });
+
+  afterEach(() => {
+    mockLoading.value = false;
+    mockRole.value = 'owner';
+  });
+
+  it('waits for the first read before offering removal', async () => {
+    mockLoading.value = true;
+    mockDomain.value = null;
+    const wrapper = mountDetail();
+    expect(remove(wrapper)?.element.disabled).toBe(true);
+    expect(button(wrapper, 'web.LABELS.reload')).toBeUndefined();
+
+    mockDomain.value = domain;
+    mockLoading.value = false;
+    await wrapper.vm.$nextTick();
+    expect(remove(wrapper)?.element.disabled).toBe(false);
+    expect(mockDeleteDomain).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['failed read', null],
+    ['blank name', { ...domain, display_domain: '  ' }],
+    ['different domain', { ...domain, extid: 'dm-other' }],
+  ] as const)('offers a fresh read instead of removal after a %s', async (_, record) => {
+    mockDomain.value = record;
+    const wrapper = mountDetail(document.body);
+    expect(remove(wrapper)).toBeUndefined();
+    expect(wrapper.get('[role="status"]').text()).toBe('web.domains.detail.load_failed');
+    mockInitialize.mockImplementationOnce(() => {
+      mockDomain.value = domain;
+    });
+    await button(wrapper, 'web.LABELS.reload')!.trigger('click');
+    expect(mockInitialize).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(wrapper.get('[role="status"]').element);
+    expect(remove(wrapper)?.element.disabled).toBe(false);
+    expect(mockDeleteDomain).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('names the domain, supports cancel, and removes only the confirmed domain', async () => {
+    const wrapper = mountDetail();
+    await remove(wrapper)!.trigger('click');
+    expect(wrapper.get('#confirm-dialog-title').text()).toContain(domain.display_domain);
+    await wrapper.get('[data-testid="confirm-dialog-cancel"]').trigger('click');
+    expect(mockDeleteDomain).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+
+    await remove(wrapper)!.trigger('click');
+    await wrapper.get(confirm).trigger('click');
+    await flushPromises();
+    expect(mockDeleteDomain).toHaveBeenCalledExactlyOnceWith(domain.extid);
+    expect(mockPush).toHaveBeenCalledExactlyOnceWith('/org/org_ext_123/domains');
+  });
+
+  it('dismisses an open confirmation if the displayed name changes', async () => {
+    const wrapper = mountDetail();
+    await remove(wrapper)!.trigger('click');
+    expect(wrapper.find(confirm).exists()).toBe(true);
+    mockDomain.value = { ...domain, display_domain: 'south.example.test' };
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find(confirm).exists()).toBe(false);
+    expect(mockDeleteDomain).not.toHaveBeenCalled();
+  });
+
+  it('keeps removal owner-only, including while the dialog is open', async () => {
+    const wrapper = mountDetail();
+    await remove(wrapper)!.trigger('click');
+    mockRole.value = 'admin';
+    await wrapper.vm.$nextTick();
+    expect(remove(wrapper)).toBeUndefined();
+    expect(wrapper.find(confirm).exists()).toBe(false);
+    expect(mockDeleteDomain).not.toHaveBeenCalled();
+  });
+
+  it('prevents a second removal and leaves later navigation alone', async () => {
+    let finish!: () => void;
+    mockDeleteDomain.mockReturnValueOnce(new Promise<void>((resolve) => {
+      finish = resolve;
+    }));
+    const wrapper = mountDetail();
+    await remove(wrapper)!.trigger('click');
+    await wrapper.get(confirm).trigger('click');
+    await flushPromises();
+    expect(mockDeleteDomain).toHaveBeenCalledExactlyOnceWith(domain.extid);
+    expect(remove(wrapper)?.element.disabled).toBe(true);
+    wrapper.unmount();
+    finish();
+    await flushPromises();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+});
 
 describe('DomainDetail - homepage status line', () => {
   it('reports the incoming status when secrets_mode is incoming and ready', async () => {
