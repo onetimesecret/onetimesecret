@@ -25,7 +25,11 @@ vi.mock('@/shared/components/layout/BillingLayout.vue', () => ({
   default: { name: 'BillingLayout', template: '<div class="billing-layout"><slot /></div>' },
 }));
 vi.mock('@/shared/components/forms/BasicFormAlerts.vue', () => ({
-  default: { name: 'BasicFormAlerts', template: '<div class="form-alerts">{{ error }}</div>', props: ['error'] },
+  default: {
+    name: 'BasicFormAlerts',
+    template: '<div class="form-alerts">{{ error || success }}</div>',
+    props: ['error', 'success'],
+  },
 }));
 
 const mockGetOverview = vi.fn();
@@ -257,6 +261,80 @@ describe('BillingOverview', () => {
       expect(mockUpdateOrganization).toHaveBeenLastCalledWith(mockOrganization.extid, {
         billing_email: 'retry@example.com',
       });
+    });
+  });
+
+  describe('Billing overview recovery', () => {
+    const retry = '[data-testid="billing-overview-retry"]';
+    const edit = '[data-testid="billing-email-edit-btn"]';
+    const form = '[data-testid="billing-email-field"] form';
+    const owner = { ...mockOrganization, current_user_role: 'owner' };
+    const overview = createMockOverviewResponse({ portal_available: true });
+
+    it('keeps a failed overview visible after saving and reloads only the missing data', async () => {
+      mockGetOverview.mockRejectedValueOnce(new Error('Overview unavailable'));
+      wrapper = await mountComponent({ organizations: [owner], attachTo: document.body });
+      mockUpdateOrganization.mockResolvedValueOnce({ ...owner, billing_email: 'saved@example.com' });
+      await wrapper.get(edit).trigger('click');
+      await wrapper.get('#billing-email').setValue('saved@example.com');
+      await wrapper.get(form).trigger('submit');
+      await flushPromises();
+
+      expect(wrapper.text()).toContain('Overview unavailable');
+      expect(wrapper.text()).toContain('saved@example.com');
+      expect(wrapper.text()).toContain('web.organizations.billing_email_updated');
+      expect(mockGetOverview).toHaveBeenCalledTimes(1);
+      expect(wrapper.find('[data-testid="billing-portal-card"]').exists()).toBe(false);
+
+      mockGetOverview.mockResolvedValueOnce(overview);
+      const button = wrapper.get<HTMLButtonElement>(retry);
+      button.element.focus();
+      await button.trigger('click');
+      await flushPromises();
+
+      expect(mockGetOverview).toHaveBeenCalledTimes(2);
+      expect(mockGetOverview).toHaveBeenLastCalledWith(owner.extid);
+      expect(mockFetchOrganization).toHaveBeenCalledTimes(1);
+      expect(mockUpdateOrganization).toHaveBeenCalledTimes(1);
+      expect(wrapper.find(retry).exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Overview unavailable');
+      expect(wrapper.text()).toContain('saved@example.com');
+      expect(wrapper.find('[data-testid="next-billing-date"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="billing-portal-card"]').exists()).toBe(true);
+      expect(document.activeElement?.textContent).toContain('web.billing.overview.current_plan');
+    });
+
+    it('keeps a rejected edit and its error through failed and overlapping overview retries', async () => {
+      mockGetOverview.mockRejectedValueOnce(new Error('Overview unavailable'));
+      wrapper = await mountComponent({ attachTo: document.body });
+      mockUpdateOrganization.mockRejectedValueOnce(new Error('Save failed'));
+      await wrapper.get(edit).trigger('click');
+      const input = wrapper.get<HTMLInputElement>('#billing-email');
+      await input.setValue('draft@example.com');
+      await wrapper.get(form).trigger('submit');
+      await flushPromises();
+
+      mockGetOverview.mockRejectedValueOnce(new Error('Still unavailable'));
+      await wrapper.get(retry).trigger('click');
+      await flushPromises();
+      expect(wrapper.text()).toContain('Still unavailable');
+      expect(wrapper.text()).toContain('Save failed');
+
+      let finish!: (value: typeof overview) => void;
+      mockGetOverview.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      await wrapper.get(retry).trigger('click');
+      await wrapper.get(retry).trigger('click');
+      expect(mockGetOverview).toHaveBeenCalledTimes(3);
+      input.element.focus();
+      finish(overview);
+      await flushPromises();
+
+      expect(wrapper.find(retry).exists()).toBe(false);
+      expect(wrapper.text()).toContain('Save failed');
+      expect(document.activeElement).toBe(input.element);
+      expect(input.element.value).toBe('draft@example.com');
+      expect(mockUpdateOrganization).toHaveBeenCalledTimes(1);
+      expect(mockFetchOrganization).toHaveBeenCalledTimes(1);
     });
   });
 

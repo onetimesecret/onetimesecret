@@ -40,6 +40,10 @@ const isOpeningPortal = ref(false);
 const isLoading = ref(true);
 const error = ref('');
 const success = ref('');
+const overviewError = ref('');
+const isLoadingOverview = ref(false);
+const planHeading = ref<HTMLElement | null>(null);
+const focusPlan = useRestoreFocus(planHeading);
 
 // Billing email editing state
 const isSavingBillingEmail = ref(false);
@@ -106,18 +110,33 @@ const applyBillingOverview = (overview: Awaited<ReturnType<typeof BillingService
   portalAvailable.value = overview.portal_available === true;
 };
 
+// A failed overview does not prevent editing the workspace's billing email.
+const loadBillingOverview = async () => {
+  const extid = selectedOrg.value?.extid;
+  if (!extid || isLoadingOverview.value) return;
+
+  isLoadingOverview.value = true;
+  try {
+    applyBillingOverview(await BillingService.getOverview(extid));
+    overviewError.value = '';
+  } catch (err) {
+    overviewError.value = classifyError(err).message || t('web.billing.overview.load_error');
+  } finally {
+    isLoadingOverview.value = false;
+  }
+};
+
+const retryBillingOverview = async () => {
+  await loadBillingOverview();
+  if (!overviewError.value) await focusPlan();
+};
+
 const loadOrganizationData = async (extid: string) => {
   isLoading.value = true;
   error.value = '';
   try {
-    const org = await organizationStore.fetchOrganization(extid);
-    selectedOrg.value = org;
-
-    // Load billing overview data from API
-    if (org.extid) {
-      const overview = await BillingService.getOverview(org.extid);
-      applyBillingOverview(overview);
-    }
+    selectedOrg.value = await organizationStore.fetchOrganization(extid);
+    await loadBillingOverview();
   } catch (err) {
     const classified = classifyError(err);
     error.value = classified.message || t('web.billing.overview.load_error');
@@ -315,11 +334,35 @@ onMounted(async () => {
         <!-- Current Plan Card -->
         <div class="rounded-lg border border-gray-200/60 bg-white/60 shadow-sm backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/60">
           <div class="border-b border-gray-200 px-6 py-4 dark:border-gray-700">
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+            <h2
+              ref="planHeading"
+              tabindex="-1"
+              class="text-lg font-semibold text-gray-900 dark:text-white">
               {{ t('web.billing.overview.current_plan') }}
             </h2>
           </div>
           <div class="p-6">
+            <div
+              v-if="overviewError"
+              class="mb-4 rounded-md bg-red-50 p-4 text-red-800 dark:bg-red-900 dark:text-red-100">
+              <div id="billing-overview-error" role="alert">
+                <p class="font-medium">
+                  {{ t('web.billing.overview.load_error') }}
+                </p>
+                <p v-if="overviewError !== t('web.billing.overview.load_error')">
+                  {{ overviewError }}
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="billing-overview-retry"
+                aria-describedby="billing-overview-error"
+                :aria-disabled="isLoadingOverview"
+                class="mt-2 font-medium underline"
+                @click="retryBillingOverview">
+                {{ isLoadingOverview ? t('web.COMMON.loading') : t('web.LABELS.reload') }}
+              </button>
+            </div>
             <div class="flex items-start justify-between">
               <div>
                 <p class="text-2xl font-bold text-gray-900 dark:text-white">
