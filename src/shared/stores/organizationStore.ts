@@ -101,6 +101,9 @@ function writePendingSelection(objid: string | null, custid = ''): void {
 /** How the server answered a selection write, if it did. */
 type SelectionReply = 'accepted' | 'refused' | 'unanswered';
 
+// The API client has no default deadline. A lost reply must not block later saves indefinitely.
+const ORGANIZATION_UPDATE_TIMEOUT_MS = 10_000;
+
 const DEFAULT_CHANGE_FAILED = 'Unable to update the default organization. Please try again.';
 
 function defaultChangeRefused(error: unknown): boolean {
@@ -323,6 +326,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   interface PendingUpdate {
     extid: string;
     sharing: boolean;
+    done: Promise<void>;
     confirmed?: Partial<Organization>;
   }
   const pendingUpdates = new Set<PendingUpdate>();
@@ -346,22 +350,54 @@ export const useOrganizationStore = defineStore('organization', () => {
     return updated;
   }
 
-  async function putOrganization(extid: string, payload: object): Promise<Organization> {
-    const request: PendingUpdate = { extid, sharing: 'sharing_policy' in payload };
+  // Switching away and back creates a new editor while a PUT may still
+  // be in flight. Wait for the last save to the same workspace and endpoint.
+  function queueUpdate(extid: string, sharing: boolean) {
+    let previous: Promise<void> | undefined;
+    for (const update of pendingUpdates) {
+      if (update.extid === extid && update.sharing === sharing) previous = update.done;
+    }
+
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    const request: PendingUpdate = { extid, sharing, done };
     pendingUpdates.add(request);
+    return { request, previous, finish };
+  }
+
+  async function sendUpdate(request: PendingUpdate, payload: object): Promise<Organization> {
+    const path = `/api/organizations/${request.extid}${request.sharing ? '/sharing-policy' : ''}`;
+    const response = await $api.put(path, payload, { timeout: ORGANIZATION_UPDATE_TIMEOUT_MS });
+    const result = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
+    if (!result.ok || result.data.record.extid !== request.extid) {
+      throw new Error('Unable to update organization. Please try again.');
+    }
+
+    return applyUpdate(request, result.data.record);
+  }
+
+  async function putOrganization(extid: string, payload: object): Promise<Organization> {
+    const { request, previous, finish } = queueUpdate(extid, 'sharing_policy' in payload);
     loading.value = true;
 
     try {
-      const path = `/api/organizations/${extid}${request.sharing ? '/sharing-policy' : ''}`;
-      const response = await $api.put(path, payload);
-      const result = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
-      if (!result.ok || result.data.record.extid !== extid) {
-        throw new Error('Unable to update organization. Please try again.');
+      if (previous) {
+        const account = bootstrap.custid;
+        await previous;
+        if (
+          !pendingUpdates.has(request) ||
+          account !== bootstrap.custid ||
+          !useAuthStore().protectedActionsAvailable
+        ) {
+          throw new CanceledError();
+        }
+        // Only carry over changes that overlap the PUT itself.
+        request.confirmed = undefined;
       }
-
-      return applyUpdate(request, result.data.record);
+      return await sendUpdate(request, payload);
     } finally {
       if (pendingUpdates.delete(request)) loading.value = pendingUpdates.size > 0;
+      finish();
     }
   }
 
