@@ -23,9 +23,11 @@ async function chooseWhetherToLeave(page: Page, choice: 'dismiss' | 'accept') {
   });
 }
 
-test('Cancel keeps unsaved incoming settings and OK leaves the page', async ({ page }) => {
+async function openIncoming(page: Page, maxTtl: number | null = null) {
   const org = await getFirstOrganization(page);
-  const domain = createV3WireCustomDomain(createCanonicalCustomDomain({ vhost: null, brand: null }));
+  const domain = createV3WireCustomDomain(
+    createCanonicalCustomDomain({ vhost: null, brand: null })
+  );
   const detailPath = `/org/${org.extid}/domains/${domain.extid}`;
   const incomingPath = `${detailPath}/incoming`;
 
@@ -48,57 +50,68 @@ test('Cancel keeps unsaved incoming settings and OK leaves the page', async ({ p
     });
   }, incomingPath);
   await page.route(
-    (url) => url.pathname === '/api/account/permissions' &&
+    (url) =>
+      url.pathname === '/api/account/permissions' &&
       url.searchParams.get('resource_type') === 'domain' &&
       url.searchParams.get('resource_id') === domain.extid,
-    (route) => route.fulfill({
-      json: {
-        resource_type: 'domain',
-        resource_id: domain.extid,
-        organization: { extid: org.extid, display_name: org.name },
-        membership: {
-          role: 'owner',
-          status: 'active',
-          provisioning_source: null,
-          invited_at: null,
-          joined_at: null,
-          entitlements: [],
+    (route) =>
+      route.fulfill({
+        json: {
+          resource_type: 'domain',
+          resource_id: domain.extid,
+          organization: { extid: org.extid, display_name: org.name },
+          membership: {
+            role: 'owner',
+            status: 'active',
+            provisioning_source: null,
+            invited_at: null,
+            joined_at: null,
+            entitlements: [],
+          },
+          permissions: {
+            can_view: true,
+            can_edit: true,
+            can_delete: true,
+            can_manage_settings: true,
+            can_manage_incoming: true,
+          },
         },
-        permissions: {
-          can_view: true,
-          can_edit: true,
-          can_delete: true,
-          can_manage_settings: true,
-          can_manage_incoming: true,
-        },
-      },
-    })
+      })
   );
   await page.route(`**/api/domains/${domain.extid}`, (route) =>
     route.fulfill({ json: { record: domain } })
   );
+  const writes: (number | null | undefined)[] = [];
+  const record = {
+    domain_id: domain.domainid,
+    enabled: false,
+    max_ttl: maxTtl,
+    recipients: [],
+    max_recipients: 20,
+    created_at: null,
+    updated_at: null,
+  };
   await page.route(`**/api/domains/${domain.extid}/incoming-config`, (route) => {
-    expect(route.request().method()).toBe('GET');
-    return route.fulfill({
-      json: {
-        record: {
-          domain_id: domain.domainid,
-          enabled: false,
-          max_ttl: null,
-          recipients: [],
-          max_recipients: 20,
-          created_at: null,
-          updated_at: null,
-        },
-      },
-    });
+    if (route.request().method() === 'PUT') {
+      const update = route.request().postDataJSON();
+      writes.push(update.max_ttl);
+      Object.assign(record, update);
+    } else {
+      expect(route.request().method()).toBe('GET');
+    }
+    return route.fulfill({ json: { record } });
   });
 
   await page.goto(incomingPath);
   const lifetime = page.getByRole('spinbutton', { name: 'Maximum secret lifetime in seconds' });
+  const save = page.getByRole('button', { name: 'Save Changes' });
+  return { detailPath, incomingPath, lifetime, save, writes };
+}
+
+test('Cancel keeps unsaved incoming settings and OK leaves the page', async ({ page }) => {
+  const { detailPath, incomingPath, lifetime, save, writes } = await openIncoming(page);
   await lifetime.fill('3600');
   await lifetime.press('Tab');
-  const save = page.getByRole('button', { name: 'Save Changes' });
   await expect(save).toBeEnabled();
 
   await chooseWhetherToLeave(page, 'dismiss');
@@ -109,4 +122,35 @@ test('Cancel keeps unsaved incoming settings and OK leaves the page', async ({ p
   await chooseWhetherToLeave(page, 'accept');
   await expect(page).toHaveURL(detailPath);
   await expect(lifetime).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test('an invalid incoming lifetime cannot save a previous edit or clear the limit', async ({
+  page,
+}) => {
+  const { lifetime, save, writes } = await openIncoming(page, 7200);
+  await expect(lifetime).toHaveValue('7200');
+
+  for (const previous of ['3600', '']) {
+    await lifetime.fill(previous);
+    await lifetime.press('Tab');
+    await expect(save).toBeEnabled();
+    await lifetime.fill('30');
+    await lifetime.press('Tab');
+    await expect(save).toBeDisabled();
+    const message = await lifetime.evaluate((field: HTMLInputElement) => field.validationMessage);
+    expect(message).not.toBe('');
+    await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible();
+    await lifetime.press('Enter');
+    await expect(lifetime).toBeFocused();
+    await expect(lifetime).toHaveValue('30');
+    expect(writes).toEqual([]);
+  }
+
+  await lifetime.fill('60');
+  await lifetime.press('Enter');
+  await expect.poll(() => writes).toEqual([60]);
+  await expect(lifetime).toBeEnabled();
+  await expect(save).toHaveCount(0);
+  expect(writes).toEqual([60]);
 });

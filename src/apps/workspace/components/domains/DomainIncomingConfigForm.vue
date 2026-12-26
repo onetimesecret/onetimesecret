@@ -11,7 +11,7 @@
  * formState back to the server.
  */
 import { useI18n } from 'vue-i18n';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { z } from 'zod';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
@@ -190,9 +190,18 @@ function handleRemoveRecipient(index: number): void {
   emit('removeRecipient', index);
 }
 
+const maxTtlInput = ref<HTMLInputElement | null>(null);
+const invalidMaxTtl = ref<{ value: string; message: string } | null>(null);
+
 function handleSave(): void {
   if (!props.hasUnsavedChanges || props.isSaving || props.isDeleting || memoTooLong.value) return;
+  if (!maxTtlInput.value?.reportValidity() || invalidMaxTtl.value) return;
   emit('save');
+}
+
+function handleDiscard(): void {
+  invalidMaxTtl.value = null;
+  emit('discard');
 }
 
 function handleEmailInput(event: Event): void {
@@ -214,9 +223,27 @@ function handleToggleEnabled(): void {
   emit('update:enabled', !props.formState.enabled);
 }
 
+// Keep the draft if deletion failed or an unrelated immediate action succeeded.
+watch(() => props.isDeleting, (deleting) => {
+  if (!deleting && !canDelete.value) invalidMaxTtl.value = null;
+});
+
+function showMaxTtlError(): void {
+  if (invalidMaxTtl.value && maxTtlInput.value) {
+    invalidMaxTtl.value.message = maxTtlInput.value.validationMessage;
+  }
+}
+
 function updateMaxTtl(event: Event): void {
   const input = event.target as HTMLInputElement;
-  if (input.reportValidity()) emit('update:maxTtl', input.value === '' ? null : input.valueAsNumber);
+  // Keep an invalid draft across re-renders without treating an incomplete
+  // number (whose DOM value is empty) as an intentional clear.
+  if (!input.validity.valid) {
+    invalidMaxTtl.value = { value: input.value, message: '' };
+    return;
+  }
+  invalidMaxTtl.value = null;
+  emit('update:maxTtl', input.value === '' ? null : input.valueAsNumber);
 }
 </script>
 
@@ -509,14 +536,27 @@ function updateMaxTtl(event: Event): void {
         </label>
         <input
           id="incoming-max-ttl"
+          ref="maxTtlInput"
           type="number"
           min="60"
+          :max="Number.MAX_SAFE_INTEGER"
           step="1"
           inputmode="numeric"
-          :value="formState.max_ttl"
-          aria-describedby="incoming-max-ttl-hint"
+          :value="invalidMaxTtl?.value ?? formState.max_ttl"
+          :aria-invalid="!!invalidMaxTtl"
+          :aria-describedby="invalidMaxTtl
+            ? 'incoming-max-ttl-hint incoming-max-ttl-error'
+            : 'incoming-max-ttl-hint'"
           class="mt-1 field-input tabular-nums"
-          @change="updateMaxTtl" />
+          @input="updateMaxTtl"
+          @blur="showMaxTtlError"
+          @keydown.enter="showMaxTtlError" />
+        <p
+          id="incoming-max-ttl-error"
+          role="alert"
+          class="text-sm text-red-600 dark:text-red-400">
+          {{ invalidMaxTtl?.message }}
+        </p>
         <p
           id="incoming-max-ttl-hint"
           class="mt-1 field-hint">
@@ -648,7 +688,7 @@ aria-hidden="true" />
         <button
           v-if="hasUnsavedChanges && !showDeleteConfirm"
           type="button"
-          @click="emit('discard')"
+          @click="handleDiscard"
           :disabled="isSaving"
           class="btn-secondary">
           {{ t('web.domains.incoming.discard_changes') }}
@@ -659,7 +699,7 @@ aria-hidden="true" />
       <button
         v-if="hasUnsavedChanges"
         type="submit"
-        :disabled="!hasUnsavedChanges || isSaving || isDeleting || memoTooLong"
+        :disabled="!hasUnsavedChanges || isSaving || isDeleting || memoTooLong || !!invalidMaxTtl"
         class="btn-primary">
         <OIcon
           v-if="isSaving"
