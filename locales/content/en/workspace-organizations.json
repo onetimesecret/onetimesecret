@@ -329,6 +329,14 @@
     "text": "Leave this organization",
     "content_hash": "d534cff9"
   },
+  "web.organizations.leave_organization_ask_owner": {
+    "text": "Ask the organization owner to remove you. Look for the Owner role in the members list.",
+    "content_hash": "5bfc3681"
+  },
+  "web.organizations.view_members": {
+    "text": "View members",
+    "content_hash": "3961c563"
+  },
   "web.organizations.leave_organization_warning": {
     "text": "You will lose access to this organization and its resources.",
     "content_hash": "e9daab07"

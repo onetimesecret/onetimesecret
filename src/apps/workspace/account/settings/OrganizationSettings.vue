@@ -175,7 +175,7 @@
    *   3. SSO        - Only with ORGS_SSO_ENABLED; configured once, rarely touched
    *   4. Activity   - Unless ORGS_AUDIT_LOGS_ENABLED=false; the org's secret activity
    *   5. Sharing    - Owner only: the organization's sharing controls; set once
-   *   6. Settings   - Rare: set-and-forget details, leave or delete. Always last.
+   *   6. Settings   - Rare: set-and-forget details, membership help or deletion. Always last.
    *
    * Domains is the default tab (props.initialTab), which saves a click for the
    * most common workflow. Subscription has no tab: it is a view of this page
@@ -428,21 +428,12 @@
 
   const membersMatch = computed(() => membersStore.currentOrgExtid === orgId.value);
   const membersReady = computed(() => membersMatch.value && membersStore.isInitialized);
-  const currentUserMember = computed(() =>
-    membersReady.value ? membersStore.members.find((m) => m.is_current_user) : undefined
-  );
 
   const {
     isRevealed: isDeleteRevealed,
     reveal: revealDelete,
     confirm: confirmDelete,
     cancel: cancelDelete,
-  } = useConfirmDialog();
-  const {
-    isRevealed: isLeaveRevealed,
-    reveal: revealLeave,
-    confirm: confirmLeave,
-    cancel: cancelLeave,
   } = useConfirmDialog();
 
   const handleDeleteOrganization = async () => {
@@ -462,24 +453,6 @@
       const classified = classifyError(err);
       error.value = classified.message || t('web.organizations.delete_error');
       console.error('[OrganizationSettings] Error deleting organization:', err);
-    }
-  };
-
-  const handleLeaveOrganization = async () => {
-    const member = currentUserMember.value;
-    if (!member) return;
-
-    const { isCanceled } = await revealLeave();
-    if (isCanceled) return;
-
-    try {
-      await membersStore.removeMember(orgId.value, member.extid);
-      handleCancel();
-      router.push('/dashboard');
-    } catch (err) {
-      const classified = classifyError(err);
-      error.value = classified.message || t('web.organizations.leave_error');
-      console.error('[OrganizationSettings] Error leaving organization:', err);
     }
   };
 
@@ -636,6 +609,12 @@
   const membersHeading = ref<HTMLElement | null>(null);
   const membersRetry = ref<HTMLButtonElement | null>(null);
   const focusMembers = useRestoreFocus(() => membersRetry.value ?? membersHeading.value);
+  const viewMembers = async () => {
+    setActiveTab('members');
+    await nextTick();
+    membersHeading.value?.focus();
+  };
+
   const retryMembers = async () => {
     if (membersStore.loading || !canUseOrgSettings.value) return;
     await loadMembers();
@@ -933,7 +912,7 @@
     await loadOrganization();
     if (!stillViewing(target) || error.value) return;
     checkInitialTabRedirect();
-    // The general tab's Leave action needs the current membership.
+    // Refresh the roster on entry, even when this organization was visited before.
     if (canUseOrgSettings.value) loadMembers();
     await loadInitialTabData();
   };
@@ -1524,14 +1503,14 @@
           </div>
         </template>
 
-        <!-- Leave Organization — non-owner members (General tab) -->
-        <template v-if="activeTab === 'general' && !isOwner">
+        <!-- Member removal rejects self-removal. Help admins find the owner. -->
+        <template v-if="activeTab === 'general' && organization?.current_user_role === 'admin'">
           <hr class="my-10 border-gray-200 dark:border-gray-700/50" />
           <div>
             <div
               class="rounded-lg border border-gray-200/60 bg-white/60 shadow-sm backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/60">
-              <div class="flex items-center justify-between gap-4 px-5 py-4">
-                <div class="flex min-w-0 items-center gap-4">
+              <div class="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+                <div class="flex min-w-0 flex-1 basis-64 items-center gap-4">
                   <div
                     class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gray-100 dark:bg-gray-700">
                     <OIcon
@@ -1545,16 +1524,16 @@
                       {{ t('web.organizations.leave_organization') }}
                     </h3>
                     <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                      {{ t('web.organizations.leave_organization_warning') }}
+                      {{ t('web.organizations.leave_organization_ask_owner') }}
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
-                  data-testid="org-leave-button"
+                  data-testid="org-view-members"
                   class="shrink-0 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none dark:border-gray-600 dark:bg-transparent dark:text-gray-300 dark:hover:bg-gray-700 dark:focus:ring-offset-gray-900"
-                  @click="handleLeaveOrganization">
-                  {{ t('web.organizations.leave_organization_confirm_title') }}
+                  @click="viewMembers">
+                  {{ t('web.organizations.view_members') }}
                 </button>
               </div>
             </div>
@@ -2377,17 +2356,5 @@
       type="danger"
       @confirm="confirmDelete"
       @cancel="cancelDelete" />
-
-    <ConfirmDialog
-      v-if="isLeaveRevealed"
-      :title="t('web.organizations.leave_organization_confirm_title')"
-      :message="
-        t('web.organizations.leave_organization_confirm_message', {
-          name: organization?.display_name,
-        })
-      "
-      type="danger"
-      @confirm="confirmLeave"
-      @cancel="cancelLeave" />
   </div>
 </template>
