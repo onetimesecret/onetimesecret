@@ -98,13 +98,70 @@ vi.mock('@/shared/composables/useAsyncHandler', () => ({
   createError: vi.fn(),
 }));
 
-describe('useBranding', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia());
-    vi.clearAllMocks();
-    previewSetLocale.mockReset().mockResolvedValue(true);
+beforeEach(() => {
+  setActivePinia(createPinia());
+  vi.clearAllMocks();
+  previewSetLocale.mockReset().mockResolvedValue(true);
+});
+
+describe('useBranding edits during a save', () => {
+  it('keeps newer Delivery instructions unsaved until the next update', async () => {
+    const show = vi.spyOn(useNotificationsStore(), 'show');
+    const { brandSettings, saveBranding, hasUnsavedChanges } = useBranding('domain-1');
+    const submitted = {
+      ...brandSettings.value,
+      primary_color: '#123abc',
+      instructions_pre_reveal: 'Before',
+      instructions_post_reveal: 'After',
+    };
+    const saved = { ...submitted, primary_color: '#123ABC' };
+    const edits = { instructions_pre_reveal: 'Revised', instructions_post_reveal: '' };
+    mockUpdateSettings.mockResolvedValueOnce(saved);
+
+    brandSettings.value = submitted;
+    const saving = saveBranding(brandSettings.value);
+    brandSettings.value = { ...brandSettings.value, ...edits };
+    await saving;
+
+    expect(mockUpdateSettings).toHaveBeenCalledExactlyOnceWith('domain-1', submitted);
+    expect(saved.instructions_post_reveal).toBe('After');
+    expect(brandSettings.value).toEqual({ ...saved, ...edits });
+    expect(hasUnsavedChanges.value).toBe(true);
+    expect(show).toHaveBeenCalledExactlyOnceWith(
+      'web.branding.saved_with_newer_edits',
+      'info',
+      'top'
+    );
+
+    mockUpdateSettings.mockResolvedValueOnce({ ...saved, ...edits });
+    await saveBranding(brandSettings.value);
+    expect(mockUpdateSettings).toHaveBeenLastCalledWith('domain-1', { ...saved, ...edits });
+    expect(hasUnsavedChanges.value).toBe(false);
+    expect(show).toHaveBeenLastCalledWith('web.branding.saved_successfully', 'success', 'top');
   });
 
+  it('uses the saved response as the baseline when an edit is undone', async () => {
+    const { brandSettings, saveBranding, hasUnsavedChanges } = useBranding('domain-1');
+    brandSettings.value = { ...brandSettings.value, instructions_pre_reveal: 'Submitted' };
+    const saved = { ...brandSettings.value, instructions_post_reveal: 'Server value' };
+    mockUpdateSettings.mockResolvedValueOnce(saved);
+
+    const saving = saveBranding(brandSettings.value);
+    brandSettings.value.instructions_pre_reveal = 'Later';
+    await saving;
+
+    expect(mockUpdateSettings).toHaveBeenCalledWith(
+      'domain-1',
+      expect.objectContaining({ instructions_pre_reveal: 'Submitted' })
+    );
+    expect(brandSettings.value.instructions_pre_reveal).toBe('Later');
+    expect(brandSettings.value.instructions_post_reveal).toBe('Server value');
+    brandSettings.value.instructions_pre_reveal = 'Submitted';
+    expect(hasUnsavedChanges.value).toBe(false);
+  });
+});
+
+describe('useBranding', () => {
   // The preview renders in the domain's Delivery language through its own
   // i18n instance. A locale that fails to load leaves the preview in its
   // previous language (src/i18n.ts setLocale) and must not fail loading the
