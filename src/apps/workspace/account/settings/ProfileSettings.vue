@@ -99,7 +99,7 @@
   // The organization chosen but not saved yet, if it is still in the list.
   const unsavedDefaultOrg = computed(() => {
     const objid = selectedDefaultObjid.value;
-    if (objid === currentDefaultObjid.value) return null;
+    if (!organizationStore.defaultUnconfirmed && objid === currentDefaultObjid.value) return null;
     return organizations.value.find((o) => o.objid === objid) ?? null;
   });
   const canSaveDefault = computed(
@@ -165,7 +165,9 @@
       if (axios.isCancel(error)) return;
       console.error('[ProfileSettings] Error setting default organization:', error);
       notifications.show(
-        t('web.organizations.make_default_error', { name: org.display_name }),
+        organizationStore.defaultUnconfirmed
+          ? t('web.organizations.make_default_unconfirmed')
+          : t('web.organizations.make_default_error', { name: org.display_name }),
         'error',
         'top'
       );
@@ -448,7 +450,12 @@
                     class="text-sm text-gray-500 dark:text-gray-400">
                     {{ t('web.settings.default_workspace.description') }}
                     <span
-                      v-if="unsavedDefaultOrg"
+                      v-if="organizationStore.defaultUnconfirmed"
+                      class="mt-1 block">
+                      {{ t('web.organizations.make_default_unconfirmed') }}
+                    </span>
+                    <span
+                      v-else-if="unsavedDefaultOrg"
                       class="mt-1 flex flex-wrap items-center gap-1.5">
                       <span
                         class="rounded-full border border-current px-2 py-0.5 text-xs font-medium">

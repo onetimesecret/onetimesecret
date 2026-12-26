@@ -1112,6 +1112,80 @@ describe('Organization Store', () => {
         expect(store.currentOrganization?.objid).toBe('org-999');
       });
 
+      it.each([
+        [503, {}],
+        [200, { success: true }],
+        [200, { organization_id: 'org-123' }],
+      ] as const)('checks the saved default after an inconclusive %i reply (%j)', async (status, body) => {
+        signIn();
+        axiosMock?.onPost(DEFAULT_URL).reply(status, body);
+        axiosMock?.onGet('/api/organizations').reply(200, listAfter);
+
+        const result = await store.setDefaultOrganization(other);
+
+        expect(result.organization_id).toBe(other.objid);
+        expect(store.currentOrganization).toBe(store.organizations[1]);
+        expect(store.defaultOrganization?.objid).toBe(other.objid);
+        expect(defaultPosts()).toHaveLength(1);
+        expect(axiosMock?.history.get).toHaveLength(1);
+        expect(syncPosts()).toHaveLength(0);
+      });
+
+      it('requires a personal default flag, even if the first workspace matches', async () => {
+        signIn();
+        axiosMock?.onPost(DEFAULT_URL).networkError();
+        axiosMock?.onGet('/api/organizations').reply(200, {
+          records: [{ ...listAfter.records[1], is_current_user_default: false }, listAfter.records[0]],
+          count: 2,
+        });
+
+        await expect(store.setDefaultOrganization(other)).rejects.toBeTruthy();
+
+        expect(axiosMock?.history.get).toHaveLength(1);
+        expect(store.currentOrganization?.objid).toBe('org-123');
+        expect(store.defaultUnconfirmed).toBe(false);
+      });
+
+      it.each([
+        ['active', 'org-333'],
+        ['other', 'org-123'],
+        ['empty', undefined],
+      ] as const)(
+        'reconciles a missing workspace after a lost reply (%s)',
+        async (selection, expected) => {
+          signIn();
+          const fallback = { ...mockOrganizationRaw, objid: 'org-333', extid: 'on333xyz' };
+          const records = selection === 'empty' ? [] : [fallback, listAfter.records[0]];
+          if (selection !== 'other') store.setCurrentOrganization(other);
+          axiosMock?.onPost(DEFAULT_URL).reply(503);
+          axiosMock?.onGet('/api/organizations').reply(200, { records, count: records.length });
+
+          const result = await store.setDefaultOrganization(other);
+
+          expect(result.unavailable).toBe(true);
+          expect(store.currentOrganization?.objid).toBe(expected);
+          expect(defaultPosts()).toHaveLength(1);
+          expect(syncPosts()).toHaveLength(0);
+        }
+      );
+
+      it('allows retry until a fresh list resolves an unanswered change', async () => {
+        signIn();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        axiosMock?.onPost(DEFAULT_URL).networkError();
+        axiosMock?.onGet('/api/organizations').replyOnce(503);
+        axiosMock?.onGet('/api/organizations').reply(200, listAfter);
+
+        await expect(store.setDefaultOrganization(other)).rejects.toBeTruthy();
+        expect(store.defaultUnconfirmed).toBe(true);
+        expect(store.currentOrganization?.objid).toBe('org-123');
+
+        await store.fetchOrganizations();
+        expect(store.defaultUnconfirmed).toBe(false);
+        expect(store.defaultOrganization?.objid).toBe(other.objid);
+        expect(defaultPosts()).toHaveLength(1);
+      });
+
       it('throws and changes nothing when the server refuses', async () => {
         signIn();
         axiosMock?.onPost(DEFAULT_URL).reply(422, { message: 'Invalid organization' });
@@ -1380,6 +1454,21 @@ describe('Organization Store', () => {
           expect(store.organizations).toEqual([]);
         });
 
+        it('does not recheck a lost reply for a previous account', async () => {
+          signIn();
+          const reply = gate();
+          logDefaults([], reply.opened, 503);
+
+          const saving = store.setDefaultOrganization(other);
+          await vi.waitFor(() => expect(defaultPosts()).toHaveLength(1));
+          store.$reset();
+          reply.open();
+
+          await expect(saving).rejects.toBeInstanceOf(CanceledError);
+          expect(listLoads()).toHaveLength(0);
+          expect(store.defaultUnconfirmed).toBe(false);
+        });
+
         it('is not sent when the store is reset while it waits its turn', async () => {
           signIn();
           const events: string[] = [];
@@ -1474,6 +1563,48 @@ describe('Organization Store', () => {
           await store.setDefaultOrganization(third);
 
           expect(store.currentOrganization?.objid).toBe('org-333');
+        });
+
+        it('keeps a newer selection while confirming a lost reply', async () => {
+          signIn();
+          const refresh = gate();
+          logSelections([]);
+          axiosMock?.onPost(DEFAULT_URL).networkError();
+          axiosMock?.onGet('/api/organizations').reply(async () => {
+            await refresh.opened;
+            return [200, listAfter];
+          });
+
+          const save = store.setDefaultOrganization(other);
+          await vi.waitFor(() => expect(listLoads()).toHaveLength(1));
+          await store.selectOrganization(third);
+          refresh.open();
+          await save;
+
+          expect(store.currentOrganization?.objid).toBe(third.objid);
+          expect(store.defaultOrganization?.objid).toBe(other.objid);
+        });
+
+        it('discards an unfinished check after a newer save', async () => {
+          signIn();
+          const refresh = gate();
+          axiosMock?.onPost(DEFAULT_URL).replyOnce(503);
+          axiosMock?.onPost(DEFAULT_URL).reply(200, { organization_id: third.objid });
+          axiosMock?.onGet('/api/organizations').replyOnce(async () => {
+            await refresh.opened;
+            return [200, listAfter];
+          });
+          axiosMock?.onGet('/api/organizations').reply(200, listAfterThird);
+
+          const first = store.setDefaultOrganization(other);
+          await vi.waitFor(() => expect(listLoads()).toHaveLength(1));
+          await store.setDefaultOrganization(third);
+          refresh.open();
+          await expect(first).rejects.toBeInstanceOf(CanceledError);
+
+          expect(store.currentOrganization?.objid).toBe(third.objid);
+          expect(store.defaultOrganization?.objid).toBe(third.objid);
+          expect(store.defaultUnconfirmed).toBe(false);
         });
 
         it('leaves the tab to the later of two default changes', async () => {

@@ -220,6 +220,37 @@ describe('OrganizationsSettings', () => {
     );
   });
 
+  it('offers the previous default again if neither the save nor its check returns', async () => {
+    const axiosMock = getGlobalAxiosMock();
+    const list = { records: [own, company], count: 2 };
+    axiosMock.onGet(LIST_URL).replyOnce(200, list);
+    axiosMock.onGet(LIST_URL).replyOnce(503);
+    axiosMock.onGet(LIST_URL).reply(200, list);
+    axiosMock.onPost(DEFAULT_URL).replyOnce(503);
+    axiosMock.onPost(DEFAULT_URL).reply(200, { organization_id: own.objid });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await mountPage();
+
+    await makeDefault('on_company').trigger('click');
+    await flushPromises();
+    warn.mockRestore();
+    error.mockRestore();
+    expect(showMock).toHaveBeenCalledExactlyOnceWith(
+      'web.organizations.make_default_unconfirmed',
+      'error',
+      'top'
+    );
+    expect(badge('on_own').exists()).toBe(false);
+    await makeDefault('on_own').trigger('click');
+    await flushPromises();
+    expect(axiosMock.history.post.map((r) => JSON.parse(r.data).organization_id)).toEqual([
+      company.objid,
+      own.objid,
+    ]);
+    expect(badge('on_own').exists()).toBe(true);
+  });
+
   it('reports a refusal and leaves the badge where it was', async () => {
     const axiosMock = getGlobalAxiosMock();
     axiosMock.onGet(LIST_URL).reply(200, { records: [own, company], count: 2 });
