@@ -691,13 +691,25 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
+  // An inconclusive reply doesn't tell us whether the session moved.
+  // Only replace an active workspace the fresh list rules out.
+  function unavailableDefault(
+    org: Organization
+  ): UpdateDefaultOrganizationResponse & { unavailable: true } {
+    const current = currentOrganizationId.value;
+    if (current && !getOrganizationById.value(current)) {
+      currentOrganization.value = defaultOrganization.value;
+    }
+    return { organization_id: org.objid, unavailable: true };
+  }
+
   // A lost reply can follow a successful write. Check the personal flag
   // once, without posting again or treating the list fallback as evidence.
   async function checkDefaultAfterError(
     org: Organization,
     error: unknown,
     { generation, selections }: { generation: number; selections: number }
-  ): Promise<UpdateDefaultOrganizationResponse> {
+  ): Promise<UpdateDefaultOrganizationResponse & { unavailable?: true }> {
     if (generation !== syncGeneration || isCancel(error)) throw new CanceledError();
     if (defaultChangeRefused(error)) throw error;
 
@@ -706,8 +718,10 @@ export const useOrganizationStore = defineStore('organization', () => {
     const refreshed = await refreshAfterDefaultChange(generation, changes);
     if (generation !== syncGeneration || changes !== defaultChangesMade) throw new CanceledError();
     defaultUnconfirmed.value = !refreshed;
+    if (!refreshed) throw error;
     const saved = getOrganizationById.value(org.objid);
-    if (!refreshed || !saved?.is_current_user_default) throw error;
+    if (!saved) return unavailableDefault(org);
+    if (!saved.is_current_user_default) throw error;
 
     defaultChangesMade += 1;
     if (selectionsMade === selections) {

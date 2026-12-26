@@ -1146,6 +1146,29 @@ describe('Organization Store', () => {
         expect(store.defaultUnconfirmed).toBe(false);
       });
 
+      it.each([
+        ['active', 'org-333'],
+        ['other', 'org-123'],
+        ['empty', undefined],
+      ] as const)(
+        'reconciles a missing workspace after a lost reply (%s)',
+        async (selection, expected) => {
+          signIn();
+          const fallback = { ...mockOrganizationRaw, objid: 'org-333', extid: 'on333xyz' };
+          const records = selection === 'empty' ? [] : [fallback, listAfter.records[0]];
+          if (selection !== 'other') store.setCurrentOrganization(other);
+          axiosMock?.onPost(DEFAULT_URL).reply(503);
+          axiosMock?.onGet('/api/organizations').reply(200, { records, count: records.length });
+
+          const result = await store.setDefaultOrganization(other);
+
+          expect(result.unavailable).toBe(true);
+          expect(store.currentOrganization?.objid).toBe(expected);
+          expect(defaultPosts()).toHaveLength(1);
+          expect(syncPosts()).toHaveLength(0);
+        }
+      );
+
       it('allows retry until a fresh list resolves an unanswered change', async () => {
         signIn();
         vi.spyOn(console, 'warn').mockImplementation(() => {});
