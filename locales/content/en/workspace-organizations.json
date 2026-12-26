@@ -804,6 +804,10 @@
     "text": "Secret creation and access events will appear here as your team shares secrets.",
     "content_hash": "62fb14c2"
   },
+  "web.organizations.audit.empty_page": {
+    "text": "This page is empty, but the organization has activity.",
+    "content_hash": "e00d93ad"
+  },
   "web.organizations.audit.capped_notice": {
     "text": "Only the newest {max} member events and {guest_max} guest events are retained; older activity has been trimmed.",
     "content_hash": "43ecaff8"

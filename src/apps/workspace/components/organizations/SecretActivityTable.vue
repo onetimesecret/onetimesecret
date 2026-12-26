@@ -174,8 +174,10 @@ const cappedGuestMaxLabel = computed(
   () => retention.value?.max_guest_events.toLocaleString() ?? maxEventsLabel
 );
 
+const emptyPage = computed(() => count.value === 0 && total.value > 0);
+
 // "Showing X–Y of Z" — 1-based, from the server-echoed clamped offset.
-const rangeFrom = computed(() => (count.value === 0 ? 0 : offset.value + 1));
+const rangeFrom = computed(() => offset.value + 1);
 const rangeTo = computed(() => offset.value + count.value);
 
 /**
@@ -187,8 +189,7 @@ const rangeTo = computed(() => offset.value + count.value);
  * announcements (#3637 a11y review).
  */
 const showSkeleton = computed(
-  () =>
-    isLoading.value && records.value.length === 0 && !error.value && !validationError.value
+  () => isLoading.value && !count.value && !total.value && !error.value && !validationError.value
 );
 
 onMounted(() => fetchPage(0));
@@ -203,8 +204,8 @@ onUnmounted(abort);
 // Errors and actors reset too: a latched error/mismatch from the previous
 // org would otherwise suppress the skeleton (its gate requires both clear)
 // and render the old org's failure banner over the new org's first fetch.
-// Paging state likewise: if the new org's first fetch fails, Retry replays
-// offset.value — a stale offset would land mid-trail in the new org.
+// Reset paging before fetching so an empty page from the previous org
+// cannot suppress the skeleton either.
 watch(orgExtid, () => {
   records.value = [];
   actors.value = {};
@@ -287,7 +288,7 @@ watch(orgExtid, () => {
 
     <!-- Empty State -->
     <EmptyState
-      v-else-if="records.length === 0"
+      v-else-if="!count && !total"
       :show-action="false"
       testid="org-audit-empty">
       <template #title>
@@ -333,7 +334,13 @@ watch(orgExtid, () => {
         :aria-label="t('web.organizations.audit.title')"
         class="overflow-x-auto rounded-lg border border-gray-200 transition-opacity dark:border-gray-700"
         :class="{ 'opacity-60': isLoading }">
+        <p
+          v-if="emptyPage"
+          class="p-4 text-sm text-gray-700 dark:text-gray-300">
+          {{ t('web.organizations.audit.empty_page') }}
+        </p>
         <table
+          v-else
           data-testid="org-audit-table"
           class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
           <thead class="bg-gray-50 font-brand dark:bg-gray-800">
@@ -442,10 +449,12 @@ watch(orgExtid, () => {
         any in-flight request before issuing the next one.
       -->
       <div class="mt-4 flex items-center justify-between">
-        <p class="text-sm text-gray-500 dark:text-gray-400">
+        <p
+          v-if="!emptyPage"
+          class="text-sm text-gray-500 dark:text-gray-400">
           {{ t('web.organizations.audit.showing_range', { from: rangeFrom, to: rangeTo, total }) }}
         </p>
-        <div class="flex gap-2">
+        <div class="ms-auto flex gap-2">
           <button
             type="button"
             data-testid="org-audit-prev"
@@ -461,12 +470,13 @@ watch(orgExtid, () => {
           </button>
           <button
             type="button"
-            data-testid="org-audit-next"
-            :disabled="!hasNext"
-            @click="next"
+            :data-testid="emptyPage ? 'org-audit-retry' : 'org-audit-next'"
+            :disabled="!emptyPage && !hasNext"
+            @click="emptyPage ? refresh() : next()"
             class="inline-flex items-center gap-1 rounded-md bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm ring-1 ring-gray-300 ring-inset hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-700 dark:text-gray-200 dark:ring-gray-600 dark:hover:bg-gray-600">
-            {{ t('web.COMMON.next') }}
+            {{ emptyPage ? t('web.organizations.audit.retry') : t('web.COMMON.next') }}
             <OIcon
+              v-if="!emptyPage"
               collection="heroicons"
               name="chevron-right"
               class="size-4"

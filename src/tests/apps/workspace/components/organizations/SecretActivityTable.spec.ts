@@ -225,6 +225,7 @@ describe('SecretActivityTable', () => {
 
       wrapper = await mountComponent();
 
+      expect(mockApi.get).toHaveBeenCalledTimes(1);
       const empty = wrapper.find('[data-testid="org-audit-empty"]');
       expect(empty.exists()).toBe(true);
       expect(empty.text()).toContain('web.organizations.audit.empty_title');
@@ -385,7 +386,7 @@ describe('SecretActivityTable', () => {
       await wrapper.find('[data-testid="org-audit-next"]').trigger('click');
       await flushPromises();
 
-      // Org B's first fetch fails → Retry replays fetchPage(offset.value).
+      // Org B's first fetch fails. Retry should request its first page again.
       // With a stale offset the retry would land mid-trail in org B.
       mockApi.get.mockRejectedValueOnce(new Error('Network down'));
       await wrapper.setProps({ orgExtid: 'on1def456' });
@@ -886,6 +887,97 @@ describe('SecretActivityTable', () => {
       buildEvent({ nonce: 'nonce-1' }),
       buildEvent({ nonce: 'nonce-2' }),
     ];
+
+    it('retries a missing last event once at the same offset and renders the new page', async () => {
+      respondWith(buildResponse({ total: 51 }));
+      wrapper = await mountComponent();
+      mockApi.get.mockResolvedValueOnce({
+        data: buildResponse({ records: [], offset: 50, total: 51 }),
+      });
+      respondWith(buildResponse({ offset: 50, total: 51 }));
+
+      await wrapper.get('[data-testid="org-audit-next"]').trigger('click');
+      await flushPromises();
+
+      expect(mockApi.get.mock.calls.map(([, config]) => config.params.offset)).toEqual([0, 50, 50]);
+      expect(wrapper.findAll('[data-testid="org-audit-row"]')).toHaveLength(1);
+      expect(wrapper.get('[data-testid="org-audit-prev"]').attributes('disabled')).toBeUndefined();
+      expect(wrapper.get('[data-testid="org-audit-next"]').attributes('disabled')).toBeDefined();
+    });
+
+    it('keeps Previous and Retry without a false range if the page stays empty', async () => {
+      respondWith(buildResponse({ total: 51 }));
+      wrapper = await mountComponent();
+      respondWith(buildResponse({ records: [], offset: 50, total: 51 }));
+
+      await wrapper.get('[data-testid="org-audit-next"]').trigger('click');
+      await flushPromises();
+
+      expect(mockApi.get).toHaveBeenCalledTimes(3);
+      expect(wrapper.find('[data-testid="org-audit-empty"]').exists()).toBe(false);
+      expect(wrapper.get('[role="log"]').text()).toContain('web.organizations.audit.empty_page');
+      expect(wrapper.text()).not.toContain('web.organizations.audit.showing_range');
+      expect(wrapper.find('[data-testid="org-audit-next"]').exists()).toBe(false);
+      expect(wrapper.get('[data-testid="org-audit-retry"]').text()).toBe('web.organizations.audit.retry');
+
+      respondWith(buildResponse({ total: 51 }));
+      await wrapper.get('[data-testid="org-audit-prev"]').trigger('click');
+      await flushPromises();
+      expect(mockApi.get.mock.calls[3][1].params.offset).toBe(0);
+      expect(wrapper.findAll('[data-testid="org-audit-row"]')).toHaveLength(1);
+    });
+
+    it('lets the user retry an empty first page without losing the button during the request', async () => {
+      respondWith(buildResponse({ records: [], total: 1 }));
+      wrapper = await mountComponent();
+      expect(mockApi.get).toHaveBeenCalledTimes(2);
+      expect(wrapper.get('[data-testid="org-audit-prev"]').attributes('disabled')).toBeDefined();
+      const retry = wrapper.get('[data-testid="org-audit-retry"]');
+      let finish!: (response: { data: object }) => void;
+      mockApi.get.mockReturnValueOnce(new Promise((done) => { finish = done; }));
+
+      await retry.trigger('click');
+      expect(wrapper.get('[data-testid="org-audit-retry"]').element).toBe(retry.element);
+      expect(wrapper.get('[role="log"]').attributes('aria-busy')).toBe('true');
+
+      finish({ data: buildResponse() });
+      await flushPromises();
+      expect(mockApi.get.mock.calls[2][1].params.offset).toBe(0);
+      expect(wrapper.findAll('[data-testid="org-audit-row"]')).toHaveLength(1);
+    });
+
+    it.each(['error', 'contract-mismatch'])('retries the requested page after %s', async (state) => {
+      respondWith(buildResponse({ total: 51 }));
+      wrapper = await mountComponent();
+      if (state === 'error') mockApi.get.mockRejectedValueOnce(new Error('Unavailable'));
+      else mockApi.get.mockResolvedValueOnce({ data: { records: [] } });
+
+      await wrapper.get('[data-testid="org-audit-next"]').trigger('click');
+      await flushPromises();
+      respondWith(buildResponse({ offset: 50, total: 51 }));
+      await wrapper.get(`[data-testid="org-audit-${state}"] button`).trigger('click');
+      await flushPromises();
+
+      expect(mockApi.get.mock.calls.map(([, config]) => config.params.offset)).toEqual([0, 50, 50]);
+    });
+
+    it('ignores a late automatic retry after changing organizations', async () => {
+      let finish!: (value: unknown) => void;
+      mockApi.get
+        .mockResolvedValueOnce({ data: buildResponse({ records: [], total: 1 }) })
+        .mockReturnValueOnce(new Promise((done) => { finish = done; }));
+      wrapper = await mountComponent();
+      const { signal } = mockApi.get.mock.calls[1][1];
+
+      respondWith(buildResponse({ records: [] }));
+      await wrapper.setProps({ orgExtid: 'on1def456' });
+      expect(signal.aborted).toBe(true);
+      finish({ data: buildResponse() });
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="org-audit-empty"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="org-audit-row"]').exists()).toBe(false);
+    });
 
     it('disables prev on the first page and enables next when more exist', async () => {
       respondWith(buildResponse({ records: twoEvents(), total: 120, offset: 0 }));
