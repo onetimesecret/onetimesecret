@@ -209,6 +209,11 @@ export function useBranding(domainId?: string) {
       const effectiveDomain = targetDomain || domainId;
       if (!effectiveDomain) return;
 
+      // Snapshot the form and the possibly partial request before any await.
+      // The editor stays mounted while saving.
+      const draftAtSubmit = { ...brandSettings.value };
+      const submitted = { ...updates };
+
       // Ensure domains are loaded before resolving
       if (!domainsStore.domains?.length) {
         await domainsStore.fetchList();
@@ -223,13 +228,27 @@ export function useBranding(domainId?: string) {
 
       const isLocalDomain = !targetDomain || targetDomain === domainId;
       try {
-        const updated = await store.updateSettings(extid, updates);
-        // Only update local state if we're saving to the composable's domain
+        const updated = await store.updateSettings(extid, submitted);
         if (isLocalDomain) {
-          brandSettings.value = updated;
-          originalSettings.value = { ...brandSettings.value };
+          // Keep server normalization for untouched fields. Only the editor
+          // gets later edits, so Update and the navigation guards stay active.
+          const edits = Object.fromEntries(
+            Object.entries(brandSettings.value).filter(
+              ([key, value]) => value !== draftAtSubmit[key as keyof BrandSettings]
+            )
+          );
+          originalSettings.value = { ...updated };
+          brandSettings.value = { ...updated, ...edits };
         }
-        notifications.show(t('web.branding.saved_successfully'), 'success', 'top');
+        if (isLocalDomain && hasUnsavedChanges.value) {
+          notifications.show(
+            t('web.branding.saved_with_newer_edits', { action: t('web.LABELS.update') }),
+            'info',
+            'top'
+          );
+        } else {
+          notifications.show(t('web.branding.saved_successfully'), 'success', 'top');
+        }
       } catch (err) {
         // Save failed: roll the live preview (and the bound form controls) back
         // to the last-saved snapshot so a failed save can't masquerade as a
