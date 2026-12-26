@@ -6,7 +6,7 @@ import { useApi } from '@/shared/composables/useApi';
 import { gracefulParse } from '@/utils/schemaValidation';
 import type { AxiosInstance } from 'axios';
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 const NOTIFICATION_PREFERENCE_URL = '/api/account/update-notification-preference';
 
@@ -22,8 +22,8 @@ async function fetchAccount(api: AxiosInstance, signal: AbortSignal) {
 async function recheckPreference(api: AxiosInstance, signal: AbortSignal, customerId: string) {
   // A failed check must not report the successful write as a failure.
   const latest = await fetchAccount(api, signal).catch(() => null);
-  if (!latest || signal.aborted || latest.cust.extid !== customerId) return;
-  return latest.cust.notify_on_reveal;
+  if (signal.aborted || (latest && latest.cust.extid !== customerId)) return;
+  return latest?.cust.notify_on_reveal ?? null;
 }
 
 function useAccountRecord($api: AxiosInstance) {
@@ -32,6 +32,10 @@ function useAccountRecord($api: AxiosInstance) {
   const abortController = ref<AbortController | null>(null);
   // Saves can overlap when a sender leaves Settings and comes back.
   const saves = { started: 0, confirmed: 0 };
+  const unverified = ref<boolean | null>(null);
+  const notificationNeedsReload = computed(
+    () => unverified.value !== null && unverified.value !== account.value?.cust.notify_on_reveal
+  );
 
   // Actions
   function abort() {
@@ -45,13 +49,23 @@ function useAccountRecord($api: AxiosInstance) {
 
     const revision = saves.confirmed;
     const record = await fetchAccount($api, abortController.value.signal);
-    // An account read started before the save can finish after it.
     const current = account.value?.cust;
-    if (revision !== saves.confirmed && current && current.extid === record.cust.extid) {
+    if (revision === saves.confirmed || !current || current.extid !== record.cust.extid) {
+      unverified.value = null;
+    } else if (unverified.value === null) {
+      // Only a verified save can override an earlier read that finishes late.
       record.cust.notify_on_reveal = current.notify_on_reveal;
     }
     account.value = record;
     return account.value;
+  }
+
+  function confirmPreference(request: number, saved: boolean, preference: boolean | null) {
+    if (!account.value) return;
+    // If the check failed, compare the reply with the returning read, even if it is still pending.
+    saves.confirmed = request;
+    unverified.value = preference === null ? saved : null;
+    if (preference !== null) account.value.cust.notify_on_reveal = preference;
   }
 
   async function updateNotificationPreference(field: string, value: boolean) {
@@ -77,26 +91,26 @@ function useAccountRecord($api: AxiosInstance) {
         : saved;
     if (preference === undefined || superseded()) return data;
 
-    saves.confirmed = request;
-    account.value.cust.notify_on_reveal = preference;
+    confirmPreference(request, saved, preference);
     return data;
   }
 
   function $reset() {
     abort();
+    unverified.value = null;
     account.value = null;
   }
 
-  return { account, fetch, updateNotificationPreference, abort, $reset };
+  return { account, notificationNeedsReload, fetch, updateNotificationPreference, abort, $reset };
 }
 
 export const useAccountStore = defineStore('account', () => {
   const $api = useApi();
-  const { account, fetch, updateNotificationPreference, abort, $reset } = useAccountRecord($api);
+  const record = useAccountRecord($api);
 
   async function updateLocale(locale: string) {
     const response = await $api.post('/api/account/update-locale', { locale });
-    await fetch();
+    await record.fetch();
     return response.data;
   }
 
@@ -115,21 +129,9 @@ export const useAccountStore = defineStore('account', () => {
     if (!result.ok) {
       throw new Error('Unable to generate API token. Please try again.');
     }
-    await fetch();
+    await record.fetch();
     return result.data;
   }
 
-  return {
-    // State
-    account,
-
-    // Actions
-    fetch,
-    updateLocale,
-    changePassword,
-    generateApiToken,
-    updateNotificationPreference,
-    abort,
-    $reset,
-  };
+  return { ...record, updateLocale, changePassword, generateApiToken };
 });

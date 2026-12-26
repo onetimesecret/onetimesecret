@@ -5,7 +5,7 @@
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useAccountStore } from '@/shared/stores/accountStore';
-  import { computed, onMounted, ref, useId } from 'vue';
+  import { computed, onMounted, ref, useId, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
 
   const { t } = useI18n();
@@ -13,6 +13,11 @@
 
   const isLoading = ref(true);
   const loadFailed = ref(false);
+  const needsReload = computed(
+    () => loadFailed.value || (!isLoading.value && accountStore.notificationNeedsReload)
+  );
+  const reloadButton = ref<HTMLButtonElement | null>(null);
+  const focusReload = useRestoreFocus(reloadButton);
   const revealSwitch = ref<HTMLButtonElement | null>(null);
   const focusSwitch = useRestoreFocus(revealSwitch);
   const error = ref<string | null>(null);
@@ -52,9 +57,16 @@
 
   const retryLoad = async () => {
     if (isLoading.value) return;
+    // Keep the reload button mounted until the retry succeeds.
+    loadFailed.value = true;
+    error.value = null;
     await loadPreference();
     await focusSwitch();
   };
+
+  watch(needsReload, (needed) => {
+    if (needed && revealSwitch.value?.matches(':focus')) void focusReload();
+  });
 
   onMounted(loadPreference);
 </script>
@@ -108,7 +120,8 @@
               </div>
 
               <button
-                v-if="loadFailed"
+                v-if="needsReload"
+                ref="reloadButton"
                 type="button"
                 class="btn-secondary"
                 :aria-disabled="isLoading"
@@ -148,10 +161,10 @@
             </div>
 
             <p
-              v-if="loadFailed || error"
+              v-if="needsReload || error"
               role="alert"
               class="mt-3 text-sm text-red-700 dark:text-red-300">
-              {{ error ?? t('web.dashboard.fetch_error_description') }}
+              {{ needsReload ? t('web.dashboard.fetch_error_description') : error }}
             </p>
 
             <!-- Help text -->

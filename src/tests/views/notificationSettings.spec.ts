@@ -275,16 +275,49 @@ describe('NotificationSettings', () => {
         expect(store.account?.cust.notify_on_reveal).toBe(false);
       });
 
-      it('keeps the last read if the extra check fails without reporting a failed save', async () => {
-        const { store, saving, release } = await startSave(true);
-        axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
-        await store.fetch();
-        axiosMock!.onGet('/api/account').replyOnce(503);
-        release();
-        await saving;
+      it.each([true, false])(
+        'requires a reload if a failed check leaves a conflict (%s)',
+        async (saved) => {
+          const { store, saving, release } = await startSave(saved);
+          axiosMock!
+            .onGet('/api/account')
+            .replyOnce(200, createAccountFixture({ notify_on_reveal: !saved }));
+          await store.fetch();
+          axiosMock!.onGet('/api/account').replyOnce(503);
+          release();
+          await saving;
 
-        expect(store.account?.cust.notify_on_reveal).toBe(false);
-      });
+          expect(store.notificationNeedsReload).toBe(true);
+          axiosMock!
+            .onGet('/api/account')
+            .replyOnce(200, createAccountFixture({ notify_on_reveal: saved }));
+          await store.fetch();
+          expect(store.notificationNeedsReload).toBe(false);
+          expect(store.account?.cust.notify_on_reveal).toBe(saved);
+          expect(axiosMock!.history.post).toHaveLength(1);
+        }
+      );
+
+      it.each([true, false])(
+        'compares a still pending read (%s) after a failed check',
+        async (value) => {
+          const { store, saving, release } = await startSave(true);
+          const read = deferred();
+          axiosMock!.onGet('/api/account').replyOnce(async () => {
+            await read.pending;
+            return [200, createAccountFixture({ notify_on_reveal: value })];
+          });
+          const loading = store.fetch();
+          axiosMock!.onGet('/api/account').replyOnce(503);
+          release();
+          await saving;
+          read.release();
+          await loading;
+
+          expect(store.notificationNeedsReload).toBe(!value);
+          expect(store.account?.cust.notify_on_reveal).toBe(value);
+        }
+      );
     });
 
     it('ignores an older confirmation after returning to Settings and saving again', async () => {
