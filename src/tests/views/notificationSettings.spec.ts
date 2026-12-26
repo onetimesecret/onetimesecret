@@ -130,6 +130,68 @@ describe('NotificationSettings', () => {
       }
     );
 
+    it('supersedes a stalled verification read after the write has finished', async () => {
+      const store = useAccountStore();
+      const write = deferred();
+      const check = deferred();
+      const saved = createAccountFixture({ notify_on_reveal: true });
+      axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
+      await store.fetch();
+      axiosMock!.onPost('/api/account/update-notification-preference').replyOnce(async () => {
+        await write.pending;
+        return [200, { record: { notify_on_reveal: true } }];
+      });
+      const saving = store.updateNotificationPreference('notify_on_reveal', true);
+      // API Settings loads the account before the write takes effect.
+      axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
+      await store.fetch();
+      axiosMock!.onGet('/api/account').replyOnce(async () => {
+        await check.pending;
+        return [200, createAccountFixture()];
+      });
+      write.release();
+      await flushPromises();
+      expect(axiosMock!.history.get).toHaveLength(3);
+
+      axiosMock!.onGet('/api/account').replyOnce(200, saved);
+      const returning = openSettings();
+      try {
+        await flushPromises();
+        const toggle = returning.get('[role="switch"]');
+        expect(toggle.attributes('aria-disabled')).toBe('false');
+        expect(toggle.attributes('aria-checked')).toBe('true');
+        expect(axiosMock!.history.get).toHaveLength(4);
+      } finally {
+        check.release();
+        await saving;
+        returning.unmount();
+      }
+      expect(store.account?.cust.notify_on_reveal).toBe(true);
+    });
+
+    it('bounds the pending write and reads the saved choice after a timeout', async () => {
+      axiosMock!.onGet('/api/account').reply(200, createAccountFixture());
+      const write = deferred();
+      axiosMock!.onPost('/api/account/update-notification-preference').replyOnce(async () => {
+        await write.pending;
+        throw new Error('timeout');
+      });
+      const store = useAccountStore();
+      await store.fetch();
+      const saving = store.updateNotificationPreference('notify_on_reveal', true);
+      const returning = openSettings();
+      await flushPromises();
+      const toggle = returning.get('[role="switch"]');
+      expect(toggle.attributes('aria-disabled')).toBe('true');
+      write.release();
+      await expect(saving).rejects.toThrow();
+      await flushPromises();
+      expect(toggle.attributes('aria-disabled')).toBe('false');
+      expect(axiosMock!.history.get).toHaveLength(2);
+      returning.unmount();
+      expect(axiosMock!.history.post[0].timeout).toBe(10_000);
+    });
+
     it('does not reload a reset account when a pending save clears', async () => {
       axiosMock!.onGet('/api/account').reply(200, createAccountFixture());
       const write = deferred();

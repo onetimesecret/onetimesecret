@@ -1,6 +1,6 @@
 Fixed
 -----
 
-- Returning to Notification Settings during a save now keeps the switch
-  busy until the saved choice loads. An earlier change can no longer
-  undo the next choice made on that page. (#6)
+- When you return to Notification Settings during a save, the reveal
+  notification switch waits for the update and checks the saved choice
+  before accepting another change. (#6)
