@@ -11,6 +11,7 @@ import FederationNotification from './FederationNotification.vue';
 import { useEntitlements } from '@/shared/composables/useEntitlements';
 import { classifyError } from '@/schemas/errors';
 import { BillingService, type FederationNotification as FederationNotificationData } from '@/services/billing.service';
+import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import type { PaymentMethod } from '@/types/billing';
 import { getPlanLabel, isFreePlan, isLegacyPlan } from '@/types/billing';
@@ -43,6 +44,11 @@ const success = ref('');
 // Billing email editing state
 const isSavingBillingEmail = ref(false);
 const isEditingBillingEmail = ref(false);
+const billingEmailInput = ref<HTMLInputElement | null>(null);
+const billingEmailEdit = ref<HTMLButtonElement | null>(null);
+const restoreBillingFocus = useRestoreFocus(() =>
+  isEditingBillingEmail.value ? billingEmailInput.value : billingEmailEdit.value
+);
 const billingEmailForm = ref({
   email: '',
 });
@@ -137,25 +143,30 @@ const handleEditBillingEmail = () => {
     || selectedOrg.value?.contact_email
     || '';
   isEditingBillingEmail.value = true;
+  void restoreBillingFocus();
 };
 
 const handleCancelBillingEmailEdit = () => {
+  if (isSavingBillingEmail.value) return;
   billingEmailForm.value.email = selectedOrg.value?.billing_email
     || selectedOrg.value?.contact_email
     || '';
   isEditingBillingEmail.value = false;
+  void restoreBillingFocus();
 };
 
 const handleSaveBillingEmail = async () => {
-  if (!selectedOrg.value) return;
+  if (!selectedOrg.value || isSavingBillingEmail.value) return;
 
   const newEmail = billingEmailForm.value.email.trim();
   const currentEmail = selectedOrg.value.billing_email || selectedOrg.value.contact_email || '';
   if (newEmail === currentEmail) {
-    isEditingBillingEmail.value = false;
+    handleCancelBillingEmailEdit();
     return;
   }
 
+  // Keep focus in the editor when the Save button becomes disabled.
+  billingEmailInput.value?.focus({ preventScroll: true });
   isSavingBillingEmail.value = true;
   error.value = '';
   success.value = '';
@@ -169,6 +180,7 @@ const handleSaveBillingEmail = async () => {
     isEditingBillingEmail.value = false;
     // Reload organization data to get the updated email
     await loadOrganizationData(orgExtid.value);
+    void restoreBillingFocus();
   } catch (err) {
     const classified = classifyError(err);
     error.value = classified.message || t('web.organizations.update_error');
@@ -447,7 +459,9 @@ onMounted(async () => {
           </div>
           <div class="p-6">
             <div data-testid="billing-email-field">
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+              <label
+                :for="isEditingBillingEmail ? 'billing-email' : undefined"
+                class="block text-sm font-medium text-gray-700 dark:text-gray-300">
                 {{ t('web.organizations.contact_email') }}
               </label>
 
@@ -457,6 +471,7 @@ onMounted(async () => {
                   {{ selectedOrg?.billing_email || selectedOrg?.contact_email || t('web.COMMON.not_set') }}
                 </span>
                 <button
+                  ref="billingEmailEdit"
                   type="button"
                   data-testid="billing-email-edit-btn"
                   @click="handleEditBillingEmail"
@@ -466,22 +481,25 @@ onMounted(async () => {
               </div>
 
               <!-- Edit Mode: Inline form -->
-              <div v-else class="mt-2 space-y-2">
+              <form
+                v-else
+                class="mt-2 space-y-2"
+                @submit.prevent="handleSaveBillingEmail">
                 <div class="flex items-center gap-2">
                   <input
+                    ref="billingEmailInput"
                     id="billing-email"
                     data-testid="billing-email-input"
                     v-model="billingEmailForm.email"
+                    :readonly="isSavingBillingEmail"
                     type="email"
                     required
                     :placeholder="t('web.organizations.contact_email')"
-                    class="block w-full max-w-md rounded-md border-gray-300 shadow-sm focus:border-brand-500 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400 sm:text-sm"
-                    @keyup.enter="handleSaveBillingEmail"
+                    class="block w-full max-w-md rounded-md border-gray-300 shadow-sm read-only:cursor-wait focus:border-brand-500 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400 sm:text-sm"
                     @keyup.escape="handleCancelBillingEmailEdit" />
                   <button
-                    type="button"
+                    type="submit"
                     data-testid="billing-email-save-btn"
-                    @click="handleSaveBillingEmail"
                     :disabled="isSavingBillingEmail"
                     class="rounded-md bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-brand-500 dark:hover:bg-brand-400">
                     <span v-if="!isSavingBillingEmail">{{ t('web.COMMON.word_save') }}</span>
@@ -505,7 +523,7 @@ onMounted(async () => {
                     {{ t('web.COMMON.word_cancel') }}
                   </button>
                 </div>
-              </div>
+              </form>
 
               <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
                 {{ t('web.organizations.contact_email_help') }}
