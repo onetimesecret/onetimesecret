@@ -2,6 +2,7 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
+import { RouterLink } from 'vue-router';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import type { Jurisdiction } from '@/schemas/shapes/config';
 import { resolveJurisdictionIcon, resolveJurisdictionDisplayName } from '@/shared/stores/jurisdictionStore';
@@ -35,12 +36,23 @@ const getDisplayName = (jurisdiction: Jurisdiction) => resolveJurisdictionDispla
           class="size-5 shrink-0 text-gray-400 dark:text-gray-500"
           aria-hidden="true" />
 
+        <RouterLink
+          v-if="isCurrentJurisdiction(jurisdiction)"
+          :to="{ name: 'Current Region' }"
+          class="grow text-sm font-medium text-gray-700 hover:text-brand-600
+                 dark:text-gray-200 dark:hover:text-brand-400"
+          aria-current="true"
+          :aria-label="t('web.regions.jurisdiction_display_name_iscurrentjurisdiction_', [
+            getDisplayName(jurisdiction),
+            `(${t('web.regions.current')})`,
+          ])">
+          {{ getDisplayName(jurisdiction) }}
+        </RouterLink>
         <a
+          v-else
           :href="`https://${jurisdiction.domain}/signup`"
-          :class="{ 'font-medium': isCurrentJurisdiction(jurisdiction) }"
-          class="grow text-sm text-gray-700 hover:text-brand-600 dark:text-gray-200 dark:hover:text-brand-400"
-          :aria-current="isCurrentJurisdiction(jurisdiction) ? 'true' : undefined"
-          :aria-label="t('web.regions.jurisdiction_display_name_iscurrentjurisdiction_', [getDisplayName(jurisdiction), isCurrentJurisdiction(jurisdiction) ? `(Current)` : ``])">
+          class="grow text-sm text-gray-700 hover:text-brand-600
+                 dark:text-gray-200 dark:hover:text-brand-400">
           {{ getDisplayName(jurisdiction) }}
         </a>
       </div>
