@@ -146,6 +146,14 @@ RSpec.describe Core::Views::ConfigSerializer do
   end
 
   describe '.serialize' do
+    it 'reports HTTP for receipt links only when site SSL is explicitly off' do
+      expect(described_class.serialize(base_view_vars)['site_ssl']).to be(true)
+      base_view_vars['site']['ssl'] = false
+      expect(described_class.serialize(base_view_vars)['site_ssl']).to be(false)
+      base_view_vars['site'].delete('ssl')
+      expect(described_class.serialize(base_view_vars)['site_ssl']).to be(true)
+    end
+
     it 'returns a hash with features key' do
       result = described_class.serialize(base_view_vars)
       expect(result).to have_key('features')

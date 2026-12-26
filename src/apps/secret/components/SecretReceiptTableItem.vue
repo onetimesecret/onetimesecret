@@ -31,9 +31,9 @@ import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
 import { useReceiptTime } from '@/shared/composables/useReceiptTime';
 import { receiptEventTime } from '@/shared/utils/receiptEventTime';
 import { receiptPageEnabled } from '@/shared/utils/receiptPage';
+import { shareLinkFor } from '@/shared/utils/receiptShareLink';
 import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
 import { ttlPercentage } from '@/utils/ttlUrgency';
-import { storeToRefs } from 'pinia';
 import { useRouter } from 'vue-router';
 import { computed } from 'vue';
 
@@ -60,29 +60,20 @@ const { isCopied, copyStatus, copyShareLink } = useShareLinkCopy();
 const bootstrapStore = useBootstrapStore();
 // The Burn link follows ui.capabilities.burn, like the receipt page.
 const burnEnabled = computed(() => bootstrapStore.uiCapabilities?.burn !== false);
-const { site_host } = storeToRefs(bootstrapStore);
 
-/**
- * Whether a share link can be built for this receipt.
- *
- * `secret_identifier` is the bearer key and is withheld by safe_dump for
- * provenance that must not expose the link (incoming secrets — see
- * Receipt#shows_share_link?), and is empty once the secret is consumed.
- * COPY/OPEN are gated on it; BURN is gated on the receipt identifier, which
- * it routes on.
- */
-const canShare = computed(() => !!props.secretReceipt.secret_identifier);
-
-// Create shareable link with proper domain.
-// Uses secret_identifier (the full bearer key), NOT secret_shortid — the
-// shortid is the 8-char display prefix and does not resolve as a URL.
-const shareLink = computed(() => {
-  const shareDomain = props.secretReceipt.share_domain ?? site_host.value;
-  return `https://${shareDomain}/secret/${props.secretReceipt.secret_identifier}`;
-});
+// COPY and OPEN need the full secret identifier. BURN uses the receipt identifier.
+const shareLink = computed(() =>
+  shareLinkFor(
+    {
+      secretExtid: props.secretReceipt.secret_identifier,
+      shareDomain: props.secretReceipt.share_domain,
+    },
+    bootstrapStore
+  )
+);
 
 const handleCopy = async () => {
-  if (!isActive.value || !canShare.value) return;
+  if (!isActive.value || !shareLink.value) return;
   if (await copyShareLink(shareLink.value)) emit('copy');
 };
 
@@ -179,7 +170,10 @@ const isUrgent = computed(() => getTtlPercentage.value <= 25 && isActive.value);
 
 // Whether the secret was created on a different domain
 const hasDifferentDomain = computed(
-  () => !!props.secretReceipt.share_domain && props.secretReceipt.share_domain !== site_host.value
+  () =>
+    bootstrapStore.domains_enabled &&
+    !!props.secretReceipt.share_domain &&
+    props.secretReceipt.share_domain !== bootstrapStore.site_host
 );
 
 // Null when the server withheld the receipt identifier, or the receipt page is
@@ -279,7 +273,7 @@ const rowClasses = computed(() => [
           @click.stop>
           <!-- Copy button: icon-only on mobile, text on sm+ -->
           <button
-            v-if="canShare"
+            v-if="shareLink"
             type="button"
             @click="handleCopy"
             :class="[
@@ -307,13 +301,13 @@ const rowClasses = computed(() => [
             </span>
           </button>
           <span
-            v-if="canShare"
+            v-if="shareLink"
             class="sr-only"
             role="status">{{ copyStatus }}</span>
 
           <!-- Open link button: icon-only on mobile, text on sm+ -->
           <a
-            v-if="canShare"
+            v-if="shareLink"
             :href="shareLink"
             target="_blank"
             rel="noopener noreferrer"

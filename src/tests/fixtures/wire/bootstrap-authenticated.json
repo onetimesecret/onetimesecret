@@ -230,6 +230,7 @@
     }
   },
   "site_host": "localhost:7143",
+  "site_ssl": false,
   "support_email": null,
   "support_host": "docs.onetimesecret.com",
   "ui": {
