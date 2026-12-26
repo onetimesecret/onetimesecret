@@ -70,6 +70,24 @@ describe('SecretLinksTable labelling', () => {
     expect(wrapper.find('[data-testid="created-receipt"]').exists()).toBe(false);
   });
 
+  it.each([
+    { isExpired: true },
+    { isRevealed: true },
+    { isBurned: true },
+    { isDestroyed: true },
+    { ttl: 0 },
+    { secretExtid: undefined },
+  ])('retires the creation cue when a refresh returns %o', async (change) => {
+    const own = { ...createRecord('own'), isPreviewed: true };
+    const other = { ...createRecord('other'), createdAt: new Date(own.createdAt.getTime() + 1000) };
+    const wrapper = mountTable([other, own], own.extid);
+    const cue = '[data-testid="created-receipt"]';
+    expect(wrapper.find(cue).exists()).toBe(true);
+
+    await wrapper.setProps({ records: [other, { ...own, ...change }] });
+    expect(wrapper.find(cue).exists()).toBe(false);
+  });
+
   it('declares no labelling prop that the attribute could miss', () => {
     // `aria-labelledby` never matched a prop named `ariaLabelledBy` (that
     // prop's attribute form is `aria-labelled-by`), so the prop stayed empty.

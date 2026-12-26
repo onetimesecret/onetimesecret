@@ -31,6 +31,21 @@ const onlyLocalReceipts = computed(() => props.records.every((record) => record.
 
 const confirmationId = useId();
 
+// A refresh can retire the link while leaving its receipt in the list.
+// A preview alone still allows copying.
+function isCreatedLink(record: RecentSecretRecord) {
+  return (
+    !!props.createdReceiptId &&
+    record.extid === props.createdReceiptId &&
+    !!record.secretExtid &&
+    record.ttl > 0 &&
+    !record.isDestroyed &&
+    !record.isExpired &&
+    !record.isBurned &&
+    !record.isRevealed
+  );
+}
+
 // Number in chronological order as usual, then put the confirmed row first
 // with its own actions. A missing or withheld receipt never selects a row.
 const rows = computed(() => {
@@ -38,7 +53,7 @@ const rows = computed(() => {
   const numbered = sorted.map((record, i) => ({
     record,
     index: sorted.length - i,
-    created: !!props.createdReceiptId && record.extid === props.createdReceiptId,
+    created: isCreatedLink(record),
   }));
   const match = numbered.findIndex((row) => row.created);
   if (match > 0) numbered.unshift(...numbered.splice(match, 1));
