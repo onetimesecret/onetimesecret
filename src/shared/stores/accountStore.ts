@@ -25,7 +25,8 @@ export const useAccountStore = defineStore('account', () => {
   // State
   const account = ref<Account | null>(null);
   const abortController = ref<AbortController | null>(null);
-  let revealRevision = 0;
+  // Saves can overlap when a sender leaves Settings and comes back.
+  const saves = { started: 0, confirmed: 0 };
 
   // Actions
   function abort() {
@@ -37,12 +38,13 @@ export const useAccountStore = defineStore('account', () => {
     abort();
     abortController.value = new AbortController();
 
-    const revision = revealRevision;
+    const revision = saves.confirmed;
     const record = await fetchAccount($api, abortController.value.signal);
     // An account read started before the save can finish after it.
     const current = account.value?.cust;
-    if (revision !== revealRevision && current && current.extid === record.cust.extid)
+    if (revision !== saves.confirmed && current && current.extid === record.cust.extid) {
       record.cust.notify_on_reveal = current.notify_on_reveal;
+    }
     account.value = record;
     return account.value;
   }
@@ -74,17 +76,16 @@ export const useAccountStore = defineStore('account', () => {
 
   async function updateNotificationPreference(field: string, value: boolean) {
     const customerId = account.value?.cust.extid;
+    const request = ++saves.started;
     const { data } = await $api.post(NOTIFICATION_PREFERENCE_URL, { field, value });
-    if (account.value?.cust.extid !== customerId) return data;
+    if (request < saves.confirmed || account.value?.cust.extid !== customerId) return data;
 
     // A failed follow-up read must not turn a confirmed save into a failure.
     const saved: unknown = data?.record?.notify_on_reveal;
     if (account.value && field === 'notify_on_reveal' && typeof saved === 'boolean') {
-      revealRevision++;
+      saves.confirmed = request;
       account.value.cust.notify_on_reveal = saved;
-    } else {
-      await fetch();
-    }
+    } else await fetch();
     return data;
   }
 

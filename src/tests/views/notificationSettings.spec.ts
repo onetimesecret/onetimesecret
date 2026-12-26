@@ -170,6 +170,36 @@ describe('NotificationSettings', () => {
       expect(store.account?.cust.notify_on_reveal).toBe(true);
     });
 
+    it('ignores an older confirmation after returning to Settings and saving again', async () => {
+      const store = useAccountStore();
+      axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
+      await store.fetch();
+
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const endpoint = '/api/account/update-notification-preference';
+      axiosMock!.onPost(endpoint).replyOnce(async () => {
+        await pending;
+        return [200, { record: { notify_on_reveal: true } }];
+      });
+      const firstSave = store.updateNotificationPreference('notify_on_reveal', true);
+
+      // The server applied the change before we returned, but its reply is still in flight.
+      axiosMock!
+        .onGet('/api/account')
+        .replyOnce(200, createAccountFixture({ notify_on_reveal: true }));
+      await store.fetch();
+      expect(store.account?.cust.notify_on_reveal).toBe(true);
+      axiosMock!.onPost(endpoint).replyOnce(200, { record: { notify_on_reveal: false } });
+      await store.updateNotificationPreference('notify_on_reveal', false);
+      release();
+      await firstSave;
+
+      expect(store.account?.cust.notify_on_reveal).toBe(false);
+    });
+
     it('ignores a confirmation after the account store has been reset', async () => {
       const store = useAccountStore();
       axiosMock!.onGet('/api/account').reply(200, createAccountFixture());
