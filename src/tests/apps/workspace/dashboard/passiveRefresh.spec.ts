@@ -150,6 +150,72 @@ describe('dashboard receipt refreshes', () => {
     delete (window as unknown as Record<string, unknown>)[BOOTSTRAP_KEY];
   });
 
+  const delayFirstList = () => {
+    let finish!: () => void;
+    const pending = new Promise<[number, object]>((resolve) => {
+      finish = () => resolve([200, emptyList]);
+    });
+    axiosMock.resetHandlers();
+    axiosMock.onGet(RECENT).replyOnce(() => pending);
+    axiosMock.onGet(RECENT).reply(200, {
+      records: mockReceiptRecent.details.pending_receipts,
+      details: { ...mockReceiptRecent.details, revealed_receipts: [] },
+      count: 1,
+    });
+    return finish;
+  };
+
+  it.each(['/dashboard', '/recent'])(
+    'refreshes %s once after returning while the first list is still loading',
+    async (path) => {
+      const finish = delayFirstList();
+      await mountWorkspace(path);
+
+      // Another tab added a receipt after the first snapshot.
+      setVisibility('hidden');
+      setVisibility('visible');
+      setVisibility('hidden');
+      setVisibility('visible');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined]);
+
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, 'passive']);
+      if (path === '/dashboard') {
+        expect(wrapper!.getComponent(SecretLinksTable).props('records')).toHaveLength(1);
+      } else {
+        expect(wrapper!.getComponent(SecretReceiptTable).props('pendingReceipts')).toHaveLength(1);
+      }
+    }
+  );
+
+  it('waits for the next return if the tab is hidden again when the first read finishes', async () => {
+    const finish = delayFirstList();
+    await mountWorkspace('/recent');
+    setVisibility('hidden');
+    setVisibility('visible');
+    setVisibility('hidden');
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(declarations()).toEqual([undefined]);
+
+    setVisibility('visible');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(declarations()).toEqual([undefined, 'passive']);
+  });
+
+  it('discards an early return if the view unmounts before the first read finishes', async () => {
+    const finish = delayFirstList();
+    const router = await mountWorkspace('/dashboard');
+    setVisibility('hidden');
+    setVisibility('visible');
+    await router.push('/account');
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(declarations()).toEqual([undefined]);
+  });
+
   it('shares one active request between the layout and dashboard on direct entry', async () => {
     axiosMock.onGet(RECENT).reply(200, { ...mockReceiptRecent, count: 1 });
     await mountWorkspace('/dashboard');
