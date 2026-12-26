@@ -4,7 +4,6 @@
 import { useI18n } from 'vue-i18n';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
-import { receiptReferences } from '@/shared/utils/receiptReferences';
 import { computed, useId } from 'vue';
 
 import SecretLinksTableRow from './SecretLinksTableRow.vue';
@@ -51,15 +50,9 @@ function isCreatedLink(record: RecentSecretRecord) {
 // short ID, not record.shortid (which belongs to the secret).
 const rows = computed(() => {
   const sorted = [...props.records].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  const references = receiptReferences(
-    sorted.flatMap(({ source, originalRecord }) =>
-      source === 'api' && 'shortid' in originalRecord ? [originalRecord] : []
-    )
-  );
   const numbered = sorted.map((record, i) => ({
     record,
     index: sorted.length - i,
-    reference: references.get(record.id),
     created: isCreatedLink(record),
   }));
   const match = numbered.findIndex((row) => row.created);
@@ -82,7 +75,9 @@ const handleCopy = () => {
         :id="confirmationId"
         class="mb-2 block"
         data-testid="created-receipt">
-        {{ t('web.receipt.created_success_key', { shortKey: `#${rows[0].reference ?? rows[0].index}` }) }}
+        {{ t('web.receipt.created_success_key', {
+          shortKey: `#${rows[0].record.receiptReference ?? rows[0].index}`,
+        }) }}
       </span>
     </p>
 
@@ -113,11 +108,10 @@ const handleCopy = () => {
 
       <ul role="list" class="-mb-2">
         <SecretLinksTableRow
-          v-for="({ record, index, reference, created }, position) in rows"
-          :key="record.id"
+          v-for="({ record, index, created }, position) in rows"
+          :key="record.extid ? record.id : record.receiptReference ?? record.id"
           :record="record"
           :index="index"
-          :receipt-reference="reference"
           :is-last="position === rows.length - 1"
           :class="created && [
             'rounded-md bg-emerald-50 dark:bg-emerald-950',

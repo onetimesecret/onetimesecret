@@ -51,13 +51,12 @@
     record: RecentSecretRecord;
     /** Row index (1-based) for visual reference */
     index: number;
-    receiptReference?: string;
     copyDescriptionId?: string;
     /** Whether this is the last item (no connector line) */
     isLast?: boolean;
   }>();
 
-  const reference = computed(() => props.receiptReference ?? props.index);
+  const reference = computed(() => props.record.receiptReference ?? props.index);
 
   const emit = defineEmits<{
     copy: [];

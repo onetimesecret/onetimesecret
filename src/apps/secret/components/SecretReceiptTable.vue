@@ -58,10 +58,10 @@ const references = computed(() =>
             :aria-label="t('web.dashboard.title_not_received')">
             <SecretReceiptTableItem
               v-for="(item, idx) in pendingReceipts"
-              :key="item.identifier ?? item.shortid ?? idx"
+              :key="item.identifier === item.shortid ? references.get(item) : item.identifier"
               :secret-receipt="item"
               :index="idx + 1"
-              :receipt-reference="references.get(item.identifier)"
+              :receipt-reference="references.get(item)"
               :is-last="idx === pendingReceipts.length - 1" />
           </ul>
         </div>
@@ -112,10 +112,10 @@ const references = computed(() =>
             :aria-label="t('web.dashboard.title_received')">
             <SecretReceiptTableItem
               v-for="(item, idx) in revealedReceipts"
-              :key="item.identifier ?? item.shortid ?? idx"
+              :key="item.identifier === item.shortid ? references.get(item) : item.identifier"
               :secret-receipt="item"
               :index="idx + 1"
-              :receipt-reference="references.get(item.identifier)"
+              :receipt-reference="references.get(item)"
               :is-last="idx === revealedReceipts.length - 1" />
           </ul>
         </div>

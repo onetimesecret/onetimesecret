@@ -2,12 +2,14 @@
 import SecretLinksTable from '@/apps/secret/components/SecretLinksTable.vue';
 import SecretReceiptTable from '@/apps/secret/components/SecretReceiptTable.vue';
 import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
-import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
+import { useRecentSecrets, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
+import { useReceiptListStore } from '@/shared/stores/receiptListStore';
 import { mockReceiptRecord } from '@/tests/fixtures/receipt.fixture';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
 import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent, h, nextTick } from 'vue';
 
 enableAutoUnmount(afterEach);
 beforeEach(() => {
@@ -54,6 +56,42 @@ function record(row: ReceiptList): RecentSecretRecord {
   };
 }
 
+function mountViews(pending: ReceiptList[], past: ReceiptList[]) {
+  const pinia = createTestingPinia({
+    createSpy: vi.fn,
+    initialState: {
+      bootstrap: { authenticated: true, authStatus: 'authenticated' },
+      receiptList: { records: [...past, ...pending] },
+    },
+  });
+  const global = {
+    plugins: [createTestI18n(), pinia],
+    provide: { api: {} },
+    stubs: {
+      OIcon: true,
+      RouterLink: {
+        props: ['to'],
+        template: `<a :href="typeof to === 'string' ? to : '/receipt/' + to.params.receiptIdentifier"><slot /></a>`,
+      },
+    },
+  };
+  const dashboard = mount(
+    defineComponent({
+      setup() {
+        const { records } = useRecentSecrets();
+        return () =>
+          h(SecretLinksTable, { records: records.value, createdReceiptId: pending[0].identifier });
+      },
+    }),
+    { global }
+  );
+  const recent = mount(SecretReceiptTable, {
+    global,
+    props: { pendingReceipts: [...pending].reverse(), revealedReceipts: past, isLoading: false },
+  });
+  return { dashboard, recent, store: useReceiptListStore(pinia) };
+}
+
 function labels(wrapper: VueWrapper): Record<string, string[]> {
   const links = wrapper.findAll('li a[aria-label]');
   return Object.fromEntries(
@@ -82,32 +120,34 @@ describe('receipt link references', () => {
       const first = receipt('first', 'same0001');
       const next = receipt('next', 'same0002');
       const past = receipt('past', pastId, true);
-      const global = {
-        plugins: [createTestI18n(), createTestingPinia({ createSpy: vi.fn })],
-        stubs: {
-          OIcon: true,
-          RouterLink: {
-            props: ['to'],
-            template: `<a :href="typeof to === 'string' ? to : '/receipt/' + to.params.receiptIdentifier"><slot /></a>`,
-          },
-        },
-      };
-      const dashboard = mount(SecretLinksTable, {
-        global,
-        props: { records: [past, first, next].map(record), createdReceiptId: first.identifier },
-      });
-      const recent = mount(SecretReceiptTable, {
-        global,
-        props: { pendingReceipts: [next, first], revealedReceipts: [past], isLoading: false },
-      });
+      const { dashboard, recent, store } = mountViews([first, next], [past]);
       await vi.waitFor(() => expect(Object.keys(labels(dashboard))).toHaveLength(3));
       const names = labels(recent);
       expect(new Set(Object.values(names).map(([, name]) => name)).size).toBe(3);
       expect(labels(dashboard)).toEqual(names);
       expect(names['/receipt/next']).toEqual(['#same0002', 'web.receipt.view_receipt #same0002']);
 
-      await dashboard.setProps({ records: [record(next)] });
+      store.records = [next];
+      await nextTick();
       expect(labels(dashboard)['/receipt/next']).toEqual(names['/receipt/next']);
     }
   );
+
+  it('keeps the suffix when the dashboard filters another receipt with the same short ID', async () => {
+    const filtered = { ...receipt('first', 'same0001', true), secret_shortid: '' };
+    const { dashboard, recent } = mountViews([receipt('next', 'same0001')], [filtered]);
+    await vi.waitFor(() => expect(dashboard.findAll('li')).toHaveLength(1));
+    expect(labels(dashboard)['/receipt/next']).toEqual(labels(recent)['/receipt/next']);
+  });
+
+  it('distinguishes plain text rows with the same identifier without adding links', async () => {
+    const plain = { ...receipt('same0001', 'same0001'), secret_identifier: null };
+    const { dashboard, recent } = mountViews([plain, { ...plain, secret_shortid: 'other' }], []);
+    await vi.waitFor(() => expect(dashboard.findAll('li')).toHaveLength(2));
+    for (const view of [recent, dashboard]) {
+      expect(view.findAll('li a')).toHaveLength(0);
+      expect(view.text()).toContain('#same0001-1');
+      expect(view.text()).toContain('#same0001-2');
+    }
+  });
 });
