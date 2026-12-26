@@ -1,8 +1,9 @@
 <!-- src/apps/workspace/account/settings/NotificationSettings.vue -->
 
 <script setup lang="ts">
-  import OIcon from '@/shared/components/icons/OIcon.vue';
   import SettingsLayout from '@/apps/workspace/layouts/SettingsLayout.vue';
+  import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useAccountStore } from '@/shared/stores/accountStore';
   import { computed, onMounted, ref, useId } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -10,7 +11,10 @@
   const { t } = useI18n();
   const accountStore = useAccountStore();
 
-  const isLoading = ref(false);
+  const isLoading = ref(true);
+  const loadFailed = ref(false);
+  const revealSwitch = ref<HTMLButtonElement | null>(null);
+  const focusSwitch = useRestoreFocus(revealSwitch);
   const error = ref<string | null>(null);
 
   // The switch has no visible text of its own; its accessible name and
@@ -21,41 +25,43 @@
   const notifyOnReveal = computed(() => accountStore.account?.cust?.notify_on_reveal ?? false);
 
   const handleToggleNotifyOnReveal = async () => {
+    if (isLoading.value) return;
     isLoading.value = true;
     error.value = null;
 
     try {
       await accountStore.updateNotificationPreference('notify_on_reveal', !notifyOnReveal.value);
-    } catch (err) {
-      console.error('Error updating notification preference:', err);
+    } catch {
       error.value = t('web.settings.notifications.error_updating');
     } finally {
       isLoading.value = false;
     }
   };
 
-  onMounted(async () => {
-    await accountStore.fetch();
-  });
+  const loadPreference = async () => {
+    isLoading.value = true;
+    try {
+      await accountStore.fetch();
+      loadFailed.value = false;
+    } catch {
+      loadFailed.value = true;
+    } finally {
+      isLoading.value = false;
+    }
+  };
+
+  const retryLoad = async () => {
+    if (isLoading.value) return;
+    await loadPreference();
+    await focusSwitch();
+  };
+
+  onMounted(loadPreference);
 </script>
 
 <template>
   <SettingsLayout>
     <div class="space-y-8">
-      <!-- Error Alert -->
-      <div
-        v-if="error"
-        class="rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20">
-        <div class="flex items-center gap-2">
-          <OIcon
-            collection="heroicons"
-            name="exclamation-triangle-solid"
-            class="size-5 text-red-500"
-            aria-hidden="true" />
-          <p class="text-sm text-red-700 dark:text-red-300">{{ error }}</p>
-        </div>
-      </div>
-
       <!-- Notification Settings -->
       <section
         class="rounded-lg border border-gray-200/60 bg-white/60 shadow-sm backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/60">
@@ -101,20 +107,35 @@
                 </div>
               </div>
 
-              <!-- Toggle Switch -->
               <button
+                v-if="loadFailed"
+                type="button"
+                class="btn-secondary"
+                :aria-disabled="isLoading"
+                :aria-busy="isLoading"
+                @click="retryLoad">
+                {{ t('web.LABELS.reload') }}
+              </button>
+              <span
+                v-else-if="!accountStore.account"
+                role="status">
+                {{ t('web.COMMON.loading') }}
+              </span>
+              <button
+                v-else
+                ref="revealSwitch"
                 type="button"
                 role="switch"
                 :aria-checked="notifyOnReveal"
                 :aria-labelledby="revealLabelId"
                 :aria-describedby="revealDescriptionId"
-                :disabled="isLoading"
+                :aria-disabled="isLoading"
                 @click="handleToggleNotifyOnReveal"
                 :class="[
                   notifyOnReveal
                     ? 'bg-brand-600 dark:bg-brand-500'
                     : 'bg-gray-200 dark:bg-gray-700',
-                  'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
+                  'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
                 ]"
                 :aria-busy="isLoading">
                 <span
@@ -122,9 +143,16 @@
                   :class="[
                     notifyOnReveal ? 'translate-x-5' : 'translate-x-0',
                     'pointer-events-none inline-block size-5 rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                  ]" ></span>
+                  ]"></span>
               </button>
             </div>
+
+            <p
+              v-if="loadFailed || error"
+              role="alert"
+              class="mt-3 text-sm text-red-700 dark:text-red-300">
+              {{ error ?? t('web.dashboard.fetch_error_description') }}
+            </p>
 
             <!-- Help text -->
             <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
