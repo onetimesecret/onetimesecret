@@ -148,6 +148,40 @@ describe('SettingsLayout — active tab is marked aria-current="page"', () => {
     expect(currentTabs(wrapper)).toEqual(['/account/settings/security']);
   });
 
+  it('scrolls only as far as the current tab when the layout stays mounted', async () => {
+    wrapper = await mountAt('/account/settings/profile/preferences');
+    const bar = wrapper.get('nav[aria-label="Settings navigation"]').element;
+    const profile = wrapper.get('a[href="/account/settings/profile"]').element;
+    const api = wrapper.get('a[href="/account/settings/api"]').element;
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(32, 0, 296, 48));
+    vi.spyOn(api, 'getBoundingClientRect').mockReturnValue(new DOMRect(270, 0, 100, 48));
+    vi.spyOn(profile, 'getBoundingClientRect').mockReturnValue(new DOMRect(-10, 0, 100, 48));
+
+    route.path = '/account/settings/api';
+    await nextTick();
+    expect(bar.scrollLeft).toBe(42);
+
+    route.path = '/account/settings/profile/preferences';
+    await nextTick();
+    expect(bar.scrollLeft).toBe(0);
+  });
+
+  it.each([
+    ['ltr', 100, 68],
+    ['rtl', -140, -68],
+  ] as const)('keeps the start of an oversized %s tab visible', async (direction, left, offset) => {
+    wrapper = await mountAt('/account/settings/profile/preferences');
+    const bar = wrapper.get<HTMLElement>('nav[aria-label="Settings navigation"]').element;
+    const api = wrapper.get('a[href="/account/settings/api"]').element;
+    bar.style.direction = direction;
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(32, 0, 296, 48));
+    vi.spyOn(api, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, 0, 400, 48));
+
+    route.path = '/account/settings/api';
+    await nextTick();
+    expect(bar.scrollLeft).toBe(offset);
+  });
+
   it('marks no tab on a route outside every tab', async () => {
     wrapper = await mountAt('/account/settings');
     expect(currentTabs(wrapper)).toEqual([]);
