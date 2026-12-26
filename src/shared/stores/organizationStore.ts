@@ -772,9 +772,14 @@ export const useOrganizationStore = defineStore('organization', () => {
   // Saving the account default can finish after the sender starts a
   // draft. Keep that workspace unless a fresh list rules it out.
   function followDefault(next: Organization | null, edits: number, refreshed: boolean) {
-    const current = currentOrganizationId.value;
-    if (draftEdits !== edits && current && current !== next?.objid) {
-      if (!refreshed || getOrganizationById.value(current)) return;
+    const current = currentOrganization.value;
+    if (draftEdits !== edits && current && current.objid !== next?.objid) {
+      const listed = getOrganizationById.value(current.objid);
+      if (listed || !refreshed) {
+        // The switcher reads the active record, which can predate the list.
+        current.is_current_user_default = listed?.is_current_user_default ?? false;
+        return;
+      }
     }
     currentOrganization.value = next;
   }

@@ -18,7 +18,10 @@ afterEach(() => {
 });
 
 function mountDashboard() {
-  const north = createDefaultOrganization({ objid: 'org-north', extid: 'on123abc', planid: 'free_v1' });
+  const north = {
+    ...createDefaultOrganization({ objid: 'org-north', extid: 'on123abc', planid: 'free_v1' }),
+    is_current_user_default: true,
+  };
   const south = createDefaultOrganization({
     objid: 'org-south',
     extid: 'on456abc',
@@ -159,6 +162,7 @@ describe('a pending default workspace save', () => {
       post.mockRejectedValueOnce({ response: { status: 503 } });
     }
 
+    expect(store.currentOrganization?.is_current_user_default).toBe(true);
     const save = store.setDefaultOrganization(store.organizations[1]);
     await flushPromises();
     expect(get).toHaveBeenCalledTimes(2);
@@ -179,6 +183,7 @@ describe('a pending default workspace save', () => {
     await finish();
 
     expect(store.currentOrganization?.objid).toBe('org-north');
+    expect(store.currentOrganization?.is_current_user_default).toBe(false);
     const recipient = wrapper.get<HTMLInputElement>('#workspace-recipient');
     expect(recipient.element.value).toBe('recipient@example.invalid');
     expect(wrapper.vm.currentTtl).toBe(300);
