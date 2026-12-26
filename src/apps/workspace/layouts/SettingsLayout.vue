@@ -21,7 +21,8 @@ import {
   isSsoOnlyModeOf,
   isWebAuthnEnabledOf,
 } from '@/utils/features';
-import { computed } from 'vue';
+import { useResizeObserver } from '@vueuse/core';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 
@@ -74,6 +75,31 @@ const sectionLinks = computed(() =>
     (child) => child.inSectionNav && (child.visible?.() ?? true)
   ) ?? []
 );
+
+// Each settings page can mount a fresh bar. Move just this scroller, so
+// restoring the selected tab never moves focus or scrolls the page vertically.
+const tabBar = ref<HTMLElement>();
+
+function revealTab() {
+  const bar = tabBar.value;
+  const link = bar?.querySelector('a:focus') ?? bar?.querySelector('a[aria-current="page"]');
+  if (!bar || !link) return;
+
+  const bounds = bar.getBoundingClientRect();
+  const tab = link.getBoundingClientRect();
+  // A long label can be wider than the bar. Keep its start visible.
+  if (tab.width > bounds.width) {
+    const rtl = getComputedStyle(bar).direction === 'rtl';
+    bar.scrollLeft += Math.round(rtl ? tab.right - bounds.right : tab.left - bounds.left);
+  } else if (tab.left < bounds.left) {
+    bar.scrollLeft += Math.floor(tab.left - bounds.left);
+  } else if (tab.right > bounds.right) {
+    bar.scrollLeft += Math.ceil(tab.right - bounds.right);
+  }
+}
+
+watch([tabBar, pagePath, activeTab], revealTab, { flush: 'post' });
+useResizeObserver(tabBar, revealTab);
 </script>
 
 <template>
@@ -110,6 +136,7 @@ const sectionLinks = computed(() =>
          tab, so the exact-active match would leave the current tab
          unmarked. -->
     <nav
+      ref="tabBar"
       class="-mb-px flex space-x-1 overflow-x-auto border-b border-gray-200 dark:border-gray-700"
       aria-label="Settings navigation">
       <router-link

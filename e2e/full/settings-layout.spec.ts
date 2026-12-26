@@ -178,6 +178,40 @@ test.describe('E2E - Settings Layout', () => {
         .toBe(true);
     });
 
+    test('keeps the active Region tab in view after navigation and reload', async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await page.goto('/account/settings/profile');
+      const region = tab(page, 'Region');
+
+      await region.click();
+      await expect(page).toHaveURL(/\/account\/region\/current$/);
+      await expect(region).toHaveAttribute('aria-current', 'page');
+      await expect(region).toBeInViewport({ ratio: 1 });
+
+      await page.setViewportSize({ width: 390, height: 740 });
+      const links = page.getByRole('navigation', { name: 'Region', exact: true });
+      await links.getByRole('link', { name: 'Available Regions' }).click();
+      await expect(page).toHaveURL(/\/account\/region\/available$/);
+      await expect(region).toBeInViewport({ ratio: 1 });
+
+      await page.reload();
+      await expect(region).toHaveAttribute('aria-current', 'page');
+      await expect(region).toBeInViewport({ ratio: 1 });
+    });
+
+    test('resizing keeps the focused tab visible without changing the selection', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 740 });
+      await page.goto('/account/settings/profile');
+      const api = tab(page, 'API Key');
+      await api.focus();
+      await expect(api).toBeInViewport({ ratio: 1 });
+
+      await page.setViewportSize({ width: 320, height: 740 });
+      await expect(api).toBeInViewport({ ratio: 1 });
+      await expect(api).toBeFocused();
+      await expect(tab(page, 'Profile')).toHaveAttribute('aria-current', 'page');
+    });
+
     test('navigation is accessible on mobile', async ({ page }) => {
       await page.setViewportSize({ width: 375, height: 667 });
 
