@@ -110,6 +110,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   // State
   const organizations = ref<Organization[]>([]);
   const currentOrganization = ref<Organization | null>(null);
+  const currentOrganizationId = computed(() => currentOrganization.value?.objid);
   const invitations = ref<OrganizationInvitation[]>([]);
   const _initialized = ref(false);
   const _listFetched = ref(false); // Tracks whether fetchOrganizations() was called (full list)
@@ -493,12 +494,12 @@ export const useOrganizationStore = defineStore('organization', () => {
   async function resendOrganizationContext(org: Organization, at: number): Promise<SelectionReply> {
     const generation = syncGeneration;
     const selections = selectionsMade;
-    const shown = currentOrganization.value?.objid;
+    const shown = currentOrganizationId.value;
     const reply = await postOrganizationContext(org, Math.max(0, Date.now() - at));
     const untouched =
       generation === syncGeneration &&
       selections === selectionsMade &&
-      currentOrganization.value?.objid === shown;
+      currentOrganizationId.value === shown;
     if (reply === 'accepted' && untouched) currentOrganization.value = org;
     return reply;
   }
@@ -708,7 +709,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     const changes = defaultChangesMade;
     // Earlier selections have been answered by now and may have moved the
     // tab; the server holds this choice after them.
-    const shown = currentOrganization.value?.objid;
+    const shown = currentOrganizationId.value;
 
     // The default belongs to the account, not to this tab: the flags move
     // even when the user has chosen another org since.
@@ -720,19 +721,18 @@ export const useOrganizationStore = defineStore('organization', () => {
     if (selectionsMade === selections) writePendingSelection(null);
     const refreshed = await refreshAfterDefaultChange(generation, changes);
 
-    // Only if nothing moved the tab meanwhile: no reset, no later choice, no
-    // route change while the list reloaded.
-    const untouched =
-      generation === syncGeneration &&
-      selectionsMade === selections &&
-      defaultChangesMade === changes &&
-      currentOrganization.value?.objid === shown;
+    if (generation !== syncGeneration || defaultChangesMade !== changes) return result.data;
+
+    // Preserve a later choice or route change, unless it selected the very
+    // workspace the refreshed list just ruled out.
+    const current = currentOrganizationId.value;
+    const untouched = selectionsMade === selections && current === shown;
+    const selected = getOrganizationById.value(org.objid);
+    if (refreshed && !selected && (untouched || current === org.objid)) {
+      currentOrganization.value = defaultOrganization.value;
+      return { ...result.data, unavailable: true };
+    }
     if (untouched) {
-      const selected = getOrganizationById.value(org.objid);
-      if (!selected && refreshed) {
-        currentOrganization.value = defaultOrganization.value;
-        return { ...result.data, unavailable: true };
-      }
       currentOrganization.value = selected ?? { ...org, is_current_user_default: true };
     }
 

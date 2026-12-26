@@ -1266,6 +1266,28 @@ describe('Organization Store', () => {
           expect(note()).toBeNull();
         });
 
+        it('drops the missing workspace even when selected again during the refresh', async () => {
+          signIn();
+          logDefaults([]);
+          logSelections([]);
+          const listHeld = gate();
+          axiosMock?.onGet('/api/organizations').reply(async () => {
+            await listHeld.opened;
+            return [200, { records: [mockOrganizationRaw], count: 1 }];
+          });
+
+          const defaulting = store.setDefaultOrganization(other);
+          await vi.waitFor(() => expect(listLoads()).toHaveLength(1));
+          await store.selectOrganization(other);
+          expect(store.currentOrganization?.objid).toBe(other.objid);
+          listHeld.open();
+          const result = await defaulting;
+
+          expect(store.currentOrganization).toBe(store.organizations[0]);
+          expect(result.unavailable).toBe(true);
+          expect(syncPosts()).toHaveLength(1);
+        });
+
         it('uses the replacement list when another page cancels the refresh', async () => {
           signIn();
           logDefaults([]);
