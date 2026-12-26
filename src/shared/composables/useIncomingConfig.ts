@@ -26,7 +26,7 @@ import type { PutDomainIncomingConfigRequest } from '@/schemas/api/domains/reque
 import type { CustomDomainIncomingConfig, DomainIncomingRecipient } from '@/schemas/shapes/domains/incoming-config';
 import { IncomingConfigService } from '@/services/incomingConfig.service';
 import { useNotificationsStore } from '@/shared/stores';
-import { computed, ref, unref, type MaybeRef } from 'vue';
+import { computed, getCurrentScope, ref, unref, type MaybeRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { type AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
@@ -130,11 +130,16 @@ function buildPayload(
   return payload;
 }
 
+// A route change replaces the editor, but its write can still be in flight.
+// Share only completion, never a previous editor's settings or recipients.
+const pendingWrites = new Map<string, Promise<void>>();
+
 /* eslint max-lines-per-function: off */
 export function useIncomingConfig(domainExtId: MaybeRef<string>) {
   const notifications = useNotificationsStore();
   const { t } = useI18n();
   const router = useRouter();
+  const scope = getCurrentScope();
 
   // ---------------------------------------------------------------------------
   // State
@@ -180,6 +185,17 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     setLoading: undefined,
   });
 
+  function writeConfig<T>(operation: (extid: string) => Promise<T>) {
+    const extid = unref(domainExtId);
+    const request = wrapAction(() => operation(extid));
+    const finish = () => {
+      if (pendingWrites.get(extid) === pending) pendingWrites.delete(extid);
+    };
+    const pending = request.then(finish, finish);
+    pendingWrites.set(extid, pending);
+    return request;
+  }
+
   // ---------------------------------------------------------------------------
   // Computed
   // ---------------------------------------------------------------------------
@@ -216,6 +232,9 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     wrap(async () => {
       error.value = null;
       const extid = unref(domainExtId);
+      const pending = pendingWrites.get(extid);
+      if (pending) await pending;
+      if (scope?.active === false) return;
       const { record } = await IncomingConfigService.getConfigForDomain(extid);
 
       maxRecipients.value = record.max_recipients;
@@ -240,8 +259,8 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
       const draft = immediate ? changedSettings(current, saved) : {};
       const payload = buildPayload(current, saved, immediate);
       if (!Object.keys(payload).length) return true;
-      const result = await wrapAction(() =>
-        IncomingConfigService.putConfigForDomain(unref(domainExtId), payload)
+      const result = await writeConfig((extid) =>
+        IncomingConfigService.putConfigForDomain(extid, payload)
       );
 
       if (!result) {
@@ -276,8 +295,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     error.value = null;
 
     try {
-      const result = await wrapAction(async () => {
-        const extid = unref(domainExtId);
+      const result = await writeConfig(async (extid) => {
         await IncomingConfigService.deleteConfigForDomain(extid);
         return true;
       });

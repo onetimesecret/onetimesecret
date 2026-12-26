@@ -24,6 +24,8 @@ import type { CustomDomainIncomingConfig } from '@/schemas/shapes/domains/incomi
 import { gracefulParse, strictParse } from '@/utils/schemaValidation';
 
 const $api = createApi();
+// Reopening Incoming waits for an outstanding write. Bound that wait if the reply stalls.
+const WRITE_TIMEOUT_MS = 10_000;
 
 /**
  * Wrapper for incoming-config responses.
@@ -77,7 +79,9 @@ export const IncomingConfigService = {
     domainExtId: string,
     payload: PutDomainIncomingConfigRequest,
   ): Promise<IncomingConfigResponse> {
-    const response = await $api.put(`/api/domains/${domainExtId}/incoming-config`, payload);
+    const response = await $api.put(`/api/domains/${domainExtId}/incoming-config`, payload, {
+      timeout: WRITE_TIMEOUT_MS,
+    });
     const validated = strictParse(putDomainIncomingConfigResponseSchema, response.data);
     return { record: validated.record };
   },
@@ -91,6 +95,8 @@ export const IncomingConfigService = {
    * @param domainExtId - Domain external ID
    */
   async deleteConfigForDomain(domainExtId: string): Promise<void> {
-    await $api.delete(`/api/domains/${domainExtId}/incoming-config`);
+    await $api.delete(`/api/domains/${domainExtId}/incoming-config`, {
+      timeout: WRITE_TIMEOUT_MS,
+    });
   },
 };
