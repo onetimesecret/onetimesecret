@@ -528,11 +528,7 @@ export function useDomainContext() {
     // survive the unmount of the component that first initialized it.
     watcherScope = effectScope(true);
     watcherScope.run(() => {
-      watch(
-        () => getBootstrapStore().custid,
-        clearDomainChoice,
-        { flush: 'sync' }
-      );
+      watch(() => getBootstrapStore().custid, clearDomainChoice, { flush: 'sync' });
       watch(
         () => organizationStore.currentOrganization?.extid,
         () => { void fetchDomainsForOrganization(); },
@@ -605,14 +601,22 @@ export function useDomainContext() {
     resetContext: () => resetDomainContext($api),
     refreshDomains,
     /**
-     * Adding an immediately served domain sets the server preference itself.
-     * Supersede waiting saves before refreshing the picker, but respect any
-     * newer choice made during that refresh. Route changes remain local.
+     * The server selects a new domain only if it can already serve it.
+     * Capture the choice before submitting the add request so a late reply
+     * cannot cancel a newer selection. Refresh the snapshot in either case
+     * for the picker and the verification route that follows.
      */
-    async adoptAddedDomain(domain: string): Promise<void> {
-      const generation = ++saveGeneration;
-      await refreshDomains();
-      if (generation === saveGeneration) await setContext(domain, true);
+    beginDomainAddition() {
+      const beforeAdd = saveGeneration;
+      return async (domain?: string | null): Promise<void> => {
+        // Supersede waiting saves before refreshing, then respect any newer
+        // choice made during the refresh. The server already saved this one.
+        const selected = beforeAdd === saveGeneration ? domain : null;
+        if (selected) ++saveGeneration;
+        const generation = saveGeneration;
+        await refreshDomains();
+        if (selected && generation === saveGeneration) await setContext(selected, true);
+      };
     },
     getDomainDisplayName,
     getExtidByDomain: (domain: string) => findExtidByDomain(permissionsDomains.value, domain),
