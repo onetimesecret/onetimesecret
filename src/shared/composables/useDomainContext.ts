@@ -49,6 +49,7 @@ let domainsOrganization: string | undefined;
 let chosenDomain = '';
 let saveGeneration = 0;
 let savingDomain: Promise<void> | undefined;
+const pendingAdditions = new Set<Promise<void>>();
 
 // Track whether module-level watcher has been set up (only do once)
 let watcherScope: EffectScope | undefined;
@@ -261,11 +262,14 @@ async function syncDomainContextToServer(
   const auth = useAuthStore();
   if (!auth.protectedActionsAvailable) return;
 
-  if (savingDomain) {
-    await savingDomain;
-    // The account or session may have changed while waiting (ADR-046).
-    if (generation !== saveGeneration || !auth.protectedActionsAvailable) return;
+  if (savingDomain) await savingDomain;
+  // Domain creation can itself select a domain. Wait for its outcome before
+  // dispatching a queued write, regardless of which reply arrives first.
+  while (pendingAdditions.size && generation === saveGeneration) {
+    await Promise.all(pendingAdditions);
   }
+  // The account or session may have changed while waiting (ADR-046).
+  if (generation !== saveGeneration || !auth.protectedActionsAvailable) return;
 
   const save = saveDomain($api, domain);
   savingDomain = save;
@@ -273,10 +277,45 @@ async function syncDomainContextToServer(
   if (savingDomain === save) savingDomain = undefined;
 }
 
+/**
+ * A served domain becomes the server preference on add. If the server selected
+ * nothing or the add failed, let the waiting choice proceed. Don't let a lost
+ * add response block subsequent saves indefinitely.
+ */
+function beginDomainAddition(
+  refreshDomains: () => Promise<boolean>,
+  setContext: (domain: string, skipBackendSync: boolean) => Promise<void>
+) {
+  const beforeAdd = saveGeneration;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  pendingAdditions.add(pending);
+  const timer = setTimeout(resume, DOMAIN_SAVE_TIMEOUT_MS);
+
+  function resume() {
+    clearTimeout(timer);
+    pendingAdditions.delete(pending);
+    release();
+  }
+
+  async function finish(domain?: string | null) {
+    // A choice during the request or the snapshot refresh takes precedence.
+    const selected = beforeAdd === saveGeneration ? domain : null;
+    if (selected) ++saveGeneration;
+    const generation = saveGeneration;
+    resume();
+    await refreshDomains();
+    if (selected && generation === saveGeneration) await setContext(selected, true);
+  }
+
+  return { finish, cancel: resume };
+}
+
 function clearDomainChoice(): void {
   chosenDomain = '';
   ++saveGeneration;
   savingDomain = undefined;
+  pendingAdditions.clear();
 }
 
 /**
@@ -600,24 +639,7 @@ export function useDomainContext() {
     setContext,
     resetContext: () => resetDomainContext($api),
     refreshDomains,
-    /**
-     * The server selects a new domain only if it can already serve it.
-     * Capture the choice before submitting the add request so a late reply
-     * cannot cancel a newer selection. Refresh the snapshot in either case
-     * for the picker and the verification route that follows.
-     */
-    beginDomainAddition() {
-      const beforeAdd = saveGeneration;
-      return async (domain?: string | null): Promise<void> => {
-        // Supersede waiting saves before refreshing, then respect any newer
-        // choice made during the refresh. The server already saved this one.
-        const selected = beforeAdd === saveGeneration ? domain : null;
-        if (selected) ++saveGeneration;
-        const generation = saveGeneration;
-        await refreshDomains();
-        if (selected && generation === saveGeneration) await setContext(selected, true);
-      };
-    },
+    beginDomainAddition: () => beginDomainAddition(refreshDomains, setContext),
     getDomainDisplayName,
     getExtidByDomain: (domain: string) => findExtidByDomain(permissionsDomains.value, domain),
     getDomainByExtid,

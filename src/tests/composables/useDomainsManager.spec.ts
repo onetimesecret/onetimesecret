@@ -74,6 +74,7 @@ const mockDependencies: MockDependencies = {
 const mockDomainContext = {
   beginDomainAddition: vi.fn(),
   afterAdd: vi.fn(),
+  cancelAdd: vi.fn(),
   currentContext: { value: { domain: '', isCanonical: true, displayName: '', extid: undefined } },
   isContextActive: { value: true },
   hasMultipleContexts: { value: false },
@@ -187,7 +188,10 @@ describe('useDomainsManager', () => {
     mockDependencies.domainsStore.records.value = mockDomainsArray;
     mockDependencies.errorHandler.wrap.mockImplementation(async (fn) => await fn());
     // Reset domain context mock
-    mockDomainContext.beginDomainAddition.mockReturnValue(mockDomainContext.afterAdd);
+    mockDomainContext.beginDomainAddition.mockReturnValue({
+      finish: mockDomainContext.afterAdd,
+      cancel: mockDomainContext.cancelAdd,
+    });
     // Reset route params to default
     currentRouteParams = { orgid: 'test-org-id' };
     // Reset entitlement capture
@@ -345,6 +349,7 @@ describe('useDomainsManager', () => {
         await handleAddDomain('failing-domain.com');
 
         expect(mockDomainContext.afterAdd).not.toHaveBeenCalled();
+        expect(mockDomainContext.cancelAdd).toHaveBeenCalledTimes(1);
       });
 
       describe('error handling', () => {

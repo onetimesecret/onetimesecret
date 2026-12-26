@@ -33,8 +33,7 @@ export function useDomainsManager() {
   const goBack = () => router.back();
   const { records, details } = storeToRefs(store);
   // Setup-time: useDomainContext injects the API client, which is only
-  // available during setup. The two paths below that touch the picker
-  // (verifyDomain, updateDomainContextAfterAdd) run after an await.
+  // available during setup, before any async domain operations.
   const { refreshDomains: refreshDomainContext, beginDomainAddition } =
     useDomainContext();
 
@@ -175,12 +174,13 @@ export function useDomainsManager() {
 
   const handleAddDomain = async (domain: string) =>
     wrap(async () => {
+      const addition = beginDomainAddition();
       try {
         error.value = null;
-        const updateDomainContextAfterAdd = beginDomainAddition();
         // Pass org_id from route params to ensure correct org context
         const result = await store.addDomain(domain, orgid.value);
         if (!result?.record) {
+          addition.cancel();
           error.value = createError(t('web.domains.failed_to_add_domain'), 'human', 'error');
           return null;
         }
@@ -190,10 +190,11 @@ export function useDomainsManager() {
         const message = isReclaimed ? 'web.domains.domain_claimed_successfully' : 'web.domains.domain_added_successfully';
         notifications.show(t(message), 'success', 'top');
 
-        await updateDomainContextAfterAdd(details?.domain_context);
+        await addition.finish(details?.domain_context);
         navigateAfterAdd(record);
         return record;
       } catch (err: unknown) {
+        addition.cancel();
         const axiosErr = err as { response?: { data?: { error?: string } }; message?: string };
         const errorMessage = axiosErr?.response?.data?.error || axiosErr?.message || '';
         const handled = await handleDomainExistsError(domain, errorMessage);

@@ -2141,7 +2141,7 @@ describe('useDomainContext', () => {
         // A served domain added after bootstrap also changes the server preference.
         setSaved(added);
         setMockDomains('org-ext-test-123', [custom, added]);
-        const afterAdd = picker.beginDomainAddition();
+        const { finish: afterAdd } = picker.beginDomainAddition();
         await afterAdd(added);
         expect(picker.currentContext.value.domain).toBe(added);
 
@@ -2151,10 +2151,27 @@ describe('useDomainContext', () => {
         expect(await reload()).toBe(added);
       });
 
+      it('waits for an add response even when the earlier save replies first', async () => {
+        const added = 'new.example.com';
+        const { picker, first, release, setSaved, reload } = await startSlowSave('reply');
+        const pending = picker.setContext(primary);
+        const { finish: afterAdd } = picker.beginDomainAddition();
+        setSaved(added);
+        setMockDomains('org-ext-test-123', [custom, added]);
+
+        release();
+        await first;
+        expect.soft(mockApiPost).toHaveBeenCalledTimes(1);
+        await afterAdd(added);
+        await pending;
+        expect(picker.currentContext.value.domain).toBe(added);
+        expect(await reload()).toBe(added);
+      });
+
       it('refreshes without cancelling the waiting choice when the server selected nothing', async () => {
         const { picker, first, release, reload } = await startSlowSave('reply');
         const last = picker.setContext(primary);
-        const afterAdd = picker.beginDomainAddition();
+        const { finish: afterAdd } = picker.beginDomainAddition();
         setMockDomains('org-ext-test-123', [custom, 'new.example.com']);
         await afterAdd(null);
         expect(picker.registeredDomainCount.value).toBe(2);
@@ -2162,6 +2179,24 @@ describe('useDomainContext', () => {
         release();
         await Promise.all([first, last]);
         expect(await reload()).toBe(primary);
+      });
+
+      it.each(['failure', 'timeout'])('resumes the queued choice after an add %s', async (reason) => {
+        const { picker, first, release, reload } = await startSlowSave('reply');
+        const pending = picker.setContext(primary);
+        vi.useFakeTimers();
+        try {
+          const addition = picker.beginDomainAddition();
+          release();
+          await first;
+          expect(mockApiPost).toHaveBeenCalledTimes(1);
+          if (reason === 'timeout') await vi.advanceTimersByTimeAsync(10_000);
+          else addition.cancel();
+          await pending;
+          expect(await reload()).toBe(primary);
+        } finally {
+          vi.useRealTimers();
+        }
       });
 
       it('keeps the later selection when an earlier add response arrives late', async () => {
@@ -2172,11 +2207,10 @@ describe('useDomainContext', () => {
 
         let finishAdd!: (domain: string) => void;
         const adding = new Promise<string>((resolve) => { finishAdd = resolve; })
-          .then(picker.beginDomainAddition());
-        let release!: () => void;
-        mockApiPost.mockReturnValueOnce(new Promise<void>((resolve) => { release = resolve; }));
+          .then(picker.beginDomainAddition().finish);
         const first = picker.setContext(alternate);
         const last = picker.setContext(primary);
+        expect(mockApiPost).not.toHaveBeenCalled();
 
         setMockDomains('org-ext-test-123', [custom]);
         finishAdd(custom);
@@ -2184,15 +2218,14 @@ describe('useDomainContext', () => {
         expect(picker.availableDomains.value).toContain(custom);
         expect.soft(picker.currentContext.value.domain).toBe(primary);
 
-        release();
         await Promise.all([first, last]);
-        expect(mockApiPost.mock.calls.map(([, body]) => body.domain)).toEqual([alternate, primary]);
+        expect(mockApiPost.mock.calls.map(([, body]) => body.domain)).toEqual([primary]);
       });
 
       it('keeps a new choice made while refreshing the added domain', async () => {
         const { picker, first, release, reload } = await startSlowSave('reply');
         setMockDomains('org-ext-test-123', [custom, 'added.example.com']);
-        const afterAdd = picker.beginDomainAddition();
+        const { finish: afterAdd } = picker.beginDomainAddition();
         const refreshing = afterAdd('added.example.com');
         const last = picker.setContext(custom);
         await refreshing;
