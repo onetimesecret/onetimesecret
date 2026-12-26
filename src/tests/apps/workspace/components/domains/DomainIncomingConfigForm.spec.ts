@@ -246,6 +246,64 @@ describe('DomainIncomingConfigForm (single-list, plaintext)', () => {
     });
   });
 
+  describe('maximum lifetime', () => {
+    it.each(['30', '60.5'])('blocks a pending save while %s is visible', async (value) => {
+      const wrapper = mountForm({
+        formState: { ...emptyFormState, max_ttl: 3600 },
+        hasUnsavedChanges: true,
+      });
+      const lifetime = wrapper.get<HTMLInputElement>('#incoming-max-ttl');
+      const save = wrapper.get('button[type="submit"]');
+
+      await lifetime.setValue(value);
+      await lifetime.trigger('blur');
+      expect(save.attributes('disabled')).toBeDefined();
+      expect(wrapper.emitted('update:maxTtl')).toBeUndefined();
+      await wrapper.get('form').trigger('submit');
+      expect(wrapper.emitted('save')).toBeUndefined();
+      expect(lifetime.attributes('aria-invalid')).toBe('true');
+      expect(lifetime.element.value).toBe(value);
+
+      await lifetime.setValue('60');
+      expect(wrapper.emitted('update:maxTtl')?.at(-1)).toEqual([60]);
+      expect(save.attributes('disabled')).toBeUndefined();
+      await wrapper.get('form').trigger('submit');
+      expect(wrapper.emitted('save')).toHaveLength(1);
+    });
+
+    it('preserves invalid input through other edits until discard', async () => {
+      const wrapper = mountForm({ formState: emptyFormState, hasUnsavedChanges: true });
+      const lifetime = wrapper.get<HTMLInputElement>('#incoming-max-ttl');
+      await lifetime.setValue('30');
+      await wrapper.setProps({ formState: { ...emptyFormState, memo_label: 'Ticket' } });
+      expect(lifetime.element.value).toBe('30');
+      await findButtonByText(wrapper, 'discard_changes').trigger('click');
+      expect(lifetime.element.value).toBe('');
+      expect(lifetime.attributes('aria-invalid')).toBe('false');
+    });
+
+    it('resets the invalid draft only after a confirmed deletion', async () => {
+      const wrapper = mountForm({
+        savedFormState: singleRecipientFormState,
+        formState: singleRecipientFormState,
+        hasUnsavedChanges: true,
+      });
+      const lifetime = wrapper.get<HTMLInputElement>('#incoming-max-ttl');
+      await lifetime.setValue('30');
+      await wrapper.setProps({ isDeleting: true });
+      await wrapper.setProps({ isDeleting: false, error: 'Delete failed' });
+      expect(lifetime.element.value).toBe('30');
+      await wrapper.setProps({ isDeleting: true, error: undefined });
+      await wrapper.setProps({
+        isDeleting: false,
+        formState: emptyFormState,
+        savedFormState: emptyFormState,
+        hasUnsavedChanges: false,
+      });
+      expect(lifetime.element.value).toBe('');
+    });
+  });
+
   describe('save', () => {
     it('save button is hidden when there are no unsaved changes', () => {
       // Recipients/enabled auto-save at the page level, so the Save button
