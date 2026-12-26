@@ -2067,6 +2067,101 @@ describe('useDomainContext', () => {
       return mod;
     }
 
+    describe('overlapping domain changes', () => {
+      const primary = 'primary.example.com';
+      const alternate = 'alternate.example.com';
+      const custom = 'custom.example.com';
+
+      async function startSlowSave(failFirst = false) {
+        const { bootstrapStore } = setupBootstrapStore({
+          site_host: primary,
+          link_domains: [primary, alternate],
+          custom_domains: [custom],
+          domain_context: primary,
+        });
+        bootstrapStore.custid = 'first';
+        setMockDomains('org-ext-test-123', [custom]);
+        const { useDomainContext, __resetDomainContextForTesting } = await importWithMockApi();
+        const picker = useDomainContext();
+        await picker.initialized;
+
+        let release!: () => void;
+        const slow = new Promise<void>((resolve) => { release = resolve; });
+        let saved = primary;
+        mockApiPost.mockImplementation(async (_path: string, { domain }: { domain: string }) => {
+          if (domain === alternate) {
+            await slow;
+            if (failFirst) throw new Error('Network Error');
+          }
+          saved = domain;
+        });
+        const first = picker.setContext(alternate);
+        return {
+          picker, first, release, bootstrapStore, useDomainContext,
+          async reload() {
+            __resetDomainContextForTesting();
+            bootstrapStore.domain_context = saved;
+            const reloaded = useDomainContext();
+            await reloaded.initialized;
+            return reloaded.currentContext.value.domain;
+          },
+        };
+      }
+
+      it('uses the last choice immediately and after a reload when the first write is slow', async () => {
+        const { picker, first, release, reload } = await startSlowSave();
+        const last = picker.setContext(primary);
+        expect(picker.currentContext.value.domain).toBe(primary);
+        expect(mockSessionStorage.getItem('domainContext')).toBe(primary);
+
+        release();
+        await Promise.all([first, last]);
+        expect(await reload()).toBe(primary);
+      });
+
+      it('saves only the latest waiting choice across pickers and resets', async () => {
+        const { picker, first, release, reload, useDomainContext } = await startSlowSave();
+        const reset = picker.resetContext();
+        const last = useDomainContext().setContext(custom);
+        expect.soft(mockApiPost).toHaveBeenCalledTimes(1);
+
+        release();
+        await Promise.all([first, reset, last]);
+        expect(mockApiPost.mock.calls.map(([, body]) => body.domain)).toEqual([alternate, custom]);
+        expect(await reload()).toBe(custom);
+      });
+
+      it('still saves the waiting choice if the earlier request fails', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+          const { picker, first, release, reload } = await startSlowSave(true);
+          const last = picker.setContext(custom);
+          expect.soft(mockApiPost).toHaveBeenCalledTimes(1);
+
+          release();
+          await Promise.all([first, last]);
+          expect(await reload()).toBe(custom);
+        } finally {
+          warn.mockRestore();
+        }
+      });
+
+      it.each(['account change', 'stale session', 'unverified session'])(
+        'does not send a waiting choice after a change in authority (%s)',
+        async (reason) => {
+          const { picker, first, release, bootstrapStore } = await startSlowSave();
+          const last = picker.setContext(custom);
+          if (reason === 'account change') bootstrapStore.custid = 'second';
+          if (reason === 'stale session') useAuthStore().staleSession = true;
+          if (reason === 'unverified session') bootstrapStore.authStatus = 'unavailable';
+
+          release();
+          await Promise.all([first, last]);
+          expect(mockApiPost).toHaveBeenCalledTimes(1);
+        }
+      );
+    });
+
     it('keeps the last choice made before the first permissions response', async () => {
       const primary = 'primary.example.com';
       const alternate = 'alternate.example.com';
@@ -2510,10 +2605,7 @@ describe('useDomainContext', () => {
       // Should not throw
       await expect(setContext('acme.example.com')).resolves.toBeUndefined();
 
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining('[useDomainContext]'),
-        expect.anything()
-      );
+      expect(warnSpy).toHaveBeenCalledWith('[useDomainContext] Failed to sync to server');
 
       warnSpy.mockRestore();
     });

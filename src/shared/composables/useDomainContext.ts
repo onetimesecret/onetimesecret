@@ -47,6 +47,8 @@ let domainsOrganization: string | undefined;
 // A choice on this page supersedes the preference received at bootstrap.
 // Automatic fallbacks never become the user's choice.
 let chosenDomain = '';
+let saveGeneration = 0;
+let savingDomain: Promise<void> | undefined;
 
 // Track whether module-level watcher has been set up (only do once)
 let watcherScope: EffectScope | undefined;
@@ -232,25 +234,44 @@ function findDomainByExtid(
   return found === undefined ? undefined : normalizeDomainHost(found);
 }
 
+async function saveDomain($api: AxiosInstance, domain: string): Promise<void> {
+  try {
+    await $api.post('/api/account/update-domain-context', { domain });
+  } catch {
+    console.warn('[useDomainContext] Failed to sync to server');
+  }
+}
+
 /**
- * Sync domain context to backend (fire-and-forget).
- *
- * The POST is a protected action (ADR-046#authority-action-gating): it writes
- * to whichever account the cookie names, and in stale-session mode after a
- * replacement that may be another account. The local selection still changes;
- * only the server write is withheld.
+ * The server remembers the last write it processes. Keep the picker responsive
+ * but let only the latest waiting choice follow the active write, even when
+ * different components made those choices.
  */
 async function syncDomainContextToServer(
   $api: AxiosInstance | undefined,
   domain: string
 ): Promise<void> {
+  const generation = ++saveGeneration;
   if (!$api) return;
-  if (!useAuthStore().protectedActionsAvailable) return;
-  try {
-    await $api.post('/api/account/update-domain-context', { domain });
-  } catch (error) {
-    console.warn('[useDomainContext] Failed to sync to server:', error);
+  const auth = useAuthStore();
+  if (!auth.protectedActionsAvailable) return;
+
+  if (savingDomain) {
+    await savingDomain;
+    // The account or session may have changed while waiting (ADR-046).
+    if (generation !== saveGeneration || !auth.protectedActionsAvailable) return;
   }
+
+  const save = saveDomain($api, domain);
+  savingDomain = save;
+  await save;
+  if (savingDomain === save) savingDomain = undefined;
+}
+
+function clearDomainChoice(): void {
+  chosenDomain = '';
+  ++saveGeneration;
+  savingDomain = undefined;
 }
 
 /**
@@ -504,7 +525,7 @@ export function useDomainContext() {
     watcherScope.run(() => {
       watch(
         () => getBootstrapStore().custid,
-        () => { chosenDomain = ''; },
+        clearDomainChoice,
         { flush: 'sync' }
       );
       watch(
@@ -600,7 +621,7 @@ export function __resetDomainContextForTesting(): void {
   watcherScope = undefined;
   ++fetchGeneration;
   domainsOrganization = undefined;
-  chosenDomain = '';
+  clearDomainChoice();
   bootstrapStoreInstance = null;
   confirmedOrganization.value = undefined;
   permissionsInstance = null;
