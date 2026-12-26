@@ -13,6 +13,7 @@
  */
 
 import SecretActivityTable from '@/apps/workspace/components/organizations/SecretActivityTable.vue';
+import { captureConsole } from '@/tests/utils/appLogs';
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -268,7 +269,7 @@ describe('SecretActivityTable', () => {
   describe('contract-mismatch (validation error) state', () => {
     beforeEach(() => {
       // gracefulParse console.errors schema failures in test env; keep output quiet.
-      vi.spyOn(console, 'error').mockImplementation(() => {});
+      captureConsole('error');
     });
 
     it('renders the dedicated mismatch state, never the empty state', async () => {
@@ -341,7 +342,7 @@ describe('SecretActivityTable', () => {
     });
 
     it('clears a latched contract mismatch on switch so the skeleton renders', async () => {
-      vi.spyOn(console, 'error').mockImplementation(() => {});
+      captureConsole('error');
       respondWith(buildResponse({ records: [buildEvent({ at: 'yesterday' })] }));
       wrapper = await mountComponent('on1abc123');
       expect(wrapper.find('[data-testid="org-audit-contract-mismatch"]').exists()).toBe(true);
@@ -947,6 +948,7 @@ describe('SecretActivityTable', () => {
     });
 
     it.each(['error', 'contract-mismatch'])('retries the requested page after %s', async (state) => {
+      const diagnostic = captureConsole('error');
       respondWith(buildResponse({ total: 51 }));
       wrapper = await mountComponent();
       if (state === 'error') mockApi.get.mockRejectedValueOnce(new Error('Unavailable'));
@@ -954,6 +956,7 @@ describe('SecretActivityTable', () => {
 
       await wrapper.get('[data-testid="org-audit-next"]').trigger('click');
       await flushPromises();
+      expect(diagnostic).toHaveBeenCalledTimes(state === 'contract-mismatch' ? 1 : 0);
       respondWith(buildResponse({ offset: 50, total: 51 }));
       await wrapper.get(`[data-testid="org-audit-${state}"] button`).trigger('click');
       await flushPromises();
@@ -962,7 +965,7 @@ describe('SecretActivityTable', () => {
     });
 
     it.each(['valid', 'malformed'])('ignores a late %s retry after an org switch', async (kind) => {
-      const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const diagnostic = captureConsole('error');
       let finish!: (value: unknown) => void;
       mockApi.get
         .mockResolvedValueOnce({ data: buildResponse({ records: [], total: 1 }) })
