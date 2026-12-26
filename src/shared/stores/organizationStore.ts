@@ -650,6 +650,29 @@ export const useOrganizationStore = defineStore('organization', () => {
     });
   }
 
+  /** Did a fresh list replace the locally updated flags after this save? */
+  async function refreshAfterDefaultChange(generation: number, changes: number): Promise<boolean> {
+    const localList = organizations.value;
+    try {
+      await fetchOrganizations();
+      return true;
+    } catch (error) {
+      if (generation !== syncGeneration || defaultChangesMade !== changes) return false;
+      if (_listLoading.value) {
+        // Another page replaced this fetch. Wait for the list it requested
+        // before announcing success or selecting the submitted workspace.
+        await new Promise<void>((resolve) => {
+          watch(_listLoading, () => resolve(), { once: true });
+        });
+      } else if (!(error instanceof CanceledError)) {
+        console.warn('[organizationStore] Failed to refresh after the default change:', error);
+      }
+      // A replacement fetch may already have finished. A failed fetch leaves
+      // the local array intact, even if an earlier list had loaded.
+      return organizations.value !== localList;
+    }
+  }
+
   /**
    * Make `org` this user's default organization. The server records the
    * default and also selects the org for the current session, so the write
@@ -658,13 +681,13 @@ export const useOrganizationStore = defineStore('organization', () => {
    * nothing: refused, earlier selections go out and apply as if it had not
    * been made. Accepted, the tab follows: the default flag moves locally,
    * the list is refetched, and the org becomes current unless a later
-   * choice or anything else moved the tab meanwhile. Throws on refusal or an
-   * unreadable response; nothing local changes then. A failed refetch does
-   * not throw: the change was made, and the local flags already show it.
+   * choice or anything else moved the tab meanwhile. If the refreshed list
+   * excludes the workspace, use the usual fallback and tell the caller.
+   * A failed refetch still leaves the accepted change in effect.
    */
   async function setDefaultOrganization(
     org: Organization
-  ): Promise<UpdateDefaultOrganizationResponse> {
+  ): Promise<UpdateDefaultOrganizationResponse & { unavailable?: true }> {
     const payload = updateDefaultOrganizationRequestSchema.parse({ organization_id: org.objid });
     const generation = syncGeneration;
     const selections = selectionsMade;
@@ -695,11 +718,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     }));
     // A newer selection keeps its note; an older one is superseded.
     if (selectionsMade === selections) writePendingSelection(null);
-    try {
-      await fetchOrganizations();
-    } catch (error) {
-      console.warn('[organizationStore] Failed to refresh after the default change:', error);
-    }
+    const refreshed = await refreshAfterDefaultChange(generation, changes);
 
     // Only if nothing moved the tab meanwhile: no reset, no later choice, no
     // route change while the list reloaded.
@@ -709,10 +728,12 @@ export const useOrganizationStore = defineStore('organization', () => {
       defaultChangesMade === changes &&
       currentOrganization.value?.objid === shown;
     if (untouched) {
-      currentOrganization.value = organizations.value.find((o) => o.objid === org.objid) ?? {
-        ...org,
-        is_current_user_default: true,
-      };
+      const selected = getOrganizationById.value(org.objid);
+      if (!selected && refreshed) {
+        currentOrganization.value = defaultOrganization.value;
+        return { ...result.data, unavailable: true };
+      }
+      currentOrganization.value = selected ?? { ...org, is_current_user_default: true };
     }
 
     return result.data;

@@ -397,6 +397,25 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
     expect(saveButton().attributes('aria-disabled')).toBe('true');
   });
 
+  it('explains when the saved workspace is missing from the refreshed list', async () => {
+    const saved = org('a', { is_current_user_default: true });
+    await mountWith([saved, org('b'), org('c')]);
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async () => {
+      organizationStore.organizations = [org('c'), saved];
+      return { organization_id: 'b', unavailable: true };
+    });
+
+    await choose('b');
+    await save();
+
+    expect(select().element.value).toBe('a');
+    expect(showMock).toHaveBeenCalledExactlyOnceWith(
+      'web.organizations.make_default_unavailable',
+      'info',
+      'top'
+    );
+  });
+
   it('follows a refreshed default if the user left the submitted choice alone', async () => {
     const refreshed = org('c');
     await mountWith([org('a', { is_current_user_default: true }), org('b'), refreshed]);

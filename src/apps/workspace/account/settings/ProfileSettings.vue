@@ -144,7 +144,15 @@
 
     savingDefaultObjid.value = org.objid;
     try {
-      await organizationStore.setDefaultOrganization(org);
+      const result = await organizationStore.setDefaultOrganization(org);
+      if (result.unavailable) {
+        notifications.show(
+          t('web.organizations.make_default_unavailable', { name: org.display_name }),
+          'info',
+          'top'
+        );
+        return;
+      }
       // Another session may have changed the default before the list refreshed.
       if (currentDefaultObjid.value !== org.objid) return;
       notifications.show(

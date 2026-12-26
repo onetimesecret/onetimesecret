@@ -148,6 +148,25 @@ describe('OrganizationsSettings', () => {
     );
   });
 
+  it('explains a missing workspace and switches to the remaining default', async () => {
+    const axiosMock = getGlobalAxiosMock();
+    axiosMock.onGet(LIST_URL).replyOnce(200, { records: [own, company], count: 2 });
+    axiosMock.onPost(DEFAULT_URL).reply(200, { organization_id: company.objid });
+    axiosMock.onGet(LIST_URL).reply(200, { records: [own], count: 1 });
+    await mountPage();
+
+    await makeDefault('on_company').trigger('click');
+    await flushPromises();
+
+    expect(badge('on_own').exists()).toBe(true);
+    expect(useOrganizationStore().currentOrganization?.objid).toBe(own.objid);
+    expect(showMock).toHaveBeenCalledExactlyOnceWith(
+      'web.organizations.make_default_unavailable',
+      'info',
+      'top'
+    );
+  });
+
   it('does not announce a superseded default when the list refreshes', async () => {
     const axiosMock = getGlobalAxiosMock();
     // Another session chose the original workspace again before the refetch.
