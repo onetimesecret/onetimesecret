@@ -63,8 +63,9 @@
 </script>
 
 <template>
-  <!-- Updated -->
+  <!-- A long Copy label must not widen the grid and push Source offscreen. -->
   <BaseSecretDisplay
+    class="wrap-anywhere"
     :default-title="t('web.secrets.you_have_a_message')"
     :preview-i18n="i18n"
     :domain-branding="productIdentity.brand ?? defaultBrandSettings"
@@ -154,7 +155,11 @@
         :aria-disabled="writing"
         :aria-busy="writing"
         :title="copyButtonText"
-        class="inline-flex items-center justify-center rounded-md bg-brand-500 px-4 py-2.5 text-sm font-medium shadow-sm transition-colors duration-150 ease-in-out hover:bg-brand-600 hover:shadow focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        class="inline-flex flex-wrap items-center justify-center gap-x-2 rounded-md
+          bg-brand-500 px-[min(1rem,5vw)] py-2.5 text-sm font-medium shadow-sm
+          transition-colors duration-150 ease-in-out hover:bg-brand-600 hover:shadow
+          focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none
+          disabled:cursor-not-allowed disabled:opacity-50"
         :class="[
           { 'cursor-wait opacity-60': writing },
           fontFamilyClass,
@@ -164,7 +169,7 @@
         <svg
           v-if="!isCopied"
           xmlns="http://www.w3.org/2000/svg"
-          class="mr-2 size-5"
+          class="size-5"
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -178,7 +183,7 @@
         <svg
           v-else
           xmlns="http://www.w3.org/2000/svg"
-          class="mr-2 size-5"
+          class="size-5"
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
