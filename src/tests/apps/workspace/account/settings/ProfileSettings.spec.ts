@@ -166,7 +166,7 @@ describe('ProfileSettings', () => {
     });
   });
 
-  it('puts the single save alert and retry after Language while the picker is mounted', async () => {
+  const mountWithLanguageNotice = () => {
     bootstrapStore.i18n_enabled.value = true;
     wrapper = mount(
       {
@@ -181,22 +181,47 @@ describe('ProfileSettings', () => {
         },
       }
     );
+    return wrapper;
+  };
+
+  const alert = '[data-testid="locale-save-notice"]';
+  const retry = '[data-testid="locale-save-notice-retry"]';
+
+  it.each(['before', 'after'])(
+    'keeps a save failure received %s Profile mounts at the top until a local choice',
+    async (timing) => {
+      const failure = { locale: 'de', accountExtid: 'account' };
+      if (timing === 'before') localeSaveFailure.value = failure;
+      const page = mountWithLanguageNotice();
+      await flushPromises();
+      if (timing === 'after') localeSaveFailure.value = failure;
+      await nextTick();
+
+      const profile = page.getComponent(ProfileSettings);
+      expect(profile.find('.language-toggle').exists()).toBe(true);
+      expect(profile.find(alert).exists()).toBe(false);
+      expect(page.findAll(retry)).toHaveLength(1);
+    }
+  );
+
+  it('puts the single save alert and retry after Language for a local choice', async () => {
+    const page = mountWithLanguageNotice();
     await flushPromises();
+    const profile = page.getComponent(ProfileSettings);
+    const toggle = profile.getComponent({ name: 'LanguageToggle' });
+    toggle.vm.$emit('localeSelected', 'de');
+    await nextTick();
     localeSaveFailure.value = { locale: 'de', accountExtid: 'account' };
     await nextTick();
 
-    const alert = '[data-testid="locale-save-notice"]';
-    const retry = '[data-testid="locale-save-notice-retry"]';
-    const profile = wrapper.getComponent(ProfileSettings);
     const picker = profile.get<HTMLButtonElement>('.language-toggle').element;
-    expect(wrapper.findAll(alert)).toHaveLength(1);
+    expect(page.findAll(alert)).toHaveLength(1);
     expect(profile.get(alert).attributes('role')).toBe('alert');
     const position = picker.compareDocumentPosition(profile.get(retry).element);
     expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // The footer can cover Retry on a short screen. Follow the picker
     // only if it still has focus when the menu finishes closing.
-    const toggle = profile.getComponent({ name: 'LanguageToggle' });
     const target = profile.get(alert).element.parentElement!;
     target.scrollIntoView = vi.fn();
     picker.parentElement!.scrollIntoView = vi.fn();
@@ -214,12 +239,12 @@ describe('ProfileSettings', () => {
     bootstrapStore.i18n_enabled.value = false;
     await flushPromises();
     expect(profile.find(alert).exists()).toBe(false);
-    expect(wrapper.findAll(alert)).toHaveLength(1);
+    expect(page.findAll(alert)).toHaveLength(1);
 
     bootstrapStore.i18n_enabled.value = true;
     await flushPromises();
     expect(profile.find(retry).exists()).toBe(true);
-    expect(wrapper.findAll(alert)).toHaveLength(1);
+    expect(page.findAll(alert)).toHaveLength(1);
   });
 
   describe('Email verification status', () => {

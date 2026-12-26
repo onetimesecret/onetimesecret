@@ -68,6 +68,9 @@
     return formatDisplayDate(new Date(accountInfo.value.created_at));
   });
 
+  // A save resumed on page load has no local choice. Keep its warning
+  // at the top until the user selects a language here.
+  const hasSelectedLanguage = ref(false);
   const languagePicker = ref<HTMLElement | null>(null);
   const localeSaveNoticeTarget = useLocaleSaveNoticeTarget();
 
@@ -435,9 +438,12 @@
                   </p>
                 </div>
               </div>
-              <LanguageToggle @locale-changed="showLanguageSaveFailure" />
+              <LanguageToggle
+                @locale-selected="hasSelectedLanguage = true"
+                @locale-changed="showLanguageSaveFailure" />
             </div>
             <div
+              v-if="hasSelectedLanguage"
               ref="localeSaveNoticeTarget"
               class="scroll-mb-[calc(var(--workspace-mobile-nav-height,3.5625rem)+0.5rem)]
                 md:scroll-mb-[calc(var(--workspace-footer-height,6rem)+0.5rem)]"></div>

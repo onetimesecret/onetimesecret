@@ -26,6 +26,7 @@
   });
 
   const emit = defineEmits<{
+    (e: 'localeSelected', locale: string): void;
     (e: 'localeChanged', locale: string): void;
   }>();
 
@@ -167,6 +168,7 @@
     }
 
     try {
+      emit('localeSelected', newLocale);
       await updateLanguage(newLocale);
       // The UI stays in the old language until the new one is active.
       // updateLanguage resolves either way. LocaleLoadNotice reports a failed
