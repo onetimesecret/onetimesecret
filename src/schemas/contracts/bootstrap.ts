@@ -924,6 +924,7 @@ export const bootstrapSchema = z
     regions_enabled: z.boolean().default(false),
     secret_options: secretOptionsSchema.default(secretOptionsSchema.parse({})),
     site_host: z.string().default(''),
+    site_ssl: z.boolean().default(true),
     support_email: z.string().default(''),
     support_host: z.string().default(''),
     checkout_host: z.string().default(''),
