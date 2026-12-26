@@ -59,8 +59,8 @@
 #   REGISTRY                the registry asked for the images
 #                           (https://ghcr.io)
 #   IMAGES                  the image repositories there, separated by spaces
-#                           (onetimesecret/onetimesecret and its -s6 and
-#                           -lite variants)
+#                           (onetimesecret/onetimesecret and its -lite
+#                           variant)
 #   ARCHIVE                 the repository there that visual-archive.yml
 #                           pushes a tag's archive to (<GH_REPO>/visual-baselines)
 #   GITLAB_PROJECT_ID       the numeric GitLab project id (required)
@@ -95,7 +95,7 @@ GITLAB_URL="${GITLAB_URL:-https://gitlab.com/onetimesecret/onetimesecret}"
 RELEASE_WAIT_ATTEMPTS="${RELEASE_WAIT_ATTEMPTS:-10}"
 RELEASE_WAIT_SECONDS="${RELEASE_WAIT_SECONDS:-30}"
 REGISTRY="${REGISTRY:-https://ghcr.io}"
-IMAGES="${IMAGES:-onetimesecret/onetimesecret onetimesecret/onetimesecret-s6 onetimesecret/onetimesecret-lite}"
+IMAGES="${IMAGES:-onetimesecret/onetimesecret onetimesecret/onetimesecret-lite}"
 ARCHIVE="${ARCHIVE:-${GH_REPO:-}/visual-baselines}"
 # What a tag's manifest can be: an index for several platforms, or one image.
 MANIFEST_TYPES='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'

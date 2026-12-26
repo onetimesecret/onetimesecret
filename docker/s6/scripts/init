@@ -1,0 +1,58 @@
+#!/command/with-contenv bash
+#
+# First step of the lite container: decides which datastore it uses, and
+# passes that decision and the settings that follow from it to the services.
+#
+# A file in /run/s6/container_environment is an environment variable for every
+# script that runs under `with-contenv`.
+#
+set -euo pipefail
+
+contenv() { # <name> <value>
+  printf '%s' "$2" > "/run/s6/container_environment/$1"
+}
+
+bundled_url=redis://localhost:6379/0 # REDIS_URL in docker/variants/lite.dockerfile
+
+# VALKEY_URL first, as in etc/defaults/config.defaults.yaml. Anything but the
+# image's own default names a store outside this container.
+if [ "${VALKEY_URL:-${REDIS_URL:-}}" != "$bundled_url" ]; then
+  contenv LITE_DATASTORE external
+  echo "[init] Using the datastore in REDIS_URL or VALKEY_URL. The bundled Redis stays off."
+  exit 0
+fi
+
+# Another container or the host shares this network namespace and has a store
+# on the port. Stop here: the app would use that store, with a key that changes
+# at every start.
+if (exec 3<> /dev/tcp/127.0.0.1/6379) 2> /dev/null; then
+  echo "[init] ERROR: port 6379 is already in use, so the bundled Redis cannot start." >&2
+  echo "[init] To use the store on that port, set REDIS_URL=redis://127.0.0.1:6379/0 and SECRET." >&2
+  exit 1
+fi
+
+contenv LITE_DATASTORE bundled
+# A new key for every start: nothing in the bundled store outlives the
+# container. CHANGEME is the image's placeholder.
+if [ -z "${SECRET:-}" ] || [ "$SECRET" = CHANGEME ]; then
+  echo "[init] Generating a unique secret..."
+  contenv SECRET "$(openssl rand -hex 32)"
+fi
+# No accounts unless asked for: they would be gone with the next restart.
+[ -n "${AUTH_ENABLED:-}" ] || contenv AUTH_ENABLED false
+
+cat << BANNER
+
+🔒  Welcome to Onetime Secret Lite - The All-in-One, Onetime-use Secret Sharing Container for Humans!  🔒
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🕵️  Your secrets are about to get a whole lot stealthier!
+
+🖥️  ACCESS THE APP HERE: http://localhost:${PORT:-3000}
+
+💭  Pro tip: Secrets are like memes - hilarious, but only when shared with the right people!
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+🎭  Happy secret sharing, you magnificent nerdlinger! 🎭
+
+BANNER

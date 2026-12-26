@@ -105,9 +105,9 @@ RUN set -eux && \
     pnpm --version
 
 # Create non-root user
-# IMPORTANT: UID/GID 1001 is also defined in Dockerfile (final and final-s6 stages).
-# Those stages start from a fresh ruby:slim image, so they recreate appuser independently.
-# Keep all three definitions in sync to avoid permission mismatches on shared volumes.
+# IMPORTANT: UID/GID 1001 is also defined in Dockerfile (final stage).
+# That stage starts from a fresh ruby:slim image, so it recreates appuser independently.
+# Keep both definitions in sync to avoid permission mismatches on shared volumes.
 RUN groupadd -g 1001 appuser && \
     useradd -r -u 1001 -g appuser -d ${APP_DIR} -s /sbin/nologin appuser
 

@@ -1,0 +1,5 @@
+AI Assistance
+-------------
+
+- Claude moved the lite image to s6-overlay, removed the separate s6 image and
+  tested the container with its bundled Redis, an external Valkey and RabbitMQ.

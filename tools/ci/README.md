@@ -304,7 +304,7 @@ has passed. GitHub's release job waits five minutes for it, then creates a
 page that links to the tag's changelog, and warns.
 
 Then run the GitHub workflow by hand with the tag. For a tag with no GitHub
-page, it creates one only if GHCR has the tag's three images. If it does not,
+page, it creates one only if GHCR has the tag's two images. If it does not,
 re-run the image workflow's run for the tag, and the page follows it.
 
 ### When the release job fails

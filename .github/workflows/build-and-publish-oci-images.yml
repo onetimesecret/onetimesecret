@@ -788,7 +788,7 @@ jobs:
             echo "## OCI Image Build Complete"
             echo ""
             echo "**Bake file:** docker/bake.hcl"
-            echo "**Targets:** ci (main, s6, lite)"
+            echo "**Targets:** ci (main, lite)"
             echo "**Platforms:** ${BUILD_PLATFORMS}"
             echo "**Version:** ${BUILD_VERSION}"
             echo "**Image tag:** ${BUILD_IMAGE_TAG:-*(none — non-tag build)*}"

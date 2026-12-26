@@ -84,11 +84,11 @@ The window runs from the first indeterminate check, not from the last passing on
 Domain refresh requires a running `bin/ots scheduler` process and `jobs.domain_refresh.enabled: true` (the job setting defaults to true). Neither `JOBS_ENABLED` nor `JOBS_SCHEDULER_ENABLED` gates this job: the scheduler registers it from its own setting, and runs it without RabbitMQ.
 
 - The [full Compose stack](../../../docker/compose/docker-compose.full.yml) starts a scheduler service.
-- The [S6 image](../../../docker/s6/README.md) starts a scheduler in its default all-services mode; its web-only mode does not.
-- The [simple Compose stack](../../../docker/compose/docker-compose.simple.yml) and a plain `docker run` of the standard, non-S6 image start only the web application, not a scheduler.
+- The [lite image](../../../docker/s6/README.md) starts a scheduler when it runs with your own datastore. With its bundled Redis, or in web-only mode, it does not.
+- The [simple Compose stack](../../../docker/compose/docker-compose.simple.yml) and a plain `docker run` of the standard image start only the web application, not a scheduler.
 - For a source install using [Procfile.example](../../../Procfile.example), uncomment its `scheduler` line, or supervise `bin/ots scheduler` separately.
 
-Run **one scheduler per datastore**. There is no cross-process coordination: another scheduler repeats the scheduled work, including outbound DNS, TLS and Approximated API calls. Replicating the all-services S6 container also replicates its scheduler; use web-only mode for additional web replicas. See the [scheduler guide](../jobs/README.md#scheduler).
+Run **one scheduler per datastore**. There is no cross-process coordination: another scheduler repeats the scheduled work, including outbound DNS, TLS and Approximated API calls. Replicating the lite container on one datastore also replicates its scheduler; use web-only mode for additional web replicas. See the [scheduler guide](../jobs/README.md#scheduler).
 
 Each run checks one page of up to `jobs.domain_refresh.batch_size` domains (default 200), at `jobs.domain_refresh.check_interval` (default `30m`). The page comes from the clock and interval; no cursor is stored. For a stable domain set, a full walk takes `ceil(domain_count / batch_size)` intervals if no ticks are skipped. Runs do not overlap within one scheduler process: a tick during an unfinished run is skipped, not queued, so its page waits until the next walk.
 
