@@ -330,8 +330,8 @@
     "content_hash": "d534cff9"
   },
   "web.organizations.leave_organization_ask_owner": {
-    "text": "Ask the organization owner to remove you. Look for the Owner role in the members list.",
-    "content_hash": "5bfc3681"
+    "text": "Ask the organization owner to remove you. Look for the {role} role in the members list.",
+    "content_hash": "e9e0298c"
   },
   "web.organizations.view_members": {
     "text": "View members",

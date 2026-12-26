@@ -216,17 +216,25 @@ vi.mock('@/shared/stores/organizationStore', () => ({
   }),
 }));
 
-const mockMembers: { extid: string; is_current_user: boolean }[] = [];
+const ownerRow = { extid: 'owner-1', role: 'owner', email: 'owner@example.com', is_current_user: false };
+const mockMembers = reactive<(typeof ownerRow)[]>([]);
 const mockRemoveMember = vi.fn();
+const mockRoster = reactive({
+  loading: false,
+  isInitialized: true,
+  loadFailed: false,
+  fetchMembers: vi.fn().mockResolvedValue([]),
+});
 vi.mock('@/shared/stores/membersStore', () => ({
   useMembersStore: () => ({
     members: mockMembers,
     removeMember: mockRemoveMember,
-    memberCount: 0,
-    loading: false,
-    isInitialized: true,
+    get memberCount() { return mockMembers.length; },
+    get loading() { return mockRoster.loading; },
+    get isInitialized() { return mockRoster.isInitialized; },
+    get loadFailed() { return mockRoster.loadFailed; },
     currentOrgExtid: mockRouteParams.extid,
-    fetchMembers: vi.fn().mockResolvedValue([]),
+    fetchMembers: mockRoster.fetchMembers,
   }),
 }));
 
@@ -274,6 +282,7 @@ describe('OrganizationSettings', () => {
     mockUpdateOrganization.mockResolvedValue(mockOrganization);
     mockDeleteOrganization.mockResolvedValue(undefined);
     mockMembers.length = 0;
+    Object.assign(mockRoster, { loading: false, isInitialized: true, loadFailed: false });
     mockFetchInvitations.mockResolvedValue([]);
     mockGetPermissions.mockResolvedValue({ data: { organizations: [permissionRecord(true)] } });
     mockEntitlements.value = ['manage_members'];
@@ -411,8 +420,10 @@ describe('OrganizationSettings', () => {
     });
 
     it.each([true, false])('helps admins find the owner with a current member row present = %s', async hasRow => {
-      if (hasRow) mockMembers.push({ extid: 'member-1', is_current_user: true });
-      mockMembers.push({ extid: 'owner-1', is_current_user: false });
+      if (hasRow) {
+        mockMembers.push({ extid: 'member-1', role: 'admin', email: 'admin@example.com', is_current_user: true });
+      }
+      mockMembers.push(ownerRow);
       await mountComponent({ attachTo: document.body });
       await wrapper.get('#display-name').setValue('Renamed');
 
@@ -433,6 +444,38 @@ describe('OrganizationSettings', () => {
 
       await wrapper.get('#org-tab-general').trigger('click');
       expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe('Renamed');
+    });
+
+    it('names the same role as the roster when the instruction falls back to English', async () => {
+      const en = JSON.parse(readFileSync(resolve(process.cwd(), 'generated/locales/en.json'), 'utf-8'));
+      en.web.organizations.members.roles.owner = 'Inhaber';
+      await mountComponent({ i18nPlugin: createRealI18n({ en }) });
+
+      expect(wrapper.text()).toContain('Inhaber');
+    });
+
+    it('lets an admin open a pending roster and retry a failed read', async () => {
+      Object.assign(mockRoster, { loading: true, isInitialized: false });
+      await mountComponent({ attachTo: document.body });
+      await wrapper.get('[data-testid="org-view-members"]').trigger('click');
+      expect(mockRoster.fetchMembers).toHaveBeenCalledTimes(1);
+      expect(wrapper.find('#org-panel-members').exists()).toBe(true);
+
+      Object.assign(mockRoster, { loading: false, loadFailed: true });
+      await nextTick();
+      const retry = wrapper.get<HTMLButtonElement>('#org-panel-members [role="alert"] + button');
+      mockRoster.fetchMembers.mockImplementationOnce(async () => {
+        mockMembers.push(ownerRow);
+        Object.assign(mockRoster, { loadFailed: false, isInitialized: true });
+      });
+      retry.element.focus();
+      await retry.trigger('click');
+      await flushPromises();
+
+      expect(mockRoster.fetchMembers).toHaveBeenNthCalledWith(2, mockOrganization.extid);
+      expect(wrapper.getComponent({ name: 'MembersTable' }).props('members')).toEqual([ownerRow]);
+      expect(document.activeElement).toBe(wrapper.get('#org-panel-members h3').element);
+      expect(mockRemoveMember).not.toHaveBeenCalled();
     });
 
     it('keeps ordinary members on the Members tab without admin actions', async () => {

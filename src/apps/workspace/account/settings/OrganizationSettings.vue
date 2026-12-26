@@ -1524,7 +1524,11 @@
                       {{ t('web.organizations.leave_organization') }}
                     </h3>
                     <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                      {{ t('web.organizations.leave_organization_ask_owner') }}
+                      {{
+                        t('web.organizations.leave_organization_ask_owner', {
+                          role: t('web.organizations.members.roles.owner'),
+                        })
+                      }}
                     </p>
                   </div>
                 </div>
