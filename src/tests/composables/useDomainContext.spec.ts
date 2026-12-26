@@ -2072,7 +2072,7 @@ describe('useDomainContext', () => {
       const alternate = 'alternate.example.com';
       const custom = 'custom.example.com';
 
-      async function startSlowSave(failFirst = false) {
+      async function startSlowSave(delay: 'write' | 'reply' | 'failure' = 'write') {
         const { bootstrapStore } = setupBootstrapStore({
           site_host: primary,
           link_domains: [primary, alternate],
@@ -2089,15 +2089,17 @@ describe('useDomainContext', () => {
         const slow = new Promise<void>((resolve) => { release = resolve; });
         let saved = primary;
         mockApiPost.mockImplementation(async (_path: string, { domain }: { domain: string }) => {
-          if (domain === alternate) {
+          if (domain === alternate && delay !== 'reply') {
             await slow;
-            if (failFirst) throw new Error('Network Error');
+            if (delay === 'failure') throw new Error('Network Error');
           }
           saved = domain;
+          if (domain === alternate && delay === 'reply') await slow;
         });
         const first = picker.setContext(alternate);
         return {
           picker, first, release, bootstrapStore, useDomainContext,
+          setSaved(domain: string) { saved = domain; },
           async reload() {
             __resetDomainContextForTesting();
             bootstrapStore.domain_context = saved;
@@ -2131,10 +2133,77 @@ describe('useDomainContext', () => {
         expect(await reload()).toBe(custom);
       });
 
+      it('respects a domain the server selected while a save was waiting', async () => {
+        const added = 'new.example.com';
+        const { picker, first, release, setSaved, reload } = await startSlowSave('reply');
+        const pending = picker.setContext(primary);
+
+        // A served domain added after bootstrap also changes the server preference.
+        setSaved(added);
+        setMockDomains('org-ext-test-123', [custom, added]);
+        await picker.adoptAddedDomain(added);
+        expect(picker.currentContext.value.domain).toBe(added);
+
+        release();
+        await Promise.all([first, pending]);
+        expect.soft(mockApiPost).toHaveBeenCalledTimes(1);
+        expect(await reload()).toBe(added);
+      });
+
+      it('keeps a new choice made while refreshing the added domain', async () => {
+        const { picker, first, release, reload } = await startSlowSave('reply');
+        setMockDomains('org-ext-test-123', [custom, 'added.example.com']);
+        const refreshing = picker.adoptAddedDomain('added.example.com');
+        const last = picker.setContext(custom);
+        await refreshing;
+        expect(picker.currentContext.value.domain).toBe(custom);
+
+        release();
+        await Promise.all([first, last]);
+        expect(await reload()).toBe(custom);
+      });
+
+      it('keeps an explicit save when the route echoes the same selection', async () => {
+        const { picker, first, release, reload } = await startSlowSave();
+        const last = picker.setContext(custom);
+        await picker.setContextByExtid('cd_custom_example_com');
+
+        release();
+        await Promise.all([first, last]);
+        expect(await reload()).toBe(custom);
+      });
+
+      it('sends the latest waiting choice when a stalled request times out', async () => {
+        setupBootstrapStore({ site_host: primary, link_domains: [primary, alternate] });
+        const { useDomainContext } = await importWithMockApi();
+        const picker = useDomainContext();
+        await picker.initialized;
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.useFakeTimers();
+        try {
+          mockApiPost.mockImplementationOnce((_path, _body, config) =>
+            new Promise((_, reject) => {
+              if (config?.timeout > 0) setTimeout(() => reject(new Error('Timeout')), config.timeout);
+            })
+          );
+          const first = picker.setContext(alternate);
+          const last = picker.setContext(primary);
+          expect(mockApiPost).toHaveBeenCalledTimes(1);
+
+          await vi.advanceTimersByTimeAsync(10_000);
+          expect(mockApiPost).toHaveBeenCalledTimes(2);
+          await Promise.all([first, last]);
+          expect(mockApiPost.mock.calls[1][1].domain).toBe(primary);
+        } finally {
+          vi.useRealTimers();
+          warn.mockRestore();
+        }
+      });
+
       it('still saves the waiting choice if the earlier request fails', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         try {
-          const { picker, first, release, reload } = await startSlowSave(true);
+          const { picker, first, release, reload } = await startSlowSave('failure');
           const last = picker.setContext(custom);
           expect.soft(mockApiPost).toHaveBeenCalledTimes(1);
 
@@ -2260,7 +2329,8 @@ describe('useDomainContext', () => {
 
       expect(mockApiPost).toHaveBeenCalledWith(
         '/api/account/update-domain-context',
-        { domain: 'acme.example.com' }
+        { domain: 'acme.example.com' },
+        { timeout: 10_000 }
       );
     });
 
@@ -2360,7 +2430,8 @@ describe('useDomainContext', () => {
 
       expect(mockApiPost).toHaveBeenCalledWith(
         '/api/account/update-domain-context',
-        { domain: 'onetimesecret.com' }
+        { domain: 'onetimesecret.com' },
+        { timeout: 10_000 }
       );
     });
 
@@ -2412,7 +2483,8 @@ describe('useDomainContext', () => {
       // dropped locally, or the next load restores 'acme.example.com'.
       expect(mockApiPost).toHaveBeenCalledWith(
         '/api/account/update-domain-context',
-        { domain: 'onetimesecret.com' }
+        { domain: 'onetimesecret.com' },
+        { timeout: 10_000 }
       );
       expect(mockSessionStorage.getItem('domainContext')).toBe('onetimesecret.com');
     });
@@ -2454,7 +2526,8 @@ describe('useDomainContext', () => {
       // The half that used to be left stale.
       expect(mockApiPost).toHaveBeenCalledWith(
         '/api/account/update-domain-context',
-        { domain: 'acme.example.com' }
+        { domain: 'acme.example.com' },
+        { timeout: 10_000 }
       );
     });
 
@@ -2552,7 +2625,7 @@ describe('useDomainContext', () => {
       expect(mockSessionStorage.getItem('domainContext')).toBe('b.example.com');
       expect(mockApiPost).toHaveBeenCalledWith('/api/account/update-domain-context', {
         domain: 'b.example.com',
-      });
+      }, { timeout: 10_000 });
 
       // A sibling of a pool member is not a member: the server would reject it,
       // so nothing is persisted (setContext also rejects it as unavailable).

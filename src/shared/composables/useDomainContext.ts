@@ -234,9 +234,14 @@ function findDomainByExtid(
   return found === undefined ? undefined : normalizeDomainHost(found);
 }
 
+// A stalled response must not block all future choices on this page.
+const DOMAIN_SAVE_TIMEOUT_MS = 10_000;
+
 async function saveDomain($api: AxiosInstance, domain: string): Promise<void> {
   try {
-    await $api.post('/api/account/update-domain-context', { domain });
+    await $api.post('/api/account/update-domain-context', { domain }, {
+      timeout: DOMAIN_SAVE_TIMEOUT_MS,
+    });
   } catch {
     console.warn('[useDomainContext] Failed to sync to server');
   }
@@ -599,6 +604,16 @@ export function useDomainContext() {
     setContext,
     resetContext: () => resetDomainContext($api),
     refreshDomains,
+    /**
+     * Adding an immediately served domain sets the server preference itself.
+     * Supersede waiting saves before refreshing the picker, but respect any
+     * newer choice made during that refresh. Route changes remain local.
+     */
+    async adoptAddedDomain(domain: string): Promise<void> {
+      const generation = ++saveGeneration;
+      await refreshDomains();
+      if (generation === saveGeneration) await setContext(domain, true);
+    },
     getDomainDisplayName,
     getExtidByDomain: (domain: string) => findExtidByDomain(permissionsDomains.value, domain),
     getDomainByExtid,

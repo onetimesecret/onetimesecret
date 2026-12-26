@@ -72,7 +72,7 @@ const mockDependencies: MockDependencies = {
 
 // Mock for useDomainContext
 const mockDomainContext = {
-  setContext: vi.fn(),
+  adoptAddedDomain: vi.fn(),
   currentContext: { value: { domain: '', isCanonical: true, displayName: '', extid: undefined } },
   isContextActive: { value: true },
   hasMultipleContexts: { value: false },
@@ -186,7 +186,7 @@ describe('useDomainsManager', () => {
     mockDependencies.domainsStore.records.value = mockDomainsArray;
     mockDependencies.errorHandler.wrap.mockImplementation(async (fn) => await fn());
     // Reset domain context mock
-    mockDomainContext.setContext.mockClear();
+    mockDomainContext.adoptAddedDomain.mockClear();
     // Reset route params to default
     currentRouteParams = { orgid: 'test-org-id' };
     // Reset entitlement capture
@@ -281,23 +281,14 @@ describe('useDomainsManager', () => {
         const { handleAddDomain } = mountComposable(() => useDomainsManager());
         await handleAddDomain(newDomainData.domainid);
 
-        // Verify setContext was called with domain_context from server and skipBackendSync=true
-        expect(mockDomainContext.setContext).toHaveBeenCalledWith(
-          newDomainData.display_domain, true,
-        );
-        expect(mockDomainContext.setContext).toHaveBeenCalledTimes(1);
-        // The snapshot is re-read before the selection: setContext only
-        // accepts a domain the snapshot offers.
-        expect(mockDomainContext.refreshDomains).toHaveBeenCalledTimes(1);
-        expect(mockDomainContext.refreshDomains.mock.invocationCallOrder[0]).toBeLessThan(
-          mockDomainContext.setContext.mock.invocationCallOrder[0]
-        );
+        expect(mockDomainContext.adoptAddedDomain).toHaveBeenCalledWith(newDomainData.display_domain);
+        expect(mockDomainContext.adoptAddedDomain).toHaveBeenCalledTimes(1);
       });
 
-      it('waits for the snapshot to land before selecting and navigating', async () => {
-        let land!: (value: boolean) => void;
-        mockDomainContext.refreshDomains.mockReturnValueOnce(
-          new Promise<boolean>((resolve) => { land = resolve; })
+      it('waits for the picker to adopt the added domain before navigating', async () => {
+        let finish!: () => void;
+        mockDomainContext.adoptAddedDomain.mockReturnValueOnce(
+          new Promise<void>((resolve) => { finish = resolve; })
         );
         mockDependencies.domainsStore.addDomain.mockResolvedValueOnce({
           record: newDomainData,
@@ -309,14 +300,12 @@ describe('useDomainsManager', () => {
         await Promise.resolve();
         await Promise.resolve();
 
-        expect(mockDomainContext.refreshDomains).toHaveBeenCalledTimes(1);
-        expect(mockDomainContext.setContext).not.toHaveBeenCalled();
+        expect(mockDomainContext.adoptAddedDomain).toHaveBeenCalledWith(newDomainData.display_domain);
         expect(mockDependencies.router.push).not.toHaveBeenCalled();
 
-        land(true);
+        finish();
         await pending;
 
-        expect(mockDomainContext.setContext).toHaveBeenCalledWith(newDomainData.display_domain, true);
         expect(mockDependencies.router.push).toHaveBeenCalledTimes(1);
       });
 
@@ -334,7 +323,7 @@ describe('useDomainsManager', () => {
           await handleAddDomain(newDomainData.domainid);
         }
 
-        expect(mockDomainContext.setContext).not.toHaveBeenCalled();
+        expect(mockDomainContext.adoptAddedDomain).not.toHaveBeenCalled();
         // The new record still has to reach the snapshot: the verification
         // route resolves it by extid from there.
         expect(mockDomainContext.refreshDomains).toHaveBeenCalledTimes(2);
@@ -354,8 +343,7 @@ describe('useDomainsManager', () => {
         const { handleAddDomain } = mountComposable(() => useDomainsManager());
         await handleAddDomain('failing-domain.com');
 
-        // Verify setContext was NOT called when domain addition fails
-        expect(mockDomainContext.setContext).not.toHaveBeenCalled();
+        expect(mockDomainContext.adoptAddedDomain).not.toHaveBeenCalled();
       });
 
       describe('error handling', () => {

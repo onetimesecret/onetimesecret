@@ -35,7 +35,7 @@ export function useDomainsManager() {
   // Setup-time: useDomainContext injects the API client, which is only
   // available during setup. The two paths below that touch the picker
   // (verifyDomain, updateDomainContextAfterAdd) run after an await.
-  const { refreshDomains: refreshDomainContext, setContext: setDomainContext } =
+  const { refreshDomains: refreshDomainContext, adoptAddedDomain } =
     useDomainContext();
 
   // Track the pending redirect so it can be cleared on scope disposal
@@ -169,11 +169,11 @@ export function useDomainsManager() {
   const updateDomainContextAfterAdd = async (
     details: { domain_context?: string | null } | undefined
   ) => {
-    await refreshDomainContext();
-    const contextFromServer = details?.domain_context;
-    if (!contextFromServer) return;
-    // Skip backend sync: the server already set the context
-    setDomainContext(contextFromServer, true);
+    if (details?.domain_context) {
+      await adoptAddedDomain(details.domain_context);
+    } else {
+      await refreshDomainContext();
+    }
   };
 
   /**
