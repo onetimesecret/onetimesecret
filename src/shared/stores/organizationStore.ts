@@ -33,7 +33,7 @@ import {
 import { gracefulParse } from '@/utils/schemaValidation';
 import { CanceledError, isAxiosError, isCancel } from 'axios';
 import { defineStore } from 'pinia';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { z } from 'zod';
 
 import { useAuthStore } from './authStore';
@@ -101,6 +101,9 @@ function writePendingSelection(objid: string | null, custid = ''): void {
 /** How the server answered a selection write, if it did. */
 type SelectionReply = 'accepted' | 'refused' | 'unanswered';
 
+// The API client has no default deadline. A lost reply must not block later saves indefinitely.
+const ORGANIZATION_UPDATE_TIMEOUT_MS = 10_000;
+
 const DEFAULT_CHANGE_FAILED = 'Unable to update the default organization. Please try again.';
 
 function defaultChangeRefused(error: unknown): boolean {
@@ -115,6 +118,9 @@ export const useOrganizationStore = defineStore('organization', () => {
   // State
   const organizations = ref<Organization[]>([]);
   const currentOrganization = ref<Organization | null>(null);
+  // A remounted editor needs the result of a previous visit's save.
+  // Selecting an organization or loading the list does not confirm an edit.
+  const lastSettingsSave = shallowRef<Organization | null>(null);
   // Both the save and the check failed. Keep the last list for navigation,
   // but don't use its default flag to prevent an explicit retry.
   const defaultUnconfirmed = ref(false);
@@ -318,50 +324,106 @@ export const useOrganizationStore = defineStore('organization', () => {
     return putOrganization(extid, payload);
   }
 
-  // Both forms return a full organization. A response can predate a save
-  // on the other tab, so carry its confirmed fields into overlapping writes.
+  // Each form returns a full organization. Carry the confirmed fields of
+  // concurrent saves into later replies that may predate those changes.
+  type UpdateKind = 'general' | 'sharing' | 'billing';
   interface PendingUpdate {
     extid: string;
-    sharing: boolean;
+    kind: UpdateKind;
+    done: Promise<void>;
     confirmed?: Partial<Organization>;
   }
   const pendingUpdates = new Set<PendingUpdate>();
 
+  function confirmedFields(kind: UpdateKind, record: Organization): Partial<Organization> {
+    switch (kind) {
+      case 'sharing':
+        return {
+          sharing_policy: record.sharing_policy,
+          sharing_policy_invalid: record.sharing_policy_invalid,
+        };
+      case 'billing':
+        return { billing_email: record.billing_email, contact_email: record.contact_email };
+      case 'general':
+        return { display_name: record.display_name, description: record.description };
+    }
+  }
+
   function applyUpdate(request: PendingUpdate, record: Organization): Organization {
     if (!pendingUpdates.has(request)) return record; // Store reset while awaiting the response.
     for (const other of pendingUpdates) {
-      if (other.extid !== request.extid || other.sharing === request.sharing) continue;
-      other.confirmed = request.sharing
-        ? {
-            sharing_policy: record.sharing_policy,
-            sharing_policy_invalid: record.sharing_policy_invalid,
-          }
-        : { display_name: record.display_name, description: record.description };
+      if (other.extid !== request.extid || other.kind === request.kind) continue;
+      other.confirmed = { ...other.confirmed, ...confirmedFields(request.kind, record) };
     }
 
     const updated = { ...record, ...request.confirmed };
     const index = organizations.value.findIndex((o) => o.objid === updated.objid);
     if (index !== -1) organizations.value[index] = updated;
-    if (currentOrganization.value?.objid === updated.objid) currentOrganization.value = updated;
+    if (currentOrganization.value?.objid === updated.objid) {
+      currentOrganization.value = updated;
+      if (request.kind !== 'billing') lastSettingsSave.value = updated;
+    }
     return updated;
   }
 
-  async function putOrganization(extid: string, payload: object): Promise<Organization> {
-    const request: PendingUpdate = { extid, sharing: 'sharing_policy' in payload };
+  // Switching away and back creates a new editor while a PUT may still
+  // be in flight. Wait for the last save from the same settings form.
+  function queueUpdate(extid: string, payload: object) {
+    let kind: UpdateKind = 'general';
+    if ('sharing_policy' in payload) kind = 'sharing';
+    else if ('billing_email' in payload) kind = 'billing';
+    let previous: Promise<void> | undefined;
+    for (const update of pendingUpdates) {
+      if (kind !== 'billing' && update.extid === extid && update.kind === kind) {
+        previous = update.done;
+      }
+    }
+
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    const request: PendingUpdate = { extid, kind, done };
     pendingUpdates.add(request);
+    return { request, previous, finish };
+  }
+
+  async function sendUpdate(request: PendingUpdate, payload: object): Promise<Organization> {
+    const suffix = request.kind === 'sharing' ? '/sharing-policy' : '';
+    const path = `/api/organizations/${request.extid}${suffix}`;
+    // Billing can wait for Stripe after the local save. Keep its normal client timeout.
+    const config = request.kind === 'billing'
+      ? undefined
+      : { timeout: ORGANIZATION_UPDATE_TIMEOUT_MS };
+    const response = await $api.put(path, payload, config);
+    const result = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
+    if (!result.ok || result.data.record.extid !== request.extid) {
+      throw new Error('Unable to update organization. Please try again.');
+    }
+
+    return applyUpdate(request, result.data.record);
+  }
+
+  async function putOrganization(extid: string, payload: object): Promise<Organization> {
+    const { request, previous, finish } = queueUpdate(extid, payload);
     loading.value = true;
 
     try {
-      const path = `/api/organizations/${extid}${request.sharing ? '/sharing-policy' : ''}`;
-      const response = await $api.put(path, payload);
-      const result = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
-      if (!result.ok || result.data.record.extid !== extid) {
-        throw new Error('Unable to update organization. Please try again.');
+      if (previous) {
+        const account = bootstrap.custid;
+        await previous;
+        if (
+          !pendingUpdates.has(request) ||
+          account !== bootstrap.custid ||
+          !useAuthStore().protectedActionsAvailable
+        ) {
+          throw new CanceledError();
+        }
+        // Only carry over changes that overlap the PUT itself.
+        request.confirmed = undefined;
       }
-
-      return applyUpdate(request, result.data.record);
+      return await sendUpdate(request, payload);
     } finally {
       if (pendingUpdates.delete(request)) loading.value = pendingUpdates.size > 0;
+      finish();
     }
   }
 
@@ -381,6 +443,8 @@ export const useOrganizationStore = defineStore('organization', () => {
       // Remove from organizations array using internal objid (always present)
       if (orgToDelete) {
         organizations.value = organizations.value.filter((o) => o.objid !== orgToDelete.objid);
+
+        if (lastSettingsSave.value?.objid === orgToDelete.objid) lastSettingsSave.value = null;
 
         // Clear currentOrganization if it's the deleted organization
         if (currentOrganization.value?.objid === orgToDelete.objid) {
@@ -509,7 +573,11 @@ export const useOrganizationStore = defineStore('organization', () => {
       generation === syncGeneration &&
       selections === selectionsMade &&
       currentOrganizationId.value === shown;
-    if (reply === 'accepted' && untouched) currentOrganization.value = org;
+    if (reply === 'accepted' && untouched) {
+      // The list record may have been updated or removed during the retry.
+      const latest = getOrganizationById.value(org.objid);
+      if (latest) currentOrganization.value = latest;
+    }
     return reply;
   }
 
@@ -894,6 +962,7 @@ export const useOrganizationStore = defineStore('organization', () => {
    */
   function $reset() {
     pendingUpdates.clear();
+    lastSettingsSave.value = null;
     abort();
     syncGeneration += 1;
     queuedSelection = null;
@@ -983,6 +1052,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     // State
     organizations,
     currentOrganization,
+    lastSettingsSave,
     invitations,
     loading,
     _initialized,

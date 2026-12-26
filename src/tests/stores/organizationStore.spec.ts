@@ -13,6 +13,7 @@ import {
 } from '@/shared/stores/organizationStore';
 import type { Organization } from '@/types/organization';
 import { lenientExtIdSchema, lenientObjIdSchema } from '@/types/identifiers';
+import { flushPromises } from '@vue/test-utils';
 import { type AxiosRequestConfig, CanceledError } from 'axios';
 import type AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -744,6 +745,31 @@ describe('Organization Store', () => {
           await vi.waitFor(() => expect(store.currentOrganization?.objid).toBe('org-123'));
           expect(note()).toBeNull();
           expect(syncBodies().map((body) => body.organization_id)).toEqual(['org-123']);
+        });
+
+        it('keeps a rename confirmed while an earlier selection is being retried', async () => {
+          signIn();
+          store.currentOrganization = mockOrganization;
+          leaveNote(mockOrganization.objid);
+          let accept!: () => void;
+          const pending = new Promise<void>((resolve) => { accept = resolve; });
+          axiosMock?.onPost(SYNC_URL).reply(async () => {
+            await pending;
+            return [200, { success: true }];
+          });
+          await loadList();
+          await vi.waitFor(() => expect(syncPosts()).toHaveLength(1));
+
+          const rename = { display_name: 'Latest' };
+          axiosMock?.onPut('/api/organizations/on123abc').reply(200, {
+            record: { ...mockOrganizationRaw, ...rename },
+          });
+          await store.updateOrganization('on123abc', rename);
+          accept();
+          await vi.waitFor(() => expect(note()).toBeNull());
+
+          expect(store.currentOrganization).toMatchObject(rename);
+          expect(store.organizations[0]).toMatchObject(rename);
         });
 
         // The server orders it against selections made since by its age.
@@ -1721,6 +1747,136 @@ describe('Organization Store', () => {
     beforeEach(async () => {
       store.organizations = [mockOrganization];
       store.currentOrganization = mockOrganization;
+    });
+
+    describe('saving again after switching workspaces', () => {
+      const path = '/api/organizations/on123abc';
+      const rename = (display_name: string) => store.updateOrganization('on123abc', { display_name });
+      const lifetime = (max_ttl: number) => store.updateSharingPolicy('on123abc', {
+        recipient_email_mode: 'unrestricted',
+        recipient_email_domains: [],
+        passphrase_required: false,
+        max_ttl,
+      });
+
+      beforeEach(() => {
+        useBootstrapStore().authStatus = 'authenticated';
+        useBootstrapStore().custid = 'owner';
+      });
+
+      // Let a second PUT finish first unless the store orders the two saves.
+      function delayFirst(url = path, status = 200) {
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        axiosMock?.onPut(url).replyOnce(async ({ data }) => {
+          await gate;
+          return [status, { record: { ...mockOrganizationRaw, ...JSON.parse(data) } }];
+        });
+        axiosMock?.onPut(url).reply(({ data }) => [
+          200, { record: { ...mockOrganizationRaw, ...JSON.parse(data) } },
+        ]);
+        return release;
+      }
+
+      it.each(['name', 'lifetime'])('applies the last %s after a delayed save', async (field) => {
+        const name = field === 'name';
+        const release = delayFirst(name ? path : `${path}/sharing-policy`);
+        const first = name ? rename('First') : lifetime(3600);
+        await vi.waitFor(() => expect(axiosMock?.history.put).toHaveLength(1));
+        const second = name ? rename('Second') : lifetime(7200);
+        try {
+          await flushPromises();
+          expect(axiosMock?.history.put).toHaveLength(1);
+        } finally {
+          release();
+        }
+        const [, saved] = await Promise.all([first, second]);
+        const expected = name ? { display_name: 'Second' } : { sharing_policy: { max_ttl: 7200 } };
+        expect(saved).toMatchObject(expected);
+        expect(store.currentOrganization).toMatchObject(expected);
+        expect(store.organizations[0]).toMatchObject(expected);
+        expect(axiosMock?.history.put).toHaveLength(2);
+        expect(store.loading).toBe(false);
+      });
+
+      it('keeps the next save moving after a rejected save and bounds the wait', async () => {
+        const release = delayFirst(path, 422);
+        const rejected = expect(rename('Invalid')).rejects.toBeTruthy();
+        const next = rename('Second');
+        release();
+        await rejected;
+        await expect(next).resolves.toMatchObject({ display_name: 'Second' });
+        expect(axiosMock?.history.put.map(({ timeout }) => timeout)).toEqual([10_000, 10_000]);
+      });
+
+      it('waits for the second save before sending a third', async () => {
+        const releaseFirst = delayFirst();
+        let releaseSecond!: () => void;
+        const gate = new Promise<void>((resolve) => { releaseSecond = resolve; });
+        axiosMock?.onPut(path).reply(async ({ data }) => {
+          if (JSON.parse(data).display_name === 'Second') await gate;
+          return [200, { record: { ...mockOrganizationRaw, ...JSON.parse(data) } }];
+        });
+        const saves = [rename('First'), rename('Second'), rename('Third')];
+        releaseFirst();
+        try {
+          await vi.waitFor(() => expect(axiosMock?.history.put).toHaveLength(2));
+          expect(store.loading).toBe(true);
+        } finally {
+          releaseSecond();
+        }
+        await Promise.all(saves);
+        expect(store.currentOrganization?.display_name).toBe('Third');
+      });
+
+      it('keeps the client timeout for billing and lets a rename finish separately', async () => {
+        const release = delayFirst();
+        const billing_email = 'invoices@example.test';
+        const billing = store.updateOrganization('on123abc', { billing_email });
+        const name = rename('Latest');
+        try {
+          await flushPromises();
+          expect(axiosMock?.history.put.map(({ timeout }) => timeout)).toEqual([5000, 10_000]);
+          await name;
+        } finally {
+          release();
+        }
+        await Promise.all([billing, name]);
+        expect(store.currentOrganization).toMatchObject({ display_name: 'Latest', billing_email });
+      });
+
+      it('allows another workspace to save independently', async () => {
+        const release = delayFirst();
+        const first = rename('First');
+        const other = { ...mockOrganizationRaw, objid: 'org-2', extid: 'on2', display_name: 'Other' };
+        axiosMock?.onPut('/api/organizations/on2').reply(200, { record: other });
+        try {
+          await expect(store.updateOrganization('on2', { display_name: 'Other' }))
+            .resolves.toMatchObject({ display_name: 'Other' });
+        } finally {
+          release();
+        }
+        await first;
+        expect(store.currentOrganization?.display_name).toBe('First');
+      });
+
+      it.each(['reset', 'stale session', 'change of account'])(
+        'does not send a queued edit after a %s',
+        async (reason) => {
+          const release = delayFirst();
+          const first = rename('First');
+          await vi.waitFor(() => expect(axiosMock?.history.put).toHaveLength(1));
+          const next = rename('Second');
+          if (reason === 'reset') store.$reset();
+          else if (reason === 'stale session') useAuthStore().staleSession = true;
+          else useBootstrapStore().custid = 'other';
+          release();
+          await expect(next).rejects.toBeInstanceOf(CanceledError);
+          await first;
+          expect(axiosMock?.history.put).toHaveLength(1);
+          if (reason === 'reset') expect(store.organizations).toEqual([]);
+        }
+      );
     });
 
     it.each(['rename', 'sharing'])('keeps both saves when %s responds last', async last => {

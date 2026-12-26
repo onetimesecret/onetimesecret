@@ -529,7 +529,7 @@
   const sharingForm = ref<InstanceType<typeof SharingPolicyForm> | null>(null);
   const mountSharing = computed(() => activeTab.value === 'sharing' || sharingForm.value?.saving);
 
-  const handleSharingSaved = (updated: Organization) => {
+  const syncSavedSettings = (updated: Organization) => {
     if (!stillViewing(updated.extid)) return;
 
     // Keep local edits, including a return to the original name during a save.
@@ -537,6 +537,14 @@
     organization.value = updated;
     resetForm(updated, edited ? formData.value.display_name : updated.display_name);
   };
+
+  // A save from an earlier visit can finish after this editor loads. Use
+  // its result for Cancel and change detection, even if the next save fails.
+  watch(() => organizationStore.lastSettingsSave, (saved) => {
+    if (saved && saved.extid === organization.value?.extid && !isLoading.value) {
+      syncSavedSettings(saved);
+    }
+  });
 
   const isDirty = computed(() => {
     if (!organization.value) return false;
@@ -1575,7 +1583,7 @@
           :extid="organization.extid"
           :policy="organization.sharing_policy"
           :invalid="organization.sharing_policy_invalid === true"
-          @saved="handleSharingSaved" />
+          @saved="syncSavedSettings" />
 
         <!-- Members Tab -->
         <section

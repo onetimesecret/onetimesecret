@@ -167,6 +167,8 @@ const mockOrganization = {
   current_user_role: 'admin',
 };
 
+const currentWorkspace = ref<typeof mockOrganization | null>(null);
+const lastSettingsSave = ref<typeof mockOrganization | null>(null);
 const mockFetchOrganization = vi.fn();
 const mockUpdateOrganization = vi.fn();
 const mockUpdateSharingPolicy = vi.fn();
@@ -204,6 +206,8 @@ const mockDeleteOrganization = vi.fn();
 vi.mock('@/shared/stores/organizationStore', () => ({
   useOrganizationStore: () => ({
     organizations: [],
+    get currentOrganization() { return currentWorkspace.value; },
+    get lastSettingsSave() { return lastSettingsSave.value; },
     setCurrentOrganization: vi.fn(),
     fetchOrganization: mockFetchOrganization,
     updateOrganization: mockUpdateOrganization,
@@ -269,6 +273,8 @@ describe('OrganizationSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
+    currentWorkspace.value = null;
+    lastSettingsSave.value = null;
     // Default mock implementations
     mockFetchOrganization.mockResolvedValue(mockOrganization);
     mockUpdateOrganization.mockResolvedValue(mockOrganization);
@@ -462,6 +468,42 @@ describe('OrganizationSettings', () => {
         expect(canReload()).toBe(true);
       }
     );
+
+    it('ignores older switcher records after a successful rename', async () => {
+      await mountComponent();
+      mockUpdateOrganization.mockResolvedValueOnce({ ...mockOrganization, display_name: 'Latest' });
+      const name = wrapper.get<HTMLInputElement>('#display-name');
+      await name.setValue('Latest');
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+
+      currentWorkspace.value = { ...mockOrganization };
+      await nextTick();
+      expect(wrapper.get('h1').text()).toBe('Latest');
+      expect(name.element.value).toBe('Latest');
+      expect(canReload()).toBe(true);
+    });
+
+    it('cancels a rejected rename back to the name confirmed during this visit', async () => {
+      await mountComponent();
+      const errors = captureConsole('error');
+      const name = wrapper.get<HTMLInputElement>('#display-name');
+      await name.setValue('Second');
+      mockUpdateOrganization.mockImplementationOnce(async () => {
+        lastSettingsSave.value = { ...mockOrganization, display_name: 'First' };
+        throw new Error('Rejected');
+      });
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+      expect(errors).toHaveBeenCalledOnce();
+      expect(name.element.value).toBe('Second');
+      expect(wrapper.get('h1').text()).toBe('First');
+      const cancel = wrapper.findAll('#org-panel-general form button')
+        .find(button => button.text() === 'web.COMMON.word_cancel')!;
+      await cancel.trigger('click');
+      expect(name.element.value).toBe('First');
+      expect(canReload()).toBe(true);
+    });
 
     it('keeps the draft if a save returns a different workspace', async () => {
       await mountComponent();
@@ -1121,6 +1163,27 @@ describe('OrganizationSettings', () => {
       const panel = wrapper.get('#org-panel-sharing');
       expect(panel.get<HTMLInputElement>('input[type="number"]').element.value).toBe('86400');
       expect(panel.get('button').attributes('disabled')).toBeDefined();
+    });
+
+    it('keeps a rejected lifetime draft relative to the most recent confirmed save', async () => {
+      const org = signInAs('owner');
+      mockRouteParams.tab = 'sharing';
+      await mountComponent();
+      const form = wrapper.getComponent({ name: 'SharingPolicyForm' });
+      const ttl = form.get<HTMLInputElement>('input[type="number"]');
+      await ttl.setValue('7200');
+      mockUpdateSharingPolicy.mockImplementationOnce(async () => {
+        const saved = { ...org, sharing_policy: { ...initial, max_ttl: 3600 } };
+        lastSettingsSave.value = saved;
+        throw new Error('Rejected');
+      });
+      await form.get('form').trigger('submit');
+      await flushPromises();
+      expect(ttl.element.value).toBe('7200');
+      await ttl.setValue('');
+      expect(form.get('button[type="submit"]').attributes('disabled')).toBeUndefined();
+      await ttl.setValue('3600');
+      expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined();
     });
 
     it('lets the owner save all controls for the displayed organization', async () => {
