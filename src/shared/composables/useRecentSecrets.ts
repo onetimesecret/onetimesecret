@@ -5,7 +5,11 @@ import type { ApplicationError } from '@/schemas/errors';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
-import { useReceiptListStore, type FetchListOptions } from '@/shared/stores/receiptListStore';
+import {
+  useReceiptListStore,
+  type FetchListOptions,
+  type MemoSave,
+} from '@/shared/stores/receiptListStore';
 import { receiptEventTime } from '@/shared/utils/receiptEventTime';
 import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import type { LocalReceipt } from '@/types/ui/local-receipt';
@@ -71,6 +75,8 @@ export interface RecentSecretRecord {
   memo?: string;
   /** Latest submitted memo for reopening the editor while a save is pending. */
   pendingMemo?: string;
+  /** Save in progress or available for retry, including its latest confirmation. */
+  memoSave?: Readonly<MemoSave>;
   /** What was typed in the latest memo save that failed, until the next save. */
   failedMemo?: string;
 }
@@ -327,6 +333,7 @@ function useApiRecentSecrets(
       .map((record) => {
         const recent = transformApiRecord(record);
         recent.pendingMemo = store.pendingMemoFor(recent.id);
+        recent.memoSave = store.memoSaveFor(recent.id);
         recent.failedMemo = store.failedMemoFor(recent.id);
         return recent;
       });

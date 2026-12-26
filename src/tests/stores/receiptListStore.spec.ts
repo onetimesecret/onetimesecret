@@ -763,6 +763,8 @@ describe('receiptListStore', () => {
       expect(store.pendingMemoFor(id)).toBe('first draft');
       const clearSave = store.updateMemo(id, '');
       const rejection = expect(clearSave).rejects.toThrow();
+      const queued = store.memoSaveFor(id);
+      expect(queued?.confirmed).toBeUndefined();
       expect(store.pendingMemoFor(id)).toBe('');
       expect(store.pendingMemoFor('another-receipt')).toBeUndefined();
       expect(store.records?.[0].memo).toBe('initial memo');
@@ -770,12 +772,25 @@ describe('receiptListStore', () => {
       first.respond([200, memoReply('normalized first memo')]);
       await firstSave;
       expect(store.pendingMemoFor(id)).toBe('');
+      expect(queued?.confirmed).toBe('normalized first memo');
       expect(store.records?.[0].memo).toBe('normalized first memo');
 
       second.respond([500, {}]);
       await rejection;
       expect(store.pendingMemoFor(id)).toBeUndefined();
+      expect(store.memoSaveFor(id)).toMatchObject({
+        confirmed: 'normalized first memo',
+        failed: true,
+      });
       expect(store.records?.[0].memo).toBe('normalized first memo');
+
+      axiosMock.onPatch(memoPath).replyOnce(200, memoReply('new memo'));
+      const retry = store.updateMemo(id, 'new  memo');
+      const reopened = store.memoSaveFor(id);
+      expect(reopened?.confirmed).toBeUndefined();
+      await retry;
+      expect(store.memoSaveFor(id)).toBeUndefined();
+      expect(reopened?.confirmed).toBe('new memo');
     });
 
     it('clears the edit hint when resetting while a save is in flight', async () => {
@@ -792,6 +807,7 @@ describe('receiptListStore', () => {
       expect(beforeReset).toBe('draft before reset');
       expect(afterReset).toBeUndefined();
       expect(store.pendingMemoFor(initial.identifier)).toBeUndefined();
+      expect(store.memoSaveFor(initial.identifier)).toBeUndefined();
       expect(store.records).toBeNull();
     });
   });

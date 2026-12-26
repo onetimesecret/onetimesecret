@@ -60,6 +60,8 @@
     canEditMemo,
     memoInputValue,
     memoInvalid,
+    memoConflict,
+    resolveMemo,
     memoInputRef,
     memoButtonRef,
     startEditingMemo,
@@ -247,9 +249,11 @@
                 ref="memoInputRef"
                 v-model="memoInputValue"
                 :invalid="memoInvalid"
+                :conflict="memoConflict"
                 class="max-w-sm"
                 @keydown="handleMemoKeydown"
-                @blur="saveMemo" />
+                @blur="saveMemo"
+                @resolve="resolveMemo" />
               <template v-else>
                 <button
                   ref="memoButtonRef"
