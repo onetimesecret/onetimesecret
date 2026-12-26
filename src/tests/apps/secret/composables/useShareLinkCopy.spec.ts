@@ -96,6 +96,41 @@ describe('useShareLinkCopy', () => {
     host.unmount();
   });
 
+  it('dismisses a previous link-copy failure on retry without hiding other errors', async () => {
+    const { host, copy, notifications } = mountHelper();
+    notifications.$patch({
+      isVisible: true,
+      severity: 'error',
+      message: 'web.receipt.copy_link_failed',
+    });
+    expect(await copy.copyShareLink(LINK)).toBe(true);
+    expect(notifications.hide).toHaveBeenCalledOnce();
+
+    notifications.message = 'Another error';
+    expect(await copy.copyShareLink(LINK)).toBe(true);
+    expect(notifications.hide).toHaveBeenCalledOnce();
+    host.unmount();
+  });
+
+  it('keeps one clipboard write in flight per row and allows retry once it settles', async () => {
+    let finish!: () => void;
+    writeText.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+    );
+    const { host, copy, notifications } = mountHelper();
+    const pending = copy.copyShareLink(LINK);
+    expect(await copy.copyShareLink(LINK)).toBe(false);
+    expect(writeText).toHaveBeenCalledOnce();
+    finish();
+    expect(await pending).toBe(true);
+    expect(await copy.copyShareLink(LINK)).toBe(true);
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(notifications.show).not.toHaveBeenCalled();
+    host.unmount();
+  });
+
   it('leaves no timer behind when the row is removed', async () => {
     const { host, copy } = mountHelper();
     expect(await copy.copyShareLink(LINK)).toBe(true);
