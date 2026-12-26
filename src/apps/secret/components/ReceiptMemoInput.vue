@@ -1,12 +1,13 @@
 <!-- src/apps/secret/components/ReceiptMemoInput.vue -->
 
 <script setup lang="ts">
+  import type { MemoConflict } from '@/apps/secret/composables/useMemoEditor';
   import { computed, ref, useId } from 'vue';
   import { useI18n } from 'vue-i18n';
 
   const { t } = useI18n();
   const memo = defineModel<string>({ required: true });
-  const props = defineProps<{ invalid: boolean; compact?: boolean; conflict?: string }>();
+  const props = defineProps<{ invalid: boolean; compact?: boolean; conflict?: MemoConflict }>();
   const emit = defineEmits<{
     keydown: [event: KeyboardEvent];
     blur: [];
@@ -54,14 +55,24 @@
         :id="conflictId"
         role="status"
         class="mt-1 text-sm wrap-anywhere text-gray-800 dark:text-gray-200">
-        {{ conflict ? t('web.receipt.memo_changed') : t('web.receipt.memo_cleared') }}
-        <bdi
-          v-if="conflict"
-          class="block font-medium">
-          {{ conflict }}
-        </bdi>
+        <template v-if="conflict.kind === 'pending'">
+          {{ t('web.receipt.memo_checking') }}
+        </template>
+        <template v-else-if="conflict.kind === 'failed'">
+          {{ t('web.receipt.memo_check_failed') }}
+        </template>
+        <template v-else>
+          {{ conflict.memo ? t('web.receipt.memo_changed') : t('web.receipt.memo_cleared') }}
+          <bdi
+            v-if="conflict.memo"
+            class="block font-medium">
+            {{ conflict.memo }}
+          </bdi>
+        </template>
       </p>
-      <div class="mt-1 flex flex-wrap gap-2">
+      <div
+        v-if="conflict.kind !== 'pending'"
+        class="mt-1 flex flex-wrap gap-2">
         <button
           type="button"
           class="rounded bg-brand-700 px-3 py-1 text-sm text-white disabled:opacity-50"

@@ -218,6 +218,56 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
       }
     );
 
+    it('returns focus after Enter only when the refresh confirms an unchanged memo', async () => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      const api = { ...record, source: 'api' as const };
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'pending' } });
+      await input.trigger('keydown', { key: 'Enter' });
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(input.element);
+
+      await wrapper.setProps({ record: api });
+      await wrapper.vm.$nextTick();
+      expect(onUpdateMemo).toHaveBeenCalledExactlyOnceWith(record.id, 'changed memo');
+      expect(document.activeElement).toBe(wrapper.get(memoButton).element);
+    });
+
+    it('keeps a blurred draft for an explicit choice if the refresh fails', async () => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      const api = { ...record, source: 'api' as const };
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'pending' } });
+      outside.focus();
+      await wrapper.vm.$nextTick();
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      const notice = () => wrapper.get('[role="status"][id]');
+      expect(notice().text()).toContain('web.receipt.memo_checking');
+      expect(input.attributes('aria-describedby')).toBe(notice().attributes('id'));
+
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'failed' } });
+      expect(notice().text()).toContain('web.receipt.memo_check_failed');
+      expect(document.activeElement).toBe(outside);
+      expect(input.element.value).toBe('  changed memo  ');
+      input.element.focus();
+      outside.focus();
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      await input.trigger('keydown', { key: 'Enter' });
+      expect(onUpdateMemo).toHaveBeenCalledExactlyOnceWith(record.id, 'changed memo');
+    });
+
+    it('does not finish an earlier blur after the sender resumes editing', async () => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      const api = { ...record, source: 'api' as const };
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'pending' } });
+      outside.focus();
+      await wrapper.vm.$nextTick();
+      input.element.focus();
+      await wrapper.setProps({ record: api });
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(input.element);
+      outside.focus();
+      expect(onUpdateMemo).toHaveBeenCalledExactlyOnceWith(record.id, 'changed memo');
+    });
+
     it('leaves focus where it is when the save fails with focus outside the row', async () => {
       const { wrapper } = await openMemo();
       outside.focus();

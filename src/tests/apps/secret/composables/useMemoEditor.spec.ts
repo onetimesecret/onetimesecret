@@ -292,6 +292,38 @@ describe('useMemoEditor with overlapping edits', () => {
     expect(editor.displayedMemo.value).toBe('');
   });
 
+  it.each(['blur', 'Enter'])('waits for a pending read before saving on %s', async (trigger) => {
+    const { record, save, editor } = setup({ memo: 'first', memoRefresh: 'pending' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'local draft';
+    if (trigger === 'blur') editor.saveMemo();
+    else await editor.handleMemoKeydown(key('Enter'));
+    expect(save).not.toHaveBeenCalled();
+
+    record.memo = 'newer';
+    record.memoRefresh = undefined;
+    await nextTick();
+    expect(save).not.toHaveBeenCalled();
+    expect(editor.isEditingMemo.value).toBe(true);
+    expect(editor.memoInputValue.value).toBe('local draft');
+    await editor.resolveMemo('save');
+    expect(save).toHaveBeenCalledExactlyOnceWith(record.id, 'local draft');
+  });
+
+  it('saves a deferred clear once if the memo is unchanged', async () => {
+    const { record, save, editor } = setup({ memo: 'first' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = '';
+    record.memoRefresh = 'pending';
+    editor.saveMemo();
+    expect(save).not.toHaveBeenCalled();
+
+    record.memoRefresh = undefined;
+    await nextTick();
+    expect(save).toHaveBeenCalledExactlyOnceWith(record.id, '');
+    expect(editor.isEditingMemo.value).toBe(false);
+  });
+
   it('does not queue a second draft over a refresh while the first save is pending', async () => {
     const { record, save, editor } = setup({ memo: 'first' });
     await editor.startEditingMemo();
@@ -304,13 +336,13 @@ describe('useMemoEditor with overlapping edits', () => {
     record.memo = 'another tab';
     editor.saveMemo();
     expect(save.mock.calls).toEqual([['rec-1', 'second']]);
-    expect(editor.memoConflict.value).toBe('another tab');
+    expect(editor.memoConflict.value).toEqual({ kind: 'changed', memo: 'another tab' });
 
     record.pendingMemo = undefined;
     record.failedMemo = 'second';
     await nextTick();
     expect(editor.memoInputValue.value).toBe('third');
-    expect(editor.memoConflict.value).toBe('another tab');
+    expect(editor.memoConflict.value).toEqual({ kind: 'changed', memo: 'another tab' });
     await editor.handleMemoKeydown(key('Enter'));
     expect(save).toHaveBeenLastCalledWith('rec-1', 'third');
   });
@@ -333,7 +365,7 @@ describe('useMemoEditor with overlapping edits', () => {
     editor.saveMemo();
 
     expect(save.mock.calls).toEqual([['rec-1', 'first']]);
-    expect(editor.memoConflict.value).toBe('');
+    expect(editor.memoConflict.value).toEqual({ kind: 'changed', memo: '' });
     expect(editor.memoInputValue.value).toBe('second');
     expect(editor.isEditingMemo.value).toBe(true);
   });
@@ -359,7 +391,7 @@ describe('useMemoEditor with overlapping edits', () => {
 
     expect(editor.isEditingMemo.value).toBe(refresh);
     expect(save).toHaveBeenCalledTimes(refresh ? 1 : 2);
-    if (refresh) expect(editor.memoConflict.value).toBe('first');
+    if (refresh) expect(editor.memoConflict.value).toEqual({ kind: 'changed', memo: 'first' });
     else expect(save).toHaveBeenLastCalledWith('rec-1', 'next');
   });
 
@@ -397,7 +429,7 @@ describe('useMemoEditor with overlapping edits', () => {
     const { record, save, editor } = await editWhileThirdMemoIsPending();
     record.memo = 'first';
     editor.saveMemo();
-    expect(editor.memoConflict.value).toBe('first');
+    expect(editor.memoConflict.value).toEqual({ kind: 'changed', memo: 'first' });
     expect(editor.isEditingMemo.value).toBe(true);
     expect(save).toHaveBeenCalledTimes(2);
   });
