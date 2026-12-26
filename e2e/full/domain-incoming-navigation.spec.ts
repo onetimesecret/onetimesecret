@@ -125,6 +125,45 @@ test('Cancel keeps unsaved incoming settings and OK leaves the page', async ({ p
   expect(writes).toEqual([]);
 });
 
+test('leaving Incoming asks before discarding either unfinished recipient field', async ({
+  page,
+}) => {
+  const { detailPath, incomingPath, save, writes } = await openIncoming(page);
+  const email = page.getByLabel('Email Address');
+  const name = page.getByLabel('Display Name');
+
+  await name.fill('Support');
+  await chooseWhetherToLeave(page, 'dismiss');
+  await expect(page).toHaveURL(incomingPath);
+  await expect(name).toHaveValue('Support');
+
+  await name.clear();
+  await email.fill('support@');
+  await chooseWhetherToLeave(page, 'dismiss');
+  await expect(email).toHaveValue('support@');
+  await expect(save).toHaveCount(0);
+
+  await chooseWhetherToLeave(page, 'accept');
+  await expect(page).toHaveURL(detailPath);
+  expect(writes).toEqual([]);
+});
+
+test('adding the recipient clears the warning once the save succeeds', async ({ page }) => {
+  const { detailPath, lifetime, save, writes } = await openIncoming(page);
+  await page.getByLabel('Display Name').fill('Support');
+  const email = page.getByLabel('Email Address');
+  await email.fill('support@example.com');
+  await email.press('Enter');
+  await expect.poll(() => writes.length).toBe(1);
+  await expect(lifetime).toBeEnabled();
+  await expect(save).toHaveCount(0);
+
+  // Playwright dismisses unhandled confirmations, which would keep us on Incoming.
+  await page.getByRole('button', { name: 'Back', exact: true }).press('Enter');
+  await expect(page).toHaveURL(detailPath);
+  expect(writes).toHaveLength(1);
+});
+
 test('an invalid incoming lifetime cannot save a previous edit or clear the limit', async ({
   page,
 }) => {
