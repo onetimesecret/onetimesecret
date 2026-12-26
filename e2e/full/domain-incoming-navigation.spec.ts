@@ -149,12 +149,13 @@ test('leaving Incoming asks before discarding either unfinished recipient field'
 });
 
 test('adding the recipient clears the warning once the save succeeds', async ({ page }) => {
-  const { detailPath, save, writes } = await openIncoming(page);
+  const { detailPath, lifetime, save, writes } = await openIncoming(page);
   await page.getByLabel('Display Name').fill('Support');
   const email = page.getByLabel('Email Address');
   await email.fill('support@example.com');
   await email.press('Enter');
   await expect.poll(() => writes.length).toBe(1);
+  await expect(lifetime).toBeEnabled();
   await expect(save).toHaveCount(0);
 
   // Playwright dismisses unhandled confirmations, which would keep us on Incoming.
