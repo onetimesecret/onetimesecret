@@ -90,6 +90,8 @@ export interface SettingsNavigationItem {
   description?: string;
   badge?: string;
   children?: SettingsNavigationItem[];
+  /** Peer pages share a navigation row. Panel actions keep their own links. */
+  inSectionNav?: boolean;
   visible?: () => boolean;
 }
 
@@ -114,12 +116,14 @@ function getProfileSection(t: ComposerTranslation, f: NavigationFeatures): Setti
     children: [
       {
         id: 'preferences',
+        inSectionNav: true,
         to: '/account/settings/profile/preferences',
         icon: { collection: 'heroicons', name: 'adjustments-horizontal-solid' },
         label: t('web.settings.preferences'),
       },
       {
         id: 'privacy',
+        inSectionNav: true,
         to: '/account/settings/profile/privacy',
         icon: { collection: 'heroicons', name: 'shield-check' },
         label: t('web.settings.privacy.title'),
@@ -133,6 +137,7 @@ function getProfileSection(t: ComposerTranslation, f: NavigationFeatures): Setti
       },
       {
         id: 'notifications',
+        inSectionNav: true,
         to: '/account/settings/profile/notifications',
         icon: { collection: 'heroicons', name: 'bell-solid' },
         label: t('web.settings.notifications.title'),
@@ -223,18 +228,21 @@ function getRegionSection(t: ComposerTranslation, f: NavigationFeatures): Settin
     children: [
       {
         id: 'current',
+        inSectionNav: true,
         to: '/account/region/current',
         icon: { collection: 'heroicons', name: 'map-pin' },
         label: t('web.regions.your_region'),
       },
       {
         id: 'available',
+        inSectionNav: true,
         to: '/account/region/available',
         icon: { collection: 'heroicons', name: 'globe-americas-solid' },
         label: t('web.regions.available_regions'),
       },
       {
         id: 'why',
+        inSectionNav: true,
         to: '/account/region/why',
         icon: { collection: 'heroicons', name: 'shield-check-solid' },
         label: t('web.regions.why_it_matters'),
