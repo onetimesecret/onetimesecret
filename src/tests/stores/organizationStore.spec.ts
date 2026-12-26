@@ -747,6 +747,31 @@ describe('Organization Store', () => {
           expect(syncBodies().map((body) => body.organization_id)).toEqual(['org-123']);
         });
 
+        it('keeps a rename confirmed while an earlier selection is being retried', async () => {
+          signIn();
+          store.currentOrganization = mockOrganization;
+          leaveNote(mockOrganization.objid);
+          let accept!: () => void;
+          const pending = new Promise<void>((resolve) => { accept = resolve; });
+          axiosMock?.onPost(SYNC_URL).reply(async () => {
+            await pending;
+            return [200, { success: true }];
+          });
+          await loadList();
+          await vi.waitFor(() => expect(syncPosts()).toHaveLength(1));
+
+          const rename = { display_name: 'Latest' };
+          axiosMock?.onPut('/api/organizations/on123abc').reply(200, {
+            record: { ...mockOrganizationRaw, ...rename },
+          });
+          await store.updateOrganization('on123abc', rename);
+          accept();
+          await vi.waitFor(() => expect(note()).toBeNull());
+
+          expect(store.currentOrganization).toMatchObject(rename);
+          expect(store.organizations[0]).toMatchObject(rename);
+        });
+
         // The server orders it against selections made since by its age.
         it('is sent with its age, counted from the selection', async () => {
           signIn();

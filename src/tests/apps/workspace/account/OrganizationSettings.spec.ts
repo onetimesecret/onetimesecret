@@ -168,6 +168,7 @@ const mockOrganization = {
 };
 
 const currentWorkspace = ref<typeof mockOrganization | null>(null);
+const lastSettingsSave = ref<typeof mockOrganization | null>(null);
 const mockFetchOrganization = vi.fn();
 const mockUpdateOrganization = vi.fn();
 const mockUpdateSharingPolicy = vi.fn();
@@ -206,6 +207,7 @@ vi.mock('@/shared/stores/organizationStore', () => ({
   useOrganizationStore: () => ({
     organizations: [],
     get currentOrganization() { return currentWorkspace.value; },
+    get lastSettingsSave() { return lastSettingsSave.value; },
     setCurrentOrganization: vi.fn(),
     fetchOrganization: mockFetchOrganization,
     updateOrganization: mockUpdateOrganization,
@@ -272,6 +274,7 @@ describe('OrganizationSettings', () => {
     vi.clearAllMocks();
 
     currentWorkspace.value = null;
+    lastSettingsSave.value = null;
     // Default mock implementations
     mockFetchOrganization.mockResolvedValue(mockOrganization);
     mockUpdateOrganization.mockResolvedValue(mockOrganization);
@@ -466,13 +469,28 @@ describe('OrganizationSettings', () => {
       }
     );
 
+    it('ignores older switcher records after a successful rename', async () => {
+      await mountComponent();
+      mockUpdateOrganization.mockResolvedValueOnce({ ...mockOrganization, display_name: 'Latest' });
+      const name = wrapper.get<HTMLInputElement>('#display-name');
+      await name.setValue('Latest');
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+
+      currentWorkspace.value = { ...mockOrganization };
+      await nextTick();
+      expect(wrapper.get('h1').text()).toBe('Latest');
+      expect(name.element.value).toBe('Latest');
+      expect(canReload()).toBe(true);
+    });
+
     it('cancels a rejected rename back to the name confirmed during this visit', async () => {
       await mountComponent();
       const errors = captureConsole('error');
       const name = wrapper.get<HTMLInputElement>('#display-name');
       await name.setValue('Second');
       mockUpdateOrganization.mockImplementationOnce(async () => {
-        currentWorkspace.value = { ...mockOrganization, display_name: 'First' };
+        lastSettingsSave.value = { ...mockOrganization, display_name: 'First' };
         throw new Error('Rejected');
       });
       await wrapper.get('#org-panel-general form').trigger('submit');
@@ -1156,7 +1174,7 @@ describe('OrganizationSettings', () => {
       await ttl.setValue('7200');
       mockUpdateSharingPolicy.mockImplementationOnce(async () => {
         const saved = { ...org, sharing_policy: { ...initial, max_ttl: 3600 } };
-        currentWorkspace.value = saved;
+        lastSettingsSave.value = saved;
         throw new Error('Rejected');
       });
       await form.get('form').trigger('submit');

@@ -33,7 +33,7 @@ import {
 import { gracefulParse } from '@/utils/schemaValidation';
 import { CanceledError, isAxiosError, isCancel } from 'axios';
 import { defineStore } from 'pinia';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { z } from 'zod';
 
 import { useAuthStore } from './authStore';
@@ -118,6 +118,9 @@ export const useOrganizationStore = defineStore('organization', () => {
   // State
   const organizations = ref<Organization[]>([]);
   const currentOrganization = ref<Organization | null>(null);
+  // A remounted editor needs the result of a previous visit's save.
+  // Selecting an organization or loading the list does not confirm an edit.
+  const lastSettingsSave = shallowRef<Organization | null>(null);
   // Both the save and the check failed. Keep the last list for navigation,
   // but don't use its default flag to prevent an explicit retry.
   const defaultUnconfirmed = ref(false);
@@ -356,7 +359,10 @@ export const useOrganizationStore = defineStore('organization', () => {
     const updated = { ...record, ...request.confirmed };
     const index = organizations.value.findIndex((o) => o.objid === updated.objid);
     if (index !== -1) organizations.value[index] = updated;
-    if (currentOrganization.value?.objid === updated.objid) currentOrganization.value = updated;
+    if (currentOrganization.value?.objid === updated.objid) {
+      currentOrganization.value = updated;
+      if (request.kind !== 'billing') lastSettingsSave.value = updated;
+    }
     return updated;
   }
 
@@ -437,6 +443,8 @@ export const useOrganizationStore = defineStore('organization', () => {
       // Remove from organizations array using internal objid (always present)
       if (orgToDelete) {
         organizations.value = organizations.value.filter((o) => o.objid !== orgToDelete.objid);
+
+        if (lastSettingsSave.value?.objid === orgToDelete.objid) lastSettingsSave.value = null;
 
         // Clear currentOrganization if it's the deleted organization
         if (currentOrganization.value?.objid === orgToDelete.objid) {
@@ -565,7 +573,11 @@ export const useOrganizationStore = defineStore('organization', () => {
       generation === syncGeneration &&
       selections === selectionsMade &&
       currentOrganizationId.value === shown;
-    if (reply === 'accepted' && untouched) currentOrganization.value = org;
+    if (reply === 'accepted' && untouched) {
+      // The list record may have been updated or removed during the retry.
+      const latest = getOrganizationById.value(org.objid);
+      if (latest) currentOrganization.value = latest;
+    }
     return reply;
   }
 
@@ -950,6 +962,7 @@ export const useOrganizationStore = defineStore('organization', () => {
    */
   function $reset() {
     pendingUpdates.clear();
+    lastSettingsSave.value = null;
     abort();
     syncGeneration += 1;
     queuedSelection = null;
@@ -1039,6 +1052,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     // State
     organizations,
     currentOrganization,
+    lastSettingsSave,
     invitations,
     loading,
     _initialized,

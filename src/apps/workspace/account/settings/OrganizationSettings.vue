@@ -540,7 +540,7 @@
 
   // A save from an earlier visit can finish after this editor loads. Use
   // its result for Cancel and change detection, even if the next save fails.
-  watch(() => organizationStore.currentOrganization, (saved) => {
+  watch(() => organizationStore.lastSettingsSave, (saved) => {
     if (saved && saved.extid === organization.value?.extid && !isLoading.value) {
       syncSavedSettings(saved);
     }
