@@ -278,14 +278,14 @@
   const currentPassphrase = computed(() => form.passphrase as string);
 
   const updateTtl = (value: number) => {
-    organizations.keepCurrentOrganizationOnRetry();
+    organizations.noteDraftEdit();
     operations.updateField('ttl', value);
     // Remember the choice so it is restored on the next page load
     localReceiptStore.setPreferredTtl(value);
   };
 
   const updatePassphrase = (value: string) => {
-    organizations.keepCurrentOrganizationOnRetry();
+    organizations.noteDraftEdit();
     operations.updateField('passphrase', value);
   };
 
@@ -295,7 +295,7 @@
   const offersDisplayType = computed(() => selectedAction.value === 'create-link');
 
   const updateDisplayType = (value: SecretDisplayType) => {
-    organizations.keepCurrentOrganizationOnRetry();
+    organizations.noteDraftEdit();
     operations.updateField('display_type', value);
     // Remember the choice so it is restored on the next page load
     localReceiptStore.setPreferredDisplayType(value);
@@ -324,7 +324,7 @@
       class="sticky top-4 z-[5]" />
 
     <form
-      @input.capture.once="organizations.keepCurrentOrganizationOnRetry()"
+      @input.capture.once="organizations.noteDraftEdit()"
       @submit.prevent="handleSubmit"
       :aria-busy="isSubmitting"
       class="space-y-6">
@@ -571,7 +571,7 @@
                   :button-text-light="buttonTextLight"
                   :disabled="submitDisabled"
                   :keyboard-shortcut-enabled="true"
-                  @update:action="organizations.keepCurrentOrganizationOnRetry()"
+                  @update:action="organizations.noteDraftEdit()"
                   :show-keyboard-hint="false"
                   :subtitle="isContextActive ? currentContext.displayName : ''" />
               </div>

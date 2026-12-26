@@ -522,13 +522,13 @@ export const useOrganizationStore = defineStore('organization', () => {
   // Numbers the writes that joined the chain; the highest is its end.
   let writesJoined = 0;
   let pendingSelectionResumed = false;
-  let keepWorkspaceOnRetry = false;
 
-  // A draft can start even before the list loads and starts the retry.
-  // Let the server settle that earlier choice, but keep this tab where
-  // the sender began editing. Explicit workspace choices still take effect.
-  function keepCurrentOrganizationOnRetry() {
-    keepWorkspaceOnRetry = true;
+  // A retry predates all edits on this page. A default save should only
+  // yield to edits made since that save started, including during the POST.
+  let draftEdits = 0;
+
+  function noteDraftEdit() {
+    draftEdits += 1;
   }
 
   // Counts selectOrganization calls, so a selection sent again can tell
@@ -582,7 +582,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       generation === syncGeneration &&
       selections === selectionsMade &&
       currentOrganizationId.value === shown;
-    const wouldMoveDraft = keepWorkspaceOnRetry && shown !== undefined && shown !== org.objid;
+    const wouldMoveDraft = draftEdits > 0 && shown !== undefined && shown !== org.objid;
     if (reply === 'accepted' && untouched && !wouldMoveDraft) {
       // The list record may have been updated or removed during the retry.
       const latest = getOrganizationById.value(org.objid);
@@ -769,6 +769,21 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
+  // Saving the account default can finish after the sender starts a
+  // draft. Keep that workspace unless a fresh list rules it out.
+  function followDefault(next: Organization | null, edits: number, refreshed: boolean) {
+    const current = currentOrganization.value;
+    if (draftEdits !== edits && current && current.objid !== next?.objid) {
+      const listed = getOrganizationById.value(current.objid);
+      if (listed || !refreshed) {
+        // The switcher reads the active record, which can predate the list.
+        current.is_current_user_default = listed?.is_current_user_default ?? false;
+        return;
+      }
+    }
+    currentOrganization.value = next;
+  }
+
   // An inconclusive reply doesn't tell us whether the session moved.
   // Only replace an active workspace the fresh list rules out.
   function unavailableDefault(
@@ -786,7 +801,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   async function checkDefaultAfterError(
     org: Organization,
     error: unknown,
-    { generation, selections }: { generation: number; selections: number }
+    { generation, selections, edits }: { generation: number; selections: number; edits: number }
   ): Promise<UpdateDefaultOrganizationResponse & { unavailable?: true }> {
     if (generation !== syncGeneration || isCancel(error)) throw new CanceledError();
     if (defaultChangeRefused(error)) throw error;
@@ -804,7 +819,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     defaultChangesMade += 1;
     if (selectionsMade === selections) {
       writePendingSelection(null);
-      if (currentOrganizationId.value === shown) currentOrganization.value = saved;
+      if (currentOrganizationId.value === shown) followDefault(saved, edits, refreshed);
     }
     return { organization_id: saved.objid };
   }
@@ -817,7 +832,7 @@ export const useOrganizationStore = defineStore('organization', () => {
    * nothing: refused, earlier selections go out and apply as if it had not
    * been made. Accepted, the tab follows: the default flag moves locally,
    * the list is refetched, and the org becomes current unless a later
-   * choice or anything else moved the tab meanwhile. If the refreshed list
+   * choice, a new draft or a route change intervened. If the refreshed list
    * excludes the workspace, use the usual fallback and tell the caller.
    * A failed refetch still leaves the accepted change in effect.
    */
@@ -827,12 +842,13 @@ export const useOrganizationStore = defineStore('organization', () => {
     const payload = updateDefaultOrganizationRequestSchema.parse({ organization_id: org.objid });
     const generation = syncGeneration;
     const selections = selectionsMade;
+    const edits = draftEdits;
 
     let result: UpdateDefaultOrganizationResponse;
     try {
       result = await postDefaultOrganization(payload, generation);
     } catch (error) {
-      return checkDefaultAfterError(org, error, { generation, selections });
+      return checkDefaultAfterError(org, error, { generation, selections, edits });
     }
     // Logged out or switched account since: nothing here is that account's.
     if (generation !== syncGeneration) return result;
@@ -863,11 +879,11 @@ export const useOrganizationStore = defineStore('organization', () => {
     const untouched = selectionsMade === selections && current === shown;
     const selected = getOrganizationById.value(org.objid);
     if (refreshed && !selected && (untouched || current === org.objid)) {
-      currentOrganization.value = defaultOrganization.value;
+      followDefault(defaultOrganization.value, edits, refreshed);
       return { ...result, unavailable: true };
     }
     if (untouched) {
-      currentOrganization.value = selected ?? { ...org, is_current_user_default: true };
+      followDefault(selected ?? { ...org, is_current_user_default: true }, edits, refreshed);
     }
 
     return result;
@@ -975,7 +991,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     lastSettingsSave.value = null;
     abort();
     syncGeneration += 1;
-    keepWorkspaceOnRetry = false;
+    draftEdits = 0;
     queuedSelection = null;
     syncInFlight = null;
     writePendingSelection(null);
@@ -1088,7 +1104,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     updateSharingPolicy,
     deleteOrganization,
     setCurrentOrganization,
-    keepCurrentOrganizationOnRetry,
+    noteDraftEdit,
     selectOrganization,
     setDefaultOrganization,
     fetchInvitations,
