@@ -6,7 +6,7 @@
 
 import { useIncomingConfig } from '@/shared/composables/useIncomingConfig';
 import { createPinia, setActivePinia } from 'pinia';
-import { nextTick } from 'vue';
+import { effectScope, nextTick } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   emptyFormState,
@@ -63,11 +63,12 @@ vi.mock('vue-i18n', () => ({
 // directly. The composable does not need notification/loading orchestration
 // in unit tests.
 vi.mock('@/shared/composables/useAsyncHandler', () => ({
-  useAsyncHandler: () => ({
+  useAsyncHandler: ({ onError }: { onError: (error: unknown) => void }) => ({
     wrap: vi.fn(async (fn: () => Promise<unknown>) => {
       try {
         return await fn();
-      } catch {
+      } catch (error) {
+        onError(error);
         return undefined;
       }
     }),
@@ -79,6 +80,119 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
+  });
+
+  describe('returning to Incoming during a write', () => {
+    function delayWrite() {
+      let finish!: () => void;
+      const pending = new Promise<void>((resolve) => { finish = resolve; });
+      return { pending, finish };
+    }
+
+    it('loads the saved label on return without delaying a different domain', async () => {
+      mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
+      const editor = useIncomingConfig('first');
+      await editor.initialize();
+      const { pending, finish } = delayWrite();
+      mockPutConfig.mockImplementationOnce(async () => {
+        await pending;
+        const record = { ...mockSingleRecipientConfigResponse.record, memo_label: 'Second' };
+        mockGetConfig.mockResolvedValue({ record });
+        return { record };
+      });
+      editor.formState.value.memo_label = 'Second';
+      const saving = editor.saveConfig();
+
+      const reopened = useIncomingConfig('first');
+      const loading = reopened.initialize();
+      await useIncomingConfig('other').initialize();
+      const reads = mockGetConfig.mock.calls.map(([id]) => id);
+      finish();
+      await Promise.all([saving, loading]);
+
+      expect(reads).toEqual(['first', 'other']);
+      expect(mockGetConfig).toHaveBeenLastCalledWith('first');
+      expect(reopened.formState.value.memo_label).toBe('Second');
+      expect(reopened.hasUnsavedChanges.value).toBe(false);
+    });
+
+    it('fetches again after a rejected recipient change, unless the user left again', async () => {
+      mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
+      const editor = useIncomingConfig('first');
+      await editor.initialize();
+      const { pending, finish } = delayWrite();
+      mockPutConfig.mockImplementationOnce(async () => {
+        await pending;
+        throw new Error('Save rejected');
+      });
+      editor.addRecipient('new@example.test', 'New');
+      const saving = editor.saveConfig({ immediate: 'recipients' });
+
+      const page = effectScope();
+      const abandoned = page.run(() => useIncomingConfig('first').initialize());
+      page.stop();
+      const reopened = useIncomingConfig('first');
+      const loading = reopened.initialize();
+      await nextTick();
+      const readsBeforeFailure = mockGetConfig.mock.calls.length;
+      finish();
+      expect(await saving).toBe(false);
+      await Promise.all([abandoned, loading]);
+
+      expect(readsBeforeFailure).toBe(1);
+      expect(mockGetConfig).toHaveBeenCalledTimes(2);
+      expect(reopened.formState.value.recipients).toEqual(mockSingleRecipientConfigResponse.record.recipients);
+    });
+
+    it('stays in the reopened editor when an earlier delete returns 404', async () => {
+      mockGetConfig.mockResolvedValueOnce(mockSingleRecipientConfigResponse);
+      const page = effectScope();
+      const editor = page.run(() => useIncomingConfig('first'))!;
+      await editor.initialize();
+      const { pending, finish } = delayWrite();
+      mockDeleteConfig.mockImplementationOnce(async () => {
+        await pending;
+        throw Object.assign(new Error('Already deleted'), { code: 404 });
+      });
+      const deleting = editor.deleteConfig();
+      page.stop();
+
+      mockGetConfig.mockResolvedValueOnce(mockEmptyConfigResponse);
+      const reopened = useIncomingConfig('first');
+      const loading = reopened.initialize();
+      finish();
+      expect(await deleting).toBe(false);
+      await loading;
+
+      expect(mockRouterPush).not.toHaveBeenCalled();
+      expect(reopened.savedFormState.value).toEqual(emptyFormState);
+    });
+
+    it('still redirects when the current editor loads a missing domain', async () => {
+      mockGetConfig.mockRejectedValueOnce({ code: 404 });
+      const page = effectScope();
+      await page.run(() => useIncomingConfig('missing').initialize());
+      expect(mockRouterPush).toHaveBeenCalledWith({ name: 'NotFound' });
+      page.stop();
+    });
+
+    it('loads empty settings when a pending deletion succeeds', async () => {
+      mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
+      const editor = useIncomingConfig('first');
+      await editor.initialize();
+      const { pending, finish } = delayWrite();
+      mockDeleteConfig.mockImplementationOnce(async () => {
+        await pending;
+        mockGetConfig.mockResolvedValue(mockEmptyConfigResponse);
+      });
+      const deleting = editor.deleteConfig();
+      const reopened = useIncomingConfig('first');
+      const loading = reopened.initialize();
+      finish();
+      await Promise.all([deleting, loading]);
+
+      expect(reopened.savedFormState.value).toEqual(emptyFormState);
+    });
   });
 
   // -------------------------------------------------------------------------
