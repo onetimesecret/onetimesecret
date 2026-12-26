@@ -51,6 +51,7 @@
     record: RecentSecretRecord;
     /** Row index (1-based) for visual reference */
     index: number;
+    copyDescriptionId?: string;
     /** Whether this is the last item (no connector line) */
     isLast?: boolean;
   }>();
@@ -364,6 +365,7 @@
             <button
               type="button"
               @click="handleCopy"
+              :aria-describedby="copyDescriptionId"
               :class="[
                 'rounded border transition-colors',
                 'p-1.5 sm:px-2 sm:py-0.5',
