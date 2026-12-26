@@ -468,6 +468,65 @@ describe('dashboard receipt refreshes', () => {
       }
     );
 
+    it('does not notify the dashboard about a late failure after leaving Recent Secrets', async () => {
+      const logs = captureAppLogs();
+      const show = vi.spyOn(useNotificationsStore(), 'show');
+      const router = await mountWorkspace('/dashboard');
+      let failEntry!: () => void;
+      const pending = new Promise<[number, object]>((resolve) => {
+        failEntry = () => resolve([500, {}]);
+      });
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(() => pending);
+      axiosMock.onGet(RECENT).reply(200, list);
+
+      await router.push('/recent');
+      await vi.advanceTimersByTimeAsync(0);
+      await router.push('/dashboard');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, undefined, undefined]);
+      expect(wrapper!.getComponent(SecretLinksTable).props('records')).toHaveLength(1);
+
+      failEntry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(logs.error).toHaveBeenCalledTimes(1);
+      expect(show).not.toHaveBeenCalled();
+    });
+
+    it('keeps the retry button when an older background read succeeds mid-retry', async () => {
+      captureAppLogs();
+      let finishRefresh!: () => void;
+      const refresh = new Promise<[number, object]>((resolve) => {
+        finishRefresh = () => resolve([200, list]);
+      });
+      let failRetry!: () => void;
+      const pending = new Promise<[number, object]>((resolve) => {
+        failRetry = () => resolve([503, {}]);
+      });
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(503, {});
+      axiosMock.onGet(RECENT).replyOnce(() => refresh);
+      axiosMock.onGet(RECENT).replyOnce(() => pending);
+      await mountWorkspace('/recent');
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      const button = retry();
+      await button.trigger('click');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, 'passive', undefined]);
+
+      finishRefresh();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(retry().exists()).toBe(true);
+      expect(retry().element).toBe(button.element);
+      expect(retry().attributes('aria-disabled')).toBe('true');
+      expect(table().exists()).toBe(false);
+
+      failRetry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(retry().element).toBe(button.element);
+      expect(retry().attributes('aria-disabled')).toBe('false');
+    });
+
     it('keeps the newer list when a pending retry fails after background recovery', async () => {
       captureAppLogs();
       let failRetry!: () => void;

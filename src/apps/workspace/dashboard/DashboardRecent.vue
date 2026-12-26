@@ -25,26 +25,16 @@
     refreshOnWorkspaceEntry,
     refreshInBackground,
     retry,
+    retrying,
     error,
   } = useReceiptList();
 
   const sectionId = ref(`dashboard-recent-${Math.random().toString(36).substring(2, 9)}`);
   const recentHeadingId = `dashboard-recent-heading-${useId()}`;
-  const showRetry = computed(() => listLoadFailed.value || !!error.value);
+  const showRetry = computed(() => retrying.value || listLoadFailed.value || !!error.value);
   const hasVisibleHeading = computed(
     () => !showRetry.value && !isLoading.value && recordCount.value > 0
   );
-
-  const retrying = ref(false);
-  async function retryList() {
-    if (retrying.value) return;
-    retrying.value = true;
-    try {
-      await retry();
-    } finally {
-      retrying.value = false;
-    }
-  }
 
   // Both a retry and a background refresh can remove the focused button.
   // The named section is present even when the confirmed list is empty.
@@ -116,7 +106,7 @@
           class="btn-secondary"
           data-testid="receipt-list-retry"
           :aria-disabled="retrying"
-          @click="retryList">
+          @click="retry">
           {{ t('web.secrets.receipt_load_retry') }}
         </button>
       </div>
