@@ -118,7 +118,15 @@
     const action = event.currentTarget;
     pendingDefaultObjid.value = org.objid;
     try {
-      await organizationStore.setDefaultOrganization(org);
+      const result = await organizationStore.setDefaultOrganization(org);
+      if (result.unavailable) {
+        notifications.show(
+          t('web.organizations.make_default_unavailable', { name: org.display_name }),
+          'info',
+          'top'
+        );
+        return;
+      }
       // Another session may have changed the default before the list refreshed.
       const saved = visibleOrganizations.value.find((item) => item.is_current_user_default);
       if (saved?.objid !== org.objid) return;

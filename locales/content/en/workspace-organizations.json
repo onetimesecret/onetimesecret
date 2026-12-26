@@ -55,6 +55,10 @@
     "text": "{name} is now your default workspace",
     "content_hash": "6c0e3cb6"
   },
+  "web.organizations.make_default_unavailable": {
+    "text": "{name} is no longer available in your workspace list.",
+    "content_hash": "9fb33a9a"
+  },
   "web.organizations.make_default_error": {
     "text": "Could not make {name} your default workspace. Please try again.",
     "content_hash": "fb61d78e"
