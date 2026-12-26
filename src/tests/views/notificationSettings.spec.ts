@@ -37,6 +37,14 @@ function createAccountFixture(overrides: { notify_on_reveal?: boolean } = {}) {
   };
 }
 
+function deferred() {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { pending, release };
+}
+
 describe('NotificationSettings', () => {
   let axiosMock: AxiosMockAdapter | null;
 
@@ -152,12 +160,9 @@ describe('NotificationSettings', () => {
       axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
       await store.fetch();
 
-      let finishRead!: () => void;
-      const pendingRead = new Promise<void>((resolve) => {
-        finishRead = resolve;
-      });
+      const read = deferred();
       axiosMock!.onGet('/api/account').replyOnce(async () => {
-        await pendingRead;
+        await read.pending;
         return [200, createAccountFixture()];
       });
       const reading = store.fetch();
@@ -165,9 +170,154 @@ describe('NotificationSettings', () => {
         record: { notify_on_reveal: true },
       });
       await store.updateNotificationPreference('notify_on_reveal', true);
-      finishRead();
+      read.release();
       await reading;
       expect(store.account?.cust.notify_on_reveal).toBe(true);
+    });
+
+    describe('when Settings reloads the account during a save', () => {
+      const endpoint = '/api/account/update-notification-preference';
+
+      async function startSave(value: boolean) {
+        const store = useAccountStore();
+        axiosMock!
+          .onGet('/api/account')
+          .replyOnce(200, createAccountFixture({ notify_on_reveal: !value }));
+        await store.fetch();
+        const reply = deferred();
+        axiosMock!.onPost(endpoint).replyOnce(async () => {
+          await reply.pending;
+          return [200, { record: { notify_on_reveal: value } }];
+        });
+        const saving = store.updateNotificationPreference('notify_on_reveal', value);
+        return { store, saving, release: reply.release };
+      }
+
+      it.each([true, false])('keeps the newer choice from another tab (%s)', async (latest) => {
+        const { store, saving, release } = await startSave(!latest);
+        // The first write took effect, then the other tab reversed it before we returned.
+        axiosMock!
+          .onGet('/api/account')
+          .reply(200, createAccountFixture({ notify_on_reveal: latest }));
+        const current = await store.fetch();
+        release();
+        await saving;
+
+        expect(store.account?.cust.notify_on_reveal).toBe(latest);
+        expect(store.account).toBe(current);
+        expect(axiosMock!.history.post).toHaveLength(1);
+      });
+
+      it('also picks up a write applied after the returning read', async () => {
+        const { store, saving, release } = await startSave(true);
+        axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
+        await store.fetch();
+        axiosMock!
+          .onGet('/api/account')
+          .replyOnce(200, createAccountFixture({ notify_on_reveal: true }));
+        release();
+        await saving;
+
+        expect(store.account?.cust.notify_on_reveal).toBe(true);
+      });
+
+      it('does not cancel the returning read when the save reply arrives first', async () => {
+        const { store, saving, release } = await startSave(true);
+        const read = deferred();
+        axiosMock!.onGet('/api/account').replyOnce(async () => {
+          await read.pending;
+          return [200, createAccountFixture()];
+        });
+        const loading = store.fetch();
+        axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
+        release();
+        await saving;
+        read.release();
+        await loading;
+
+        expect(store.account?.cust.notify_on_reveal).toBe(false);
+      });
+
+      it('ignores a check for another account', async () => {
+        const { store, saving, release } = await startSave(true);
+        axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
+        await store.fetch();
+        const other = createAccountFixture({ notify_on_reveal: true });
+        other.record.cust.extid = 'different-customer';
+        axiosMock!.onGet('/api/account').replyOnce(200, other);
+        release();
+        await saving;
+
+        expect(store.account?.cust.notify_on_reveal).toBe(false);
+      });
+
+      it('discards a slow check if another save succeeds first', async () => {
+        const { store, saving, release } = await startSave(true);
+        const snapshot = createAccountFixture({ notify_on_reveal: true });
+        axiosMock!.onGet('/api/account').replyOnce(200, snapshot);
+        await store.fetch();
+        const started = deferred();
+        const check = deferred();
+        axiosMock!.onGet('/api/account').replyOnce(async () => {
+          started.release();
+          await check.pending;
+          return [200, snapshot];
+        });
+        release();
+        await Promise.race([started.pending, saving]);
+        expect(axiosMock!.history.get).toHaveLength(3);
+
+        axiosMock!.onPost(endpoint).replyOnce(200, { record: { notify_on_reveal: false } });
+        await store.updateNotificationPreference('notify_on_reveal', false);
+        check.release();
+        await saving;
+
+        expect(store.account?.cust.notify_on_reveal).toBe(false);
+      });
+
+      it.each([true, false])(
+        'requires a reload if a failed check leaves a conflict (%s)',
+        async (saved) => {
+          const { store, saving, release } = await startSave(saved);
+          axiosMock!
+            .onGet('/api/account')
+            .replyOnce(200, createAccountFixture({ notify_on_reveal: !saved }));
+          await store.fetch();
+          axiosMock!.onGet('/api/account').replyOnce(503);
+          release();
+          await saving;
+
+          expect(store.notificationNeedsReload).toBe(true);
+          axiosMock!
+            .onGet('/api/account')
+            .replyOnce(200, createAccountFixture({ notify_on_reveal: saved }));
+          await store.fetch();
+          expect(store.notificationNeedsReload).toBe(false);
+          expect(store.account?.cust.notify_on_reveal).toBe(saved);
+          expect(axiosMock!.history.post).toHaveLength(1);
+        }
+      );
+
+      it.each([true, false])(
+        'compares a still pending read (%s) after a failed check',
+        async (value) => {
+          const { store, saving, release } = await startSave(true);
+          const read = deferred();
+          axiosMock!.onGet('/api/account').replyOnce(async () => {
+            await read.pending;
+            return [200, createAccountFixture({ notify_on_reveal: value })];
+          });
+          const loading = store.fetch();
+          axiosMock!.onGet('/api/account').replyOnce(503);
+          release();
+          await saving;
+          read.release();
+          await loading;
+
+          expect(store.notificationNeedsReload).toBe(!value);
+          expect(store.account?.cust.notify_on_reveal).toBe(value);
+        }
+      );
     });
 
     it('ignores an older confirmation after returning to Settings and saving again', async () => {
@@ -175,10 +325,7 @@ describe('NotificationSettings', () => {
       axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
       await store.fetch();
 
-      let release!: () => void;
-      const pending = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const { pending, release } = deferred();
       const endpoint = '/api/account/update-notification-preference';
       axiosMock!.onPost(endpoint).replyOnce(async () => {
         await pending;

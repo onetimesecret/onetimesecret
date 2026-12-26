@@ -6,7 +6,7 @@ import { useApi } from '@/shared/composables/useApi';
 import { gracefulParse } from '@/utils/schemaValidation';
 import type { AxiosInstance } from 'axios';
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 const NOTIFICATION_PREFERENCE_URL = '/api/account/update-notification-preference';
 
@@ -19,14 +19,23 @@ async function fetchAccount(api: AxiosInstance, signal: AbortSignal) {
   return result.data.record;
 }
 
-export const useAccountStore = defineStore('account', () => {
-  const $api = useApi();
+async function recheckPreference(api: AxiosInstance, signal: AbortSignal, customerId: string) {
+  // A failed check must not report the successful write as a failure.
+  const latest = await fetchAccount(api, signal).catch(() => null);
+  if (signal.aborted || (latest && latest.cust.extid !== customerId)) return;
+  return latest?.cust.notify_on_reveal ?? null;
+}
 
+function useAccountRecord($api: AxiosInstance) {
   // State
   const account = ref<Account | null>(null);
   const abortController = ref<AbortController | null>(null);
   // Saves can overlap when a sender leaves Settings and comes back.
   const saves = { started: 0, confirmed: 0 };
+  const unverified = ref<boolean | null>(null);
+  const notificationNeedsReload = computed(
+    () => unverified.value !== null && unverified.value !== account.value?.cust.notify_on_reveal
+  );
 
   // Actions
   function abort() {
@@ -40,18 +49,68 @@ export const useAccountStore = defineStore('account', () => {
 
     const revision = saves.confirmed;
     const record = await fetchAccount($api, abortController.value.signal);
-    // An account read started before the save can finish after it.
     const current = account.value?.cust;
-    if (revision !== saves.confirmed && current && current.extid === record.cust.extid) {
+    if (revision === saves.confirmed || !current || current.extid !== record.cust.extid) {
+      unverified.value = null;
+    } else if (unverified.value === null) {
+      // Only a verified save can override an earlier read that finishes late.
       record.cust.notify_on_reveal = current.notify_on_reveal;
     }
     account.value = record;
     return account.value;
   }
 
+  function confirmPreference(request: number, saved: boolean, preference: boolean | null) {
+    if (!account.value) return;
+    // If the check failed, compare the reply with the returning read, even if it is still pending.
+    saves.confirmed = request;
+    unverified.value = preference === null ? saved : null;
+    if (preference !== null) account.value.cust.notify_on_reveal = preference;
+  }
+
+  async function updateNotificationPreference(field: string, value: boolean) {
+    const customerId = account.value?.cust.extid;
+    const readAtStart = abortController.value;
+    const request = ++saves.started;
+    const superseded = () => request < saves.confirmed || account.value?.cust.extid !== customerId;
+    const { data } = await $api.post(NOTIFICATION_PREFERENCE_URL, { field, value });
+    if (superseded()) return data;
+
+    const saved: unknown = data?.record?.notify_on_reveal;
+    if (!account.value || field !== 'notify_on_reveal' || typeof saved !== 'boolean') {
+      await fetch();
+      return data;
+    }
+
+    // A returning page may have read before this write or after a later edit in another tab.
+    // Share its cancellation signal without cancelling the page load or replacing the account.
+    const read = abortController.value;
+    const preference =
+      read && read !== readAtStart
+        ? await recheckPreference($api, read.signal, account.value.cust.extid)
+        : saved;
+    if (preference === undefined || superseded()) return data;
+
+    confirmPreference(request, saved, preference);
+    return data;
+  }
+
+  function $reset() {
+    abort();
+    unverified.value = null;
+    account.value = null;
+  }
+
+  return { account, notificationNeedsReload, fetch, updateNotificationPreference, abort, $reset };
+}
+
+export const useAccountStore = defineStore('account', () => {
+  const $api = useApi();
+  const record = useAccountRecord($api);
+
   async function updateLocale(locale: string) {
     const response = await $api.post('/api/account/update-locale', { locale });
-    await fetch();
+    await record.fetch();
     return response.data;
   }
 
@@ -70,41 +129,9 @@ export const useAccountStore = defineStore('account', () => {
     if (!result.ok) {
       throw new Error('Unable to generate API token. Please try again.');
     }
-    await fetch();
+    await record.fetch();
     return result.data;
   }
 
-  async function updateNotificationPreference(field: string, value: boolean) {
-    const customerId = account.value?.cust.extid;
-    const request = ++saves.started;
-    const { data } = await $api.post(NOTIFICATION_PREFERENCE_URL, { field, value });
-    if (request < saves.confirmed || account.value?.cust.extid !== customerId) return data;
-
-    // A failed follow-up read must not turn a confirmed save into a failure.
-    const saved: unknown = data?.record?.notify_on_reveal;
-    if (account.value && field === 'notify_on_reveal' && typeof saved === 'boolean') {
-      saves.confirmed = request;
-      account.value.cust.notify_on_reveal = saved;
-    } else await fetch();
-    return data;
-  }
-
-  function $reset() {
-    abort();
-    account.value = null;
-  }
-
-  return {
-    // State
-    account,
-
-    // Actions
-    fetch,
-    updateLocale,
-    changePassword,
-    generateApiToken,
-    updateNotificationPreference,
-    abort,
-    $reset,
-  };
+  return { ...record, updateLocale, changePassword, generateApiToken };
 });
