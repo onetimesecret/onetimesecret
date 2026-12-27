@@ -28,6 +28,11 @@ module Auth
     # Idempotent: If user is already a member, only the default repoint is
     # retried, and it writes nothing when the pointer is already correct.
     #
+    # A pending invitation for the customer's address is used by the join, with
+    # the role and scope it was sent with. Not when the address is in doubt
+    # (`address_hold`): the invitation then stays pending, and the customer
+    # joins as any other SSO member does.
+    #
     # @example
     #   JoinDomainOrganization.new(
     #     customer: customer,
@@ -37,13 +42,17 @@ module Auth
     class JoinDomainOrganization
       include Onetime::LoggerMethods
 
-      attr_reader :customer, :domain_id
+      attr_reader :customer, :domain_id, :address_hold
 
       # @param customer [Onetime::Customer] The authenticated customer
       # @param domain_id [String] The custom domain identifier (domainid)
-      def initialize(customer:, domain_id:)
-        @customer  = customer
-        @domain_id = domain_id
+      # @param address_hold [String, nil] why the customer's address is in
+      #   doubt (Auth::Config::Hooks::OmniAuth.invited_address_hold), nil when
+      #   it is not
+      def initialize(customer:, domain_id:, address_hold: nil)
+        @customer     = customer
+        @domain_id    = domain_id
+        @address_hold = address_hold
       end
 
       # Execute the operation
@@ -80,9 +89,10 @@ module Auth
           }.compact
         end
 
-        # Add as member — activates pending invitation if one exists,
-        # otherwise creates membership directly. provisioning_source: 'sso'
-        # attributes lifecycle to the JIT path regardless of prior invite state.
+        # Add as member — activates pending invitation if one exists and the
+        # address is not in doubt, otherwise creates membership directly.
+        # provisioning_source: 'sso' attributes lifecycle to the JIT path
+        # regardless of prior invite state.
         sso_config = Onetime::CustomDomain::SsoConfig.find_by_domain_id(domain.identifier)
         scope_id   = sso_config&.grant_org_scope? ? nil : domain.objid
 
@@ -92,9 +102,11 @@ module Auth
           role: 'member',
           domain_scope_id: scope_id,
           provisioning_source: 'sso',
+          use_invitation: address_hold.nil?,
         )
 
         OT.info "[JoinDomainOrganization] Added #{customer.custid} to #{organization.objid} as member (via SSO on #{domain.display_domain})"
+        OT.info "[JoinDomainOrganization] Invitations for #{customer.custid} to #{organization.objid} not used: #{address_hold}" if address_hold
 
         # Self-heal: repoint default_org_id away from a personal workspace
         # to the domain org. Nothing is archived. Also called on the
