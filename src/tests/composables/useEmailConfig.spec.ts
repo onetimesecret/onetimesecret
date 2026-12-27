@@ -335,6 +335,39 @@ describe('useEmailConfig', () => {
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('saveConfig', () => {
+    it.each(['saveConfig', 'deleteConfig'] as const)(
+      'ignores repeated and competing writes while %s is pending',
+      async (first) => {
+        mockGetEmailConfig.mockResolvedValue(mockEmailConfigData);
+        const editor = useEmailConfig('dm-ext-123');
+        await editor.initialize();
+        editor.formState.value.from_name = 'New sender';
+
+        // All three calls arrive before Vue can disable either button.
+        await Promise.all([editor[first](), editor.saveConfig(), editor.deleteConfig()]);
+
+        const saving = first === 'saveConfig';
+        expect(mockPatchEmailConfig).toHaveBeenCalledTimes(saving ? 1 : 0);
+        expect(mockDeleteEmailConfig).toHaveBeenCalledTimes(saving ? 0 : 1);
+        expect(mockPutEmailConfig).not.toHaveBeenCalled();
+        expect(mockNotificationsShow).toHaveBeenCalledTimes(1);
+        expect(editor.isConfigured.value).toBe(saving);
+      },
+    );
+
+    it('allows another change after a failed removal', async () => {
+      mockGetEmailConfig.mockResolvedValue(mockEmailConfigData);
+      mockDeleteEmailConfig.mockRejectedValueOnce(new Error('Try again'));
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.from_name = 'New sender';
+
+      await editor.deleteConfig();
+      expect(editor.formState.value.from_name).toBe('New sender');
+      await editor.saveConfig();
+      expect(mockPatchEmailConfig).toHaveBeenCalledTimes(1);
+    });
+
     it('uses PUT when domain is not yet configured', async () => {
       mockGetEmailConfig.mockResolvedValue(null);
       const composable = useEmailConfig('dm-ext-123');
