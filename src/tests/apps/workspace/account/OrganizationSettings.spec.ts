@@ -220,17 +220,25 @@ vi.mock('@/shared/stores/organizationStore', () => ({
   }),
 }));
 
-const mockMembers: { extid: string; is_current_user: boolean }[] = [];
+const ownerRow = { extid: 'owner-1', role: 'owner', email: 'owner@example.com', is_current_user: false };
+const mockMembers = reactive<(typeof ownerRow)[]>([]);
 const mockRemoveMember = vi.fn();
+const mockRoster = reactive({
+  loading: false,
+  isInitialized: true,
+  loadFailed: false,
+  fetchMembers: vi.fn().mockResolvedValue([]),
+});
 vi.mock('@/shared/stores/membersStore', () => ({
   useMembersStore: () => ({
     members: mockMembers,
     removeMember: mockRemoveMember,
-    memberCount: 0,
-    loading: false,
-    isInitialized: true,
+    get memberCount() { return mockMembers.length; },
+    get loading() { return mockRoster.loading; },
+    get isInitialized() { return mockRoster.isInitialized; },
+    get loadFailed() { return mockRoster.loadFailed; },
     currentOrgExtid: mockRouteParams.extid,
-    fetchMembers: vi.fn().mockResolvedValue([]),
+    fetchMembers: mockRoster.fetchMembers,
   }),
 }));
 
@@ -280,6 +288,7 @@ describe('OrganizationSettings', () => {
     mockUpdateOrganization.mockResolvedValue(mockOrganization);
     mockDeleteOrganization.mockResolvedValue(undefined);
     mockMembers.length = 0;
+    Object.assign(mockRoster, { loading: false, isInitialized: true, loadFailed: false });
     mockFetchInvitations.mockResolvedValue([]);
     mockGetPermissions.mockResolvedValue({ data: { organizations: [permissionRecord(true)] } });
     mockEntitlements.value = ['manage_members'];
@@ -416,22 +425,89 @@ describe('OrganizationSettings', () => {
       expect(canReload()).toBe(true);
     });
 
-    it.each(['delete', 'leave'])('allows the dashboard redirect after a confirmed %s', async action => {
+    it.each([true, false])('helps admins find the owner with a current member row present = %s', async hasRow => {
+      if (hasRow) {
+        mockMembers.push({ extid: 'member-1', role: 'admin', email: 'admin@example.com', is_current_user: true });
+      }
+      mockMembers.push(ownerRow);
+      await mountComponent({ attachTo: document.body });
+      await wrapper.get('#display-name').setValue('Renamed');
+
+      expect(wrapper.find('[data-testid="org-leave-button"]').exists()).toBe(false);
+      expect(wrapper.text()).toContain('web.organizations.leave_organization_ask_owner');
+      const viewMembers = wrapper.get<HTMLButtonElement>('[data-testid="org-view-members"]');
+      viewMembers.element.focus();
+      await viewMembers.trigger('click');
+      await flushPromises();
+
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('members'));
+      expect(document.activeElement).toBe(wrapper.get('#org-panel-members h3').element);
+      expect(wrapper.getComponent({ name: 'MembersTable' }).props('members')).toEqual(mockMembers);
+      expect(wrapper.findComponent({ name: 'ConfirmDialog' }).exists()).toBe(false);
+      expect(mockRemoveMember).not.toHaveBeenCalled();
+      expect(mockRouter.push).not.toHaveBeenCalled();
+      expect(canReload()).toBe(false);
+
+      await wrapper.get('#org-tab-general').trigger('click');
+      expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe('Renamed');
+    });
+
+    it('names the same role as the roster when the instruction falls back to English', async () => {
+      const en = JSON.parse(readFileSync(resolve(process.cwd(), 'generated/locales/en.json'), 'utf-8'));
+      en.web.organizations.members.roles.owner = 'Inhaber';
+      await mountComponent({ i18nPlugin: createRealI18n({ en }) });
+
+      expect(wrapper.text()).toContain('Inhaber');
+    });
+
+    it('lets an admin open a pending roster and retry a failed read', async () => {
+      Object.assign(mockRoster, { loading: true, isInitialized: false });
+      await mountComponent({ attachTo: document.body });
+      await wrapper.get('[data-testid="org-view-members"]').trigger('click');
+      expect(mockRoster.fetchMembers).toHaveBeenCalledTimes(1);
+      expect(wrapper.find('#org-panel-members').exists()).toBe(true);
+
+      Object.assign(mockRoster, { loading: false, loadFailed: true });
+      await nextTick();
+      const retry = wrapper.get<HTMLButtonElement>('#org-panel-members [role="alert"] + button');
+      mockRoster.fetchMembers.mockImplementationOnce(async () => {
+        mockMembers.push(ownerRow);
+        Object.assign(mockRoster, { loadFailed: false, isInitialized: true });
+      });
+      retry.element.focus();
+      await retry.trigger('click');
+      await flushPromises();
+
+      expect(mockRoster.fetchMembers).toHaveBeenNthCalledWith(2, mockOrganization.extid);
+      expect(wrapper.getComponent({ name: 'MembersTable' }).props('members')).toEqual([ownerRow]);
+      expect(document.activeElement).toBe(wrapper.get('#org-panel-members h3').element);
+      expect(mockRemoveMember).not.toHaveBeenCalled();
+    });
+
+    it('keeps ordinary members on the Members tab without admin actions', async () => {
+      mockGetPermissions.mockResolvedValue({ data: { organizations: [permissionRecord(false, 'member')] } });
+      await mountComponent();
+      expect(wrapper.find('#org-panel-members').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="org-view-members"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="org-delete-button"]').exists()).toBe(false);
+    });
+
+    it('allows the dashboard redirect after a confirmed owner deletion', async () => {
       mockFetchOrganization.mockResolvedValue({
         ...mockOrganization,
         is_default: false,
-        current_user_role: action === 'delete' ? 'owner' : 'admin',
+        current_user_role: 'owner',
       });
-      mockMembers.push({ extid: 'member-1', is_current_user: true });
       await mountComponent();
+      expect(wrapper.find('[data-testid="org-view-members"]').exists()).toBe(false);
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       await wrapper.get('#display-name').setValue('Renamed');
-      await wrapper.get(`[data-testid="org-${action}-button"]`).trigger('click');
+      await wrapper.get('[data-testid="org-delete-button"]').trigger('click');
       expect(canReload()).toBe(false);
       wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm');
       await flushPromises();
 
-      expect(action === 'delete' ? mockDeleteOrganization : mockRemoveMember).toHaveBeenCalledOnce();
+      expect(mockDeleteOrganization).toHaveBeenCalledOnce();
       expect(mockRouter.push).toHaveBeenCalledWith('/dashboard');
       expect(canLeave()).toBe(true);
       expect(canReload()).toBe(true);
