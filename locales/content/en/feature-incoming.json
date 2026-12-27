@@ -23,6 +23,21 @@
     "text": "This feature is currently disabled. Please contact support for assistance.",
     "content_hash": "f13fbf2b"
   },
+  "incoming.unsent_draft": {
+    "text": "Your secret was not sent. This form is no longer available. Copy any text you need before leaving this page.",
+    "context": "A submission was rejected and the refreshed settings no longer allow sending. The draft is read-only.",
+    "content_hash": "c93050d9"
+  },
+  "incoming.previous_submission_rejected": {
+    "text": "Your previous secret was not sent.",
+    "context": "The sender left an Incoming form before the server rejected its reference. A different draft may now be open.",
+    "content_hash": "7ed9b327"
+  },
+  "incoming.discard_draft": {
+    "text": "Discard draft",
+    "context": "Remove the unsent text from the Incoming page.",
+    "content_hash": "cb30147e"
+  },
   "incoming.memo_label": {
     "text": "Memo",
     "content_hash": "64cecb8a"

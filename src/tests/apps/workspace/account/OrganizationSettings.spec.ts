@@ -167,6 +167,8 @@ const mockOrganization = {
   current_user_role: 'admin',
 };
 
+const currentWorkspace = ref<typeof mockOrganization | null>(null);
+const lastSettingsSave = ref<typeof mockOrganization | null>(null);
 const mockFetchOrganization = vi.fn();
 const mockUpdateOrganization = vi.fn();
 const mockUpdateSharingPolicy = vi.fn();
@@ -204,6 +206,8 @@ const mockDeleteOrganization = vi.fn();
 vi.mock('@/shared/stores/organizationStore', () => ({
   useOrganizationStore: () => ({
     organizations: [],
+    get currentOrganization() { return currentWorkspace.value; },
+    get lastSettingsSave() { return lastSettingsSave.value; },
     setCurrentOrganization: vi.fn(),
     fetchOrganization: mockFetchOrganization,
     updateOrganization: mockUpdateOrganization,
@@ -216,17 +220,25 @@ vi.mock('@/shared/stores/organizationStore', () => ({
   }),
 }));
 
-const mockMembers: { extid: string; is_current_user: boolean }[] = [];
+const ownerRow = { extid: 'owner-1', role: 'owner', email: 'owner@example.com', is_current_user: false };
+const mockMembers = reactive<(typeof ownerRow)[]>([]);
 const mockRemoveMember = vi.fn();
+const mockRoster = reactive({
+  loading: false,
+  isInitialized: true,
+  loadFailed: false,
+  fetchMembers: vi.fn().mockResolvedValue([]),
+});
 vi.mock('@/shared/stores/membersStore', () => ({
   useMembersStore: () => ({
     members: mockMembers,
     removeMember: mockRemoveMember,
-    memberCount: 0,
-    loading: false,
-    isInitialized: true,
+    get memberCount() { return mockMembers.length; },
+    get loading() { return mockRoster.loading; },
+    get isInitialized() { return mockRoster.isInitialized; },
+    get loadFailed() { return mockRoster.loadFailed; },
     currentOrgExtid: mockRouteParams.extid,
-    fetchMembers: vi.fn().mockResolvedValue([]),
+    fetchMembers: mockRoster.fetchMembers,
   }),
 }));
 
@@ -269,11 +281,14 @@ describe('OrganizationSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
+    currentWorkspace.value = null;
+    lastSettingsSave.value = null;
     // Default mock implementations
     mockFetchOrganization.mockResolvedValue(mockOrganization);
     mockUpdateOrganization.mockResolvedValue(mockOrganization);
     mockDeleteOrganization.mockResolvedValue(undefined);
     mockMembers.length = 0;
+    Object.assign(mockRoster, { loading: false, isInitialized: true, loadFailed: false });
     mockFetchInvitations.mockResolvedValue([]);
     mockGetPermissions.mockResolvedValue({ data: { organizations: [permissionRecord(true)] } });
     mockEntitlements.value = ['manage_members'];
@@ -410,22 +425,89 @@ describe('OrganizationSettings', () => {
       expect(canReload()).toBe(true);
     });
 
-    it.each(['delete', 'leave'])('allows the dashboard redirect after a confirmed %s', async action => {
+    it.each([true, false])('helps admins find the owner with a current member row present = %s', async hasRow => {
+      if (hasRow) {
+        mockMembers.push({ extid: 'member-1', role: 'admin', email: 'admin@example.com', is_current_user: true });
+      }
+      mockMembers.push(ownerRow);
+      await mountComponent({ attachTo: document.body });
+      await wrapper.get('#display-name').setValue('Renamed');
+
+      expect(wrapper.find('[data-testid="org-leave-button"]').exists()).toBe(false);
+      expect(wrapper.text()).toContain('web.organizations.leave_organization_ask_owner');
+      const viewMembers = wrapper.get<HTMLButtonElement>('[data-testid="org-view-members"]');
+      viewMembers.element.focus();
+      await viewMembers.trigger('click');
+      await flushPromises();
+
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('members'));
+      expect(document.activeElement).toBe(wrapper.get('#org-panel-members h3').element);
+      expect(wrapper.getComponent({ name: 'MembersTable' }).props('members')).toEqual(mockMembers);
+      expect(wrapper.findComponent({ name: 'ConfirmDialog' }).exists()).toBe(false);
+      expect(mockRemoveMember).not.toHaveBeenCalled();
+      expect(mockRouter.push).not.toHaveBeenCalled();
+      expect(canReload()).toBe(false);
+
+      await wrapper.get('#org-tab-general').trigger('click');
+      expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe('Renamed');
+    });
+
+    it('names the same role as the roster when the instruction falls back to English', async () => {
+      const en = JSON.parse(readFileSync(resolve(process.cwd(), 'generated/locales/en.json'), 'utf-8'));
+      en.web.organizations.members.roles.owner = 'Inhaber';
+      await mountComponent({ i18nPlugin: createRealI18n({ en }) });
+
+      expect(wrapper.text()).toContain('Inhaber');
+    });
+
+    it('lets an admin open a pending roster and retry a failed read', async () => {
+      Object.assign(mockRoster, { loading: true, isInitialized: false });
+      await mountComponent({ attachTo: document.body });
+      await wrapper.get('[data-testid="org-view-members"]').trigger('click');
+      expect(mockRoster.fetchMembers).toHaveBeenCalledTimes(1);
+      expect(wrapper.find('#org-panel-members').exists()).toBe(true);
+
+      Object.assign(mockRoster, { loading: false, loadFailed: true });
+      await nextTick();
+      const retry = wrapper.get<HTMLButtonElement>('#org-panel-members [role="alert"] + button');
+      mockRoster.fetchMembers.mockImplementationOnce(async () => {
+        mockMembers.push(ownerRow);
+        Object.assign(mockRoster, { loadFailed: false, isInitialized: true });
+      });
+      retry.element.focus();
+      await retry.trigger('click');
+      await flushPromises();
+
+      expect(mockRoster.fetchMembers).toHaveBeenNthCalledWith(2, mockOrganization.extid);
+      expect(wrapper.getComponent({ name: 'MembersTable' }).props('members')).toEqual([ownerRow]);
+      expect(document.activeElement).toBe(wrapper.get('#org-panel-members h3').element);
+      expect(mockRemoveMember).not.toHaveBeenCalled();
+    });
+
+    it('keeps ordinary members on the Members tab without admin actions', async () => {
+      mockGetPermissions.mockResolvedValue({ data: { organizations: [permissionRecord(false, 'member')] } });
+      await mountComponent();
+      expect(wrapper.find('#org-panel-members').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="org-view-members"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="org-delete-button"]').exists()).toBe(false);
+    });
+
+    it('allows the dashboard redirect after a confirmed owner deletion', async () => {
       mockFetchOrganization.mockResolvedValue({
         ...mockOrganization,
         is_default: false,
-        current_user_role: action === 'delete' ? 'owner' : 'admin',
+        current_user_role: 'owner',
       });
-      mockMembers.push({ extid: 'member-1', is_current_user: true });
       await mountComponent();
+      expect(wrapper.find('[data-testid="org-view-members"]').exists()).toBe(false);
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       await wrapper.get('#display-name').setValue('Renamed');
-      await wrapper.get(`[data-testid="org-${action}-button"]`).trigger('click');
+      await wrapper.get('[data-testid="org-delete-button"]').trigger('click');
       expect(canReload()).toBe(false);
       wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm');
       await flushPromises();
 
-      expect(action === 'delete' ? mockDeleteOrganization : mockRemoveMember).toHaveBeenCalledOnce();
+      expect(mockDeleteOrganization).toHaveBeenCalledOnce();
       expect(mockRouter.push).toHaveBeenCalledWith('/dashboard');
       expect(canLeave()).toBe(true);
       expect(canReload()).toBe(true);
@@ -462,6 +544,42 @@ describe('OrganizationSettings', () => {
         expect(canReload()).toBe(true);
       }
     );
+
+    it('ignores older switcher records after a successful rename', async () => {
+      await mountComponent();
+      mockUpdateOrganization.mockResolvedValueOnce({ ...mockOrganization, display_name: 'Latest' });
+      const name = wrapper.get<HTMLInputElement>('#display-name');
+      await name.setValue('Latest');
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+
+      currentWorkspace.value = { ...mockOrganization };
+      await nextTick();
+      expect(wrapper.get('h1').text()).toBe('Latest');
+      expect(name.element.value).toBe('Latest');
+      expect(canReload()).toBe(true);
+    });
+
+    it('cancels a rejected rename back to the name confirmed during this visit', async () => {
+      await mountComponent();
+      const errors = captureConsole('error');
+      const name = wrapper.get<HTMLInputElement>('#display-name');
+      await name.setValue('Second');
+      mockUpdateOrganization.mockImplementationOnce(async () => {
+        lastSettingsSave.value = { ...mockOrganization, display_name: 'First' };
+        throw new Error('Rejected');
+      });
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+      expect(errors).toHaveBeenCalledOnce();
+      expect(name.element.value).toBe('Second');
+      expect(wrapper.get('h1').text()).toBe('First');
+      const cancel = wrapper.findAll('#org-panel-general form button')
+        .find(button => button.text() === 'web.COMMON.word_cancel')!;
+      await cancel.trigger('click');
+      expect(name.element.value).toBe('First');
+      expect(canReload()).toBe(true);
+    });
 
     it('keeps the draft if a save returns a different workspace', async () => {
       await mountComponent();
@@ -512,6 +630,45 @@ describe('OrganizationSettings', () => {
     beforeEach(() => {
       mockRouteParams.tab = 'members';
       mockFetchInvitations.mockResolvedValue([pending]);
+    });
+
+    it.each([
+      { when: 'before sending', rejected: false },
+      { when: 'after a failed send', rejected: true },
+    ])('discards the address and role on Cancel $when', async ({ rejected }) => {
+      const owner = { ...permissionRecord(true, 'owner'), assignable_roles: ['admin', 'member'] };
+      mockGetPermissions.mockResolvedValue({ data: { organizations: [owner] } });
+      await mountComponent();
+      const open = () => panel().findAll('button').find(button => button.text() === invite)!.trigger('click');
+      const email = () => panel().get<HTMLInputElement>('#invite-email');
+      const role = () => panel().get<HTMLSelectElement>('#invite-role');
+
+      await open();
+      await email().setValue('first@example.com');
+      await role().setValue('admin');
+      if (rejected) {
+        mockCreateInvitation.mockRejectedValueOnce(new Error('Check the address'));
+        await panel().get('form').trigger('submit');
+        await flushPromises();
+        expect(panel().get('#invite-error').text()).toContain('Check the address');
+        expect(email().element.value).toBe('first@example.com');
+        expect(role().element.value).toBe('admin');
+      }
+
+      await panel().get('form button[type="button"]').trigger('click');
+      expect(mockCreateInvitation).toHaveBeenCalledTimes(rejected ? 1 : 0);
+      await open();
+      expect(email().element.value).toBe('');
+      expect(role().element.value).toBe('member');
+      expect(panel().get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
+      expect(panel().find('#invite-error').exists()).toBe(false);
+
+      await email().setValue('next@example.com');
+      await panel().get('form').trigger('submit');
+      await flushPromises();
+      expect(mockCreateInvitation).toHaveBeenLastCalledWith(mockOrganization.extid, {
+        email: 'next@example.com', role: 'member',
+      });
     });
 
     describe.each([true, false])('with billing_enabled=%s', (billingEnabled) => {
@@ -1121,6 +1278,27 @@ describe('OrganizationSettings', () => {
       const panel = wrapper.get('#org-panel-sharing');
       expect(panel.get<HTMLInputElement>('input[type="number"]').element.value).toBe('86400');
       expect(panel.get('button').attributes('disabled')).toBeDefined();
+    });
+
+    it('keeps a rejected lifetime draft relative to the most recent confirmed save', async () => {
+      const org = signInAs('owner');
+      mockRouteParams.tab = 'sharing';
+      await mountComponent();
+      const form = wrapper.getComponent({ name: 'SharingPolicyForm' });
+      const ttl = form.get<HTMLInputElement>('input[type="number"]');
+      await ttl.setValue('7200');
+      mockUpdateSharingPolicy.mockImplementationOnce(async () => {
+        const saved = { ...org, sharing_policy: { ...initial, max_ttl: 3600 } };
+        lastSettingsSave.value = saved;
+        throw new Error('Rejected');
+      });
+      await form.get('form').trigger('submit');
+      await flushPromises();
+      expect(ttl.element.value).toBe('7200');
+      await ttl.setValue('');
+      expect(form.get('button[type="submit"]').attributes('disabled')).toBeUndefined();
+      await ttl.setValue('3600');
+      expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined();
     });
 
     it('lets the owner save all controls for the displayed organization', async () => {

@@ -71,6 +71,7 @@ module Core
         output['homepage_mode']  = view_vars['homepage_mode']
         output['secret_options'] = build_secret_options(site, view_vars)
         output['site_host']      = site['host']
+        output['site_ssl']       = site['ssl'] != false
         output['support_host']   = site.dig('support', 'host')
         regions                  = features.fetch('regions', {})
         domains                  = features.fetch('domains', {})
@@ -289,6 +290,7 @@ module Core
             'regions_enabled' => nil,
             'secret_options' => nil,
             'site_host' => nil,
+            'site_ssl' => nil,
             'support_email' => nil,
             'support_host' => nil,
             'ui' => nil,

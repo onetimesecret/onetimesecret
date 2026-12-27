@@ -1,4 +1,8 @@
 import { expect, test } from '@playwright/test';
+import {
+  createV3WireSecret,
+  createV3WireSecretDetails,
+} from '../../src/tests/schemas/shapes/fixtures/secret.fixtures';
 
 // The sender and recipient each handle a fresh one-time link.
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
@@ -49,4 +53,52 @@ test('a denied copy keeps manual instructions on the phone screen', async ({ bro
   } finally {
     await recipient.close();
   }
+});
+
+test('Source stays in view for manual Markdown copy with enlarged text', async ({ page }) => {
+  // The reveal response controls presentation, even when the sender UI in
+  // this lane has Markdown turned off.
+  const record = { ...createV3WireSecret(), display_type: 'markdown' };
+  const details = createV3WireSecretDetails();
+  const content = `**${'a'.repeat(4096)}**`;
+  let reveals = 0;
+  const endpoint = `**/api/v3/{guest/,}secret/${record.identifier}`;
+  await page.route(endpoint, (route) =>
+    route.fulfill({ json: { record, details: { ...details, show_secret: false } } })
+  );
+  await page.route(`${endpoint}/reveal`, (route) => {
+    reveals++;
+    return route.fulfill({ json: { record: { ...record, secret_value: content }, details } });
+  });
+
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.goto(`/secret/${record.identifier}`);
+  await page.getByTestId('secret-reveal-submit').click();
+  await expect(page.getByTestId('markdown-rendered')).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await page.context().grantPermissions([], { origin: new URL(page.url()).origin });
+  await page.getByRole('button', { name: /copy to clipboard/i }).press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: /source/i })).toBeVisible();
+
+  // Return to the left edge. Clicking first would pan to an offscreen button.
+  const source = page.getByTestId('secret-markdown-view-source');
+  await source.evaluate((button) => {
+    button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    window.scrollTo({ left: 0, behavior: 'instant' });
+  });
+  await expect(source).toBeInViewport({ ratio: 1 });
+  await source.press('Enter');
+  await page.keyboard.press('Tab');
+  const text = page.getByTestId('secret-content');
+  await expect(text).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+a');
+  const complete = await text.evaluate(
+    (field: HTMLTextAreaElement, expected) =>
+      field.value.slice(field.selectionStart, field.selectionEnd) === expected,
+    content
+  );
+  expect(complete).toBe(true);
+  expect(reveals).toBe(1);
 });

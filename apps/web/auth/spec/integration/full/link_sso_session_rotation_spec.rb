@@ -18,10 +18,11 @@
 # the old id is ended (blob gone, Onetime::Session::Ended marker set), and the old
 # cookie is not signed in.
 #
-# The challenge is minted directly with Onetime::SsoLinkChallenge.issue, as
-# the route examples in omniauth_signin_interstitial_spec.rb do: the POST
-# reloads everything it needs from the token, so the callback round-trip that
-# issues it is not part of this transition.
+# The challenge is minted directly (mint_link_challenge), as the route
+# examples in omniauth_signin_interstitial_spec.rb do, for the anonymous
+# session the browser has on the interstitial: the POST reloads the rest from
+# the token, so the callback round-trip that issues it is not part of this
+# transition.
 #
 # Assertions follow sso_callback_session_rotation_spec.rb.
 #
@@ -67,13 +68,6 @@ RSpec.describe 'Link-SSO password sign-in starts a new session id (#4466)', type
     uid        = "sub-#{SecureRandom.hex(8)}"
     account_id = seed_account_with_password(email)
     extid      = auth_db[:accounts].where(id: account_id).get(:external_id)
-    challenge  = Onetime::SsoLinkChallenge.issue(
-      provider: 'oidc',
-      issuer: 'https://issuer.example.com',
-      uid: uid,
-      email: OT::Utils.normalize_email(email),
-      account_id: account_id,
-    )
 
     # The anonymous session the browser holds on the interstitial, stored
     # server-side and not signed in.
@@ -83,6 +77,10 @@ RSpec.describe 'Link-SSO password sign-in starts a new session id (#4466)', type
     expect(old_sid).not_to be_nil
     expect(blob_for(old_sid)).not_to be_nil
     expect(blob_for(old_sid)['authenticated']).not_to be(true)
+
+    # The callback mints the challenge for that session, and only that
+    # session can complete it.
+    challenge = mint_link_challenge(email: email, uid: uid, account_id: account_id, sid: old_sid)
 
     result = post_link_sso(token: challenge.token, password: AuthTestConstants::TEST_PASSWORD)
     expect(result.status).to eq(200), "link-sso: #{result.status} #{result.body}"

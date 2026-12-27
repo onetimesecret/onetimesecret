@@ -7,7 +7,7 @@ import {
 } from '@/shared/composables/useBackgroundRefresh';
 import { loggingService } from '@/services/logging.service';
 import { mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
 
 function setVisibility(state: 'visible' | 'hidden') {
@@ -88,6 +88,63 @@ describe('useBackgroundRefresh', () => {
     setVisibility('visible');
     expect(refresh).toHaveBeenCalledTimes(2);
     wrapper.unmount();
+  });
+
+  it('coalesces returns during a refresh and waits out the remaining throttle', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    refresh.mockReturnValueOnce(pending);
+    const wrapper = mountHost();
+    onTestFinished(() => wrapper.unmount());
+
+    setVisibility('visible');
+    await vi.advanceTimersByTimeAsync(1000);
+    setVisibility('hidden');
+    setVisibility('visible');
+    setVisibility('hidden');
+    setVisibility('visible');
+    finish();
+    await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_THROTTLE_MS - 1001);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_THROTTLE_MS);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not queue interval ticks behind a slow refresh', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    refresh.mockReturnValueOnce(pending);
+    const wrapper = mountHost();
+    onTestFinished(() => wrapper.unmount());
+
+    await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS * 3);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['hide', 'unmount'])('drops a throttled return on %s', async (action) => {
+    const wrapper = mountHost();
+    if (action === 'hide') onTestFinished(() => wrapper.unmount());
+    setVisibility('visible');
+    await vi.advanceTimersByTimeAsync(1);
+    setVisibility('hidden');
+    setVisibility('visible');
+    if (action === 'hide') setVisibility('hidden');
+    else wrapper.unmount();
+
+    await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_THROTTLE_MS);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    if (action === 'hide') {
+      setVisibility('visible');
+      expect(refresh).toHaveBeenCalledTimes(2);
+    }
   });
 
   it('swallows a failed refresh and keeps going', async () => {

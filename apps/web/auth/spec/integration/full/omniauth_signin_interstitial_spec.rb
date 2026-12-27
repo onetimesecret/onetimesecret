@@ -93,29 +93,19 @@ RSpec.describe 'OmniAuth sign-in interstitial (#3840 Phase 3)', type: :integrati
   # seed_existing_account (SSO-only, no password) and
   # seed_account_with_password (support/account_seed_helper.rb),
   # setup_mock_auth/teardown_mock_auth (support/omniauth_test_helper.rb) and
-  # clear_body_headers/fetch_csrf_token (support/auth_request_helper.rb) are
-  # shared. fetch_csrf_token establishes a fresh session; the challenge lives in
-  # Redis, not the session, so that does not disturb it.
-
-  def get_link_context(token)
-    clear_body_headers
-    header 'Accept', 'application/json'
-    get "/auth/link-sso/#{token}"
-    last_response
-  end
+  # clear_body_headers/fetch_csrf_token (support/auth_request_helper.rb) and
+  # get_link_context (support/sso_link_flow_helper.rb) are shared.
+  # fetch_csrf_token reads the token for the session the browser already has,
+  # which is the session the challenge was minted for.
 
   # Mint a challenge directly — the POST endpoint can be exercised without a full
   # SSO round-trip, since the token only carries the snapshot the POST reloads.
   # account_id is intentionally caller-supplied so tests can mint a challenge whose
   # snapshotted account differs from the one the email re-locates (link_conflict).
-  def mint_challenge(email:, uid:, account_id:, provider: 'oidc', issuer: 'https://issuer.example.com')
-    Onetime::SsoLinkChallenge.issue(
-      provider: provider,
-      issuer: issuer,
-      uid: uid,
-      email: OT::Utils.normalize_email(email),
-      account_id: account_id,
-    )
+  # Minted for the session this example's browser has: a challenge answers to
+  # no other (link_sso_session_binding_spec.rb).
+  def mint_challenge(**)
+    mint_link_challenge(**)
   end
 
   # Trust off -> an existing account reaches the H-3/interstitial branch rather

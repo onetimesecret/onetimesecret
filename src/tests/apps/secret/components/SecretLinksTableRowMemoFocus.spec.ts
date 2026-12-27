@@ -176,6 +176,140 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
       expect(document.activeElement).toBe(reopened.element);
     });
 
+    it.each(['Enter', 'Escape', 'Save', 'Cancel'])(
+      'keeps a failed draft until %s if the saved memo changes',
+      async (choice) => {
+        const { wrapper, input, onUpdateMemo } = await openMemo();
+        await input.trigger('keydown', { key: 'Enter' });
+        const failed = { ...record, source: 'api' as const, failedMemo: 'changed memo' };
+        await wrapper.setProps({ record: failed });
+        await wrapper.vm.$nextTick();
+        const reopened = wrapper.get<HTMLInputElement>(memoInput);
+        expect(document.activeElement).toBe(reopened.element);
+
+        // A background refresh brings in another tab's edit.
+        await wrapper.setProps({ record: { ...failed, memo: 'newer memo' } });
+        outside.focus();
+        await wrapper.vm.$nextTick();
+        expect(onUpdateMemo).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).toBe(outside);
+        expect(wrapper.get<HTMLInputElement>(memoInput).element.value).toBe('changed memo');
+        const notice = wrapper.get('[role="status"][id]');
+        expect(notice.text()).toContain('newer memo');
+        expect(reopened.attributes('aria-describedby')).toBe(notice.attributes('id'));
+
+        if (choice === 'Save' || choice === 'Cancel') {
+          const button = wrapper.findAll('button').find((el) =>
+            el.text() === `web.LABELS.${choice.toLowerCase()}`
+          );
+          if (!button) throw new Error(`Missing ${choice} button`);
+          button.element.focus();
+          await button.trigger('click');
+        } else {
+          reopened.element.focus();
+          await reopened.trigger('keydown', { key: choice });
+        }
+        await wrapper.vm.$nextTick();
+        const replace = choice === 'Enter' || choice === 'Save';
+        expect(onUpdateMemo).toHaveBeenCalledTimes(replace ? 2 : 1);
+        expect(onUpdateMemo).toHaveBeenLastCalledWith(record.id, 'changed memo');
+        expect(document.activeElement).toBe(wrapper.get(memoButton).element);
+        if (!replace) expect(wrapper.get(memoButton).text()).toContain('newer memo');
+      }
+    );
+
+    it('requires a fresh Enter to replace a memo after a refresh', async () => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      const api = { ...record, source: 'api' as const };
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'pending' } });
+      await input.trigger('keydown', { key: 'Enter' });
+      await wrapper.setProps({ record: { ...api, memo: 'other edit' } });
+      await input.trigger('keydown', { key: 'Enter', repeat: true });
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      await input.trigger('keydown', { key: 'Enter' });
+      expect(onUpdateMemo).toHaveBeenCalledExactlyOnceWith(record.id, 'changed memo');
+    });
+
+    it.each(['save', 'cancel'])('keeps focus in the editor if another read hides %s', async (choice) => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      const api = { ...record, source: 'api' as const, memo: 'other edit' };
+      await wrapper.setProps({ record: api });
+      const button = wrapper.findAll('button').find((el) => el.text() === `web.LABELS.${choice}`);
+      if (!button) throw new Error('Missing memo decision');
+      button.element.focus();
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'pending' } });
+      expect(document.activeElement).toBe(input.element);
+      await wrapper.setProps({ record: api });
+      expect(document.activeElement).toBe(input.element);
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+    });
+
+    it.each(['undo', 'composition'])('cancels a pending Enter after %s', async (action) => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      const api = { ...record, source: 'api' as const };
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'pending' } });
+      await input.trigger('keydown', { key: 'Enter' });
+      if (action === 'undo') {
+        await input.setValue('another letter');
+        await input.setValue('  changed memo  ');
+      } else {
+        await input.trigger('compositionstart');
+      }
+      await wrapper.setProps({ record: api });
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(input.element);
+    });
+
+    it('returns focus after Enter only when the refresh confirms an unchanged memo', async () => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      const api = { ...record, source: 'api' as const };
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'pending' } });
+      await input.trigger('keydown', { key: 'Enter' });
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(input.element);
+
+      await wrapper.setProps({ record: api });
+      await wrapper.vm.$nextTick();
+      expect(onUpdateMemo).toHaveBeenCalledExactlyOnceWith(record.id, 'changed memo');
+      expect(document.activeElement).toBe(wrapper.get(memoButton).element);
+    });
+
+    it('keeps a blurred draft for an explicit choice if the refresh fails', async () => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      const api = { ...record, source: 'api' as const };
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'pending' } });
+      outside.focus();
+      await wrapper.vm.$nextTick();
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      const notice = () => wrapper.get('[role="status"][id]');
+      expect(notice().text()).toContain('web.receipt.memo_checking');
+      expect(input.attributes('aria-describedby')).toBe(notice().attributes('id'));
+
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'failed' } });
+      expect(notice().text()).toContain('web.receipt.memo_check_failed');
+      expect(document.activeElement).toBe(outside);
+      expect(input.element.value).toBe('  changed memo  ');
+      input.element.focus();
+      outside.focus();
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      await input.trigger('keydown', { key: 'Enter' });
+      expect(onUpdateMemo).toHaveBeenCalledExactlyOnceWith(record.id, 'changed memo');
+    });
+
+    it('does not finish an earlier blur after the sender resumes editing', async () => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      const api = { ...record, source: 'api' as const };
+      await wrapper.setProps({ record: { ...api, memoRefresh: 'pending' } });
+      outside.focus();
+      await wrapper.vm.$nextTick();
+      input.element.focus();
+      await wrapper.setProps({ record: api });
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(input.element);
+      outside.focus();
+      expect(onUpdateMemo).toHaveBeenCalledExactlyOnceWith(record.id, 'changed memo');
+    });
+
     it('leaves focus where it is when the save fails with focus outside the row', async () => {
       const { wrapper } = await openMemo();
       outside.focus();

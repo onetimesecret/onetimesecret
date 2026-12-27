@@ -75,10 +75,7 @@
 </script>
 
 <template>
-  <main
-    class="grid min-h-screen grid-rows-[auto_minmax(0,max-content)_auto] gap-4"
-    role="main"
-    :aria-label="t('web.secrets.secret_viewing_page')">
+  <div class="grid min-h-screen grid-rows-[auto_minmax(0,max-content)_auto] gap-4">
     <header
       v-if="$slots.header"
       class="w-full">
@@ -187,7 +184,7 @@
           :site-host="props.siteHost"></slot>
       </div>
     </footer>
-  </main>
+  </div>
 </template>
 
 <style scoped>

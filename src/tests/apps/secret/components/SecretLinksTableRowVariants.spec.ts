@@ -62,7 +62,10 @@ const variants: Array<[string, Component]> = [
 describe.each(variants)('SecretLinksTableRow%s share link (M10)', (_name, Row) => {
   let writeText: ReturnType<typeof vi.fn>;
 
-  function mountRow(record: RecentSecretRecord) {
+  function mountRow(
+    record: RecentSecretRecord,
+    bootstrap = { site_host: 'onetimesecret.com', site_ssl: true, domains_enabled: true }
+  ) {
     return mount(Row, {
       props: { record, index: 1, isLast: true },
       global: {
@@ -70,7 +73,7 @@ describe.each(variants)('SecretLinksTableRow%s share link (M10)', (_name, Row) =
           createTestI18n(),
           createTestingPinia({
             createSpy: vi.fn,
-            initialState: { bootstrap: { site_host: 'onetimesecret.com' } },
+            initialState: { bootstrap },
           }),
         ],
         stubs: { RouterLink: RouterLinkStub, OIcon: OIconStub, Transition: false },
@@ -111,6 +114,21 @@ describe.each(variants)('SecretLinksTableRow%s share link (M10)', (_name, Row) =
     expect(copy).toBeDefined();
     await copy!.trigger('click');
     expect(writeText).toHaveBeenCalledWith('https://onetimesecret.com/secret/secret-extid-1');
+  });
+
+  it.each([
+    ['localhost:3000', false, undefined, 'http://localhost:3000'],
+    ['site.example:8443', true, 'old.example', 'https://site.example:8443'],
+  ] as const)('uses %s with domains off', async (site, ssl, domain, origin) => {
+    const wrapper = mountRow(createRecord({ shareDomain: domain }), {
+      site_host: site,
+      site_ssl: ssl,
+      domains_enabled: false,
+    });
+    const link = `${origin}/secret/secret-extid-1`;
+    expect(wrapper.get('a[target="_blank"]').attributes('href')).toBe(link);
+    await copyButton(wrapper)!.trigger('click');
+    expect(writeText).toHaveBeenCalledWith(link);
   });
 
   it('builds the link on the share domain when there is one', () => {

@@ -7,7 +7,7 @@ import { setupTestPinia } from '@/tests/setup';
 import { createTestI18n } from '@tests/setup';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import SettingsLayout from '@/apps/workspace/layouts/SettingsLayout.vue';
-import { authenticatedBootstrap } from '@/tests/fixtures/bootstrap.fixture';
+import { applyBootstrap, authenticatedBootstrap } from '@/tests/fixtures/bootstrap.fixture';
 
 // Reactive, like the router's current route, so a test can navigate after
 // mount. Read lazily by the mock, after this module has run.
@@ -41,8 +41,7 @@ async function mountAt(path: string, slot?: () => unknown): Promise<VueWrapper> 
   route.path = path;
   await setupTestPinia();
   const store = useBootstrapStore();
-  store.update({
-    ...authenticatedBootstrap,
+  applyBootstrap(store, authenticatedBootstrap, {
     authentication: { ...authenticatedBootstrap.authentication, mode: 'full' },
     has_password: true,
   });
@@ -56,7 +55,8 @@ async function mountAt(path: string, slot?: () => unknown): Promise<VueWrapper> 
 
 function currentTabs(wrapper: VueWrapper): string[] {
   return wrapper
-    .findAll('a[data-tab-to][aria-current="page"]')
+    .get('nav[aria-label="Settings navigation"]')
+    .findAll('a[aria-current="page"]')
     .map((a) => a.attributes('data-tab-to') ?? '');
 }
 
@@ -66,6 +66,60 @@ describe('SettingsLayout — active tab is marked aria-current="page"', () => {
   afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
+  });
+
+  it.each(['/account', '/account/settings/profile/preferences'])(
+    'links to Privacy and Notifications from %s without duplicating panel actions',
+    async (path) => {
+      wrapper = await mountAt(path);
+
+      expect(currentTabs(wrapper)).toEqual(['/account/settings/profile']);
+      const profile = wrapper.get('nav[aria-label="web.settings.profile.title"]');
+      expect(profile.findAll('a').map((a) => a.attributes('href'))).toEqual([
+        '/account/settings/profile/preferences',
+        '/account/settings/profile/privacy',
+        '/account/settings/profile/notifications',
+      ]);
+      expect(profile.get('[aria-current="page"]').attributes('href')).toBe(
+        '/account/settings/profile/preferences'
+      );
+    }
+  );
+
+  it('moves the current page between Profile links and drops them on Security', async () => {
+    wrapper = await mountAt('/account/settings/profile/notifications');
+    const profile = wrapper.get('nav[aria-label="web.settings.profile.title"]');
+    expect(profile.get('[aria-current="page"]').text()).toBe('web.settings.notifications.title');
+
+    route.path = '/account/settings/profile/privacy';
+    await nextTick();
+    expect(profile.findAll('[aria-current="page"]').map((a) => a.text())).toEqual([
+      'web.settings.privacy.title',
+    ]);
+
+    route.path = '/account/settings/security';
+    await nextTick();
+    expect(wrapper.findAll('nav')).toHaveLength(1);
+  });
+
+  it('only shows Region pages while the parent tab is visible', async () => {
+    wrapper = await mountAt('/account/region/current');
+    const store = useBootstrapStore();
+    const org = { objid: 'one', extid: 'org1', display_name: 'Example', is_default: true };
+    store.update({ organization: { ...org, current_user_role: 'owner' } });
+    await nextTick();
+
+    const region = wrapper.get('nav[aria-label="web.account.region"]');
+    expect(region.findAll('a').map((a) => a.attributes('href'))).toEqual([
+      '/account/region/current',
+      '/account/region/available',
+      '/account/region/why',
+    ]);
+    expect(region.get('[aria-current="page"]').text()).toBe('web.regions.your_region');
+
+    store.update({ organization: { ...org, current_user_role: 'member' } });
+    await nextTick();
+    expect(wrapper.find('a[href^="/account/region"]').exists()).toBe(false);
   });
 
   it('marks the Profile tab on its redirect target /profile/preferences', async () => {
@@ -92,6 +146,40 @@ describe('SettingsLayout — active tab is marked aria-current="page"', () => {
 
     expect(wrapper.element).toBe(layout);
     expect(currentTabs(wrapper)).toEqual(['/account/settings/security']);
+  });
+
+  it('scrolls only as far as the current tab when the layout stays mounted', async () => {
+    wrapper = await mountAt('/account/settings/profile/preferences');
+    const bar = wrapper.get('nav[aria-label="Settings navigation"]').element;
+    const profile = wrapper.get('a[href="/account/settings/profile"]').element;
+    const api = wrapper.get('a[href="/account/settings/api"]').element;
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(32, 0, 296, 48));
+    vi.spyOn(api, 'getBoundingClientRect').mockReturnValue(new DOMRect(270, 0, 100, 48));
+    vi.spyOn(profile, 'getBoundingClientRect').mockReturnValue(new DOMRect(-10, 0, 100, 48));
+
+    route.path = '/account/settings/api';
+    await nextTick();
+    expect(bar.scrollLeft).toBe(42);
+
+    route.path = '/account/settings/profile/preferences';
+    await nextTick();
+    expect(bar.scrollLeft).toBe(0);
+  });
+
+  it.each([
+    ['ltr', 100, 68],
+    ['rtl', -140, -68],
+  ] as const)('keeps the start of an oversized %s tab visible', async (direction, left, offset) => {
+    wrapper = await mountAt('/account/settings/profile/preferences');
+    const bar = wrapper.get<HTMLElement>('nav[aria-label="Settings navigation"]').element;
+    const api = wrapper.get('a[href="/account/settings/api"]').element;
+    bar.style.direction = direction;
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(32, 0, 296, 48));
+    vi.spyOn(api, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, 0, 400, 48));
+
+    route.path = '/account/settings/api';
+    await nextTick();
+    expect(bar.scrollLeft).toBe(offset);
   });
 
   it('marks no tab on a route outside every tab', async () => {
@@ -122,7 +210,7 @@ describe('SettingsLayout — page frame', () => {
     ).toBeTruthy();
   });
 
-  it('puts every tab link in the labelled settings navigation', async () => {
+  it('keeps all settings links in labelled navigation landmarks', async () => {
     wrapper = await mountAt('/account/settings/profile');
 
     const nav = wrapper.find('nav[aria-label="Settings navigation"]');
@@ -130,10 +218,10 @@ describe('SettingsLayout — page frame', () => {
     expect(tabLinks).toContain('/account/settings/profile');
     expect(tabLinks.length).toBeGreaterThan(1);
 
-    // The one link outside it is the back link to the dashboard.
+    // Only the dashboard link sits outside the navigation landmarks.
     const otherLinks = wrapper
       .findAll('a[data-tab-to]')
-      .filter((a) => !nav.element.contains(a.element))
+      .filter((a) => !a.element.closest('nav[aria-label]'))
       .map((a) => a.attributes('data-tab-to'));
     expect(otherLinks).toEqual(['/']);
   });

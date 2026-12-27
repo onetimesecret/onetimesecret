@@ -55,6 +55,14 @@
     "text": "{name} is now your default workspace",
     "content_hash": "6c0e3cb6"
   },
+  "web.organizations.make_default_unavailable": {
+    "text": "{name} is no longer available in your workspace list.",
+    "content_hash": "9fb33a9a"
+  },
+  "web.organizations.make_default_unconfirmed": {
+    "text": "We couldn’t confirm your default workspace. Choose the one you want and save it again.",
+    "content_hash": "dd1f0e26"
+  },
   "web.organizations.make_default_error": {
     "text": "Could not make {name} your default workspace. Please try again.",
     "content_hash": "fb61d78e"
@@ -324,6 +332,14 @@
   "web.organizations.leave_organization": {
     "text": "Leave this organization",
     "content_hash": "d534cff9"
+  },
+  "web.organizations.leave_organization_ask_owner": {
+    "text": "Ask the organization owner to remove you. Look for the {role} role in the members list.",
+    "content_hash": "e9e0298c"
+  },
+  "web.organizations.view_members": {
+    "text": "View members",
+    "content_hash": "3961c563"
   },
   "web.organizations.leave_organization_warning": {
     "text": "You will lose access to this organization and its resources.",
@@ -795,6 +811,10 @@
   "web.organizations.audit.empty_description": {
     "text": "Secret creation and access events will appear here as your team shares secrets.",
     "content_hash": "62fb14c2"
+  },
+  "web.organizations.audit.empty_page": {
+    "text": "This page is empty, but the organization has activity.",
+    "content_hash": "e00d93ad"
   },
   "web.organizations.audit.capped_notice": {
     "text": "Only the newest {max} member events and {guest_max} guest events are retained; older activity has been trimmed.",

@@ -13,6 +13,7 @@ import {
 } from '@/shared/stores/organizationStore';
 import type { Organization } from '@/types/organization';
 import { lenientExtIdSchema, lenientObjIdSchema } from '@/types/identifiers';
+import { flushPromises } from '@vue/test-utils';
 import { type AxiosRequestConfig, CanceledError } from 'axios';
 import type AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -110,6 +111,36 @@ describe('Organization Store', () => {
       expect(store.hasOrganizations).toBe(true);
     });
 
+    it('refreshes the selected name by ID when another workspace takes its old name', async () => {
+      const selected = { ...mockOrganization, display_name: 'Beta', description: 'Detail' };
+      store.setCurrentOrganization(selected);
+      axiosMock?.onGet('/api/organizations').reply(200, {
+        records: [
+          { ...mockOrganizationRaw, objid: 'org-2', extid: 'on2', display_name: 'Beta' },
+          { ...mockOrganizationRaw, display_name: 'Delta' },
+        ],
+        count: 2,
+      });
+
+      await store.fetchOrganizations();
+
+      expect(store.currentOrganization).toEqual({ ...selected, display_name: 'Delta' });
+      expect(store.currentOrganization?.display_name).toBe(store.organizations[1].display_name);
+      expect(axiosMock?.history.post).toHaveLength(0);
+    });
+
+    it('leaves the selection alone when only the name matches', async () => {
+      store.setCurrentOrganization(mockOrganization);
+      axiosMock?.onGet('/api/organizations').reply(200, {
+        records: [{ ...mockOrganizationRaw, objid: 'org-2', extid: 'on2' }],
+        count: 1,
+      });
+
+      await store.fetchOrganizations();
+
+      expect(store.currentOrganization).toEqual(mockOrganization);
+    });
+
     it('handles empty organizations response', async () => {
       axiosMock?.onGet('/api/organizations').reply(200, {
         records: [],
@@ -168,6 +199,94 @@ describe('Organization Store', () => {
         );
         return releases;
       };
+
+      it.each(['save', 'detail'])('keeps a newer name from a %s during refresh', async (source) => {
+        store.setCurrentOrganization(mockOrganization);
+        const releases = gatedListReplies();
+        const fetching = store.fetchOrganizations();
+        await vi.waitFor(() => expect(releases).toHaveLength(1));
+
+        const rename = { display_name: 'Latest' };
+        const path = '/api/organizations/on123abc';
+        const record = { ...mockOrganizationRaw, ...rename };
+        if (source === 'detail') record.updated += 1;
+        if (source === 'save') {
+          axiosMock?.onPut(path).reply(200, { record });
+          await store.updateOrganization('on123abc', rename);
+        } else {
+          axiosMock?.onGet(path).reply(200, { record });
+          await store.fetchOrganization('on123abc');
+        }
+        releases[0]();
+        await fetching;
+
+        expect(store.currentOrganization).toMatchObject(rename);
+        expect(store.organizations[0]).toMatchObject(rename);
+      });
+
+      it.each([
+        { offset: 1, expected: 'Detail' },
+        { offset: 0, expected: mockOrganizationRaw.display_name },
+      ])('uses $expected when detail starts before the list', async ({ offset, expected }) => {
+        const record = {
+          ...mockOrganizationRaw,
+          display_name: 'Detail',
+          updated: mockOrganizationRaw.updated + offset,
+        };
+        let release!: () => void;
+        const pending = new Promise<void>((resolve) => { release = resolve; });
+        axiosMock?.onGet('/api/organizations/on123abc').reply(async () => {
+          await pending;
+          return [200, { record }];
+        });
+        const detail = store.fetchOrganization('on123abc');
+        const releases = gatedListReplies();
+        const fetching = store.fetchOrganizations();
+        await vi.waitFor(() => expect(releases).toHaveLength(1));
+        release();
+        await detail;
+        expect(store.currentOrganization?.display_name).toBe('Detail');
+        releases[0]();
+        await fetching;
+
+        expect(store.currentOrganization?.display_name).toBe(expected);
+        expect(store.organizations[0].display_name).toBe(expected);
+      });
+
+      it.each(['sharing', 'billing'])('keeps a newer name from a %s save', async (source) => {
+        store.setCurrentOrganization(mockOrganization);
+        const releases = gatedListReplies();
+        const fetching = store.fetchOrganizations();
+        await vi.waitFor(() => expect(releases).toHaveLength(1));
+        const record = {
+          ...mockOrganizationRaw,
+          display_name: 'Renamed elsewhere',
+          updated: mockOrganizationRaw.updated + 1,
+        };
+        const path = '/api/organizations/on123abc';
+        if (source === 'sharing') {
+          const policy = {
+            recipient_email_mode: 'unrestricted' as const,
+            recipient_email_domains: [],
+            passphrase_required: false,
+            max_ttl: 86400,
+          };
+          axiosMock?.onPut(path + '/sharing-policy').reply(200, {
+            record: { ...record, sharing_policy: policy },
+          });
+          await store.updateSharingPolicy('on123abc', policy);
+        } else {
+          const billing = { billing_email: 'billing@example.test' };
+          axiosMock?.onPut(path).reply(200, { record: { ...record, ...billing } });
+          await store.updateOrganization('on123abc', billing);
+        }
+        expect(store.currentOrganization?.display_name).toBe(record.display_name);
+        releases[0]();
+        await fetching;
+
+        expect(store.currentOrganization?.display_name).toBe(record.display_name);
+        expect(store.organizations[0].display_name).toBe(record.display_name);
+      });
 
       it('is set only while a list fetch is in flight', async () => {
         const releases = gatedListReplies();
@@ -746,6 +865,31 @@ describe('Organization Store', () => {
           expect(syncBodies().map((body) => body.organization_id)).toEqual(['org-123']);
         });
 
+        it('keeps a rename confirmed while an earlier selection is being retried', async () => {
+          signIn();
+          store.currentOrganization = mockOrganization;
+          leaveNote(mockOrganization.objid);
+          let accept!: () => void;
+          const pending = new Promise<void>((resolve) => { accept = resolve; });
+          axiosMock?.onPost(SYNC_URL).reply(async () => {
+            await pending;
+            return [200, { success: true }];
+          });
+          await loadList();
+          await vi.waitFor(() => expect(syncPosts()).toHaveLength(1));
+
+          const rename = { display_name: 'Latest' };
+          axiosMock?.onPut('/api/organizations/on123abc').reply(200, {
+            record: { ...mockOrganizationRaw, ...rename },
+          });
+          await store.updateOrganization('on123abc', rename);
+          accept();
+          await vi.waitFor(() => expect(note()).toBeNull());
+
+          expect(store.currentOrganization).toMatchObject(rename);
+          expect(store.organizations[0]).toMatchObject(rename);
+        });
+
         // The server orders it against selections made since by its age.
         it('is sent with its age, counted from the selection', async () => {
           signIn();
@@ -1039,6 +1183,64 @@ describe('Organization Store', () => {
         expect(syncPosts()).toHaveLength(0);
       });
 
+      it('uses the refreshed personal default when the saved workspace disappears', async () => {
+        signIn();
+        const remaining = { ...mockOrganizationRaw, objid: 'org-333', extid: 'on333abc' };
+        axiosMock?.onPost(DEFAULT_URL).reply(200, { organization_id: other.objid });
+        axiosMock?.onGet('/api/organizations').reply(200, {
+          records: [
+            { ...remaining, is_default: true },
+            { ...mockOrganizationRaw, is_current_user_default: true },
+          ],
+          count: 2,
+        });
+
+        const result = await store.setDefaultOrganization(other);
+
+        expect(store.currentOrganization).toBe(store.organizations[1]);
+        expect(result.unavailable).toBe(true);
+        expect(defaultPosts()).toHaveLength(1);
+        expect(syncPosts()).toHaveLength(0);
+      });
+
+      it('uses the first remaining workspace without marking it as the default', async () => {
+        signIn();
+        axiosMock?.onPost(DEFAULT_URL).reply(200, { organization_id: other.objid });
+        axiosMock?.onGet('/api/organizations').reply(200, {
+          records: [mockOrganizationRaw],
+          count: 1,
+        });
+
+        await store.setDefaultOrganization(other);
+
+        expect(store.currentOrganization).toBe(store.organizations[0]);
+        expect(store.currentOrganization?.is_current_user_default).toBe(false);
+      });
+
+      it('clears the selection when no workspace remains after saving', async () => {
+        signIn();
+        axiosMock?.onPost(DEFAULT_URL).reply(200, { organization_id: other.objid });
+        axiosMock?.onGet('/api/organizations').reply(200, { records: [], count: 0 });
+
+        const result = await store.setDefaultOrganization(other);
+
+        expect(store.currentOrganization).toBeNull();
+        expect(result.unavailable).toBe(true);
+      });
+
+      it('keeps an accepted workspace even if uncached when the refresh fails', async () => {
+        signIn();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        store.organizations = [mockOrganization];
+        axiosMock?.onPost(DEFAULT_URL).reply(200, { organization_id: other.objid });
+        axiosMock?.onGet('/api/organizations').reply(503);
+
+        const result = await store.setDefaultOrganization(other);
+
+        expect(store.currentOrganization).toEqual({ ...other, is_current_user_default: true });
+        expect(result.unavailable).toBeUndefined();
+      });
+
       it('moves the default flag locally when the refetch fails', async () => {
         signIn();
         vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -1052,6 +1254,80 @@ describe('Organization Store', () => {
 
         expect(store.organizations.map((o) => o.is_current_user_default)).toEqual([false, true]);
         expect(store.currentOrganization?.objid).toBe('org-999');
+      });
+
+      it.each([
+        [503, {}],
+        [200, { success: true }],
+        [200, { organization_id: 'org-123' }],
+      ] as const)('checks the saved default after an inconclusive %i reply (%j)', async (status, body) => {
+        signIn();
+        axiosMock?.onPost(DEFAULT_URL).reply(status, body);
+        axiosMock?.onGet('/api/organizations').reply(200, listAfter);
+
+        const result = await store.setDefaultOrganization(other);
+
+        expect(result.organization_id).toBe(other.objid);
+        expect(store.currentOrganization).toBe(store.organizations[1]);
+        expect(store.defaultOrganization?.objid).toBe(other.objid);
+        expect(defaultPosts()).toHaveLength(1);
+        expect(axiosMock?.history.get).toHaveLength(1);
+        expect(syncPosts()).toHaveLength(0);
+      });
+
+      it('requires a personal default flag, even if the first workspace matches', async () => {
+        signIn();
+        axiosMock?.onPost(DEFAULT_URL).networkError();
+        axiosMock?.onGet('/api/organizations').reply(200, {
+          records: [{ ...listAfter.records[1], is_current_user_default: false }, listAfter.records[0]],
+          count: 2,
+        });
+
+        await expect(store.setDefaultOrganization(other)).rejects.toBeTruthy();
+
+        expect(axiosMock?.history.get).toHaveLength(1);
+        expect(store.currentOrganization?.objid).toBe('org-123');
+        expect(store.defaultUnconfirmed).toBe(false);
+      });
+
+      it.each([
+        ['active', 'org-333'],
+        ['other', 'org-123'],
+        ['empty', undefined],
+      ] as const)(
+        'reconciles a missing workspace after a lost reply (%s)',
+        async (selection, expected) => {
+          signIn();
+          const fallback = { ...mockOrganizationRaw, objid: 'org-333', extid: 'on333xyz' };
+          const records = selection === 'empty' ? [] : [fallback, listAfter.records[0]];
+          if (selection !== 'other') store.setCurrentOrganization(other);
+          axiosMock?.onPost(DEFAULT_URL).reply(503);
+          axiosMock?.onGet('/api/organizations').reply(200, { records, count: records.length });
+
+          const result = await store.setDefaultOrganization(other);
+
+          expect(result.unavailable).toBe(true);
+          expect(store.currentOrganization?.objid).toBe(expected);
+          expect(defaultPosts()).toHaveLength(1);
+          expect(syncPosts()).toHaveLength(0);
+        }
+      );
+
+      it('allows retry until a fresh list resolves an unanswered change', async () => {
+        signIn();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        axiosMock?.onPost(DEFAULT_URL).networkError();
+        axiosMock?.onGet('/api/organizations').replyOnce(503);
+        axiosMock?.onGet('/api/organizations').reply(200, listAfter);
+
+        await expect(store.setDefaultOrganization(other)).rejects.toBeTruthy();
+        expect(store.defaultUnconfirmed).toBe(true);
+        expect(store.currentOrganization?.objid).toBe('org-123');
+
+        await store.fetchOrganizations();
+        expect(store.defaultUnconfirmed).toBe(false);
+        expect(store.defaultOrganization?.objid).toBe(other.objid);
+        expect(defaultPosts()).toHaveLength(1);
       });
 
       it('throws and changes nothing when the server refuses', async () => {
@@ -1086,6 +1362,18 @@ describe('Organization Store', () => {
           display_name: 'Third Organization',
         };
         const fourth: Organization = { ...third, objid: 'org-444', extid: 'on444abc' };
+        const listAfterThird = {
+          records: [
+            ...listAfter.records.map((o) => ({ ...o, is_current_user_default: false })),
+            {
+              ...mockOrganizationRaw,
+              objid: third.objid,
+              extid: third.extid,
+              is_current_user_default: true,
+            },
+          ],
+          count: 3,
+        };
         const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
         // A promise that settles when `open()` is called, to hold a reply
         const gate = () => {
@@ -1196,6 +1484,56 @@ describe('Organization Store', () => {
           expect(note()).toBeNull();
         });
 
+        it('drops the missing workspace even when selected again during the refresh', async () => {
+          signIn();
+          logDefaults([]);
+          logSelections([]);
+          const listHeld = gate();
+          axiosMock?.onGet('/api/organizations').reply(async () => {
+            await listHeld.opened;
+            return [200, { records: [mockOrganizationRaw], count: 1 }];
+          });
+
+          const defaulting = store.setDefaultOrganization(other);
+          await vi.waitFor(() => expect(listLoads()).toHaveLength(1));
+          await store.selectOrganization(other);
+          expect(store.currentOrganization?.objid).toBe(other.objid);
+          listHeld.open();
+          const result = await defaulting;
+
+          expect(store.currentOrganization).toBe(store.organizations[0]);
+          expect(result.unavailable).toBe(true);
+          expect(syncPosts()).toHaveLength(1);
+        });
+
+        it('uses the replacement list when another page cancels the refresh', async () => {
+          signIn();
+          logDefaults([]);
+          const first = gate();
+          const replacement = gate();
+          axiosMock?.onGet('/api/organizations').replyOnce(async () => {
+            await first.opened;
+            return [200, listAfter];
+          });
+          axiosMock?.onGet('/api/organizations').replyOnce(async () => {
+            await replacement.opened;
+            return [200, { records: [mockOrganizationRaw], count: 1 }];
+          });
+
+          const defaulting = store.setDefaultOrganization(other);
+          await vi.waitFor(() => expect(listLoads()).toHaveLength(1));
+          const loading = store.fetchOrganizations();
+          first.open();
+          // Let the canceled request settle before the replacement replies.
+          await delay(0);
+          replacement.open();
+          const [result] = await Promise.all([defaulting, loading]);
+
+          expect(store.currentOrganization).toBe(store.organizations[0]);
+          expect(result.unavailable).toBe(true);
+          expect(syncPosts()).toHaveLength(0);
+        });
+
         it('keeps a selection made while the list reloads', async () => {
           signIn();
           const listHeld = gate();
@@ -1258,6 +1596,21 @@ describe('Organization Store', () => {
 
           expect(store.currentOrganization).toBeNull();
           expect(store.organizations).toEqual([]);
+        });
+
+        it('does not recheck a lost reply for a previous account', async () => {
+          signIn();
+          const reply = gate();
+          logDefaults([], reply.opened, 503);
+
+          const saving = store.setDefaultOrganization(other);
+          await vi.waitFor(() => expect(defaultPosts()).toHaveLength(1));
+          store.$reset();
+          reply.open();
+
+          await expect(saving).rejects.toBeInstanceOf(CanceledError);
+          expect(listLoads()).toHaveLength(0);
+          expect(store.defaultUnconfirmed).toBe(false);
         });
 
         it('is not sent when the store is reset while it waits its turn', async () => {
@@ -1347,12 +1700,55 @@ describe('Organization Store', () => {
           leaveNote('org-999');
           logSelections([]);
           logDefaults([]);
-          axiosMock?.onGet('/api/organizations').reply(200, listAfter);
+          axiosMock?.onGet('/api/organizations').replyOnce(200, listAfter);
+          axiosMock?.onGet('/api/organizations').reply(200, listAfterThird);
 
           await store.fetchOrganizations();
           await store.setDefaultOrganization(third);
 
           expect(store.currentOrganization?.objid).toBe('org-333');
+        });
+
+        it('keeps a newer selection while confirming a lost reply', async () => {
+          signIn();
+          const refresh = gate();
+          logSelections([]);
+          axiosMock?.onPost(DEFAULT_URL).networkError();
+          axiosMock?.onGet('/api/organizations').reply(async () => {
+            await refresh.opened;
+            return [200, listAfter];
+          });
+
+          const save = store.setDefaultOrganization(other);
+          await vi.waitFor(() => expect(listLoads()).toHaveLength(1));
+          await store.selectOrganization(third);
+          refresh.open();
+          await save;
+
+          expect(store.currentOrganization?.objid).toBe(third.objid);
+          expect(store.defaultOrganization?.objid).toBe(other.objid);
+        });
+
+        it('discards an unfinished check after a newer save', async () => {
+          signIn();
+          const refresh = gate();
+          axiosMock?.onPost(DEFAULT_URL).replyOnce(503);
+          axiosMock?.onPost(DEFAULT_URL).reply(200, { organization_id: third.objid });
+          axiosMock?.onGet('/api/organizations').replyOnce(async () => {
+            await refresh.opened;
+            return [200, listAfter];
+          });
+          axiosMock?.onGet('/api/organizations').reply(200, listAfterThird);
+
+          const first = store.setDefaultOrganization(other);
+          await vi.waitFor(() => expect(listLoads()).toHaveLength(1));
+          await store.setDefaultOrganization(third);
+          refresh.open();
+          await expect(first).rejects.toBeInstanceOf(CanceledError);
+
+          expect(store.currentOrganization?.objid).toBe(third.objid);
+          expect(store.defaultOrganization?.objid).toBe(third.objid);
+          expect(store.defaultUnconfirmed).toBe(false);
         });
 
         it('leaves the tab to the later of two default changes', async () => {
@@ -1363,8 +1759,9 @@ describe('Organization Store', () => {
           const loads = [gate(), gate()];
           let load = 0;
           axiosMock?.onGet('/api/organizations').reply(async () => {
-            await loads[load++].opened;
-            return [200, listAfter];
+            const index = load++;
+            await loads[index].opened;
+            return [200, index === 0 ? listAfter : listAfterThird];
           });
 
           const first = store.setDefaultOrganization(other);
@@ -1468,6 +1865,136 @@ describe('Organization Store', () => {
     beforeEach(async () => {
       store.organizations = [mockOrganization];
       store.currentOrganization = mockOrganization;
+    });
+
+    describe('saving again after switching workspaces', () => {
+      const path = '/api/organizations/on123abc';
+      const rename = (display_name: string) => store.updateOrganization('on123abc', { display_name });
+      const lifetime = (max_ttl: number) => store.updateSharingPolicy('on123abc', {
+        recipient_email_mode: 'unrestricted',
+        recipient_email_domains: [],
+        passphrase_required: false,
+        max_ttl,
+      });
+
+      beforeEach(() => {
+        useBootstrapStore().authStatus = 'authenticated';
+        useBootstrapStore().custid = 'owner';
+      });
+
+      // Let a second PUT finish first unless the store orders the two saves.
+      function delayFirst(url = path, status = 200) {
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        axiosMock?.onPut(url).replyOnce(async ({ data }) => {
+          await gate;
+          return [status, { record: { ...mockOrganizationRaw, ...JSON.parse(data) } }];
+        });
+        axiosMock?.onPut(url).reply(({ data }) => [
+          200, { record: { ...mockOrganizationRaw, ...JSON.parse(data) } },
+        ]);
+        return release;
+      }
+
+      it.each(['name', 'lifetime'])('applies the last %s after a delayed save', async (field) => {
+        const name = field === 'name';
+        const release = delayFirst(name ? path : `${path}/sharing-policy`);
+        const first = name ? rename('First') : lifetime(3600);
+        await vi.waitFor(() => expect(axiosMock?.history.put).toHaveLength(1));
+        const second = name ? rename('Second') : lifetime(7200);
+        try {
+          await flushPromises();
+          expect(axiosMock?.history.put).toHaveLength(1);
+        } finally {
+          release();
+        }
+        const [, saved] = await Promise.all([first, second]);
+        const expected = name ? { display_name: 'Second' } : { sharing_policy: { max_ttl: 7200 } };
+        expect(saved).toMatchObject(expected);
+        expect(store.currentOrganization).toMatchObject(expected);
+        expect(store.organizations[0]).toMatchObject(expected);
+        expect(axiosMock?.history.put).toHaveLength(2);
+        expect(store.loading).toBe(false);
+      });
+
+      it('keeps the next save moving after a rejected save and bounds the wait', async () => {
+        const release = delayFirst(path, 422);
+        const rejected = expect(rename('Invalid')).rejects.toBeTruthy();
+        const next = rename('Second');
+        release();
+        await rejected;
+        await expect(next).resolves.toMatchObject({ display_name: 'Second' });
+        expect(axiosMock?.history.put.map(({ timeout }) => timeout)).toEqual([10_000, 10_000]);
+      });
+
+      it('waits for the second save before sending a third', async () => {
+        const releaseFirst = delayFirst();
+        let releaseSecond!: () => void;
+        const gate = new Promise<void>((resolve) => { releaseSecond = resolve; });
+        axiosMock?.onPut(path).reply(async ({ data }) => {
+          if (JSON.parse(data).display_name === 'Second') await gate;
+          return [200, { record: { ...mockOrganizationRaw, ...JSON.parse(data) } }];
+        });
+        const saves = [rename('First'), rename('Second'), rename('Third')];
+        releaseFirst();
+        try {
+          await vi.waitFor(() => expect(axiosMock?.history.put).toHaveLength(2));
+          expect(store.loading).toBe(true);
+        } finally {
+          releaseSecond();
+        }
+        await Promise.all(saves);
+        expect(store.currentOrganization?.display_name).toBe('Third');
+      });
+
+      it('keeps the client timeout for billing and lets a rename finish separately', async () => {
+        const release = delayFirst();
+        const billing_email = 'invoices@example.test';
+        const billing = store.updateOrganization('on123abc', { billing_email });
+        const name = rename('Latest');
+        try {
+          await flushPromises();
+          expect(axiosMock?.history.put.map(({ timeout }) => timeout)).toEqual([5000, 10_000]);
+          await name;
+        } finally {
+          release();
+        }
+        await Promise.all([billing, name]);
+        expect(store.currentOrganization).toMatchObject({ display_name: 'Latest', billing_email });
+      });
+
+      it('allows another workspace to save independently', async () => {
+        const release = delayFirst();
+        const first = rename('First');
+        const other = { ...mockOrganizationRaw, objid: 'org-2', extid: 'on2', display_name: 'Other' };
+        axiosMock?.onPut('/api/organizations/on2').reply(200, { record: other });
+        try {
+          await expect(store.updateOrganization('on2', { display_name: 'Other' }))
+            .resolves.toMatchObject({ display_name: 'Other' });
+        } finally {
+          release();
+        }
+        await first;
+        expect(store.currentOrganization?.display_name).toBe('First');
+      });
+
+      it.each(['reset', 'stale session', 'change of account'])(
+        'does not send a queued edit after a %s',
+        async (reason) => {
+          const release = delayFirst();
+          const first = rename('First');
+          await vi.waitFor(() => expect(axiosMock?.history.put).toHaveLength(1));
+          const next = rename('Second');
+          if (reason === 'reset') store.$reset();
+          else if (reason === 'stale session') useAuthStore().staleSession = true;
+          else useBootstrapStore().custid = 'other';
+          release();
+          await expect(next).rejects.toBeInstanceOf(CanceledError);
+          await first;
+          expect(axiosMock?.history.put).toHaveLength(1);
+          if (reason === 'reset') expect(store.organizations).toEqual([]);
+        }
+      );
     });
 
     it.each(['rename', 'sharing'])('keeps both saves when %s responds last', async last => {

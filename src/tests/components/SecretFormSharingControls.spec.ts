@@ -303,6 +303,29 @@ describe('sharing controls in the creation form', () => {
     expect(useSecretStore().conceal).not.toHaveBeenCalled();
   });
 
+  it('keeps the restored pool domain when the new workspace permissions are slow or fail', async () => {
+    const { bootstrap, organizations, render } = setup(organization('first'));
+    const alternate = 'alternate.example';
+    bootstrap.$patch({ link_domains: ['canonical.example', alternate], domain_context: alternate });
+    render();
+    await flushPromises();
+    await wrapper.get('textarea').setValue('draft');
+
+    let fail!: () => void;
+    fetchAllPermissions.mockImplementationOnce(() => new Promise(resolve => {
+      fail = () => resolve(null);
+    }));
+    organizations.currentOrganization = organization('second');
+    const conceal = vi.mocked(useSecretStore().conceal);
+    await wrapper.get('form').trigger('submit');
+    expect.soft(conceal).toHaveBeenNthCalledWith(1, expect.objectContaining({ share_domain: alternate }));
+
+    fail();
+    await flushPromises();
+    await wrapper.get('form').trigger('submit');
+    expect(conceal).toHaveBeenNthCalledWith(2, expect.objectContaining({ share_domain: alternate }));
+  });
+
   it('retires a selected domain before submitting during delayed and failed organization switches', async () => {
     const { organizations, render } = setup(organization('first'));
     fetchAllPermissions.mockResolvedValueOnce(snapshot('first', {

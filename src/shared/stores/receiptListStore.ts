@@ -30,6 +30,13 @@ export interface FetchListOptions {
   passive?: boolean;
 }
 
+export type MemoSave = {
+  text: string;
+  failed: boolean;
+  /** Last memo confirmed by a write since this draft was submitted. */
+  confirmed?: string;
+};
+
 /**
  * Type definition for ReceiptListStore.
  */
@@ -55,6 +62,7 @@ export type ReceiptListStore = {
   updateMemo: (id: string, memo: string) => Promise<void>;
   trackBurn: (id: string) => (receipt: Receipt) => void;
   pendingMemoFor: (id: string) => string | undefined;
+  memoSaveFor: (id: string) => Readonly<MemoSave> | undefined;
   failedMemoFor: (id: string) => string | undefined;
   $reset: () => void;
 } & PiniaCustomProperties;
@@ -165,10 +173,9 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   let pendingListUpdates = new Set<PendingListUpdates>();
   // Keep dispatched saves ordered even when the receipt cache is reset.
   const memoSaveTails = new Map<string, Promise<unknown>>();
-  const pendingMemos = shallowReactive(new Map<string, string>());
-  // What the user typed in the latest save that failed, per receipt, kept
-  // until the next save for that receipt starts.
-  const failedMemos = shallowReactive(new Map<string, string>());
+  // A reopened editor can keep the save it started from even after success
+  // removes it from the list. A failure keeps the draft available for retry.
+  const memoSaves = shallowReactive(new Map<string, MemoSave>());
 
   // State
   const _initialized = ref(false);
@@ -336,12 +343,18 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     };
   }
 
+  function memoSaveFor(id: string): Readonly<MemoSave> | undefined {
+    return memoSaves.get(id);
+  }
+
   function pendingMemoFor(id: string) {
-    return pendingMemos.get(id);
+    const edit = memoSaveFor(id);
+    return edit?.failed ? undefined : edit?.text;
   }
 
   function failedMemoFor(id: string) {
-    return failedMemos.get(id);
+    const edit = memoSaveFor(id);
+    return edit?.failed ? edit.text : undefined;
   }
 
   function updateMemo(id: string, memo: string) {
@@ -351,16 +364,16 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     const next = previous ? previous.then(save, save) : save();
 
     memoSaveTails.set(id, next);
-    pendingMemos.set(id, memo);
-    failedMemos.delete(id);
+    const edit = shallowReactive<MemoSave>({ text: memo, failed: false });
+    memoSaves.set(id, edit);
     // Only the last save for a receipt settles its state: newer text has
     // already replaced an earlier save, whether that one fails or not.
     const settle = (failed: boolean) => {
       if (memoSaveTails.get(id) !== next) return;
       memoSaveTails.delete(id);
-      pendingMemos.delete(id);
       // After a reset there is no row left to hand the text back to.
-      if (failed && pendingLists === pendingListUpdates) failedMemos.set(id, memo);
+      if (failed && pendingLists === pendingListUpdates) edit.failed = true;
+      else memoSaves.delete(id);
     };
     return next.then(
       (data) => {
@@ -380,6 +393,10 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     const { data } = await $api.patch(`/api/v3/receipt/${id}`, { memo });
     if (pendingLists !== pendingListUpdates) return data;
     const updatedRecord = confirmedMemo(data?.record, id, memo);
+    // Earlier saves can finish while a newer draft is queued. Only a write
+    // confirmation advances its baseline, never an independent list read.
+    const latest = memoSaves.get(id);
+    if (latest) latest.confirmed = updatedRecord.memo ?? '';
 
     // Carry the acknowledged memo into list reads that were already pending.
     const savedMemo = { memo: updatedRecord.memo };
@@ -401,8 +418,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   function $reset() {
     pendingListUpdates = new Set();
     listWriteCutoff.value = lastListRequestId;
-    pendingMemos.clear();
-    failedMemos.clear();
+    memoSaves.clear();
     workspaceEntryRefresh = undefined;
     records.value = null;
     details.value = null;
@@ -434,6 +450,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     updateMemo,
     trackBurn,
     pendingMemoFor,
+    memoSaveFor,
     failedMemoFor,
     $reset,
   };

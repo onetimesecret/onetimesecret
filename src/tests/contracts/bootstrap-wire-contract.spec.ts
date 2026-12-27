@@ -45,6 +45,13 @@ describe('recorded server payloads satisfy the bootstrap contract', () => {
   it.each(Object.entries(recordings))('%s is accepted whole', (_name, wire) => {
     const parsed = accepted(wire);
     expect(parsed.pairMalformed).toBe(false);
+    expect(parsed.payload.site_ssl).toBe(wire.site_ssl);
+  });
+
+  it('keeps HTTPS for older payloads that omit the site SSL flag', () => {
+    const previous: Partial<typeof anonymous> = { ...anonymous };
+    delete previous.site_ssl;
+    expect(accepted(previous).payload.site_ssl).toBe(true);
   });
 
   it('reads each recording as the status the server stated', () => {

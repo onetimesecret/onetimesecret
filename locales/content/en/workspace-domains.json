@@ -1487,6 +1487,10 @@
     "text": "Features",
     "content_hash": "5697d03d"
   },
+  "web.domains.detail.load_failed": {
+    "text": "We couldn't load the domain name. Reload the details before removing this domain.",
+    "content_hash": "afcfc62e"
+  },
   "web.domains.detail.dns_title": {
     "text": "DNS Setup",
     "content_hash": "6c63df31"

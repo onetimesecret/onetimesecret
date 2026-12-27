@@ -63,7 +63,7 @@
 </script>
 
 <template>
-  <BaseSecretDisplay>
+  <BaseSecretDisplay class="wrap-anywhere">
     <!-- Header section with title and help link -->
     <template #header>
       <div class="mb-4 flex items-start justify-between">
@@ -188,18 +188,18 @@
           :aria-busy="writing"
           :class="{ 'cursor-wait opacity-60': writing }"
           :title="copyButtonText"
-          class="inline-flex items-center justify-center rounded-md
-            bg-brand-500 px-4 py-2.5 text-sm font-medium
+          class="inline-flex flex-wrap items-center justify-center gap-x-2 rounded-md
+            bg-brand-500 px-[min(1rem,5vw)] py-2.5 text-sm font-medium
             text-brand-50 shadow-sm transition-colors duration-150 ease-in-out
             hover:bg-brand-600 hover:shadow
-            focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2
+            focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none
             disabled:cursor-not-allowed disabled:opacity-50
             dark:bg-brand-700 dark:text-brand-100 dark:hover:bg-brand-600"
           :aria-label="copyButtonText">
           <svg
             v-if="!isCopied"
             xmlns="http://www.w3.org/2000/svg"
-            class="mr-2 size-5"
+            class="size-5"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -216,7 +216,7 @@
           <svg
             v-else
             xmlns="http://www.w3.org/2000/svg"
-            class="mr-2 size-5"
+            class="size-5"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"

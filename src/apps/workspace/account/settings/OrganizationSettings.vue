@@ -175,7 +175,7 @@
    *   3. SSO        - Only with ORGS_SSO_ENABLED; configured once, rarely touched
    *   4. Activity   - Unless ORGS_AUDIT_LOGS_ENABLED=false; the org's secret activity
    *   5. Sharing    - Owner only: the organization's sharing controls; set once
-   *   6. Settings   - Rare: set-and-forget details, leave or delete. Always last.
+   *   6. Settings   - Rare: set-and-forget details, membership help or deletion. Always last.
    *
    * Domains is the default tab (props.initialTab), which saves a click for the
    * most common workflow. Subscription has no tab: it is a view of this page
@@ -327,6 +327,16 @@
   const inviteButton = ref<HTMLButtonElement | null>(null);
   const inviteEmail = ref<HTMLInputElement | null>(null);
   const inviteSubmitError = ref('');
+  const emptyInvitation = (): CreateInvitationPayload => ({ email: '', role: 'member' });
+  const inviteFormData = ref(emptyInvitation());
+  const inviteErrors = ref<Record<string, string>>({});
+  const inviteGeneralError = ref('');
+  const isInviting = ref(false);
+
+  const resetInviteForm = () => {
+    inviteFormData.value = emptyInvitation();
+    inviteErrors.value = {};
+  };
 
   const focusInviteControl = (control: HTMLElement | null) => {
     control?.focus({ preventScroll: true });
@@ -337,18 +347,11 @@
   const setInviteFormOpen = async (open: boolean, moveFocus = true) => {
     showInviteForm.value = open;
     inviteSubmitError.value = '';
+    if (!open) resetInviteForm();
     if (!moveFocus) return;
     await nextTick();
     focusInviteControl(open ? inviteEmail.value : inviteButton.value);
   };
-
-  const inviteFormData = ref<CreateInvitationPayload>({
-    email: '',
-    role: 'member',
-  });
-  const inviteErrors = ref<Record<string, string>>({});
-  const inviteGeneralError = ref('');
-  const isInviting = ref(false);
 
   const bootstrapStore = useBootstrapStore();
   const { billing_enabled } = storeToRefs(bootstrapStore);
@@ -428,21 +431,12 @@
 
   const membersMatch = computed(() => membersStore.currentOrgExtid === orgId.value);
   const membersReady = computed(() => membersMatch.value && membersStore.isInitialized);
-  const currentUserMember = computed(() =>
-    membersReady.value ? membersStore.members.find((m) => m.is_current_user) : undefined
-  );
 
   const {
     isRevealed: isDeleteRevealed,
     reveal: revealDelete,
     confirm: confirmDelete,
     cancel: cancelDelete,
-  } = useConfirmDialog();
-  const {
-    isRevealed: isLeaveRevealed,
-    reveal: revealLeave,
-    confirm: confirmLeave,
-    cancel: cancelLeave,
   } = useConfirmDialog();
 
   const handleDeleteOrganization = async () => {
@@ -462,24 +456,6 @@
       const classified = classifyError(err);
       error.value = classified.message || t('web.organizations.delete_error');
       console.error('[OrganizationSettings] Error deleting organization:', err);
-    }
-  };
-
-  const handleLeaveOrganization = async () => {
-    const member = currentUserMember.value;
-    if (!member) return;
-
-    const { isCanceled } = await revealLeave();
-    if (isCanceled) return;
-
-    try {
-      await membersStore.removeMember(orgId.value, member.extid);
-      handleCancel();
-      router.push('/dashboard');
-    } catch (err) {
-      const classified = classifyError(err);
-      error.value = classified.message || t('web.organizations.leave_error');
-      console.error('[OrganizationSettings] Error leaving organization:', err);
     }
   };
 
@@ -529,7 +505,7 @@
   const sharingForm = ref<InstanceType<typeof SharingPolicyForm> | null>(null);
   const mountSharing = computed(() => activeTab.value === 'sharing' || sharingForm.value?.saving);
 
-  const handleSharingSaved = (updated: Organization) => {
+  const syncSavedSettings = (updated: Organization) => {
     if (!stillViewing(updated.extid)) return;
 
     // Keep local edits, including a return to the original name during a save.
@@ -537,6 +513,14 @@
     organization.value = updated;
     resetForm(updated, edited ? formData.value.display_name : updated.display_name);
   };
+
+  // A save from an earlier visit can finish after this editor loads. Use
+  // its result for Cancel and change detection, even if the next save fails.
+  watch(() => organizationStore.lastSettingsSave, (saved) => {
+    if (saved && saved.extid === organization.value?.extid && !isLoading.value) {
+      syncSavedSettings(saved);
+    }
+  });
 
   const isDirty = computed(() => {
     if (!organization.value) return false;
@@ -636,6 +620,12 @@
   const membersHeading = ref<HTMLElement | null>(null);
   const membersRetry = ref<HTMLButtonElement | null>(null);
   const focusMembers = useRestoreFocus(() => membersRetry.value ?? membersHeading.value);
+  const viewMembers = async () => {
+    setActiveTab('members');
+    await nextTick();
+    membersHeading.value?.focus();
+  };
+
   const retryMembers = async () => {
     if (membersStore.loading || !canUseOrgSettings.value) return;
     await loadMembers();
@@ -753,10 +743,6 @@
       await organizationStore.createInvitation(target, inviteFormData.value);
       if (!stillViewingInvitations(target, visit)) return;
 
-      inviteFormData.value = {
-        email: '',
-        role: 'member',
-      };
       void setInviteFormOpen(false, focusTarget() !== null);
       success.value = t('web.organizations.invitations.invite_sent');
 
@@ -933,7 +919,7 @@
     await loadOrganization();
     if (!stillViewing(target) || error.value) return;
     checkInitialTabRedirect();
-    // The general tab's Leave action needs the current membership.
+    // Refresh the roster on entry, even when this organization was visited before.
     if (canUseOrgSettings.value) loadMembers();
     await loadInitialTabData();
   };
@@ -986,8 +972,7 @@
   watch(orgId, (newOrgId, oldOrgId) => {
     if (newOrgId && newOrgId !== oldOrgId) {
       clearInvitationAccess();
-      inviteFormData.value = { email: '', role: 'member' };
-      inviteErrors.value = {};
+      resetInviteForm();
       ssoVisit++;
       targetPermissions.value = null;
       domainSsoStatus.value = {};
@@ -1524,14 +1509,14 @@
           </div>
         </template>
 
-        <!-- Leave Organization — non-owner members (General tab) -->
-        <template v-if="activeTab === 'general' && !isOwner">
+        <!-- Member removal rejects self-removal. Help admins find the owner. -->
+        <template v-if="activeTab === 'general' && organization?.current_user_role === 'admin'">
           <hr class="my-10 border-gray-200 dark:border-gray-700/50" />
           <div>
             <div
               class="rounded-lg border border-gray-200/60 bg-white/60 shadow-sm backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/60">
-              <div class="flex items-center justify-between gap-4 px-5 py-4">
-                <div class="flex min-w-0 items-center gap-4">
+              <div class="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+                <div class="flex min-w-0 flex-1 basis-64 items-center gap-4">
                   <div
                     class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gray-100 dark:bg-gray-700">
                     <OIcon
@@ -1545,16 +1530,20 @@
                       {{ t('web.organizations.leave_organization') }}
                     </h3>
                     <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                      {{ t('web.organizations.leave_organization_warning') }}
+                      {{
+                        t('web.organizations.leave_organization_ask_owner', {
+                          role: t('web.organizations.members.roles.owner'),
+                        })
+                      }}
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
-                  data-testid="org-leave-button"
+                  data-testid="org-view-members"
                   class="shrink-0 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none dark:border-gray-600 dark:bg-transparent dark:text-gray-300 dark:hover:bg-gray-700 dark:focus:ring-offset-gray-900"
-                  @click="handleLeaveOrganization">
-                  {{ t('web.organizations.leave_organization_confirm_title') }}
+                  @click="viewMembers">
+                  {{ t('web.organizations.view_members') }}
                 </button>
               </div>
             </div>
@@ -1575,7 +1564,7 @@
           :extid="organization.extid"
           :policy="organization.sharing_policy"
           :invalid="organization.sharing_policy_invalid === true"
-          @saved="handleSharingSaved" />
+          @saved="syncSavedSettings" />
 
         <!-- Members Tab -->
         <section
@@ -2377,17 +2366,5 @@
       type="danger"
       @confirm="confirmDelete"
       @cancel="cancelDelete" />
-
-    <ConfirmDialog
-      v-if="isLeaveRevealed"
-      :title="t('web.organizations.leave_organization_confirm_title')"
-      :message="
-        t('web.organizations.leave_organization_confirm_message', {
-          name: organization?.display_name,
-        })
-      "
-      type="danger"
-      @confirm="confirmLeave"
-      @cancel="cancelLeave" />
   </div>
 </template>

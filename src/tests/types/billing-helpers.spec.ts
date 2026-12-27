@@ -2,7 +2,7 @@
 
 /**
  * Unit tests for billing helper functions:
- * - formatCurrency: Intl-based currency formatting from cents
+ * - formatCurrency: localized display of Stripe amounts
  * - getInvoiceStatusLabel: i18n-aware invoice status display
  * - getSubscriptionStatusLabel: i18n-aware subscription status display
  * - getPlanLabel: plan type display labels
@@ -29,6 +29,24 @@ const mockT = ((key: string) => key) as unknown as ComposerTranslation;
 describe('formatCurrency', () => {
   it('converts cents to dollars for USD', () => {
     expect(formatCurrency(2900, 'USD')).toContain('29');
+  });
+
+  it.each([
+    ['jpy', 10, 10],
+    ['KRW', -2300, -2300],
+    ['MGA', 100, 100],
+    ['ISK', 500, 5],
+    ['UGX', 500, 5],
+  ] as const)('uses the Stripe charge unit for %s', (currency, amount, expected) => {
+    expect(formatCurrency(amount, currency, 'fr_CA')).toBe(
+      new Intl.NumberFormat('fr-CA', { style: 'currency', currency }).format(expected)
+    );
+  });
+
+  it.each(['HUF', 'TWD', 'COP'])('keeps fractional %s charges even when Intl rounds by default', (currency) => {
+    expect(formatCurrency(1045, currency, 'en')).toBe(
+      new Intl.NumberFormat('en', { style: 'currency', currency, minimumFractionDigits: 2 }).format(10.45)
+    );
   });
 
   it('formats zero correctly', () => {

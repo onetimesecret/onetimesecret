@@ -7,9 +7,8 @@ import { expect, type Page, test } from '@playwright/test';
  *
  * Validates SettingsLayout (src/apps/workspace/layouts/SettingsLayout.vue):
  * a page header (h1 "Account" + "Back to Dashboard" link), a horizontal tab
- * bar (nav "Settings navigation") and the section panel below it. Child
- * pages (Change Email, Change Password, ...) are reached through links in
- * the section panels, not through the tab bar.
+ * bar (nav "Settings navigation"), links between Profile or Region pages,
+ * and panel actions such as Change Email and Change Password.
  *
  * ## Prerequisites
  *
@@ -179,6 +178,40 @@ test.describe('E2E - Settings Layout', () => {
         .toBe(true);
     });
 
+    test('keeps the active Region tab in view after navigation and reload', async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await page.goto('/account/settings/profile');
+      const region = tab(page, 'Region');
+
+      await region.click();
+      await expect(page).toHaveURL(/\/account\/region\/current$/);
+      await expect(region).toHaveAttribute('aria-current', 'page');
+      await expect(region).toBeInViewport({ ratio: 1 });
+
+      await page.setViewportSize({ width: 390, height: 740 });
+      const links = page.getByRole('navigation', { name: 'Region', exact: true });
+      await links.getByRole('link', { name: 'Available Regions' }).click();
+      await expect(page).toHaveURL(/\/account\/region\/available$/);
+      await expect(region).toBeInViewport({ ratio: 1 });
+
+      await page.reload();
+      await expect(region).toHaveAttribute('aria-current', 'page');
+      await expect(region).toBeInViewport({ ratio: 1 });
+    });
+
+    test('resizing keeps the focused tab visible without changing the selection', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 740 });
+      await page.goto('/account/settings/profile');
+      const api = tab(page, 'API Key');
+      await api.focus();
+      await expect(api).toBeInViewport({ ratio: 1 });
+
+      await page.setViewportSize({ width: 320, height: 740 });
+      await expect(api).toBeInViewport({ ratio: 1 });
+      await expect(api).toBeFocused();
+      await expect(tab(page, 'Profile')).toHaveAttribute('aria-current', 'page');
+    });
+
     test('navigation is accessible on mobile', async ({ page }) => {
       await page.setViewportSize({ width: 375, height: 667 });
 
@@ -326,6 +359,26 @@ test.describe('E2E - Settings Layout', () => {
       }
 
       expect(foundNavLink).toBe(true);
+    });
+
+    test('keyboard users can reach reveal notifications on a narrow screen', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 740 });
+      await page.goto('/account');
+      const profile = page.getByRole('navigation', { name: 'Profile', exact: true });
+      const notifications = profile.getByRole('link', { name: 'Notification Settings' });
+      await expect(notifications).toBeInViewport();
+
+      await settingsNav(page).getByRole('link').last().focus();
+      for (const name of ['Preferences', 'Privacy Settings', 'Notification Settings']) {
+        await page.keyboard.press('Tab');
+        await expect(profile.getByRole('link', { name, exact: true })).toBeFocused();
+      }
+      await page.keyboard.press('Enter');
+
+      await expect(page).toHaveURL(/\/account\/settings\/profile\/notifications$/);
+      await expect(tab(page, 'Profile')).toHaveAttribute('aria-current', 'page');
+      await expect(notifications).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByRole('switch', { name: 'Secret Reveal Notifications' })).toBeEnabled();
     });
 
     test('Enter key activates navigation links', async ({ page }) => {

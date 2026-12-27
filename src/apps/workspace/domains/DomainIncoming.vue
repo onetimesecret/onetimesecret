@@ -9,7 +9,7 @@
  * entitlement gate -> form.
  */
 import { useI18n } from 'vue-i18n';
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRouter, RouterLink } from 'vue-router';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
@@ -22,6 +22,7 @@ import { useDomain } from '@/shared/composables/useDomain';
 import { useIncomingConfig } from '@/shared/composables/useIncomingConfig';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useTargetDomainPermissions } from '@/shared/composables/useResourcePermissions';
+import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
 import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
 import { isOrgsIncomingSecretsEnabled } from '@/utils/features';
 
@@ -130,8 +131,11 @@ const homepageUsesIncoming = computed(() => {
   return (config?.enabled ?? false) && config?.secrets_mode === 'incoming';
 });
 
-// Unsaved changes guard
-useUnsavedRouteGuard(hasUnsavedChanges, 'web.domains.unsaved_changes_confirmation');
+// An unfinished recipient needs a warning, but only Add Recipient should submit it.
+const configForm = ref<InstanceType<typeof DomainIncomingConfigForm> | null>(null);
+const hasUnsavedInput = computed(() => hasUnsavedChanges.value || !!configForm.value?.hasRecipientDraft);
+useUnsavedRouteGuard(hasUnsavedInput, 'web.domains.unsaved_changes_confirmation');
+useUnsavedInputGuard(hasUnsavedInput);
 
 // ---------------------------------------------------------------------------
 // Lifecycle
@@ -268,6 +272,7 @@ watch(canManageIncoming, allowed => {
           </div>
           <template v-else>
             <DomainIncomingConfigForm
+              ref="configForm"
               :form-state="formState"
               :saved-form-state="savedFormState"
               :is-loading="incomingLoading"

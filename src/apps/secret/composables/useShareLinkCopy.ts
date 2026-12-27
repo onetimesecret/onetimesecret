@@ -23,13 +23,31 @@ export function useShareLinkCopy() {
 
   const copyStatus = computed(() => (isCopied.value ? t('web.COMMON.copied_to_clipboard') : ''));
 
-  /** @returns whether the link reached the clipboard */
+  let writing = false;
+
+  /** Only the click that starts a successful write should emit a copy event. */
   const copyShareLink = async (link: string): Promise<boolean> => {
-    const copied = await copyToClipboard(link);
-    if (!copied) {
-      notifications.show(t('web.receipt.copy_link_failed'), 'error', 'top');
+    if (writing) return false;
+
+    // A retry can start before the success indicator or failure notice expires.
+    isCopied.value = false;
+    if (
+      notifications.severity === 'error' &&
+      notifications.message === t('web.receipt.copy_link_failed')
+    ) {
+      notifications.hide();
     }
-    return copied;
+
+    writing = true;
+    try {
+      const copied = await copyToClipboard(link);
+      if (!copied) {
+        notifications.show(t('web.receipt.copy_link_failed'), 'error', 'top');
+      }
+      return copied;
+    } finally {
+      writing = false;
+    }
   };
 
   return { isCopied, copyStatus, copyShareLink };

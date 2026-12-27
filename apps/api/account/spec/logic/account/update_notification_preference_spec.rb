@@ -13,7 +13,8 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
       anonymous?: false,
       notify_on_reveal: false,
       'notify_on_reveal=': nil,
-      save: true
+      'updated=': nil,
+      save_fields: true,
     )
   end
 
@@ -113,10 +114,9 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
 
   describe '#process' do
     context 'with valid update' do
-      it 'updates the customer preference' do
-        expect(customer).to receive(:notify_on_reveal=).with('true')
-        expect(customer).to receive(:save)
+      it 'saves only the preference and activity timestamp' do
         logic.process
+        expect(customer).to have_received(:save_fields).with(:notify_on_reveal, :updated)
       end
 
       it 'logs the update' do
@@ -147,13 +147,57 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
       end
     end
 
+    context 'when another request saves a profile change first', :datastore do
+      let(:customer) do
+        Onetime::Customer.new(
+          email: "preferences-#{SecureRandom.hex(8)}@example.com",
+          locale: 'en',
+          default_org_id: 'previous-org',
+          notify_on_reveal: 'false',
+        ).tap(&:save)
+      end
+
+      def reload_customer
+        Onetime::Customer.load(customer.identifier)
+      end
+
+      before { logic.raise_concerns }
+      after { customer.destroy! }
+
+      it 'refreshes the account activity timestamp' do
+        started = Familia.now.to_i
+        customer.updated!(started - 86_400)
+
+        logic.process
+
+        expect(reload_customer.updated.to_i).to be >= started
+      end
+
+      it 'keeps the new default workspace when enabling notifications', :aggregate_failures do
+        reload_customer.default_org_id!('new-org')
+        expect(reload_customer.default_org_id).to eq('new-org')
+
+        logic.process
+
+        expect(reload_customer).to have_attributes(default_org_id: 'new-org', notify_on_reveal: 'true')
+      end
+
+      it 'keeps the new language when enabling notifications', :aggregate_failures do
+        reload_customer.locale!('fr')
+        expect(reload_customer.locale).to eq('fr')
+
+        logic.process
+
+        expect(reload_customer).to have_attributes(locale: 'fr', notify_on_reveal: 'true')
+      end
+    end
+
     context 'with invalid field' do
       let(:params) { { 'field' => 'invalid_field', 'value' => 'true' } }
 
-      it 'returns nil without updating' do
-        expect(customer).not_to receive(:save)
-        result = logic.process
-        expect(result).to be_nil
+      it 'returns nil without updating', :aggregate_failures do
+        expect(logic.process).to be_nil
+        expect(customer).not_to have_received(:save_fields)
       end
 
       it 'does not set greenlighted' do
@@ -186,8 +230,8 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
       end
 
       it 'updates from false to true' do
-        expect(customer).to receive(:notify_on_reveal=).with('true')
         logic.process
+        expect(customer).to have_received(:notify_on_reveal=).with('true')
       end
     end
 
@@ -199,8 +243,8 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
       end
 
       it 'updates from true to false' do
-        expect(customer).to receive(:notify_on_reveal=).with('false')
         logic.process
+        expect(customer).to have_received(:notify_on_reveal=).with('false')
       end
     end
   end
@@ -240,7 +284,7 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
 
       it 'writes nothing through it' do
         logic.process
-        expect(customer).not_to have_received(:save)
+        expect(customer).not_to have_received(:save_fields)
       end
     end
   end

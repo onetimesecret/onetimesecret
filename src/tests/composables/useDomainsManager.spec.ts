@@ -18,6 +18,8 @@ const mockEntitlementCapture: {
   onError: ((err: ApplicationError) => void) | null;
 } = { onError: null };
 
+const mockDefaultCapture: typeof mockEntitlementCapture = { onError: null };
+
 // Mock Setup
 // The fixtures are v3-shaped while MockDependencies (src/tests/types.d) still
 // types the store with the v2 CustomDomain shape; bridge the two here.
@@ -70,7 +72,9 @@ const mockDependencies: MockDependencies = {
 
 // Mock for useDomainContext
 const mockDomainContext = {
-  setContext: vi.fn(),
+  beginDomainAddition: vi.fn(),
+  afterAdd: vi.fn(),
+  cancelAdd: vi.fn(),
   currentContext: { value: { domain: '', isCanonical: true, displayName: '', extid: undefined } },
   isContextActive: { value: true },
   hasMultipleContexts: { value: false },
@@ -135,6 +139,8 @@ vi.mock('@/shared/composables/useAsyncHandler', () => ({
     // capture its onError so tests can invoke it with classified errors.
     if (options?.notify === false && options?.onError) {
       mockEntitlementCapture.onError = options.onError;
+    } else if (options?.onError) {
+      mockDefaultCapture.onError = options.onError;
     }
     return mockDependencies.errorHandler;
   },
@@ -182,11 +188,15 @@ describe('useDomainsManager', () => {
     mockDependencies.domainsStore.records.value = mockDomainsArray;
     mockDependencies.errorHandler.wrap.mockImplementation(async (fn) => await fn());
     // Reset domain context mock
-    mockDomainContext.setContext.mockClear();
+    mockDomainContext.beginDomainAddition.mockReturnValue({
+      finish: mockDomainContext.afterAdd,
+      cancel: mockDomainContext.cancelAdd,
+    });
     // Reset route params to default
     currentRouteParams = { orgid: 'test-org-id' };
     // Reset entitlement capture
     mockEntitlementCapture.onError = null;
+    mockDefaultCapture.onError = null;
     // The strategy is module state in the support helper, so re-assert the default.
     setDomainValidationStrategy('approximated');
   });
@@ -276,23 +286,17 @@ describe('useDomainsManager', () => {
         const { handleAddDomain } = mountComposable(() => useDomainsManager());
         await handleAddDomain(newDomainData.domainid);
 
-        // Verify setContext was called with domain_context from server and skipBackendSync=true
-        expect(mockDomainContext.setContext).toHaveBeenCalledWith(
-          newDomainData.display_domain, true,
-        );
-        expect(mockDomainContext.setContext).toHaveBeenCalledTimes(1);
-        // The snapshot is re-read before the selection: setContext only
-        // accepts a domain the snapshot offers.
-        expect(mockDomainContext.refreshDomains).toHaveBeenCalledTimes(1);
-        expect(mockDomainContext.refreshDomains.mock.invocationCallOrder[0]).toBeLessThan(
-          mockDomainContext.setContext.mock.invocationCallOrder[0]
+        expect(mockDomainContext.afterAdd).toHaveBeenCalledWith(newDomainData.display_domain);
+        expect(mockDomainContext.afterAdd).toHaveBeenCalledTimes(1);
+        expect(mockDomainContext.beginDomainAddition.mock.invocationCallOrder[0]).toBeLessThan(
+          mockDependencies.domainsStore.addDomain.mock.invocationCallOrder[0]
         );
       });
 
-      it('waits for the snapshot to land before selecting and navigating', async () => {
-        let land!: (value: boolean) => void;
-        mockDomainContext.refreshDomains.mockReturnValueOnce(
-          new Promise<boolean>((resolve) => { land = resolve; })
+      it('waits for the picker to adopt the added domain before navigating', async () => {
+        let finish!: () => void;
+        mockDomainContext.afterAdd.mockReturnValueOnce(
+          new Promise<void>((resolve) => { finish = resolve; })
         );
         mockDependencies.domainsStore.addDomain.mockResolvedValueOnce({
           record: newDomainData,
@@ -304,14 +308,12 @@ describe('useDomainsManager', () => {
         await Promise.resolve();
         await Promise.resolve();
 
-        expect(mockDomainContext.refreshDomains).toHaveBeenCalledTimes(1);
-        expect(mockDomainContext.setContext).not.toHaveBeenCalled();
+        expect(mockDomainContext.afterAdd).toHaveBeenCalledWith(newDomainData.display_domain);
         expect(mockDependencies.router.push).not.toHaveBeenCalled();
 
-        land(true);
+        finish();
         await pending;
 
-        expect(mockDomainContext.setContext).toHaveBeenCalledWith(newDomainData.display_domain, true);
         expect(mockDependencies.router.push).toHaveBeenCalledTimes(1);
       });
 
@@ -329,10 +331,7 @@ describe('useDomainsManager', () => {
           await handleAddDomain(newDomainData.domainid);
         }
 
-        expect(mockDomainContext.setContext).not.toHaveBeenCalled();
-        // The new record still has to reach the snapshot: the verification
-        // route resolves it by extid from there.
-        expect(mockDomainContext.refreshDomains).toHaveBeenCalledTimes(2);
+        expect(mockDomainContext.afterAdd.mock.calls).toEqual([[undefined], [null]]);
       });
 
       it('does not switch domain context when domain addition fails', async () => {
@@ -349,8 +348,8 @@ describe('useDomainsManager', () => {
         const { handleAddDomain } = mountComposable(() => useDomainsManager());
         await handleAddDomain('failing-domain.com');
 
-        // Verify setContext was NOT called when domain addition fails
-        expect(mockDomainContext.setContext).not.toHaveBeenCalled();
+        expect(mockDomainContext.afterAdd).not.toHaveBeenCalled();
+        expect(mockDomainContext.cancelAdd).toHaveBeenCalledTimes(1);
       });
 
       describe('error handling', () => {
@@ -540,7 +539,7 @@ describe('useDomainsManager', () => {
         mockDependencies.confirmDialog.mockResolvedValueOnce(true);
         const { deleteDomain } = mountComposable(() => useDomainsManager());
 
-        await deleteDomain('domain-1');
+        expect(await deleteDomain('domain-1')).toBe(true);
 
         expect(mockDependencies.domainsStore.deleteDomain).toHaveBeenCalledWith('domain-1');
         expect(mockDependencies.notificationsStore.show).toHaveBeenCalledWith(
@@ -557,8 +556,40 @@ describe('useDomainsManager', () => {
       });
 
       describe('error handling', () => {
-        it.skip('handles API errors during deletion', async () => {
-          // Implementation doesn't handle errors this way
+        it.each([
+          [500, {}, false],
+          [422, {}, false],
+          [422, { removal_committed: true, lease_lost: true }, true],
+        ] as const)('reports the removal outcome for HTTP %i with %o', async (status, details, committed) => {
+          const failure = new AxiosError('Removal error', undefined, undefined, undefined, {
+            status, statusText: 'Error', data: { details }, headers: {},
+            config: { headers: new AxiosHeaders() },
+          });
+          mockDependencies.domainsStore.deleteDomain.mockRejectedValueOnce(failure);
+          // The real async handler reports the error and resolves to undefined.
+          mockDependencies.errorHandler.wrap.mockImplementationOnce(async (fn) => {
+            await expect(fn()).rejects.toBe(failure);
+          });
+          const { deleteDomain } = mountComposable(() => useDomainsManager());
+          expect(await deleteDomain('domain-1')).toBe(committed);
+          expect(mockDependencies.notificationsStore.show).not.toHaveBeenCalled();
+          expect(mockDomainContext.refreshDomains).toHaveBeenCalledTimes(committed ? 1 : 0);
+        });
+
+        it('does not redirect on a 404 after the requesting page unmounts', async () => {
+          const wrapper = mount(defineComponent({
+            setup() {
+              useDomainsManager();
+              return () => null;
+            },
+          }));
+          const notFound = { code: 404 } as ApplicationError;
+          const onError = mockDefaultCapture.onError!;
+          onError(notFound);
+          expect(mockDependencies.router.push).toHaveBeenCalledExactlyOnceWith({ name: 'NotFound' });
+          wrapper.unmount();
+          onError(notFound);
+          expect(mockDependencies.router.push).toHaveBeenCalledTimes(1);
         });
 
         it.skip('handles confirmation dialog errors', async () => {

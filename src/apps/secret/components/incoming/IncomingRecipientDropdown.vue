@@ -114,7 +114,7 @@
         :disabled="disabled"
         :class="[
           statusColor,
-          'flex w-full items-center justify-between rounded-lg border px-4 py-3',
+          'flex w-full items-center justify-between gap-2 rounded-lg border px-4 py-3',
           'text-left text-base transition-all duration-200',
           'disabled:bg-gray-50 disabled:text-gray-500',
           'dark:bg-slate-800 dark:text-white',
@@ -131,10 +131,14 @@
         @keydown.up.prevent="openDropdown(true)"
         @keydown.tab="isOpen = false"
         data-testid="incoming-recipient-trigger">
-        <span id="incoming-recipient-value">{{ displayText }}</span>
+        <span
+          id="incoming-recipient-value"
+          class="min-w-0 wrap-anywhere">
+          {{ displayText }}
+        </span>
         <svg
           :class="[
-            'size-5 transition-transform duration-200',
+            'size-5 shrink-0 transition-transform duration-200',
             isOpen ? 'rotate-180' : '',
             'text-gray-400 dark:text-gray-500',
           ]"
@@ -184,11 +188,11 @@
             @keydown.space.prevent="selectRecipient(recipient.digest)"
             @click="selectRecipient(recipient.digest)"
             :data-testid="`recipient-option-${recipient.digest}`">
-            <div class="flex items-center justify-between">
-              <span class="font-medium">{{ recipient.display_name }}</span>
+            <div class="flex items-center justify-between gap-2">
+              <span class="min-w-0 font-medium wrap-anywhere">{{ recipient.display_name }}</span>
               <svg
                 v-if="modelValue === recipient.digest"
-                class="size-5 text-blue-600 dark:text-blue-400"
+                class="size-5 shrink-0 text-blue-600 dark:text-blue-400"
                 fill="currentColor"
                 viewBox="0 0 20 20">
                 <path

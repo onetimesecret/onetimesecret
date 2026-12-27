@@ -10,6 +10,7 @@
     from '@/apps/workspace/layouts/SettingsLayout.vue';
   import ThemeToggle
     from '@/shared/components/ui/ThemeToggle.vue';
+  import { useLocaleSaveNoticeTarget } from '@/shared/composables/useLocaleSaveNoticeTarget';
   import {
     useBootstrapStore,
   } from '@/shared/stores/bootstrapStore';
@@ -23,7 +24,7 @@
   import { computed, ref, onMounted, useId, watch } from 'vue';
 
   const { t } = useI18n();
-  const { accountInfo, fetchAccountInfo } = useAccount();
+  const { accountInfo, error: accountError, fetchAccountInfo } = useAccount();
   const organizationStore = useOrganizationStore();
   const notifications = useNotificationsStore();
 
@@ -37,14 +38,55 @@
     () => bootstrapStore.email
   );
 
-  const emailVerified = computed(
-    () => accountInfo.value?.email_verified ?? false
-  );
+  const emailVerified = computed(() => accountInfo.value?.email_verified);
+  const verificationStatus = ref<HTMLElement | null>(null);
+  const verificationStatusId = useId();
+  const verificationLabel = computed(() => {
+    if (accountError.value) return t('web.auth.account.verification_unavailable');
+    if (emailVerified.value === undefined) return t('web.auth.account.checking_verification');
+    return emailVerified.value ? t('web.auth.account.verified') : t('web.auth.account.not_verified');
+  });
+
+  // Keep the retry button mounted while fetchAccountInfo clears the previous error.
+  const retrying = ref(false);
+  const retryAccountInfo = async (event: MouseEvent) => {
+    if (retrying.value) return;
+    const button = event.currentTarget;
+    retrying.value = true;
+    try {
+      const account = await fetchAccountInfo();
+      if (account && document.activeElement === button) {
+        verificationStatus.value?.focus({ preventScroll: true });
+      }
+    } finally {
+      retrying.value = false;
+    }
+  };
 
   const accountCreatedDate = computed(() => {
     if (!accountInfo.value?.created_at) return '';
     return formatDisplayDate(new Date(accountInfo.value.created_at));
   });
+
+  // A save resumed on page load has no local choice. Keep its warning
+  // at the top until the user selects a language here.
+  const hasSelectedLanguage = ref(false);
+  const languagePicker = ref<HTMLElement | null>(null);
+  const localeSaveNoticeTarget = useLocaleSaveNoticeTarget();
+
+  // Allow the menu to close and restore focus. A slow save must not pull
+  // someone back after they have moved to another control.
+  const showLanguageSaveFailure = () => {
+    requestAnimationFrame(() => {
+      const target = localeSaveNoticeTarget.value;
+      const picker = languagePicker.value;
+      if (!target?.childElementCount || !picker?.contains(document.activeElement)) return;
+
+      target.scrollIntoView({ block: 'nearest' });
+      // Keep the picker visible if both cannot fit on a short screen.
+      picker.scrollIntoView({ block: 'nearest' });
+    });
+  };
 
   const isLoading = ref(false);
 
@@ -99,7 +141,7 @@
   // The organization chosen but not saved yet, if it is still in the list.
   const unsavedDefaultOrg = computed(() => {
     const objid = selectedDefaultObjid.value;
-    if (objid === currentDefaultObjid.value) return null;
+    if (!organizationStore.defaultUnconfirmed && objid === currentDefaultObjid.value) return null;
     return organizations.value.find((o) => o.objid === objid) ?? null;
   });
   const canSaveDefault = computed(
@@ -144,7 +186,15 @@
 
     savingDefaultObjid.value = org.objid;
     try {
-      await organizationStore.setDefaultOrganization(org);
+      const result = await organizationStore.setDefaultOrganization(org);
+      if (result.unavailable) {
+        notifications.show(
+          t('web.organizations.make_default_unavailable', { name: org.display_name }),
+          'info',
+          'top'
+        );
+        return;
+      }
       // Another session may have changed the default before the list refreshed.
       if (currentDefaultObjid.value !== org.objid) return;
       notifications.show(
@@ -157,7 +207,9 @@
       if (axios.isCancel(error)) return;
       console.error('[ProfileSettings] Error setting default organization:', error);
       notifications.show(
-        t('web.organizations.make_default_error', { name: org.display_name }),
+        organizationStore.defaultUnconfirmed
+          ? t('web.organizations.make_default_unconfirmed')
+          : t('web.organizations.make_default_error', { name: org.display_name }),
         'error',
         'top'
       );
@@ -235,8 +287,7 @@
                   {{ currentEmail }}
                 </p>
                 <div
-                  class="mt-1 flex items-center
-                    gap-1.5">
+                  class="mt-1 flex flex-wrap items-center gap-1.5">
                   <!-- SSO users: show linked status -->
                   <template v-if="!has_password">
                     <OIcon
@@ -263,20 +314,28 @@
                         dark:text-green-400"
                       aria-hidden="true" />
                     <span
+                      :id="verificationStatusId"
+                      ref="verificationStatus"
+                      role="status"
+                      tabindex="-1"
                       :class="[
                         'text-sm',
                         emailVerified
                           ? 'text-green-700 dark:text-green-400'
-                          : 'text-gray-500 dark:text-gray-400',
+                          : 'text-gray-600 dark:text-gray-400',
                       ]">
-                      {{
-                        emailVerified
-                          ? t('web.auth.account.verified')
-                          : t(
-                            'web.auth.account.not_verified'
-                          )
-                      }}
+                      {{ verificationLabel }}
                     </span>
+                    <button
+                      v-if="accountError || retrying"
+                      type="button"
+                      :aria-describedby="verificationStatusId"
+                      :aria-disabled="retrying"
+                      class="min-h-6 text-sm font-medium text-brand-700 underline
+                        underline-offset-2 aria-disabled:cursor-wait dark:text-brand-300"
+                      @click="retryAccountInfo">
+                      {{ t('web.auth.session.retry') }}
+                    </button>
                   </template>
                 </div>
               </div>
@@ -361,7 +420,9 @@
           <div
             v-if="i18n_enabled"
             class="px-6 py-4">
-            <div class="flex items-center justify-between">
+            <div
+              ref="languagePicker"
+              class="flex items-center justify-between">
               <div class="flex items-center gap-3">
                 <OIcon
                   collection="heroicons"
@@ -377,8 +438,15 @@
                   </p>
                 </div>
               </div>
-              <LanguageToggle />
+              <LanguageToggle
+                @locale-selected="hasSelectedLanguage = true"
+                @locale-changed="showLanguageSaveFailure" />
             </div>
+            <div
+              v-if="hasSelectedLanguage"
+              ref="localeSaveNoticeTarget"
+              class="scroll-mb-[calc(var(--workspace-mobile-nav-height,3.5625rem)+0.5rem)]
+                md:scroll-mb-[calc(var(--workspace-footer-height,6rem)+0.5rem)]"></div>
 
             <div
               v-if="isOwner"
@@ -440,7 +508,12 @@
                     class="text-sm text-gray-500 dark:text-gray-400">
                     {{ t('web.settings.default_workspace.description') }}
                     <span
-                      v-if="unsavedDefaultOrg"
+                      v-if="organizationStore.defaultUnconfirmed"
+                      class="mt-1 block">
+                      {{ t('web.organizations.make_default_unconfirmed') }}
+                    </span>
+                    <span
+                      v-else-if="unsavedDefaultOrg"
                       class="mt-1 flex flex-wrap items-center gap-1.5">
                       <span
                         class="rounded-full border border-current px-2 py-0.5 text-xs font-medium">

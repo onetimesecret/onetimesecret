@@ -181,10 +181,9 @@ RSpec.describe 'sign-in/sign-up opt-in enforcement — full mode (ADR-024, #4163
       )
     end
 
-    # Pre-auth despite the name, and Rodauth's defaults make unlock_account
-    # mint a session with no password (unlock_account_requires_password? false,
-    # unlock_account_autologin? true). Left open, a canonical account holder
-    # gets a session on a host that never opted into sign-in.
+    # Pre-auth despite the name: a sign-in recovery route. It opens no session
+    # (unlock_account_autologin? is false, config/features/lockout.rb), and a
+    # host that never opted into sign-in still does not serve it.
     it '404s POST /auth/unlock-account-request' do
       skip 'lockout feature not enabled in this lane' unless route_mounted?('/unlock-account-request')
 
