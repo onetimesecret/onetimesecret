@@ -445,14 +445,20 @@
     // refuse.
     if (deleteBlocked.value) return;
 
+    const target = orgId.value;
+    const settingsRoute = route.name;
     const { isCanceled } = await revealDelete();
-    if (isCanceled) return;
+    if (isCanceled || !stillViewing(target)) return;
 
     try {
-      await organizationStore.deleteOrganization(orgId.value);
-      handleCancel();
+      await organizationStore.deleteOrganization(target);
+      // Back can reopen the deleted workspace in a new settings instance.
+      // Navigate by the live route, but only reset this instance's form.
+      if (route.name !== settingsRoute || route.params.extid !== target) return;
+      if (!isUnmounted) handleCancel();
       router.push('/dashboard');
     } catch (err) {
+      if (!stillViewing(target)) return;
       const classified = classifyError(err);
       error.value = classified.message || t('web.organizations.delete_error');
       console.error('[OrganizationSettings] Error deleting organization:', err);
