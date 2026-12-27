@@ -52,14 +52,23 @@
       await navigator.clipboard.writeText(text);
       showCopyFeedback(fieldName);
     } catch {
-      // Fallback for older browsers
+      // Selecting the fallback textarea moves focus. Keep it inside the menu
+      // so copying the account ID doesn't dismiss the menu or lose the button.
+      const menu = menuRef.value;
+      if (!menu || !isOpen.value) return;
+
+      const focused = document.activeElement;
       const textArea = document.createElement('textarea');
       textArea.value = text;
-      document.body.appendChild(textArea);
-      textArea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textArea);
-      showCopyFeedback(fieldName);
+      menu.appendChild(textArea);
+      try {
+        textArea.select();
+        document.execCommand('copy');
+        showCopyFeedback(fieldName);
+      } finally {
+        textArea.remove();
+        if (focused instanceof HTMLElement && menu.contains(focused)) focused.focus();
+      }
     }
   };
 
@@ -160,6 +169,7 @@
 
   const isOpen = ref(false);
   const menuRef = ref<HTMLElement | null>(null);
+  const triggerRef = ref<HTMLButtonElement | null>(null);
   const fetchOrganizationPermissions = useOrganizationPermissionLookup();
   const { fetchAllPermissions } = useResourcePermissions();
   const invitationPath = ref<string | undefined>();
@@ -399,6 +409,8 @@
   // Toggle dropdown
   const toggleMenu = () => {
     isOpen.value = !isOpen.value;
+    // Start Tab navigation here even when Safari leaves a clicked button unfocused.
+    if (isOpen.value) triggerRef.value?.focus();
   };
 
   // Close dropdown
@@ -412,20 +424,36 @@
     await logout();
   };
 
-  // Handle click outside
-  const handleClickOutside = (event: MouseEvent) => {
-    if (menuRef.value && !menuRef.value.contains(event.target as Node)) {
+  const handleEscape = (event: KeyboardEvent) => {
+    if (!isOpen.value || event.key !== 'Escape') return;
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+
+    // Clicking text inside the menu can leave focus on the page body.
+    if (event.target !== document.body && !menuRef.value?.contains(event.target as Node)) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    closeMenu();
+    triggerRef.value?.focus();
+  };
+
+  const handleOutside = (event: MouseEvent | FocusEvent) => {
+    if (isOpen.value && !menuRef.value?.contains(event.target as Node)) {
       closeMenu();
     }
   };
 
   // Lifecycle hooks
   onMounted(() => {
-    document.addEventListener('click', handleClickOutside);
+    document.addEventListener('click', handleOutside);
+    document.addEventListener('focusin', handleOutside);
+    document.addEventListener('keydown', handleEscape);
   });
 
   onUnmounted(() => {
-    document.removeEventListener('click', handleClickOutside);
+    document.removeEventListener('click', handleOutside);
+    document.removeEventListener('focusin', handleOutside);
+    document.removeEventListener('keydown', handleEscape);
   });
 </script>
 
@@ -435,6 +463,7 @@
     class="relative">
     <!-- Trigger Button -->
     <button
+      ref="triggerRef"
       @click="toggleMenu"
       data-testid="user-menu-trigger"
       class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-gray-600 transition-colors duration-200 hover:bg-gray-100 hover:text-gray-800 focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white dark:focus:ring-offset-gray-900"
@@ -481,8 +510,9 @@
         aria-hidden="true" />
     </button>
 
-    <!-- Dropdown Menu -->
+    <!-- Keep a quick Tab after Escape out of the fading menu. -->
     <Transition
+      @before-leave="(el: Element) => el.setAttribute('inert', '')"
       enter-active-class="transition duration-100 ease-out"
       enter-from-class="transform scale-95 opacity-0"
       enter-to-class="transform scale-100 opacity-100"
