@@ -141,8 +141,11 @@ module Onetime
         },
         conflict: {
           severity: :high,
-          message: 'records or ascii_display_domain_index entries name a different live record',
-          repair_action: 'Manual decision required: compare the records the entry and the name point at',
+          message: 'records or ascii_display_domain_index entries name a different live record, ' \
+                   "or are named as one of this install's own hosts",
+          repair_action: 'Manual decision required: compare the records the entry and the name point at. ' \
+                         "Remove a record named as one of this install's own hosts with " \
+                         'bin/ots domains remove <extid> --apply',
         },
         stale: {
           severity: :medium,

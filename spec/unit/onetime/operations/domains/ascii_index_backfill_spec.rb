@@ -407,6 +407,50 @@ RSpec.describe Onetime::Operations::Domains::AsciiIndexBackfill, :datastore do
     end
   end
 
+  # Entered into the index, a record whose A-label is one of the install's
+  # own hosts would be found by a lookup of that host. The audit reports it
+  # as a conflict whatever the entry says, and the backfill, which writes for
+  # missing and stale rows only, writes nothing for it.
+  describe 'a record named as one of the install\'s own hosts' do
+    let(:site_host) { "own-#{sfx}.com" }
+    let(:reason) { "#{site_host} is one of this install's own hosts" }
+
+    before do
+      allow(Onetime::Utils::CanonicalHosts).to receive_messages(
+        normalized_hosts: [site_host], normalized_anchor_hosts: [site_host],
+      )
+      legacy!(:own_host, "ow\u00ADn-#{sfx}.com")
+      legacy!(:plain, "plain-#{sfx}.com")
+    end
+
+    after { index.remove_field(site_host) }
+
+    def row_of(result, label)
+      result.rows.find { |row| row.domain_id == id_of(label) }
+    end
+
+    it 'is a conflict in the audit, with the reason' do
+      row = row_of(audit, :own_host)
+
+      expect([row.category, row.detail, audit.attention?]).to eq([:conflict, reason, true])
+    end
+
+    it 'is a conflict when it has the entry too' do
+      put_entry(site_host, id_of(:own_host))
+
+      expect(row_of(audit, :own_host).category).to eq(:conflict)
+    end
+
+    it 'gets no entry from an apply, which enters the other record', :aggregate_failures do
+      result = described_class.new(dry_run: false).call
+
+      expect(result.actions.map(&:domain_id)).not_to include(id_of(:own_host))
+      expect([index.get(site_host), index.get("plain-#{sfx}.com")]).to eq([nil, id_of(:plain)])
+      expect(model.resolve_domain_id(site_host)).to be_nil
+      expect(result.attention?).to be(true)
+    end
+  end
+
   describe 'claim outcomes it does not expect' do
     let(:race_name) { "race-ü-#{sfx}.com" }
 

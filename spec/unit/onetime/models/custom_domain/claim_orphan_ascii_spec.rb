@@ -161,6 +161,52 @@ RSpec.describe Onetime::CustomDomain, '.claim_orphaned_domain ASCII claim', :dat
     expect([reload(id).org_id, index.get(ascii_name)]).to eq([org_a.objid, id])
   end
 
+  # The claim Domains::Repair and Domains::Transfer make directly. An orphan
+  # whose name is one of the install's own hosts on the wire is not adopted:
+  # an entry under the host's name is what a lookup of the host finds.
+  # create! refuses such a name before it gets this far.
+  describe 'an orphan named as one of the install\'s own hosts' do
+    let(:site_host) { "own-#{suffix}.com" }
+    let(:spelled) { "ow\u00ADn-#{suffix}.com" }
+    let(:overlap_message) { 'This domain overlaps with the default site domain' }
+
+    before do
+      allow(Onetime::Utils::CanonicalHosts).to receive_messages(
+        normalized_hosts: [site_host], normalized_anchor_hosts: [site_host],
+      )
+    end
+
+    after { index.remove_field(site_host) }
+
+    it 'is refused, stays an orphan and gets no entry' do
+      id = legacy_orphan(spelled)
+
+      expect { described_class.claim_orphaned_domain(reload(id), org_b.objid) }
+        .to raise_error(Onetime::Problem, overlap_message)
+      expect([reload(id).org_id.to_s, index.get(site_host), described_class.resolve_domain_id(site_host)])
+        .to eq(['', nil, nil])
+    end
+
+    it 'is refused when it has the entry already, and stays an orphan' do
+      id = legacy_orphan(spelled)
+      index.put(site_host, id)
+
+      expect { described_class.claim_orphaned_domain(reload(id), org_b.objid) }
+        .to raise_error(Onetime::Problem, overlap_message)
+      expect(reload(id).org_id.to_s).to eq('')
+    end
+
+    # The base-domain arm is a rule for new registrations only.
+    it 'adopts an orphan under the host\'s base domain, as before' do
+      name = "secrets.own-#{suffix}.com"
+      id   = legacy_orphan(name)
+
+      claimed = described_class.claim_orphaned_domain(reload(id), org_b.objid)
+
+      expect([claimed.identifier, reload(id).org_id, index.get(name)]).to eq([id, org_b.objid, id])
+    end
+  end
+
   describe 'an orphan still listed in an organization' do
     it 'refuses the adoption while another organization lists it, and leaves it an orphan' do
       id = legacy_orphan

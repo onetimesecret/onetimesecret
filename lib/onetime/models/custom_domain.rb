@@ -1615,13 +1615,32 @@ module Onetime
           'Then adopt the domain again.'
       end
 
+      # Refuses to adopt a record that is one of the deployment's canonical
+      # hosts on the wire, before its name is entered into the ASCII index.
+      # create! refuses to register such a name; a record of it can exist
+      # from before that check compared wire forms, and an entry under the
+      # host's name is what a lookup of the host finds. The record is left
+      # as it is, for an operator to remove.
+      #
+      # @raise [Onetime::Problem] with the answer create! gives the name
+      def refuse_canonical_host_record!(existing)
+        host = canonical_host_on_wire(existing.display_domain)
+        return if host.nil?
+
+        OT.le "[CustomDomain.claim_orphaned_domain] #{existing.extid} is stored as " \
+              "#{existing.display_domain.to_s.dump}, which is the canonical host #{host}; not adopted"
+        raise Onetime::Problem, 'This domain overlaps with the default site domain'
+      end
+      private :refuse_canonical_host_record!
+
       # Claims the orphan's ASCII name for the record.
       #
       # @return [Array(String, Boolean)] ASCII name, and whether this call
       #   created the claim (eligible for cleanup if the record is deleted)
-      # @raise [Onetime::Problem] when another record holds the name, or the
-      #   name has no A-label form
+      # @raise [Onetime::Problem] when the name belongs to another record,
+      #   has no A-label form, or is a canonical host
       def claim_ascii_for_orphan!(existing, org_id)
+        refuse_canonical_host_record!(existing)
         ascii_name, claim = claim_ascii_display_domain(existing.display_domain, existing.identifier)
         if claim == :created
           OT.info "[CustomDomain.claim_orphaned_domain] Entered #{ascii_name} into the ASCII index for #{existing.extid}"

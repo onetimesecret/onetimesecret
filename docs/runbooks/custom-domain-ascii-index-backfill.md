@@ -413,6 +413,14 @@ Onetime::CustomDomain.ascii_display_domain_index
   .release_field('<a-label>', '<identifier the entry names>')
 ```
 
+A record whose A-label is one of the install's own hosts (`site.host`,
+`features.domains.default` or a `LINK_DOMAINS` entry) is reported as a
+conflict whatever the entry says, with that reason in its detail line. DNS
+reads its name as the host, however it is spelled, so an entry for it is
+found by a lookup of the host. The backfill writes nothing for it. Remove the
+record with `bin/ots domains remove <extid> --apply`, unless the host setting
+is the mistake.
+
 **Unconvertible.** The record's name has no A-label form, so it cannot be
 indexed, and a name like it cannot be registered again. No action is needed;
 remove the record if it is junk.
