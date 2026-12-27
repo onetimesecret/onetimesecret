@@ -763,6 +763,119 @@ RSpec.describe InviteAPI::Logic::Invites::SignupAndAccept do
       end
     end
 
+    # One answer for every create-account refusal that names no field.
+    # raise_concerns has answered for an address that has an account before
+    # Rodauth runs, so a second answer shape here would tell the caller that
+    # the invited address has none. The refusals in before_create_account
+    # (sign-up policy, an account or customer record that appeared after the
+    # pre-check, an invitation that changed, an unfinished closure) arrive as
+    # an InternalRequestError with the create-account flash and no field
+    # errors.
+    context 'when Rodauth refuses the signup without a field error' do
+      def capture_form_error
+        yield
+        nil
+      rescue Onetime::FormError => ex
+        ex
+      end
+
+      # The answer for an address without an account that the create-account
+      # step refuses.
+      def create_step_answer(refusal)
+        allow(Auth::Config).to receive(:create_account).and_raise(refusal)
+        logic.raise_concerns
+        capture_form_error { logic.process }
+      end
+
+      # The answer raise_concerns gives for an address that has an account.
+      def existing_account_answer
+        allow(Onetime::Customer).to receive(:email_exists?)
+          .with(normalized_email)
+          .and_return(true)
+        capture_form_error { described_class.new(strategy_result, valid_params).raise_concerns }
+      end
+
+      shared_examples 'the generic signup_unavailable answer' do
+        it 'answers exactly as the pre-check does for an address with an account', :aggregate_failures do
+          refused  = create_step_answer(refusal)
+          existing = existing_account_answer
+
+          expect(refused).not_to be_nil
+          expect(existing).not_to be_nil
+
+          # The HTTP edge picks the status by exception class (422 for
+          # Onetime::FormError), so the class stands in for the status.
+          expect(refused.class).to eq(existing.class)
+          expect(refused.message).to eq(existing.message)
+          expect(refused.error_type).to eq(existing.error_type)
+          expect(refused.field).to eq(existing.field)
+          expect(refused.to_h).to eq(existing.to_h)
+
+          expect(refused.message).to eq(described_class::SIGNUP_UNAVAILABLE_MESSAGE)
+          expect(refused.error_type).to eq('signup_unavailable')
+          expect(refused.field).to be_nil
+        end
+
+        it 'records the real cause on the auth logger' do
+          expect(auth_logger_double).to receive(:error).with(
+            'Rodauth internal_request error',
+            hash_including(exception: refusal)
+          )
+          create_step_answer(refusal)
+        end
+
+        it 'establishes no session and leaves the invitation pending' do
+          expect(invitation).not_to receive(:accept!)
+          expect(invitation).not_to receive(:decline!)
+
+          create_step_answer(refusal)
+
+          expect(session).to be_empty
+          expect(invitation.pending?).to be true
+        end
+      end
+
+      context 'with the create-account flash and no field errors (a hook refusal)' do
+        let(:refusal) do
+          Rodauth::InternalRequestError.new('Unable to create account').tap do |ex|
+            ex.flash        = 'Unable to create account'
+            ex.field_errors = {}
+          end
+        end
+
+        it_behaves_like 'the generic signup_unavailable answer'
+      end
+
+      # An internal failure of the internal request (Rodauth raises it with a
+      # plain message). The answer stays the generic one: after the pre-check
+      # any other answer is given to addresses without an account only. The
+      # error log line carries the cause.
+      context 'with neither a flash nor field errors (an internal failure)' do
+        let(:refusal) do
+          Rodauth::InternalRequestError.new('must set domain in configuration')
+        end
+
+        it_behaves_like 'the generic signup_unavailable answer'
+      end
+
+      context 'with the create-account flash and a field error' do
+        let(:refusal) do
+          Rodauth::InternalRequestError.new('Unable to create account').tap do |ex|
+            ex.flash        = 'Unable to create account'
+            ex.field_errors = { 'password' => 'invalid password, does not meet requirements' }
+          end
+        end
+
+        it 'forwards the field error, not the generic answer', :aggregate_failures do
+          answer = create_step_answer(refusal)
+
+          expect(answer.message).to eq('invalid password, does not meet requirements')
+          expect(answer.field).to eq(:password)
+          expect(answer.error_type).to eq('validation_error')
+        end
+      end
+    end
+
     context 'when the account row is missing after create_account' do
       # Mirrors signup_and_accept.rb:228 — create_account succeeded with no
       # error, but the followup .where(email: ...).first lookup returns nil.

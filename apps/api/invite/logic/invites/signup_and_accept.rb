@@ -267,7 +267,10 @@ module InviteAPI::Logic
 
       # Single chokepoint for the "email already has an account" outcome so
       # every path (authdb pre-check, Redis pre-check, Rodauth create race)
-      # returns a byte-identical response. Deliberately: no field (the email
+      # returns a byte-identical response. A create-account refusal that
+      # names no field gets the same response (see create_rodauth_account),
+      # so the answer does not depend on whether the invited address has an
+      # account. Deliberately: no field (the email
       # is token-derived, not a submitted field), a conditional message, and
       # a generic error_type — the frontend keys its sign-in fallback off
       # error_type 'signup_unavailable' without the server confirming that an
@@ -355,11 +358,16 @@ module InviteAPI::Logic
           # can forward without message-sniffing.
           raise_form_error(message, field: field.to_sym, error_type: 'validation_error')
         else
-          raise_form_error(
-            ex.flash || 'Failed to create account',
-            field: :email,
-            error_type: 'validation_error',
-          )
+          # No field error: a refusal from the create-account hooks carries
+          # the flash alone (sign-up policy, an account or customer record
+          # that appeared after the pre-check, an invitation that changed,
+          # an unfinished closure, a sign-up undone for want of its customer
+          # record), and an internal failure carries neither.
+          # raise_concerns has already answered for an address that has an
+          # account, so a different answer here would tell the caller that
+          # the invited address has none. The error log line above records
+          # the cause. See raise_signup_unavailable.
+          raise_signup_unavailable
         end
       end
 
