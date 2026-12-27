@@ -167,6 +167,7 @@
       return;
     }
 
+    const menuAtSelection = menu.value;
     try {
       emit('localeSelected', newLocale);
       await updateLanguage(newLocale);
@@ -182,7 +183,8 @@
     } catch (err) {
       console.error('Failed to update language:', err);
     } finally {
-      closeMenu();
+      // Reopening creates a new menu. The earlier save must leave its focus alone.
+      if (menu.value === menuAtSelection) closeMenu();
     }
   };
 

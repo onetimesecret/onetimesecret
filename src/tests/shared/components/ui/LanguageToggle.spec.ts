@@ -392,6 +392,37 @@ describe('LanguageToggle keyboard use', () => {
     expect(focused()).toBe(toggle().element);
   });
 
+  it('keeps focus in the reopened menu when an earlier save finishes', async () => {
+    let finishSave!: () => void;
+    language.updateLanguage.mockImplementationOnce((locale: string) => {
+      language.currentLocale.value = locale;
+      return new Promise<void>((resolve) => {
+        finishSave = resolve;
+      });
+    });
+    await openWith('Enter');
+    await press('ArrowDown');
+    items()[1].click();
+    await flushPromises();
+
+    await press('Escape');
+    await press('Enter');
+    await press('ArrowDown');
+    const nextChoice = items()[2];
+    expect(focused()).toBe(nextChoice);
+
+    finishSave();
+    await flushPromises();
+
+    expect(toggle().attributes('aria-expanded')).toBe('true');
+    expect(focused()).toBe(nextChoice);
+    expect(wrapper!.emitted('localeChanged')).toEqual([['nl']]);
+    nextChoice.click();
+    await flushPromises();
+    expect(language.updateLanguage.mock.calls).toEqual([['nl'], ['bg']]);
+    expect(focused()).toBe(toggle().element);
+  });
+
   it('returns focus to the toggle when the chosen language does not load', async () => {
     await openWith('Enter');
     items()[2].click();
