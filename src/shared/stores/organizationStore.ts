@@ -129,11 +129,12 @@ export const useOrganizationStore = defineStore('organization', () => {
   const _initialized = ref(false);
   const _listFetched = ref(false); // Tracks whether fetchOrganizations() was called (full list)
   const loading = ref(false);
-  // A list fetch is in flight. Unlike `loading`, which every action shares,
-  // this tells a caller whether fetchOrganizations() would cancel one.
-  const _listLoading = ref(false);
-  // AbortController for list fetches only - single-org fetches don't need cancellation
-  const abortController = ref<AbortController | null>(null);
+  type ConfirmedName = { name: string; updated: number; preferOnTie: boolean };
+  // Only the current list request can use names confirmed while it runs.
+  const pendingList = shallowRef<{
+    controller: AbortController;
+    confirmed: Map<string, ConfirmedName>;
+  } | null>(null);
 
   // Getters
   const hasOrganizations = computed(() => organizations.value.length > 0);
@@ -174,7 +175,7 @@ export const useOrganizationStore = defineStore('organization', () => {
 
   const isInitialized = computed(() => _initialized.value);
   const isListFetched = computed(() => _listFetched.value);
-  const isListLoading = computed(() => _listLoading.value);
+  const isListLoading = computed(() => pendingList.value !== null);
 
   // Actions
 
@@ -192,11 +193,39 @@ export const useOrganizationStore = defineStore('organization', () => {
    * Abort ongoing list fetch request
    */
   function abort() {
-    if (abortController.value) {
-      abortController.value.abort();
-      abortController.value = null;
+    pendingList.value?.controller.abort();
+    pendingList.value = null;
+  }
+
+  // Record the name against the list still pending when the reply arrives.
+  // Server timestamps have second precision. Only a general settings save
+  // or a detail read started after the list takes precedence on a tie.
+  function confirmName(org: Organization, preferOnTie: boolean) {
+    const names = pendingList.value?.confirmed;
+    if (!names) return;
+    const updated = org.updated.getTime();
+    const prior = names.get(org.objid);
+    if (prior && prior.updated > updated) return;
+    if (prior?.updated === updated && prior.preferOnTie && !preferOnTie) return;
+    names.set(org.objid, { name: org.display_name, updated, preferOnTie });
+  }
+
+  function refreshNames(records: Organization[], confirmed: Map<string, ConfirmedName>) {
+    const current = currentOrganization.value;
+    for (const org of records) {
+      const name = confirmed.get(org.objid);
+      if (name) {
+        const updated = org.updated.getTime();
+        if (name.updated > updated || (name.updated === updated && name.preferOnTie)) {
+          org.display_name = name.name;
+        }
+      }
+
+      // Keep the selection and any details missing from the list.
+      if (current?.objid === org.objid && current.display_name !== org.display_name) {
+        currentOrganization.value = { ...current, display_name: org.display_name };
+      }
     }
-    _listLoading.value = false;
   }
 
   /**
@@ -213,9 +242,9 @@ export const useOrganizationStore = defineStore('organization', () => {
   async function fetchOrganizations(): Promise<Organization[]> {
     abort(); // Cancel any previous list fetch (deduplication)
     const controller = new AbortController();
-    abortController.value = controller;
+    const confirmed = new Map<string, ConfirmedName>();
+    pendingList.value = { controller, confirmed };
     loading.value = true;
-    _listLoading.value = true;
 
     try {
       const response = await $api.get('/api/organizations', {
@@ -226,6 +255,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       if (!result.ok) {
         throw new Error('Unable to load organizations. Please try again.');
       }
+      refreshNames(result.data.records, confirmed);
       organizations.value = result.data.records;
       defaultUnconfirmed.value = false;
       _listFetched.value = true;
@@ -233,8 +263,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       return organizations.value;
     } finally {
       loading.value = false;
-      // A fetch that replaced this one still holds the flag.
-      if (abortController.value === controller) _listLoading.value = false;
+      if (pendingList.value?.controller === controller) pendingList.value = null;
     }
   }
 
@@ -249,6 +278,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   ): Promise<Organization> {
     // No abort() call here - single-org fetches are fast and shouldn't
     // cancel in-flight list fetches (which would break the org dropdown)
+    const list = pendingList.value;
     loading.value = true;
 
     try {
@@ -260,6 +290,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       }
       // A settings view may have been replaced while its detail request was pending.
       if (!isCurrent()) return result.data.record;
+      confirmName(result.data.record, list === pendingList.value);
       currentOrganization.value = result.data.record;
 
       // Update in organizations array if exists (use returned objid for matching)
@@ -357,6 +388,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
 
     const updated = { ...record, ...request.confirmed };
+    confirmName(updated, request.kind === 'general');
     const index = organizations.value.findIndex((o) => o.objid === updated.objid);
     if (index !== -1) organizations.value[index] = updated;
     if (currentOrganization.value?.objid === updated.objid) {
@@ -754,11 +786,11 @@ export const useOrganizationStore = defineStore('organization', () => {
       return true;
     } catch (error) {
       if (generation !== syncGeneration || defaultChangesMade !== changes) return false;
-      if (_listLoading.value) {
+      if (isListLoading.value) {
         // Another page replaced this fetch. Wait for the list it requested
         // before announcing success or selecting the submitted workspace.
         await new Promise<void>((resolve) => {
-          watch(_listLoading, () => resolve(), { once: true });
+          watch(isListLoading, () => resolve(), { once: true });
         });
       } else if (!(error instanceof CanceledError)) {
         console.warn('[organizationStore] Failed to refresh after the default change:', error);
@@ -1001,7 +1033,6 @@ export const useOrganizationStore = defineStore('organization', () => {
     _initialized.value = false;
     _listFetched.value = false;
     defaultUnconfirmed.value = false;
-    _listLoading.value = false;
     loading.value = false;
   }
 
