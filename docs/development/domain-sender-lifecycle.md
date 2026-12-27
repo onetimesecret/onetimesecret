@@ -10,8 +10,11 @@ an implementation reference, not a guarantee that provider cleanup succeeds.
 Domain-removal JSON from the CLI and Colonel API reports `sender_cleanup`.
 It is `null` during a preview; applied results distinguish a deleted, already
 absent, skipped or failed provider identity cleanup. Operations that explicitly
-keep the sender identity report `kept`. Response consumers upgrading from the
-former `reasserts_survivor` field must use `sender_cleanup` instead.
+keep the sender identity report `kept`, and so does a removal whose identity
+is the one the installation sends with (see
+[The installation's own identity](#the-installations-own-identity)). Response
+consumers upgrading from the former `reasserts_survivor` field must use
+`sender_cleanup` instead.
 
 A failed sender cleanup does not undo local domain deletion. The removal CLI
 exits 1 even though the local record has been deleted. Inspect the **Sender
@@ -55,6 +58,29 @@ use the same lock as removal:
 - [Explicit provisioning](../../apps/api/domains/logic/sender_config/provision_sender_config.rb)
 - [Auto-provisioning](../../apps/api/domains/logic/sender_config/auto_provisioning.rb)
 - [Reconcile CLI](../../apps/api/domains/cli/reconcile_sender_command.rb)
+
+## The installation's own identity
+
+A provider has one identity per sender domain, the domain of the sender
+address. A sender config can name the domain that the installation's own
+sender address (`emailer.from`) is on. Deleting the identity with that config
+would take it from the installation as well.
+[DeleteSenderDomain](../../lib/onetime/operations/delete_sender_domain.rb)
+therefore leaves the identity in place, with the outcome `kept`, when the
+installation's sender address is on the config's sender domain or on a
+subdomain of it. The subdomain case is there because a provider can let a
+verified domain cover its subdomains (SES does): an installation that sends
+from `mail.example.com` can depend on the identity of `example.com`.
+
+- The installation's address can have a display name (`Name <address>`).
+- Domains are compared in the form DNS uses: lower case, A-labels, no
+  trailing dot.
+- The installation's provider is not compared.
+- Providers that register no identity (SMTP) are not checked.
+- A comparison that raises deletes nothing and reports `failed`.
+
+The comparison reads configuration only, so it takes no lock beyond the one
+its callers have.
 
 ## Why removal covers teardown through destruction
 
@@ -243,7 +269,8 @@ alone does not establish that the provider identity was deleted.
 - [Lease helper specs](../../spec/unit/onetime/operations/sender_identity_lease_spec.rb): renewal beyond a shortened initial TTL, sticky ownership loss, and token-safe cleanup.
 - [Provisioning operation specs](../../spec/unit/onetime/operations/provision_sender_domain_spec.rb): rejection of a deleted config, renewal across slow provider/persistence work, and lease-loss handling.
 - [Colonel adapter specs](../../apps/api/colonel/spec/logic/colonel/remove_custom_domain_spec.rb): translation of `SenderIdentityBusy` and of lease loss, before and after destruction, to a conflict form error.
+- [Installation identity specs](../../spec/unit/onetime/operations/delete_sender_domain_installation_identity_spec.rb) and their [API integration specs](../../apps/api/domains/spec/integration/simple/installation_sender_identity_spec.rb): the identity that the installation sends with is kept, for each form of the installation's address, on sender-config deletion and on domain removal.
 
 Run Ruby specs through the [test lane runner](../../tests/lanes/README.md).
-The API integration file belongs to the `simple` lane; the other files above
+The API integration files belong to the `simple` lane; the other files above
 belong to `unit`. Run selections from different lanes separately.

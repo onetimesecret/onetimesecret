@@ -34,8 +34,9 @@ module Onetime
         # Commitment describes local destruction, not successful remote cleanup.
         # sender_cleanup is :kept when keep_sender_identity skipped the remote
         # deletion, otherwise the DeleteSenderDomain outcome (:deleted,
-        # :absent, :skipped, or :failed). vhost_kept is true when the vhost
-        # was left in place for another record of the name.
+        # :absent, :skipped, :failed, or :kept for the identity the
+        # installation sends with). vhost_kept is true when the vhost was
+        # left in place for another record of the name.
         Result = Data.define(:removal_committed, :lease_error, :sender_cleanup, :vhost_kept) do
           def initialize(vhost_kept: false, **)
             super
