@@ -32,6 +32,7 @@ describe('SharingPolicyForm with an unreadable stored policy', () => {
   it('shows the invalid-policy notice and lets the owner save the shown policy', async () => {
     const { wrapper, store } = mountForm(true);
     expect(wrapper.find('[data-testid="sharing-policy-invalid"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('web.organizations.sharing_policy.unsaved_changes');
 
     await wrapper.find('form').trigger('submit');
     await flushPromises();
@@ -47,6 +48,68 @@ describe('SharingPolicyForm with an unreadable stored policy', () => {
     await flushPromises();
 
     expect(store.updateSharingPolicy).not.toHaveBeenCalled();
+  });
+});
+
+describe('SharingPolicyForm save feedback', () => {
+  const success = 'web.organizations.update_success';
+  const unsaved = 'web.organizations.sharing_policy.unsaved_changes';
+
+  it('confirms the normalized result until the next edit, even if that edit is undone', async () => {
+    const { wrapper, store } = mountForm();
+    const policy: SharingPolicy = {
+      ...strictest,
+      recipient_email_mode: 'restricted',
+      recipient_email_domains: ['sample.test'],
+    };
+    vi.mocked(store.updateSharingPolicy).mockResolvedValueOnce({ sharing_policy: policy } as never);
+    await wrapper.get('select').setValue('restricted');
+    const domains = wrapper.get<HTMLTextAreaElement>('textarea');
+    await domains.setValue('SAMPLE.TEST');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    await wrapper.setProps({ policy });
+    expect(domains.element.value).toBe('sample.test');
+    expect(wrapper.text()).toContain(success);
+    expect(wrapper.text()).not.toContain(unsaved);
+
+    await domains.setValue('sample.test\nnew.test');
+    expect(wrapper.text()).not.toContain(success);
+    expect(wrapper.get('[role="status"]').text()).toBe(unsaved);
+    await domains.setValue('sample.test');
+    expect(wrapper.text()).not.toContain(success);
+    expect(wrapper.text()).not.toContain(unsaved);
+    expect(store.updateSharingPolicy).toHaveBeenCalledOnce();
+  });
+
+  it('clears a failure if a later refresh confirms the same draft', async () => {
+    const { wrapper, store } = mountForm();
+    vi.mocked(store.updateSharingPolicy).mockRejectedValueOnce(new Error('Rejected'));
+    await wrapper.get('input[type="number"]').setValue('900');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.text()).toContain('web.COMMON.error');
+
+    await wrapper.setProps({ policy: { ...strictest, max_ttl: 900 } });
+    expect(wrapper.text()).not.toContain('web.COMMON.error');
+    expect(wrapper.text()).not.toContain(unsaved);
+  });
+
+  it.each(['60', '1200'])('clears a failed save after changing the lifetime to %s', async (value) => {
+    const { wrapper, store } = mountForm();
+    vi.mocked(store.updateSharingPolicy).mockRejectedValueOnce(new Error('Rejected'));
+    const lifetime = wrapper.get('input[type="number"]');
+    await lifetime.setValue('900');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.text()).toContain('web.COMMON.error');
+
+    await lifetime.setValue(value);
+    expect(wrapper.text()).not.toContain('web.COMMON.error');
+    expect(wrapper.text().includes(unsaved)).toBe(value !== '60');
+    const save = wrapper.get<HTMLButtonElement>('button[type="submit"]');
+    expect(save.element.disabled).toBe(value === '60');
+    expect(store.updateSharingPolicy).toHaveBeenCalledOnce();
   });
 });
 

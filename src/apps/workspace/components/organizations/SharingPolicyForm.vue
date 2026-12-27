@@ -70,13 +70,26 @@
   }, { immediate: true });
 
   // An unreadable policy can be replaced even if the displayed values are unchanged.
-  const changed = computed(() => props.invalid || differsFrom(props.policy, policyToSave.value));
+  const hasEdits = computed(() => differsFrom(props.policy, policyToSave.value));
+  const canSave = computed(() => props.invalid || hasEdits.value);
 
-  async function save() {
-    if (saving.value || !changed.value) return;
-    saving.value = true;
+  function clearFeedback() {
     error.value = '';
     success.value = '';
+  }
+
+  // Clear the old result before resetDraft applies any server normalization
+  // and save displays the new confirmation.
+  watch([mode, domains, required, maxTtl], clearFeedback, { flush: 'sync' });
+  watch(canSave, (enabled) => {
+    // A refresh can confirm a failed draft without changing any input.
+    if (!enabled) error.value = '';
+  });
+
+  async function save() {
+    if (saving.value || !canSave.value) return;
+    saving.value = true;
+    clearFeedback();
     try {
       const updated = await store.updateSharingPolicy(props.extid, policyToSave.value);
       if (updated.sharing_policy) resetDraft(updated.sharing_policy);
@@ -215,10 +228,15 @@
     <!-- The button sits in the card footer, outside the form element, so it
          names the form it submits and carries the saving state itself. -->
     <template #footer>
+      <span
+        role="status"
+        class="text-sm text-gray-600 dark:text-gray-300">
+        {{ hasEdits && !saving ? t('web.organizations.sharing_policy.unsaved_changes') : '' }}
+      </span>
       <button
         type="submit"
         :form="ids.form"
-        :disabled="!changed || saving"
+        :disabled="!canSave || saving"
         class="btn-primary">
         {{ saving ? t('web.COMMON.saving') : t('web.COMMON.save_changes') }}
       </button>
