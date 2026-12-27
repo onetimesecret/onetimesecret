@@ -1933,25 +1933,72 @@ module Onetime
         true
       end
 
-      # The canonical host that a name is in its wire form, or nil: the
-      # exact arm of overlaps_canonical_domain? alone, over the full
-      # canonical set.
+      # The name of the install's own that a name is in its wire form, or
+      # nil. For a record that exists already; a new one meets
+      # overlaps_canonical_domain?, which refuses more.
       #
-      # For a record that exists already, where the base-domain arm does
-      # not apply: a record under an anchor's base domain that predates
-      # that arm is served as a custom domain (DomainStrategy looks a
-      # registration up before its subdomain sweep), while a request for a
-      # canonical host is never classified as one. The orphan adoption
-      # (claim_ascii_for_orphan!) and Domains::AsciiIndexAudit ask this
-      # before a name is entered into ascii_display_domain_index.
+      # Two kinds of name are the install's own to DomainStrategy before it
+      # looks a custom domain up (canonical_without_lookup?): a canonical
+      # host, and the www name of an anchor's base domain. A record that is
+      # one of them on the wire is never served as a custom domain, and it
+      # answers for the name wherever a consumer reads the record itself.
       #
       # @param name [String, #to_s] a display domain, in any spelling
-      # @return [String, nil] the canonical host, normalized
+      # @return [String, nil] the canonical host or www name, in wire form
       def canonical_host_on_wire(name)
         wire = wire_form(name)
         return nil if wire.nil?
 
-        canonical_hosts.find { |host| wire_form(host) == wire }
+        hosts = canonical_hosts.filter_map { |host| wire_form(host) }
+        www   = anchor_hosts.filter_map do |host|
+          base = wire_base_domain(wire_form(host))
+          base && "www.#{base}"
+        end
+        (hosts + www).find { |own| own == wire }
+      end
+
+      # The anchor host whose base domain a name is under on the wire and
+      # not as it is written, or nil.
+      #
+      # A record that is under an anchor's base domain as PublicSuffix reads
+      # its stored name can predate the base-domain arm, and DomainStrategy
+      # serves it as a custom domain (it looks a registration up before its
+      # subdomain sweep). A record that is under the base domain on the wire
+      # only is what the check let through while it compared names as typed:
+      # a spelling the IDNA mapping rewrites, or the Unicode spelling of a
+      # name under an anchor that is configured in A-labels. A lookup of the
+      # wire name finds it.
+      #
+      # @param name [String, #to_s] a display domain, in any spelling
+      # @return [String, nil] the anchor host, normalized
+      def anchor_reached_on_wire_only(name)
+        wire_base = wire_base_domain(wire_form(name))
+        return nil if wire_base.nil?
+
+        typed_base = base_domain(name)
+        anchor_hosts.find do |host|
+          wire_base_domain(wire_form(host)) == wire_base && !same_base_domain?(typed_base, base_domain(host))
+        end
+      end
+
+      # Why a record that exists already may not be entered into
+      # ascii_display_domain_index, or nil: its name is one of the install's
+      # own on the wire (canonical_host_on_wire), or is under an anchor's
+      # base domain on the wire only (anchor_reached_on_wire_only). The
+      # orphan adoption (claim_ascii_for_orphan!) and
+      # Domains::AsciiIndexAudit ask this.
+      #
+      # @param name [String, #to_s] a display domain, in any spelling
+      # @return [String, nil] the reason, for a log line or a report
+      def own_name_conflict(name)
+        own = canonical_host_on_wire(name)
+        return "#{own} is one of this install's own hosts" if own
+
+        anchor = anchor_reached_on_wire_only(name)
+        return nil if anchor.nil?
+
+        "#{wire_form(name)} is under the base domain of this install's own host #{anchor} " \
+          'in DNS, and not as the record is written'
       end
 
       # The form of a name that goes on the wire (ascii_display_domain), or
