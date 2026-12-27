@@ -8,5 +8,6 @@ Security
   address could pass the page on, and the account's owner would link that
   identity by entering their own password. Concerns installs with
   ``AUTHENTICATION_MODE=full`` and install-wide SSO. A linking page opened in
-  another browser, or opened before the upgrade and submitted after it, says
-  that the request has expired: sign in with SSO again. (!5364)
+  another browser, or opened before the upgrade and submitted after it,
+  reports the request as expired. Starting the SSO sign-in again in that
+  browser works. (!5364)

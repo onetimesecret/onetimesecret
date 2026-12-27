@@ -418,7 +418,7 @@ This path needs no operator configuration. It is on by default and is the platfo
 
 | Endpoint | Purpose | Response |
 |----------|---------|----------|
-| `GET /auth/link-sso/{token}` | Display context for the page | `{ provider, email }` — display only; never the account id, uid, or issuer. Missing/consumed/expired token → `404 { error, error_code: "link_expired" }`. |
+| `GET /auth/link-sso/{token}` | Display context for the page | `{ provider, email }` — display only; never the account id, uid, or issuer. Missing/consumed/expired token, or a token from another browser session → `404 { error, error_code: "link_expired" }`. |
 | `POST /auth/link-sso` | Verify password, bind identity, log in | Body `{ token, password }`. Success establishes the session and returns Rodauth's standard login JSON response (`200 { success, … }`, plus `mfa_required`/`billing_redirect` when applicable). Failures return `{ error, error_code }` (see below). |
 
 **POST error codes** (the SPA maps these to copy and, for `link_expired`/`link_conflict`, the account-settings connections pointer `/account/settings/security/connections`):
@@ -426,7 +426,7 @@ This path needs no operator configuration. It is on by default and is the platfo
 | Status | `error_code` | Meaning |
 |--------|--------------|---------|
 | 400 | `invalid_request` | token or password missing |
-| 401 | `link_expired` | token missing / already consumed / expired, or the located account vanished |
+| 401 | `link_expired` | token missing / already consumed / expired, presented by another browser session (the token is not consumed; logged as `omniauth_link_challenge_other_session`), or the located account vanished |
 | 401 | `invalid_password` | the existing password did not verify |
 | 409 | `link_conflict` | the email resolves to a different account than the one snapshotted at mint, or the identity is already bound to another account |
 | 429 | `link_rate_limited` | too many password-verification attempts; retry later (the token is not consumed) |

@@ -86,6 +86,10 @@ RSpec.describe 'An SSO link challenge answers only to the session that requested
       expect(identities.where(provider: 'oidc', uid: uid).count).to eq(0)
       expect(identities.where(account_id: account_id).count).to eq(0)
       expect(Auth::Logging).not_to have_received(:log_auth_event).with(:login_success, anything)
+      # Both refusals leave an audit event, without the token.
+      expect(Auth::Logging).to have_received(:log_auth_event)
+        .with(:omniauth_link_challenge_other_session, hash_including(provider: 'oidc', account_id: account_id.to_s))
+        .twice
 
       # The refusal spent nothing: the session that made the round-trip
       # still reads the challenge and completes the link.
@@ -111,20 +115,23 @@ RSpec.describe 'An SSO link challenge answers only to the session that requested
     expect(get_link_context(challenge.token).status).to eq(200)
   end
 
-  it 'does not count a wrong password from another session against the account', :aggregate_failures do
+  it 'does not count wrong passwords from another session against the account', :aggregate_failures do
     email      = unique_test_email('link-sso-bound-limit')
     uid        = "sub-#{SecureRandom.hex(8)}"
     account_id = seed_account_with_password(email)
     challenge  = mint_link_challenge(email: email, uid: uid, account_id: account_id)
 
+    # As many attempts as lock an address out when they are counted.
     with_session(:other_browser) do
-      result = post_link_sso(token: challenge.token, password: 'wrong-password-entirely')
-      expect(result.status).to eq(401)
-      expect(JSON.parse(result.body)['error_code']).to eq('link_expired')
+      Onetime::Security::LoginRateLimiter::MAX_ATTEMPTS.times do
+        result = post_link_sso(token: challenge.token, password: 'wrong-password-entirely')
+        expect(result.status).to eq(401)
+        expect(JSON.parse(result.body)['error_code']).to eq('link_expired')
+      end
     end
 
     # Not consumed, and the first attempt from the right session is judged
-    # as a first attempt: a wrong password is `invalid_password`.
+    # as a first attempt: a wrong password is `invalid_password`, not a 429.
     expect(Onetime::SsoLinkChallenge.load(challenge.token)).not_to be_nil
     result = post_link_sso(token: challenge.token, password: 'wrong-password-entirely')
     expect(result.status).to eq(401)

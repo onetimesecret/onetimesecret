@@ -18,10 +18,11 @@
 # the old id is ended (blob gone, Onetime::Session::Ended marker set), and the old
 # cookie is not signed in.
 #
-# The challenge is minted directly with Onetime::SsoLinkChallenge.issue, as
-# the route examples in omniauth_signin_interstitial_spec.rb do: the POST
-# reloads everything it needs from the token, so the callback round-trip that
-# issues it is not part of this transition.
+# The challenge is minted directly (mint_link_challenge), as the route
+# examples in omniauth_signin_interstitial_spec.rb do, for the anonymous
+# session the browser has on the interstitial: the POST reloads the rest from
+# the token, so the callback round-trip that issues it is not part of this
+# transition.
 #
 # Assertions follow sso_callback_session_rotation_spec.rb.
 #

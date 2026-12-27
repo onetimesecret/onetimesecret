@@ -41,8 +41,8 @@ RSpec.describe Onetime::SsoLinkChallenge do
     end
 
     it 'refuses to mint a challenge that names no session' do
-      expect { issue(sid: nil) }.to raise_error(ArgumentError)
-      expect { issue(sid: '') }.to raise_error(ArgumentError)
+      expect { issue(sid: nil) }.to raise_error(ArgumentError, /needs the session/)
+      expect { issue(sid: '') }.to raise_error(ArgumentError, /needs the session/)
     end
 
     it 'stores a digest of the session id, never the id' do
@@ -104,6 +104,18 @@ RSpec.describe Onetime::SsoLinkChallenge do
       expect(described_class.load_for_session(token, 'b' * 64)).to be_nil
       expect(described_class.load_for_session(token, nil)).to be_nil
       expect(described_class.load_for_session('no-such-token', sid)).to be_nil
+    end
+
+    it 'gives a block the challenge another session presented, and nothing else' do
+      token   = issue.token
+      refused = []
+
+      described_class.load_for_session(token, sid) { |challenge| refused << challenge.token }
+      described_class.load_for_session('no-such-token', sid) { |challenge| refused << challenge.token }
+      expect(refused).to be_empty
+
+      expect(described_class.load_for_session(token, 'b' * 64) { |challenge| refused << challenge.token }).to be_nil
+      expect(refused).to eq([token])
     end
   end
 

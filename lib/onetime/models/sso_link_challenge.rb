@@ -121,14 +121,19 @@ module Onetime
 
       # The challenge `token` names, when it was minted for the session `sid`
       # names. nil for an unknown, spent or expired token and for a token from
-      # any other session, so a caller answers both the same way.
+      # any other session, so a caller answers both the same way. A block is
+      # given the challenge that another session presented, for the audit log.
       #
       # @param token [String] the challenge token
       # @param sid   [String, #public_id, nil] the current request's session id
+      # @yieldparam refused [SsoLinkChallenge] a challenge minted for another session
       # @return [SsoLinkChallenge, nil]
       def load_for_session(token, sid)
         challenge = load(token)
-        challenge if challenge&.issued_to?(sid)
+        return challenge if challenge.nil? || challenge.issued_to?(sid)
+
+        yield challenge if block_given?
+        nil
       end
 
       # @param sid [String, #public_id, nil] a session id
