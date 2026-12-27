@@ -80,7 +80,10 @@ module AccountAPI::Logic
         raise_form_error 'Invalid field' unless valid_field?
 
         FIELDS.fetch(preference_field).write.call(cust, preference_value.to_s)
-        cust.save
+        # Keep the activity timestamp that save would set, without writing
+        # back a stale language or default workspace from this request.
+        cust.updated = Familia.now
+        cust.save_fields(field_name, :updated)
       end
 
       def log_update
