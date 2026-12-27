@@ -1225,6 +1225,16 @@ module Auth::Config::Hooks
           end
         end
 
+        # The API key goes with the old password, once the watermark above is
+        # stamped. A failure is reported and does not fail the change: see
+        # Hooks::Account.discard_api_key.
+        Auth::Config::Hooks::Account.discard_api_key(
+          account,
+          account_id: account_id,
+          hook: :after_change_password,
+          removed_event: :api_key_removed_on_change,
+        )
+
         # SECURITY (M-2): changing the password must sign out every OTHER session
         # (the standard "someone may know my password" remediation) while KEEPING
         # the session the user is changing it from. Unlike reset, change_password
