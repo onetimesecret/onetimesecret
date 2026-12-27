@@ -52,7 +52,9 @@
               </svg>
             </router-link>
 
-            <h1 class="text-3xl font-bold text-gray-800 dark:text-white">
+            <h1
+              tabindex="-1"
+              class="text-3xl font-bold text-gray-800 dark:text-white">
               {{ t("web.secrets.that_information_is_no_longer_available") }}
             </h1>
           </div>
