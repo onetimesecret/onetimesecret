@@ -10,11 +10,13 @@
 import { useI18n } from 'vue-i18n';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import SecretReceiptTableItem from '@/apps/secret/components/SecretReceiptTableItem.vue';
+import { provideShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
 import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
 import { receiptReferences } from '@/shared/utils/receiptReferences';
 import { computed, useId } from 'vue';
 
 const { t } = useI18n();
+provideShareLinkCopy();
 const revealedHeadingId = `revealed-receipts-heading-${useId()}`;
 
 interface Props {
