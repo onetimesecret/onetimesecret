@@ -122,13 +122,84 @@ describe('useSecretConcealer', () => {
       return { instance, dispatch, onSuccess };
     }
 
+    describe('Create Link retry', () => {
+      async function failedSubmission(stayOnPage = true) {
+        const instance = useSecretConcealer({ stayOnPage: () => stayOnPage });
+        const notices = useNotificationsStore();
+        const conceal = vi.mocked(useSecretStore().conceal);
+        fillForm(instance, 'conceal');
+        captureAppLogs();
+        conceal.mockRejectedValueOnce(new Error('Request failed'));
+        await expect(instance.submit()).resolves.toBeUndefined();
+        expect(notices.isVisible).toBe(true);
+        expect(notices.message).toBe('web.COMMON.unexpected_error');
+        return { instance, notices, conceal };
+      }
+
+      it('keeps the error during a retry and clears it when the receipt arrives', async () => {
+        const { instance, notices, conceal } = await failedSubmission();
+        conceal.mockRejectedValueOnce(new Error('Still unavailable'));
+        await expect(instance.submit()).resolves.toBeUndefined();
+        expect(notices.isVisible).toBe(true);
+
+        const retry = instance.submit();
+        expect(notices.isVisible).toBe(true);
+        await expect(retry).resolves.toEqual(mockResponse);
+        expect(notices.isVisible).toBe(false);
+      });
+
+      it('leaves a newer error alone even when it has the same text', async () => {
+        const { instance, notices } = await failedSubmission();
+        const retry = instance.submit();
+        notices.show(notices.message, notices.severity, 'top', 0);
+        await expect(retry).resolves.toEqual(mockResponse);
+        expect(notices.isVisible).toBe(true);
+        expect(notices.duration).toBe(0);
+      });
+
+      it('keeps the queue behind the confirmation when the receipt page fails', async () => {
+        const { instance, notices } = await failedSubmission(false);
+        notices.enqueue('Another notice', 'info');
+        vi.mocked(mockRouter.push).mockRejectedValueOnce(new Error('Navigation failed'));
+
+        await expect(instance.submit()).resolves.toEqual(mockResponse);
+        expect(notices.message).toBe('web.receipt.created_success');
+        notices.hide();
+        await nextTick();
+        expect(notices.message).toBe('Another notice');
+      });
+
+      it('keeps the queue behind a generated password warning', async () => {
+        useBootstrapStore().ui.capabilities = { receipt: false };
+        const fetchReceipt = vi.fn().mockRejectedValue(new Error('Read failed'));
+        vi.mocked(useSecretStore).mockReturnValue({ ...useSecretStore(), fetchReceipt });
+        const { instance, notices } = await failedSubmission();
+        notices.enqueue('Another notice', 'info');
+
+        await expect(instance.submit('generate')).resolves.toEqual(mockResponse);
+        expect(notices.message).toBe('web.secrets.generated_password_not_shown');
+        notices.hide();
+        await nextTick();
+        expect(notices.message).toBe('Another notice');
+      });
+
+      it('lets a queued notice appear after a successful retry', async () => {
+        const { instance, notices } = await failedSubmission();
+        notices.enqueue('Another notice', 'info');
+        await expect(instance.submit()).resolves.toEqual(mockResponse);
+        await nextTick();
+        expect(notices.message).toBe('Another notice');
+        expect(notices.isVisible).toBe(true);
+      });
+    });
+
     describe.each(['conceal', 'generate'] as const)('%s submission in flight', (mode) => {
       it('skips same-tick and later duplicates while a request is pending', async () => {
         const request = deferred<typeof mockResponse>();
         const { instance, dispatch, onSuccess } = prepareSubmission(mode);
         dispatch.mockReturnValueOnce(request.promise);
         const validate = vi.spyOn(instance.validation, mode === 'conceal' ? 'validate' : 'validateGenerate');
-        const notify = vi.spyOn(useNotificationsStore(), 'show').mockImplementation(() => {});
+        const notify = vi.spyOn(useNotificationsStore(), 'show');
 
         const first = instance.submit(mode);
         const sameTick = await instance.submit(mode);
@@ -187,7 +258,7 @@ describe('useSecretConcealer', () => {
 
       it('clears busy state after an API failure and permits an explicit retry', async () => {
         const { instance, dispatch, onSuccess } = prepareSubmission(mode);
-        const notify = vi.spyOn(useNotificationsStore(), 'show').mockImplementation(() => {});
+        const notify = vi.spyOn(useNotificationsStore(), 'show');
         const logs = captureAppLogs();
         dispatch.mockRejectedValueOnce(new Error('Synthetic request failed'));
 

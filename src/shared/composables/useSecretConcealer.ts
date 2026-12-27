@@ -118,8 +118,11 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
     }
   );
 
+  let dismissSubmitError: (() => void) | undefined;
   const asyncHandlerOptions: AsyncHandlerOptions = {
-    notify: (message, severity) => notifications.show(message, severity, 'top'),
+    notify: (message, severity) => {
+      dismissSubmitError = notifications.show(message, severity, 'top');
+    },
     setLoading: (loading) => (isSubmitting.value = loading),
   };
 
@@ -263,7 +266,13 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       }
 
       const receiptId = response?.record?.receipt?.identifier;
-      if (receiptId) await afterCreate(receiptId, context, attempt);
+      if (receiptId) {
+        await afterCreate(receiptId, context, attempt);
+        // Let any confirmation or warning replace the error first. Dismissing
+        // it sooner could advance the queue just as that message arrives.
+        dismissSubmitError?.();
+        dismissSubmitError = undefined;
+      }
 
       return response;
     });
