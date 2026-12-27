@@ -266,6 +266,26 @@ k = JSON.parse(last_response.body)['details']['features']['domains']['approximat
 [last_response.status, k, last_response.body.include?('4815162342')]
 #=> [200, '******2342', false]
 
+## a passphrase in brackets or braces (an Array or a Hash once YAML reads it) is masked whole
+[['Tr0ub4dor'], { 'Tr0ub4dor' => nil }].map do |typed|
+  OT.conf['features'] = OT.conf.get('features').merge(
+    'incoming' => OT.conf.get('features.incoming').merge('default_passphrase' => typed),
+  )
+  get URL, {}, colonel_headers
+  [JSON.parse(last_response.body)['details']['features']['incoming']['default_passphrase'], last_response.body.include?('Tr0ub4dor')]
+end
+#=> [['****', false], ['****', false]]
+
+## each API key in a list is masked, keeping last 4
+OT.conf['features'] = OT.conf.get('features').merge(
+  'domains' => OT.conf.get('features.domains').merge(
+    'approximated' => OT.conf.get('features.domains.approximated').merge('api_key' => %w[live-key-0001 live-key-0002]),
+  ),
+)
+get URL, {}, colonel_headers
+[JSON.parse(last_response.body)['details']['features']['domains']['approximated']['api_key'], last_response.body.include?('live-key')]
+#=> [['*********0001', '*********0002'], false]
+
 ## an unset passphrase stays unset, so the reader can tell it from a set one
 OT.conf['features'] = OT.conf.get('features').merge(
   'incoming' => OT.conf.get('features.incoming').merge('default_passphrase' => nil),
