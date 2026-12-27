@@ -24,6 +24,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { nextTick, ref } from 'vue';
 import PlanSelector from '@/apps/workspace/billing/PlanSelector.vue';
+import type PlanCard from '@/shared/components/billing/PlanCard.vue';
 import { createTestI18n } from '@tests/setup';
 import { mockPlans } from '@/tests/fixtures/billing.fixture';
 import type { Plan as BillingPlan, SubscriptionStatusResponse } from '@/services/billing.service';
@@ -345,7 +346,7 @@ describe('PlanSelector — authenticated grid', () => {
     });
 
     it.each([true, false])(
-      'previews the other interval without reactivating (cancel scheduled: %s)',
+      'shows the subscribed price for comparison only (cancel scheduled: %s)',
       async (cancelScheduled) => {
         await mountComponent({
           subscription: makeSubscription({ cancel_at_period_end: cancelScheduled }),
@@ -353,14 +354,15 @@ describe('PlanSelector — authenticated grid', () => {
         await wrapper.get('[data-testid="billing-interval-year"]').trigger('click');
 
         expect(wrapper.get(PAID_CARD).text()).not.toContain('web.billing.plans.current_badge');
-        expect(wrapper.get(PAID_BUTTON).text()).toBe('web.billing.plans.select_plan');
-        expect(wrapper.get(PAID_BUTTON).attributes('disabled')).toBeUndefined();
-        await wrapper.get(PAID_BUTTON).trigger('click');
+        expect(wrapper.get(PAID_CARD).text()).toContain('CAD 290.00');
+        expect(wrapper.get(PAID_CARD).text()).toContain('web.billing.plans.current_plan_label');
+        expect(wrapper.get(PAID_CARD).text()).toContain('CAD 29.00web.billing.plans.per_month');
+        expect(wrapper.find(PAID_BUTTON).exists()).toBe(false);
 
-        const modal = wrapper.getComponent({ name: 'PlanChangeModal' });
-        expect(modal.props('open')).toBe(true);
-        expect(modal.props('currentPlan')).toEqual(monthly);
-        expect(modal.props('targetPlan')).toEqual(yearly);
+        // Even a select event from the card must not start a billing operation.
+        wrapper.getComponent<typeof PlanCard>(PAID_CARD).vm.$emit('select', yearly);
+        await nextTick();
+        expect(wrapper.getComponent({ name: 'PlanChangeModal' }).props('open')).toBe(false);
         expect(mockReactivateSubscription).not.toHaveBeenCalled();
         expect(mockCreateCheckoutSession).not.toHaveBeenCalled();
       }
@@ -374,7 +376,18 @@ describe('PlanSelector — authenticated grid', () => {
       });
 
       expect(wrapper.get(PAID_CARD).text()).toContain('CAD 29.00');
-      expect(wrapper.get(PAID_BUTTON).attributes('disabled')).toBeUndefined();
+      expect(wrapper.get(PAID_CARD).text()).toContain('CAD 290.00web.billing.plans.per_year');
+      expect(wrapper.find(PAID_BUTTON).exists()).toBe(false);
+    });
+
+    it('still previews a different paid plan at the chosen interval', async () => {
+      await mountComponent();
+      await wrapper.get('[data-testid="plan-select-team_plus_v1"]').trigger('click');
+
+      const modal = wrapper.getComponent({ name: 'PlanChangeModal' });
+      expect(modal.props('open')).toBe(true);
+      expect(modal.props('currentPlan')).toEqual(monthly);
+      expect(modal.props('targetPlan')).toEqual(mockPlans.multi_team);
     });
 
     it('keeps an interval without a price id out of reactivation and plan changes', async () => {
@@ -385,7 +398,7 @@ describe('PlanSelector — authenticated grid', () => {
       await wrapper.get('[data-testid="billing-interval-year"]').trigger('click');
 
       expect(wrapper.get(PAID_CARD).text()).not.toContain('web.billing.plans.current_badge');
-      expect(wrapper.get(PAID_BUTTON).attributes('disabled')).toBeDefined();
+      expect(wrapper.find(PAID_BUTTON).exists()).toBe(false);
     });
 
     it('does not mark a replacement price as current when the old price is absent', async () => {
@@ -397,7 +410,7 @@ describe('PlanSelector — authenticated grid', () => {
       });
 
       expect(wrapper.get(PAID_CARD).text()).not.toContain('web.billing.plans.current_badge');
-      expect(wrapper.get(PAID_BUTTON).text()).toBe('web.billing.plans.select_plan');
+      expect(wrapper.get(PAID_BUTTON).attributes('disabled')).toBeDefined();
     });
   });
 

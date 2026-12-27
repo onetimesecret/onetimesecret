@@ -14,6 +14,7 @@ import CurrencyMigrationModal from './CurrencyMigrationModal.vue';
 import PendingMigrationBanner from './PendingMigrationBanner.vue';
 import {
   isPlanCurrent as isPlanCurrentLogic,
+  isOtherPrice,
   isPlanCurrencyMismatch as isPlanCurrencyMismatchLogic,
   isPlanButtonDisabled as isPlanButtonDisabledLogic,
   canUpgrade as canUpgradeLogic,
@@ -35,6 +36,7 @@ import { formatDisplayDate } from '@/utils/format';
 import { isAllowedCheckoutUrl } from '@/utils/redirect';
 import { captureMessage, isDiagnosticsEnabled } from '@/services/diagnostics.service';
 import { loggingService } from '@/services/logging.service';
+import { formatCurrency } from '@/utils/format/currency';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 
@@ -109,6 +111,15 @@ const currentPriceId = computed(() => subscriptionStatus.value?.current_price_id
 const subscribedPlan = computed(() => {
   if (!currentPriceId.value) return null;
   return plans.value.find(p => p.stripe_price_id === currentPriceId.value) ?? null;
+});
+
+const subscribedPrice = computed(() => {
+  const plan = subscribedPlan.value;
+  if (!plan || plan.id !== selectedOrg.value?.planid) return null;
+  const period = plan.interval === 'year'
+    ? t('web.billing.plans.per_year')
+    : t('web.billing.plans.per_month');
+  return formatCurrency(plan.amount, plan.currency) + period;
 });
 
 // An explicit choice takes precedence, even while subscription status loads.
@@ -740,7 +751,16 @@ aria-live="polite">
             :button-disabled="isPlanButtonDisabled(plan)"
             :disabled-reason="isPlanCurrencyMismatch(plan) ? $t('web.billing.plan_unavailable_region_mismatch') : undefined"
             :is-processing="isPlanProcessing(plan)"
-            @select="handlePlanSelect" />
+            @select="handlePlanSelect">
+            <template
+              v-if="subscribedPrice && isOtherPrice(plan, planState)"
+              #action>
+              <p class="text-center text-sm text-gray-700 dark:text-gray-200">
+                {{ t('web.billing.plans.current_plan_label') }}
+                <strong class="inline-block">{{ subscribedPrice }}</strong>
+              </p>
+            </template>
+          </PlanCard>
         </div>
       </div>
 
