@@ -65,6 +65,7 @@ printf '%s\n' "$ASSERT_SUITE"
 #   v1.4.2      a message that lost its headings to git's default cleanup
 #   v1.4.3      a lightweight tag of a commit whose message has the notes
 #   v1.4.4      a signed tag with notes
+#   v1.4.5      empty Deployment Notes followed by another section
 
 REPO="${WORK}/repo"
 mkdir -p "$REPO"
@@ -202,7 +203,7 @@ message | release_tag v1.2.0 --cleanup=whitespace
 commit_and_tag v1.3.0
 {
   changelog_head
-  for version in 1.4.4 1.4.3 1.4.2 1.4.1 1.4.0; do section "$version"; done
+  for version in 1.4.5 1.4.4 1.4.3 1.4.2 1.4.1 1.4.0; do section "$version"; done
   section_1_0_0
 } > "${REPO}/CHANGELOG.rst"
 release_tag v1.4.0 <<< 'Release v1.4.0'
@@ -220,6 +221,7 @@ repo_git update-ref refs/tags/v1.4.4 "$(
     printf -- '-----BEGIN PGP SIGNATURE-----\n\nbm90IGEgc2lnbmF0dXJl\n-----END PGP SIGNATURE-----\n'
   } | repo_git hash-object -t tag -w --stdin
 )"
+release_tag v1.4.5 --cleanup=whitespace <<< $'## Deployment Notes\n\n## Changes\n\nA fix.'
 
 # --- a stand-in for the Releases API ----------------------------------------------
 #
@@ -419,6 +421,9 @@ assert_contains "and the option that keeps the headings" "--cleanup=whitespace" 
 assert_eq "nothing was created" "GET" "$(methods)"
 run 404 201 CI_JOB_TOKEN=job-token -- --tag v1.4.1 --run
 assert_eq "a heading with no text fails" "1 GET" "${RC} $(methods)"
+run 404 201 CI_JOB_TOKEN=job-token -- --tag v1.4.5 --run
+assert_eq "a following Changes section cannot supply the missing notes" "1 GET" "${RC} $(methods)"
+assert_contains "the error names the empty section" "$no_notes" "$OUT"
 run 404 201 CI_JOB_TOKEN=job-token -- --tag v1.4.2 --run
 assert_eq "a message whose headings git removed fails" "1 GET" "${RC} $(methods)"
 run 404 201 CI_JOB_TOKEN=job-token -- --tag v1.4.3 --run
@@ -429,6 +434,15 @@ assert_contains "the error names the missing section" "has no section for 1.3.0"
 assert_contains "and the missing notes with it" "the message of tag v1.3.0 ${no_notes}" "$OUT"
 run 404 201 -- --tag v1.4.0
 assert_eq "a dry run finds it before the tag is pushed" 1 "$RC"
+
+protects "nested headings can introduce deployment instructions"
+printf '## Deployment Notes\n\n### Rollback\n\n# Changes\n\nA fix.\n' > "${WORK}/nested.md"
+run 404 201 -- --tag v1.4.0 --notes "${WORK}/nested.md"
+assert_eq "an empty subsection before a top-level heading fails" 1 "$RC"
+printf '## Deployment Notes\n\n### Rollback\n\nStart the previous version.\n' > "${WORK}/nested.md"
+run 404 201 -- --tag v1.4.0 --notes "${WORK}/nested.md"
+assert_eq "instructions under Rollback are accepted" 0 "$RC"
+assert_contains "the subsection is preserved" "$(cat "${WORK}/nested.md")" "$OUT"
 
 protects "a signature is not part of the notes"
 run 404 201 -- --tag v1.4.4
@@ -463,6 +477,13 @@ assert_eq "no tag is a usage error" 64 "$RC"
 run 404 201 -- --tag v1.0.0 --run
 assert_eq "no token fails" 1 "$RC"
 assert_eq "no token sends no request" "" "$REQUESTED"
+
+protects "publishing requires the full --run option"
+for option in --r --ru; do
+  run 404 201 CI_JOB_TOKEN=job-token -- --tag v1.1.0 "$option"
+  assert_eq "$option is a usage error" 64 "$RC"
+  assert_eq "$option sends no request" "" "$REQUESTED"
+done
 
 # --- the API ------------------------------------------------------------------------------
 

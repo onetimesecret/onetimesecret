@@ -87,8 +87,8 @@ INLINE_RE = re.compile(
 )
 CONTRIBUTION_RE = re.compile(r"^`Contribution records <[^>]+>`__\.?$")
 
-# The notes in a tag's message: the heading, text below it, and the rest.
-NOTES_RE = re.compile(r"^## Deployment Notes[ \t]*\n\s*\S.*", re.MULTILINE | re.DOTALL)
+NOTES_RE = re.compile(r"^## Deployment Notes[ \t]*\n", re.MULTILINE)
+HEADING_RE = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
 
 CHANGELOG = "CHANGELOG.rst"
 DEFAULT_API = "https://gitlab.com/api/v4"
@@ -346,7 +346,19 @@ def tag_message(tag: str) -> str:
 def deployment_notes(message: str) -> str | None:
     """The Deployment Notes in a tag's message, or None when it has none."""
     match = NOTES_RE.search(message)
-    return match.group(0).strip() if match else None
+    if not match:
+        return None
+
+    # Require text in this section, but copy the rest of the message intact.
+    for line in message[match.end():].splitlines():
+        heading = HEADING_RE.match(line)
+        if heading:
+            if len(heading.group(1)) <= 2:
+                return None
+            continue
+        if line.strip():
+            return message[match.start():].rstrip()
+    return None
 
 
 def describe(tag: str, project_url: str, message: str | None = None) -> str:
@@ -446,7 +458,7 @@ def request(method: str, url: str, token_header: tuple[str, str] | None, body: d
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="bin/ci gitlab-release", add_help=True)
+    parser = argparse.ArgumentParser(prog="bin/ci gitlab-release", allow_abbrev=False)
     parser.add_argument("--tag", default=os.environ.get("CI_COMMIT_TAG", ""))
     parser.add_argument("--notes", metavar="FILE")
     parser.add_argument("--run", action="store_true")
