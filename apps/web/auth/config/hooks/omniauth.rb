@@ -719,6 +719,11 @@ module Auth::Config::Hooks
               uid: omniauth_uid,
               email: normalized_email,
               account_id: existing_id,
+              # The challenge answers only to the browser session making this
+              # callback (SsoLinkChallenge#issued_to?). The password entered at
+              # the interstitial proves the account, and only this session
+              # proves the IdP identity.
+              sid: session.id,
             )
             Auth::Logging.log_auth_event(
               :omniauth_link_challenge_issued,

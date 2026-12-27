@@ -707,6 +707,46 @@ RSpec.shared_examples 'platform SAML SSO' do
     end
   end
 
+  # ── callback: an existing account that has a password ────────────────────
+
+  describe 'callback for an existing account that has a password' do
+    it 'ends on the linking page, which answers only in the browser that signed in', :aggregate_failures do
+      allow(Onetime.auth_config).to receive(:trust_email_for_linking?).and_return(false)
+      created_emails << email
+      account_id = seed_account_with_password(email)
+
+      # The cross-site POST is staged without the session cookie, and the GET
+      # that follows it runs in the session that started the sign-in. That is
+      # the session the linking page is minted for.
+      request = start_login
+      post_callback(answer(request), request.acs_url)
+      expect(last_response.status).to eq(302)
+      token = last_response.headers['Location'].to_s.split('/link-sso/').last.to_s
+      expect(token).not_to be_empty
+
+      header 'Accept', 'application/json'
+      get "#{platform_base}/auth/link-sso/#{token}"
+      expect(last_response.status).to eq(200), last_response.body
+      expect(JSON.parse(last_response.body)['provider']).to eq('saml')
+
+      another = Rack::Test::Session.new(Rack::MockSession.new(app))
+      another.get "#{platform_base}/auth/link-sso/#{token}", {}, { 'HTTP_ACCEPT' => 'application/json' }
+      expect(another.last_response.status).to eq(404)
+
+      get "#{platform_base}/auth", {}, { 'HTTP_ACCEPT' => 'application/json' }
+      csrf = last_response.headers['X-CSRF-Token']
+      header 'Content-Type', 'application/json'
+      header 'X-CSRF-Token', csrf
+      post "#{platform_base}/auth/link-sso",
+        JSON.generate(token: token, password: AuthTestConstants::TEST_PASSWORD, shrimp: csrf)
+      expect(last_response.status).to eq(200), last_response.body
+      expect(identities.where(uid: name_id).get(:account_id)).to eq(account_id)
+    ensure
+      header 'Content-Type', nil
+      header 'X-CSRF-Token', nil
+    end
+  end
+
   # ── callback: identity keying ─────────────────────────────────────────────
 
   describe 'callback with a signed response from the platform IdP' do

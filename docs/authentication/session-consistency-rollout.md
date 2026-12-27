@@ -273,7 +273,7 @@ the path renews the id by its mechanism but no spec asserts it.
 | Magic-link sign-in | Yes | Rodauth `login`, then `login_session` | `apps/web/auth/spec/integration/full_mfa/magic_link_session_rotation_spec.rb:82` |
 | Passkey sign-in | Yes | Rodauth `login`, then `login_session` | `apps/web/auth/spec/integration/full_mfa/passkey_login_session_rotation_spec.rb:76` |
 | SSO link-confirm sign-in | Yes | `rodauth.login('sso_link_confirm')` (`apps/web/auth/routes/sso_link_confirm.rb:233`) | `apps/web/auth/spec/integration/full/sso_link_confirm_session_rotation_spec.rb:65` |
-| Link-SSO password sign-in | Yes | `rodauth.login('password')` (`apps/web/auth/routes/link_sso.rb:322`) | `apps/web/auth/spec/integration/full/link_sso_session_rotation_spec.rb:65` |
+| Link-SSO password sign-in | Yes | `rodauth.login('password')` (`apps/web/auth/routes/link_sso.rb:353`) | `apps/web/auth/spec/integration/full/link_sso_session_rotation_spec.rb:65` |
 | SSO Connect callback (binds an identity to the signed-in account) | Yes | The callback ends in rodauth-omniauth's `login("omniauth")`, then `login_session` | `apps/web/auth/spec/integration/full/omniauth_connect_link_spec.rb:1155` |
 | Password change, simple mode | Yes | `:renew` (`AccountAPI::Logic::Account::UpdatePassword`) | `spec/integration/simple/password_change_session_rotation_spec.rb:86` |
 | Re-authentication proof (`POST /auth/reauth`) | Yes (changed) | `rotate!` before `Onetime::Session::RecentReauth.record` (`apps/web/auth/operations/reauthenticate.rb`); no proof when it does not complete; a request with no surface is refused before it | `apps/web/auth/spec/integration/full_mfa/reauth_session_rotation_spec.rb:74`, `:116` |
