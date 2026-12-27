@@ -1615,20 +1615,21 @@ module Onetime
           'Then adopt the domain again.'
       end
 
-      # Refuses to adopt a record that is one of the deployment's canonical
-      # hosts on the wire, before its name is entered into the ASCII index.
-      # create! refuses to register such a name; a record of it can exist
-      # from before that check compared wire forms, and an entry under the
-      # host's name is what a lookup of the host finds. The record is left
-      # as it is, for an operator to remove.
+      # Refuses to adopt a record whose name is one of the deployment's own
+      # on the wire, or is under an anchor's base domain on the wire only
+      # (own_name_conflict), before the name is entered into the ASCII
+      # index. create! refuses to register such a name; a record of
+      # it can exist from before that check compared wire forms, and an
+      # entry under the wire name is what a lookup of that name finds. The
+      # record is left as it is, for an operator to remove.
       #
       # @raise [Onetime::Problem] with the answer create! gives the name
       def refuse_canonical_host_record!(existing)
-        host = canonical_host_on_wire(existing.display_domain)
-        return if host.nil?
+        reason = own_name_conflict(existing.display_domain)
+        return if reason.nil?
 
         OT.le "[CustomDomain.claim_orphaned_domain] #{existing.extid} is stored as " \
-              "#{existing.display_domain.to_s.dump}, which is the canonical host #{host}; not adopted"
+              "#{existing.display_domain.to_s.dump}: #{reason}; not adopted"
         raise Onetime::Problem, 'This domain overlaps with the default site domain'
       end
       private :refuse_canonical_host_record!

@@ -162,12 +162,11 @@ RSpec.describe Onetime::CustomDomain, '.claim_orphaned_domain ASCII claim', :dat
   end
 
   # The claim Domains::Repair and Domains::Transfer make directly. An orphan
-  # whose name is one of the install's own hosts on the wire is not adopted:
-  # an entry under the host's name is what a lookup of the host finds.
-  # create! refuses such a name before it gets this far.
-  describe 'an orphan named as one of the install\'s own hosts' do
+  # whose name is the install's own on the wire is not adopted
+  # (CustomDomain.own_name_conflict): an entry under that name is what a
+  # lookup of it finds. create! refuses such a name before it gets this far.
+  describe 'an orphan whose name is the install\'s own on the wire' do
     let(:site_host) { "own-#{suffix}.com" }
-    let(:spelled) { "ow\u00ADn-#{suffix}.com" }
     let(:overlap_message) { 'This domain overlaps with the default site domain' }
 
     before do
@@ -176,19 +175,36 @@ RSpec.describe Onetime::CustomDomain, '.claim_orphaned_domain ASCII claim', :dat
       )
     end
 
-    after { index.remove_field(site_host) }
-
-    it 'is refused, stays an orphan and gets no entry' do
-      id = legacy_orphan(spelled)
-
-      expect { described_class.claim_orphaned_domain(reload(id), org_b.objid) }
-        .to raise_error(Onetime::Problem, overlap_message)
-      expect([reload(id).org_id.to_s, index.get(site_host), described_class.resolve_domain_id(site_host)])
-        .to eq(['', nil, nil])
+    after do
+      %w[own www.own eu.own].each { |label| index.remove_field("#{label}-#{suffix}.com") }
     end
 
-    it 'is refused when it has the entry already, and stays an orphan' do
-      id = legacy_orphan(spelled)
+    # Each entry: the stored spelling, and the name it is on the wire.
+    {
+      'the site host in another spelling' =>
+        ->(suffix) { ["ow\u00ADn-#{suffix}.com", "own-#{suffix}.com"] },
+      'the www name of the site host\'s base domain in another spelling' =>
+        ->(suffix) { ["www.ow\u00ADn-#{suffix}.com", "www.own-#{suffix}.com"] },
+      'the www name of the site host\'s base domain' =>
+        ->(suffix) { ["www.own-#{suffix}.com", "www.own-#{suffix}.com"] },
+      'a name under the site host\'s base domain on the wire only' =>
+        ->(suffix) { ["eu.ow\u00ADn-#{suffix}.com", "eu.own-#{suffix}.com"] },
+    }.each do |label, names_for|
+      it "refuses #{label}, which stays an orphan and gets no entry" do
+        stored, wire_name = names_for.call(suffix)
+        id                = legacy_orphan(stored)
+
+        expect { described_class.claim_orphaned_domain(reload(id), org_b.objid) }
+          .to raise_error(Onetime::Problem, overlap_message)
+        expect([reload(id).org_id.to_s, index.get(wire_name)]).to eq(['', nil])
+        # A record stored under the wire name itself is found by its own
+        # name, as it was before: display_domain_index has it.
+        expect(described_class.resolve_domain_id(wire_name)).to be_nil unless stored == wire_name
+      end
+    end
+
+    it 'refuses the site host in another spelling when it has the entry already, and it stays an orphan' do
+      id = legacy_orphan("ow\u00ADn-#{suffix}.com")
       index.put(site_host, id)
 
       expect { described_class.claim_orphaned_domain(reload(id), org_b.objid) }
@@ -196,8 +212,9 @@ RSpec.describe Onetime::CustomDomain, '.claim_orphaned_domain ASCII claim', :dat
       expect(reload(id).org_id.to_s).to eq('')
     end
 
-    # The base-domain arm is a rule for new registrations only.
-    it 'adopts an orphan under the host\'s base domain, as before' do
+    # The base-domain arm is a rule for new registrations: a record that is
+    # under the base domain as it is written can predate it.
+    it 'adopts an orphan that is under the host\'s base domain as it is written, as before' do
       name = "secrets.own-#{suffix}.com"
       id   = legacy_orphan(name)
 

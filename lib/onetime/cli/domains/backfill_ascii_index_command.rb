@@ -146,7 +146,7 @@ module Onetime
         print_actions(result)
         print_collisions(audit)
         print_rows(
-          "Conflicts (the entry names another live record, or the record is named as one of this install's own hosts)",
+          "Conflicts (the entry names another live record, or the record's name is this install's own in DNS)",
           audit.rows_in(:conflict),
         )
         print_entries('Entries naming a live record under a name it does not have', audit.entries_in(:conflict))

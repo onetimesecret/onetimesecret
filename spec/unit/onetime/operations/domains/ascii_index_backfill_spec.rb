@@ -407,45 +407,62 @@ RSpec.describe Onetime::Operations::Domains::AsciiIndexBackfill, :datastore do
     end
   end
 
-  # Entered into the index, a record whose A-label is one of the install's
-  # own hosts would be found by a lookup of that host. The audit reports it
-  # as a conflict whatever the entry says, and the backfill, which writes for
-  # missing and stale rows only, writes nothing for it.
-  describe 'a record named as one of the install\'s own hosts' do
+  # Entered into the index, a record whose name is the install's own on the
+  # wire (CustomDomain.own_name_conflict) is found by a lookup of that name.
+  # The audit reports it as a conflict whatever the entry says, and the
+  # backfill, which writes for missing and stale rows only, writes nothing
+  # for it.
+  describe 'records whose name is the install\'s own on the wire' do
     let(:site_host) { "own-#{sfx}.com" }
-    let(:reason) { "#{site_host} is one of this install's own hosts" }
+    let(:own_host_reason) { "#{site_host} is one of this install's own hosts" }
+    let(:conflicts) { %i[own_host www under_base_on_wire] }
 
     before do
       allow(Onetime::Utils::CanonicalHosts).to receive_messages(
         normalized_hosts: [site_host], normalized_anchor_hosts: [site_host],
       )
       legacy!(:own_host, "ow\u00ADn-#{sfx}.com")
+      legacy!(:www, "www.ow\u00ADn-#{sfx}.com")
+      legacy!(:under_base_on_wire, "eu.ow\u00ADn-#{sfx}.com")
+      legacy!(:under_base_as_written, "secrets.own-#{sfx}.com")
       legacy!(:plain, "plain-#{sfx}.com")
     end
 
-    after { index.remove_field(site_host) }
+    after do
+      %w[own www.own eu.own].each { |label| index.remove_field("#{label}-#{sfx}.com") }
+    end
 
     def row_of(result, label)
       result.rows.find { |row| row.domain_id == id_of(label) }
     end
 
-    it 'is a conflict in the audit, with the reason' do
-      row = row_of(audit, :own_host)
+    it 'are conflicts in the audit, with the reason', :aggregate_failures do
+      result = audit
 
-      expect([row.category, row.detail, audit.attention?]).to eq([:conflict, reason, true])
+      expect(conflicts.map { |label| row_of(result, label).category }).to eq(%i[conflict conflict conflict])
+      expect(row_of(result, :own_host).detail).to eq(own_host_reason)
+      expect(row_of(result, :www).detail).to eq("www.#{site_host} is one of this install's own hosts")
+      expect(row_of(result, :under_base_on_wire).detail).to start_with("eu.#{site_host} is under the base domain")
+      expect(result.attention?).to be(true)
     end
 
-    it 'is a conflict when it has the entry too' do
+    it 'leaves a record that is under the base domain as it is written in its category' do
+      expect(row_of(audit, :under_base_as_written).category).to eq(:missing)
+    end
+
+    it 'is a conflict when the record has the entry too' do
       put_entry(site_host, id_of(:own_host))
 
       expect(row_of(audit, :own_host).category).to eq(:conflict)
     end
 
-    it 'gets no entry from an apply, which enters the other record', :aggregate_failures do
+    it 'get no entry from an apply, which enters the other records', :aggregate_failures do
       result = described_class.new(dry_run: false).call
 
-      expect(result.actions.map(&:domain_id)).not_to include(id_of(:own_host))
-      expect([index.get(site_host), index.get("plain-#{sfx}.com")]).to eq([nil, id_of(:plain)])
+      expect(result.actions.map(&:domain_id) & conflicts.map { |label| id_of(label) }).to eq([])
+      expect(%w[own www.own eu.own].map { |label| index.get("#{label}-#{sfx}.com") }).to eq([nil, nil, nil])
+      expect([index.get("secrets.own-#{sfx}.com"), index.get("plain-#{sfx}.com")])
+        .to eq([id_of(:under_base_as_written), id_of(:plain)])
       expect(model.resolve_domain_id(site_host)).to be_nil
       expect(result.attention?).to be(true)
     end

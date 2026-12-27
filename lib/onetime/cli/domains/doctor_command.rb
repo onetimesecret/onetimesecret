@@ -143,10 +143,10 @@ module Onetime
         conflict: {
           severity: :high,
           message: 'records or ascii_display_domain_index entries name a different live record, ' \
-                   "or are named as one of this install's own hosts",
+                   "or have a name that is this install's own in DNS",
           repair_action: 'Manual decision required: compare the records the entry and the name point at. ' \
-                         "Remove a record named as one of this install's own hosts with " \
-                         'bin/ots domains remove <extid> --apply',
+                         "Remove a record whose name is this install's own in DNS with " \
+                         'bin/ots domains remove <extid> --apply, unless the host setting is the mistake',
         },
         stale: {
           severity: :medium,

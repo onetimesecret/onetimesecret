@@ -413,13 +413,18 @@ Onetime::CustomDomain.ascii_display_domain_index
   .release_field('<a-label>', '<identifier the entry names>')
 ```
 
-A record whose A-label is one of the install's own hosts (`site.host`,
-`features.domains.default` or a `LINK_DOMAINS` entry) is reported as a
-conflict whatever the entry says, with that reason in its detail line. DNS
-reads its name as the host, however it is spelled, so an entry for it is
-found by a lookup of the host. The backfill writes nothing for it. Remove the
-record with `bin/ots domains remove <extid> --apply`, unless the host setting
-is the mistake.
+A record whose name is the install's own in DNS is reported as a conflict
+whatever the entry says, with the reason in its detail line. That is a record
+whose A-label is `site.host`, `features.domains.default`, a `LINK_DOMAINS`
+entry, or the `www` name of the base domain of the first two, however the
+record is spelled. It is also a record that is under the base domain of the
+first two in DNS and not as it is written: one spelled with a character DNS
+rewrites or drops, or the Unicode spelling of a name under a host that is
+configured in A-labels. An entry for such a record is found by a lookup of the
+name it is in DNS. The backfill writes nothing for it. Remove the record with
+`bin/ots domains remove <extid> --apply`, unless the host setting is the
+mistake. Removal also deletes the virtual host the proxy provider has for the
+record's name.
 
 **Unconvertible.** The record's name has no A-label form, so it cannot be
 indexed, and a name like it cannot be registered again. No action is needed;

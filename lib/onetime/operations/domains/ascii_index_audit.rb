@@ -243,8 +243,8 @@ module Onetime
         def categorize(identifier, ascii_name, holder, groups, records)
           return [:unconvertible, 'name is blank or has no A-label form'] if ascii_name.nil?
 
-          own_host = model.canonical_host_on_wire(ascii_name)
-          return [:conflict, "#{ascii_name} is one of this install's own hosts"] if own_host
+          own_name = model.own_name_conflict(records[identifier].display_domain)
+          return [:conflict, own_name] if own_name
 
           shared = groups.fetch(ascii_name, 0)
           return [:collision, "#{shared} records share #{ascii_name}"] if shared > 1
