@@ -327,6 +327,16 @@
   const inviteButton = ref<HTMLButtonElement | null>(null);
   const inviteEmail = ref<HTMLInputElement | null>(null);
   const inviteSubmitError = ref('');
+  const emptyInvitation = (): CreateInvitationPayload => ({ email: '', role: 'member' });
+  const inviteFormData = ref(emptyInvitation());
+  const inviteErrors = ref<Record<string, string>>({});
+  const inviteGeneralError = ref('');
+  const isInviting = ref(false);
+
+  const resetInviteForm = () => {
+    inviteFormData.value = emptyInvitation();
+    inviteErrors.value = {};
+  };
 
   const focusInviteControl = (control: HTMLElement | null) => {
     control?.focus({ preventScroll: true });
@@ -337,18 +347,11 @@
   const setInviteFormOpen = async (open: boolean, moveFocus = true) => {
     showInviteForm.value = open;
     inviteSubmitError.value = '';
+    if (!open) resetInviteForm();
     if (!moveFocus) return;
     await nextTick();
     focusInviteControl(open ? inviteEmail.value : inviteButton.value);
   };
-
-  const inviteFormData = ref<CreateInvitationPayload>({
-    email: '',
-    role: 'member',
-  });
-  const inviteErrors = ref<Record<string, string>>({});
-  const inviteGeneralError = ref('');
-  const isInviting = ref(false);
 
   const bootstrapStore = useBootstrapStore();
   const { billing_enabled } = storeToRefs(bootstrapStore);
@@ -740,10 +743,6 @@
       await organizationStore.createInvitation(target, inviteFormData.value);
       if (!stillViewingInvitations(target, visit)) return;
 
-      inviteFormData.value = {
-        email: '',
-        role: 'member',
-      };
       void setInviteFormOpen(false, focusTarget() !== null);
       success.value = t('web.organizations.invitations.invite_sent');
 
@@ -973,8 +972,7 @@
   watch(orgId, (newOrgId, oldOrgId) => {
     if (newOrgId && newOrgId !== oldOrgId) {
       clearInvitationAccess();
-      inviteFormData.value = { email: '', role: 'member' };
-      inviteErrors.value = {};
+      resetInviteForm();
       ssoVisit++;
       targetPermissions.value = null;
       domainSsoStatus.value = {};
