@@ -9,6 +9,7 @@
   import { useI18n } from 'vue-i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import CreateOrganizationModal from '@/apps/workspace/components/organizations/CreateOrganizationModal.vue';
+  import { useWorkspaceLabels } from '@/apps/workspace/composables/useWorkspaceLabels';
   import ListSkeleton from '@/shared/components/closet/ListSkeleton.vue';
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
   import { useEntitlements } from '@/shared/composables/useEntitlements';
@@ -77,6 +78,7 @@
   );
 
   const hasOrganizations = computed(() => visibleOrganizations.value.length > 0);
+  const { workspaceLabel } = useWorkspaceLabels(visibleOrganizations);
 
   /**
    * Determine if user can create multiple organizations based on entitlements.
@@ -129,12 +131,13 @@
   const handleMakeDefault = async (org: Organization, event: MouseEvent) => {
     if (pendingDefaultObjid.value) return;
     const action = event.currentTarget;
+    const name = workspaceLabel(org);
     pendingDefaultObjid.value = org.objid;
     try {
       const result = await organizationStore.setDefaultOrganization(org);
       if (result.unavailable) {
         notifications.show(
-          t('web.organizations.make_default_unavailable', { name: org.display_name }),
+          t('web.organizations.make_default_unavailable', { name }),
           'info',
           'top'
         );
@@ -150,7 +153,7 @@
         document.getElementById(`org-link-${saved.extid}`)?.focus();
       }
       notifications.show(
-        t('web.organizations.make_default_success', { name: saved.display_name }),
+        t('web.organizations.make_default_success', { name: workspaceLabel(saved) }),
         'success',
         'top'
       );
@@ -161,7 +164,7 @@
       notifications.show(
         organizationStore.defaultUnconfirmed
           ? t('web.organizations.make_default_unconfirmed')
-          : t('web.organizations.make_default_error', { name: org.display_name }),
+          : t('web.organizations.make_default_error', { name }),
         'error',
         'top'
       );
@@ -259,7 +262,7 @@
                       <span
                         class="text-gray-900 group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-400"
                         data-testid="org-name">
-                        {{ org.display_name }}
+                        {{ workspaceLabel(org) }}
                       </span>
                       <OIcon
                         collection="heroicons"
@@ -310,7 +313,7 @@
                     :aria-disabled="pendingDefaultObjid !== null"
                     :aria-busy="pendingDefaultObjid === org.objid"
                     :aria-label="
-                      t('web.organizations.make_default_label', { name: org.display_name })
+                      t('web.organizations.make_default_label', { name: workspaceLabel(org) })
                     "
                     :data-testid="`org-make-default-${org.extid}`"
                     class="inline-flex items-center rounded-md px-2 py-1 text-xs font-medium
