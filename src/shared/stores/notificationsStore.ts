@@ -23,7 +23,7 @@ export type NotificationsStore = {
 
   // Actions
   init: () => void;
-  show: (msg: string, sev: 'success' | 'error' | 'info', pos?: NotificationPosition, dur?: number) => void;
+  show: ReturnType<typeof useNotificationsStore>['show'];
   enqueue: (msg: string, sev: 'success' | 'error' | 'info', pos?: NotificationPosition, dur?: number) => void;
   hide: () => void;
   $reset: () => void;
@@ -81,6 +81,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
   const position = ref<NotificationPosition>('top');
   const duration = ref(DEFAULT_AUTO_HIDE_MS);
   const _initialized = ref(false);
+  let noticeSequence = 0;
   let _hideTimerId: ReturnType<typeof setTimeout> | null = null;
   // Notices waiting for the visible one to clear. Plain array, not a ref: the
   // host renders only the visible slot and nothing else needs to react to it.
@@ -115,13 +116,22 @@ export const useNotificationsStore = defineStore('notifications', () => {
     _initialized.value = true;
   }
 
-  /** Display a notification with auto-dismissal. Defaults to 5 s; pass 0 or negative to disable. */
+  /**
+   * Show a notice for 5 s by default (0 or negative disables auto-dismissal).
+   * The returned function dismisses only this notice, even if a later one
+   * uses the same text.
+   */
   function show(
     msg: string,
     sev: NotificationSeverity,
     pos?: NotificationPosition,
     dur?: number
   ) {
+    const id = ++noticeSequence;
+    const dismiss = () => {
+      if (id === noticeSequence && isVisible.value) hide();
+    };
+
     // Clear any pending hide timer so earlier timeouts don't dismiss this message
     if (_hideTimerId !== null) {
       clearTimeout(_hideTimerId);
@@ -135,11 +145,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
     const ms = dur ?? DEFAULT_AUTO_HIDE_MS;
     duration.value = ms;
     isVisible.value = true;
-    if (ms > 0) {
-      _hideTimerId = setTimeout(() => {
-        hide();
-      }, ms);
-    }
+    if (ms > 0) _hideTimerId = setTimeout(dismiss, ms);
+    return dismiss;
   }
 
   /**

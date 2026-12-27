@@ -118,8 +118,11 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
     }
   );
 
+  let dismissSubmitError: (() => void) | undefined;
   const asyncHandlerOptions: AsyncHandlerOptions = {
-    notify: (message, severity) => notifications.show(message, severity, 'top'),
+    notify: (message, severity) => {
+      dismissSubmitError = notifications.show(message, severity, 'top');
+    },
     setLoading: (loading) => (isSubmitting.value = loading),
   };
 
@@ -196,6 +199,10 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
     { type, hasPassphrase }: SecretSubmitContext,
     attempt: number | null
   ) => {
+    // A confirmed receipt supersedes this form's previous retry message.
+    dismissSubmitError?.();
+    dismissSubmitError = undefined;
+
     // Whatever comes next, the password on screen would pass for the new one.
     if (type === 'generate') generatedPassword.dismiss();
 
