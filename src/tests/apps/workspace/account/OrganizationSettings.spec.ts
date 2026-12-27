@@ -785,6 +785,30 @@ describe('OrganizationSettings', () => {
       expect(panel().text()).not.toContain('web.organizations.invitations.resend_error');
     });
 
+    it('removes a revoked row when another revoke supersedes its list refresh', async () => {
+      let firstRead!: (rows: typeof pending[]) => void;
+      let secondRead!: (rows: typeof pending[]) => void;
+      mockFetchInvitations
+        .mockReturnValueOnce(new Promise(resolve => { firstRead = resolve; }))
+        .mockReturnValueOnce(new Promise(resolve => { secondRead = resolve; }));
+
+      actionButton('revoke').click();
+      await flushPromises();
+      actionButton('revoke', 1).click();
+      await flushPromises();
+      expect(mockRevokeInvitation).toHaveBeenCalledTimes(2);
+
+      firstRead([second]);
+      await flushPromises();
+      expect(panel().text()).not.toContain(pending.email);
+      expect(panel().text()).toContain(second.email);
+      expect(actionButton('revoke').getAttribute('aria-disabled')).toBe('true');
+
+      secondRead([]);
+      await flushPromises();
+      expect(panel().find('[data-testid="org-invitation-row"]').exists()).toBe(false);
+    });
+
     it('keeps a revoke pending across tab switches and refreshes the reopened list', async () => {
       let finish!: () => void;
       mockRevokeInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));

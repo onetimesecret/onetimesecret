@@ -817,13 +817,22 @@
   const invitationActionKey = (id: string) => `${orgId.value}:${id}`;
 
   type InvitationAction = 'resend' | 'revoke';
-  const handleInvitationUpdated = async (action: InvitationAction, target: string, visit: number) => {
+  const handleInvitationUpdated = async (
+    action: InvitationAction,
+    id: string,
+    { target, visit }: { target: string; visit: number }
+  ) => {
     if (!stillViewing(target) || activeTab.value !== 'members') return;
     // Refresh a reopened list without showing the previous visit's message.
     if (visit === invitationVisit) {
       success.value = t(`web.organizations.invitations.${action}_success`);
     }
     await loadInvitations();
+    // A newer list request can supersede this one. Don't unlock a revoked row
+    // while that newer response is still pending.
+    if (action === 'revoke' && stillViewing(target)) {
+      invitations.value = invitations.value.filter(invitation => invitation.id !== id);
+    }
   };
 
   const updateInvitation = async (action: InvitationAction, id: string) => {
@@ -838,7 +847,7 @@
     try {
       if (action === 'resend') await organizationStore.resendInvitation(target, id);
       else await organizationStore.revokeInvitation(target, id);
-      await handleInvitationUpdated(action, target, visit);
+      await handleInvitationUpdated(action, id, { target, visit });
     } catch (err) {
       if (!stillViewingInvitations(target, visit)) return;
       if (classifyError(err).code === 403) {
