@@ -57,48 +57,35 @@ const pickerRef = ref<HTMLElement | null>(null);
 const triggerRef = ref<HTMLElement | null>(null);
 const popoverPosition = ref({ top: 0, left: 0 });
 
-// vue-color emits either a hex string or `{hex, hex8, rgba, ...}`.
-// Collapse both shapes to an uppercase hex string for the rest of the component.
-const normalizeHex = (val: unknown): string | undefined => {
-  if (typeof val === 'string') return val.toUpperCase();
-  const obj = val as { hex8?: string; hex?: string } | null | undefined;
-  return (obj?.hex8 ?? obj?.hex)?.toUpperCase();
-};
-
-// Internal color state — kept normalized so consumers (displayHex, previewColor,
-// the picker's v-model) all see a string.
-const internalColor = ref<string>(props.modelValue);
-
-// Sync from parent
-watch(() => props.modelValue, (newVal) => {
-  if (newVal !== internalColor.value) {
-    internalColor.value = newVal;
-  }
+const internalColor = ref(props.modelValue);
+watch(() => props.modelValue, (value) => {
+  internalColor.value = value;
 });
 
-// Normalize and propagate changes from the picker (which may emit objects).
-watch(internalColor, (newVal) => {
-  const hex = normalizeHex(newVal);
-  if (!hex) return;
-  // Coerce object payloads back into a string so the rest of the component
-  // doesn't have to handle two shapes. Re-entry terminates: the next pass is
-  // already a string and equal to itself.
-  if (internalColor.value !== hex) {
-    internalColor.value = hex;
-  }
-  if (hex !== props.modelValue?.toUpperCase()) {
-    emit('update:modelValue', hex);
-  }
-});
+const hexPattern = computed(() =>
+  props.disableAlpha ? '[0-9A-Fa-f]{6}' : '[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?'
+);
+const validHex = computed(() => new RegExp(`^${hexPattern.value}$`));
 
-const updateFromHexInput = (event: Event) => {
-  const target = event.target as HTMLInputElement;
-  if (!target.validity.valid) {
-    invalidHex.value = target.value;
+// The picker can emit a transparent preset even with alpha disabled. Check both
+// entry paths before changing the preview or clearing the unfinished edit.
+const updateHex = (text: string) => {
+  if (!validHex.value.test(text)) {
+    invalidHex.value = text;
     return;
   }
+
   invalidHex.value = null;
-  internalColor.value = `#${target.value}`.toUpperCase();
+  const hex = `#${text.toUpperCase()}`;
+  internalColor.value = hex;
+  if (hex !== props.modelValue.toUpperCase()) {
+    emit('update:modelValue', hex);
+  }
+};
+
+const updateFromPicker = (value: string | { hex8?: string; hex?: string }) => {
+  const hex = typeof value === 'string' ? value : value?.hex8 ?? value?.hex;
+  if (hex) updateHex(hex.replace(/^#/, ''));
 };
 
 const displayHex = computed(() => {
@@ -163,7 +150,7 @@ const pickerComponent = computed(() => {
   }
 });
 
-// Props to pass to the picker based on variant (excluding modelValue - use v-model)
+// Props specific to each picker variant.
 const pickerProps = computed(() => {
   const base: Record<string, unknown> = {};
 
@@ -222,12 +209,12 @@ const pickerProps = computed(() => {
           class="w-[5.5rem] border-none bg-transparent p-0 pl-1 text-sm font-medium uppercase text-gray-900 placeholder:text-gray-400 focus:ring-0 dark:text-gray-100"
           :class="{ 'w-[7rem]': displayHex.length > 6 }"
           required
-          :pattern="disableAlpha ? '[0-9A-Fa-f]{6}' : '[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?'"
+          :pattern="hexPattern"
           :placeholder="disableAlpha ? '2ACFCF' : '2ACFCFFF'"
           :maxlength="disableAlpha ? 6 : 8"
           spellcheck="false"
           :aria-label="label"
-          @input="updateFromHexInput" />
+          @input="updateHex(($event.target as HTMLInputElement).value)" />
       </div>
     </div>
 
@@ -263,9 +250,9 @@ const pickerProps = computed(() => {
           }">
           <component
             :is="pickerComponent"
-            v-model="internalColor"
+            :model-value="internalColor"
             v-bind="pickerProps"
-            @update:model-value="invalidHex = null" />
+            @update:model-value="updateFromPicker" />
         </div>
       </Transition>
     </Teleport>
