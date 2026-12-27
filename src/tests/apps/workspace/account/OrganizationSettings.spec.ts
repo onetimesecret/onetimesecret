@@ -619,15 +619,102 @@ describe('OrganizationSettings', () => {
     });
   });
 
-  describe('invitation permissions', () => {
-    const pending = {
-      id: 'invitation-1', email: 'pending@example.com', token: 'pending-token',
-      status: 'pending', invited_at: 1700000000, expires_at: 2000000000,
+  const pending = {
+    id: 'invitation-1', email: 'pending@example.com', token: 'pending-token',
+    status: 'pending', invited_at: 1700000000, expires_at: 2000000000,
+  };
+  const invite = 'web.organizations.invitations.invite_member';
+  const guidance = 'web.organizations.invitations.permission_required';
+  const panel = () => wrapper.get('[data-testid="org-section-members"]');
+
+  const singlePermission = (allowed: boolean) => {
+    const { membership, permissions, extid, display_name } = permissionRecord(allowed);
+    return { data: {
+      resource_type: 'organization', resource_id: extid,
+      organization: { extid, display_name }, membership, permissions,
+    } };
+  };
+
+  describe('switching tabs during an invitation', () => {
+    const open = () => panel().findAll('button').find(button => button.text() === invite)!.trigger('click');
+    const email = () => panel().get<HTMLInputElement>('#invite-email');
+    const role = () => panel().get<HTMLSelectElement>('#invite-role');
+    let finish: () => void;
+
+    beforeEach(async () => {
+      mockRouteParams.tab = 'members';
+      const owner = { ...permissionRecord(true, 'owner'), assignable_roles: ['admin', 'member'] };
+      mockGetPermissions.mockResolvedValueOnce({ data: { organizations: [owner] } });
+      mockCreateInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      mockFetchInvitations.mockResolvedValue([]);
+      await mountComponent({ attachTo: document.body });
+      await open();
+      await email().setValue(pending.email);
+      await role().setValue('admin');
+      await panel().get('form').trigger('submit');
+      await switchToSettingsTab(wrapper);
+    });
+
+    const returnToMembers = async (allowed = true) => {
+      mockGetPermissions.mockResolvedValueOnce(singlePermission(allowed));
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
     };
-    const invite = 'web.organizations.invitations.invite_member';
-    const guidance = 'web.organizations.invitations.permission_required';
+
+    it('starts the next invitation as Team Member after success on Settings', async () => {
+      const name = wrapper.get<HTMLInputElement>('#display-name').element;
+      name.focus();
+      finish();
+      await flushPromises();
+      expect(document.activeElement).toBe(name);
+      expect(wrapper.text()).not.toContain('web.organizations.invitations.invite_sent');
+      expect(mockFetchInvitations).toHaveBeenCalledOnce();
+
+      await returnToMembers();
+      await open();
+      expect(email().element.value).toBe('');
+      expect(role().element.value).toBe('member');
+      expect(panel().get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
+      await email().setValue('next@example.com');
+      await panel().get('form').trigger('submit');
+      await flushPromises();
+      expect(mockCreateInvitation).toHaveBeenLastCalledWith(mockOrganization.extid, {
+        email: 'next@example.com', role: 'member',
+      });
+    });
+
+    it.each([false, true])('refreshes the list without closing the reopened form (edited=%s)', async (edited) => {
+      let finishOldList!: (rows: typeof pending[]) => void;
+      mockFetchInvitations.mockReturnValueOnce(new Promise(resolve => { finishOldList = resolve; }));
+      await returnToMembers();
+      await open();
+      if (edited) await email().setValue('next@example.com');
+      email().element.focus();
+      mockFetchInvitations.mockResolvedValue([pending]);
+      finish();
+      await flushPromises();
+      finishOldList([]);
+      await flushPromises();
+
+      expect(document.activeElement).toBe(email().element);
+      expect(email().element.value).toBe(edited ? 'next@example.com' : '');
+      expect(role().element.value).toBe(edited ? 'admin' : 'member');
+      expect(panel().get('[data-testid="org-invitation-row"]').text()).toContain(pending.email);
+      expect(mockCreateInvitation).toHaveBeenCalledOnce();
+    });
+
+    it('does not fetch or display invitations after access changes', async () => {
+      await returnToMembers(false);
+      finish();
+      await flushPromises();
+      expect(mockFetchInvitations).toHaveBeenCalledOnce();
+      expect(panel().text()).toContain(guidance);
+      expect(panel().text()).not.toContain(invite);
+    });
+  });
+
+  describe('invitation permissions', () => {
     const unconfirmed = 'web.organizations.access_unconfirmed_notice';
-    const panel = () => wrapper.get('[data-testid="org-section-members"]');
 
     beforeEach(() => {
       mockRouteParams.tab = 'members';
@@ -802,14 +889,6 @@ describe('OrganizationSettings', () => {
       expect(panel().text()).not.toContain('web.organizations.members.pending_suffix');
       expect(panel().text()).not.toContain(invite);
     });
-
-    const singlePermission = (allowed: boolean) => {
-      const { membership, permissions, extid, display_name } = permissionRecord(allowed);
-      return { data: {
-        resource_type: 'organization', resource_id: extid,
-        organization: { extid, display_name }, membership, permissions,
-      } };
-    };
 
     it('rechecks a revoked permission when returning to Members and picks up a new grant', async () => {
       mockRevokeInvitation.mockRejectedValueOnce({ response: { status: 403 } });
