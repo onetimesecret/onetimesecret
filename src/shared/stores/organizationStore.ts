@@ -131,11 +131,14 @@ export const useOrganizationStore = defineStore('organization', () => {
   const listRevision = ref(0);
   const loading = ref(false);
   type ConfirmedName = { name: string; updated: number; preferOnTie: boolean };
-  // Only the current list request can use names confirmed while it runs.
-  const pendingList = shallowRef<{
+  type SharingFields = Pick<Organization, 'sharing_policy' | 'sharing_policy_invalid'>;
+  // Confirmations apply only to the list request in flight when they arrive.
+  type PendingList = {
     controller: AbortController;
-    confirmed: Map<string, ConfirmedName>;
-  } | null>(null);
+    names: Map<string, ConfirmedName>;
+    sharing: Map<string, SharingFields>;
+  };
+  const pendingList = shallowRef<PendingList | null>(null);
 
   // Getters
   const hasOrganizations = computed(() => organizations.value.length > 0);
@@ -202,7 +205,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   // Server timestamps have second precision. Only a general settings save
   // or a detail read started after the list takes precedence on a tie.
   function confirmName(org: Organization, preferOnTie: boolean) {
-    const names = pendingList.value?.confirmed;
+    const names = pendingList.value?.names;
     if (!names) return;
     const updated = org.updated.getTime();
     const prior = names.get(org.objid);
@@ -211,10 +214,23 @@ export const useOrganizationStore = defineStore('organization', () => {
     names.set(org.objid, { name: org.display_name, updated, preferOnTie });
   }
 
-  function refreshNames(records: Organization[], confirmed: Map<string, ConfirmedName>) {
+  function sharingFields(org: Organization): SharingFields {
+    return {
+      sharing_policy: org.sharing_policy,
+      sharing_policy_invalid: org.sharing_policy_invalid,
+    };
+  }
+
+  // Sharing is saved independently of the workspace name and its timestamp.
+  // A sharing save or a detail read begun after the list can supersede it.
+  function confirmSharing(org: Organization) {
+    if (org.sharing_policy) pendingList.value?.sharing.set(org.objid, sharingFields(org));
+  }
+
+  function refreshRecords(records: Organization[], list: PendingList) {
     const current = currentOrganization.value;
     for (const org of records) {
-      const name = confirmed.get(org.objid);
+      const name = list.names.get(org.objid);
       if (name) {
         const updated = org.updated.getTime();
         if (name.updated > updated || (name.updated === updated && name.preferOnTie)) {
@@ -222,9 +238,17 @@ export const useOrganizationStore = defineStore('organization', () => {
         }
       }
 
+      const sharing = list.sharing.get(org.objid);
+      if (sharing) Object.assign(org, sharing);
+
       // Keep the selection and any details missing from the list.
-      if (current?.objid === org.objid && current.display_name !== org.display_name) {
-        currentOrganization.value = { ...current, display_name: org.display_name };
+      if (current?.objid !== org.objid) continue;
+      if (current.display_name !== org.display_name || org.sharing_policy) {
+        currentOrganization.value = {
+          ...current,
+          display_name: org.display_name,
+          ...(org.sharing_policy && sharingFields(org)),
+        };
       }
     }
   }
@@ -243,8 +267,8 @@ export const useOrganizationStore = defineStore('organization', () => {
   async function fetchOrganizations(): Promise<Organization[]> {
     abort(); // Cancel any previous list fetch (deduplication)
     const controller = new AbortController();
-    const confirmed = new Map<string, ConfirmedName>();
-    pendingList.value = { controller, confirmed };
+    const list: PendingList = { controller, names: new Map(), sharing: new Map() };
+    pendingList.value = list;
     loading.value = true;
 
     try {
@@ -256,7 +280,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       if (!result.ok) {
         throw new Error('Unable to load organizations. Please try again.');
       }
-      refreshNames(result.data.records, confirmed);
+      refreshRecords(result.data.records, list);
       organizations.value = result.data.records;
       defaultUnconfirmed.value = false;
       listRevision.value += 1;
@@ -292,6 +316,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       // A settings view may have been replaced while its detail request was pending.
       if (!isCurrent()) return result.data.record;
       confirmName(result.data.record, list === pendingList.value);
+      if (list === pendingList.value) confirmSharing(result.data.record);
       currentOrganization.value = result.data.record;
 
       // Update in organizations array if exists (use returned objid for matching)
@@ -370,10 +395,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   function confirmedFields(kind: UpdateKind, record: Organization): Partial<Organization> {
     switch (kind) {
       case 'sharing':
-        return {
-          sharing_policy: record.sharing_policy,
-          sharing_policy_invalid: record.sharing_policy_invalid,
-        };
+        return sharingFields(record);
       case 'billing':
         return { billing_email: record.billing_email, contact_email: record.contact_email };
       case 'general':
@@ -390,6 +412,12 @@ export const useOrganizationStore = defineStore('organization', () => {
 
     const updated = { ...record, ...request.confirmed };
     confirmName(updated, request.kind === 'general');
+    // A rename or billing reply cannot establish a sharing override on its
+    // own. Once a detail or sharing save has done so, keep that override in
+    // step with the record we apply, including any concurrent sharing save.
+    if (request.kind === 'sharing' || pendingList.value?.sharing.has(updated.objid)) {
+      confirmSharing(updated);
+    }
     const index = organizations.value.findIndex((o) => o.objid === updated.objid);
     if (index !== -1) organizations.value[index] = updated;
     if (currentOrganization.value?.objid === updated.objid) {

@@ -97,6 +97,126 @@ describe('Organization Store', () => {
     });
   });
 
+  /** Hold each list reply until its release() is called. */
+  const gatedListReplies = (fields: Pick<Organization, 'sharing_policy'> = {}) => {
+    const releases: Array<() => void> = [];
+    const record = { ...mockOrganizationRaw, ...fields };
+    axiosMock?.onGet('/api/organizations').reply(
+      () =>
+        new Promise((resolve) => {
+          releases.push(() => resolve([200, { records: [record], count: 1 }]));
+        })
+    );
+    return releases;
+  };
+
+  describe('Refreshing the selected workspace sharing policy', () => {
+    const hour = {
+      recipient_email_mode: 'unrestricted' as const,
+      recipient_email_domains: [],
+      passphrase_required: false,
+      max_ttl: 3600,
+    };
+    const shorter = { ...hour, max_ttl: 600 };
+
+    it('uses the refreshed sharing limit for the selected workspace without a rename', async () => {
+      const selected = { ...mockOrganization, sharing_policy: hour, description: 'Detail' };
+      store.setCurrentOrganization(selected);
+      axiosMock?.onGet('/api/organizations').reply(200, {
+        records: [
+          { ...mockOrganizationRaw, objid: 'org-2', extid: 'on2', sharing_policy: hour },
+          { ...mockOrganizationRaw, sharing_policy: shorter, sharing_policy_invalid: false },
+        ],
+        count: 2,
+      });
+
+      await store.refreshDirectory();
+
+      expect(store.currentOrganization).toEqual({
+        ...selected, sharing_policy: shorter, sharing_policy_invalid: false,
+      });
+      expect(axiosMock?.history.post).toHaveLength(0);
+    });
+
+    it('keeps the selected policy when a list only supplies a new name', async () => {
+      const selected = { ...mockOrganization, sharing_policy: shorter };
+      store.setCurrentOrganization(selected);
+      axiosMock?.onGet('/api/organizations').reply(200, {
+        records: [{ ...mockOrganizationRaw, display_name: 'New name' }], count: 1,
+      });
+
+      await store.refreshDirectory();
+
+      expect(store.currentOrganization).toEqual({ ...selected, display_name: 'New name' });
+    });
+
+    it.each(['sharing', 'detail'])('keeps a %s confirmation ahead of a late list', async (source) => {
+      store.setCurrentOrganization({ ...mockOrganization, sharing_policy: hour });
+      const releases = gatedListReplies({ sharing_policy: hour });
+      const fetching = store.fetchOrganizations();
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      const path = '/api/organizations/on123abc';
+      const record = { ...mockOrganizationRaw, sharing_policy: shorter };
+      if (source === 'sharing') {
+        axiosMock?.onPut(path + '/sharing-policy').reply(200, { record });
+        await store.updateSharingPolicy('on123abc', shorter);
+      } else {
+        axiosMock?.onGet(path).reply(200, { record });
+        await store.fetchOrganization('on123abc');
+      }
+      releases[0]();
+      await fetching;
+
+      expect(store.currentOrganization?.sharing_policy).toEqual(shorter);
+      expect(store.organizations[0].sharing_policy).toEqual(shorter);
+    });
+
+    it('does not replay an older detail over the limit returned by a rename and the list', async () => {
+      const releases = gatedListReplies({ sharing_policy: shorter });
+      const fetching = store.fetchOrganizations();
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      const path = '/api/organizations/on123abc';
+      axiosMock?.onGet(path).reply(200, {
+        record: { ...mockOrganizationRaw, sharing_policy: hour },
+      });
+      await store.fetchOrganization('on123abc');
+
+      const rename = { display_name: 'Renamed' };
+      axiosMock?.onPut(path).reply(200, {
+        record: {
+          ...mockOrganizationRaw, ...rename, updated: mockOrganizationRaw.updated + 1,
+          sharing_policy: shorter,
+        },
+      });
+      await store.updateOrganization('on123abc', rename);
+      expect(store.currentOrganization?.sharing_policy).toEqual(shorter);
+      releases[0]();
+      await fetching;
+
+      const expected = { ...rename, sharing_policy: shorter };
+      expect(store.currentOrganization).toMatchObject(expected);
+      expect(store.organizations[0]).toMatchObject(expected);
+    });
+
+    it('accepts the listed limit even when a concurrent rename wins on the same second', async () => {
+      store.setCurrentOrganization({ ...mockOrganization, sharing_policy: hour });
+      const releases = gatedListReplies({ sharing_policy: shorter });
+      const fetching = store.fetchOrganizations();
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      const rename = { display_name: 'Renamed' };
+      axiosMock?.onPut('/api/organizations/on123abc').reply(200, {
+        record: { ...mockOrganizationRaw, ...rename, sharing_policy: hour },
+      });
+      await store.updateOrganization('on123abc', rename);
+      releases[0]();
+      await fetching;
+
+      const expected = { ...rename, sharing_policy: shorter };
+      expect(store.currentOrganization).toMatchObject(expected);
+      expect(store.organizations[0]).toMatchObject(expected);
+    });
+  });
+
   describe('Fetching organizations', () => {
     it('fetches all organizations successfully', async () => {
       axiosMock?.onGet('/api/organizations').reply(200, {
@@ -188,18 +308,6 @@ describe('Organization Store', () => {
     // isListLoading tells a caller whether fetchOrganizations() would cancel
     // a list fetch; `loading` is shared by every action and can't.
     describe('isListLoading', () => {
-      /** Hold each list reply until its release() is called */
-      const gatedListReplies = () => {
-        const releases: Array<() => void> = [];
-        axiosMock?.onGet('/api/organizations').reply(
-          () =>
-            new Promise((resolve) => {
-              releases.push(() => resolve([200, { records: [mockOrganizationRaw], count: 1 }]));
-            })
-        );
-        return releases;
-      };
-
       it.each(['save', 'detail'])('keeps a newer name from a %s during refresh', async (source) => {
         store.setCurrentOrganization(mockOrganization);
         const releases = gatedListReplies();
