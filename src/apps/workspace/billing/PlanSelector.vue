@@ -37,6 +37,7 @@ import { isAllowedCheckoutUrl } from '@/utils/redirect';
 import { captureMessage, isDiagnosticsEnabled } from '@/services/diagnostics.service';
 import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
 import { formatCurrency } from '@/utils/format/currency';
+import { useEventListener, useTimeoutFn } from '@vueuse/core';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 
@@ -58,7 +59,22 @@ const organizationStore = useOrganizationStore();
 const orgExtid = computed(() => route.params.extid as string);
 
 const selectedInterval = ref<BillingInterval>();
-const isCreatingCheckout = ref(false);
+
+type Checkout = Pick<BillingPlan, 'id' | 'interval'> & { source: 'card' | 'migration' };
+const pendingCheckout = ref<Checkout | null>(null);
+
+// Keep both actions disabled while checkout loads. Restore them on Back or
+// after a cancelled navigation that leaves this document visible.
+const redirectTimeout = useTimeoutFn(() => {
+  pendingCheckout.value = null;
+}, 15_000, { immediate: false });
+useEventListener(window, 'pageshow', (event) => {
+  if (event.persisted && redirectTimeout.isPending.value) {
+    redirectTimeout.stop();
+    pendingCheckout.value = null;
+  }
+});
+
 const isLoadingPlans = ref(false);
 const isLoadingOrg = ref(false);
 const billingLoadFailed = ref(false);
@@ -99,7 +115,6 @@ const showCancelModal = ref(false);
 // Currency migration modal state
 const showCurrencyMigrationModal = ref(false);
 const currencyConflict = ref<CurrencyConflictError | null>(null);
-const isCompletingPendingMigration = ref(false);
 
 // Pending migration state (from subscription status)
 const pendingMigration = computed(() => subscriptionStatus.value?.pending_currency_migration ?? null);
@@ -250,12 +265,17 @@ const canDowngrade = (plan: BillingPlan): boolean =>
 const isPlanButtonDisabled = (plan: BillingPlan): boolean =>
   isPlanButtonDisabledLogic(plan, {
     ...planState.value,
-    isCreatingCheckout: isCreatingCheckout.value,
+    isCreatingCheckout: pendingCheckout.value !== null,
     isReactivating: isReactivating.value,
   });
 
-const isPlanProcessing = (plan: BillingPlan): boolean =>
-  (isCreatingCheckout.value && !isPlanCurrent(plan)) || (isReactivating.value && isPlanCurrent(plan));
+const isPlanProcessing = (plan: BillingPlan): boolean => {
+  const checkout = pendingCheckout.value;
+  if (checkout?.source === 'card') {
+    return checkout.id === plan.id && checkout.interval === plan.interval;
+  }
+  return isReactivating.value && isPlanCurrent(plan);
+};
 
 // Cancel-link visibility is pure state logic; share it with the spec so the
 // template condition can't drift out from under the tests (#3824).
@@ -302,7 +322,7 @@ const loadPlans = async () => {
 };
 
 const handlePlanSelect = async (plan: BillingPlan) => {
-  if (!subscriptionStatus.value) return;
+  if (!subscriptionStatus.value || pendingCheckout.value) return;
 
   // Pure decision first (shared with the currency spec), then side effects.
   const action = resolvePlanSelectAction(plan, {
@@ -338,36 +358,34 @@ const handlePlanSelect = async (plan: BillingPlan) => {
       return;
 
     case 'checkout':
-      error.value = '';
-      successMessage.value = '';
-      await startCheckoutSession(plan);
+      await startCheckoutSession({ source: 'card', id: plan.id, interval: plan.interval });
       return;
   }
 };
 
-// New subscriber flow: redirect to Stripe Checkout for the selected plan.
-const startCheckoutSession = async (plan: BillingPlan) => {
-  if (!selectedOrg.value?.extid) return;
+// Both entry points create a checkout for the same workspace. Set the guard
+// before the first await, since a second click can precede Vue's DOM update.
+const startCheckoutSession = async (checkout: Checkout) => {
+  const extid = selectedOrg.value?.extid;
+  if (!extid) return;
 
-  isCreatingCheckout.value = true;
-
+  pendingCheckout.value = checkout;
+  error.value = '';
+  successMessage.value = '';
   try {
-    // Pass plan object - service derives product from plan.id
-    const response = await BillingService.createCheckoutSession(
-      selectedOrg.value.extid,
-      { id: plan.id, interval: plan.interval }
-    );
+    const { id, interval } = checkout;
+    const response = await BillingService.createCheckoutSession(extid, { id, interval });
 
-    // Redirect to Stripe Checkout.
     // Security (M-9): host-allowlist the API-derived URL before navigating.
     if (isAllowedCheckoutUrl(response.checkout_url)) {
       window.location.href = response.checkout_url;
+      redirectTimeout.start();
     } else {
       error.value = t('web.billing.checkout_session_failed');
     }
   } catch (err) {
-    // Check for currency conflict before generic error handling
-    const conflict = extractCurrencyConflict(err);
+    // Only a new subscription can start the currency migration flow.
+    const conflict = checkout.source === 'card' && extractCurrencyConflict(err);
     if (conflict) {
       currencyConflict.value = conflict;
       showCurrencyMigrationModal.value = true;
@@ -377,7 +395,7 @@ const startCheckoutSession = async (plan: BillingPlan) => {
       console.error('[PlanSelector] Checkout error:', err);
     }
   } finally {
-    isCreatingCheckout.value = false;
+    if (!redirectTimeout.isPending.value) pendingCheckout.value = null;
   }
 };
 
@@ -485,6 +503,8 @@ const handleImmediateRedirect = (checkoutUrl: string) => {
 
 // Handle "Complete Migration" from the PendingMigrationBanner
 const handleCompletePendingMigration = async () => {
+  if (pendingCheckout.value) return;
+
   // Pure decision first (shared with the currency spec), then side effects.
   // 'currency-blocked' means the old subscription hasn't been cancelled yet, so
   // its currency still differs from the migration target — creating a checkout
@@ -498,44 +518,14 @@ const handleCompletePendingMigration = async () => {
     error.value = t('web.billing.plan_unavailable_region_mismatch');
     return;
   }
-  if (action !== 'checkout') return;
-
-  // action === 'checkout': both are guaranteed present; re-read as locals so
-  // TypeScript narrows for the checkout call below.
-  const extid = selectedOrg.value?.extid;
   const migration = pendingMigration.value;
-  if (!extid || !migration) return;
+  if (action !== 'checkout' || !migration) return;
 
-  isCompletingPendingMigration.value = true;
-  error.value = '';
-
-  try {
-    // Create a new checkout session for the pending migration target plan.
-    // target_plan_id is a family ID (e.g. "identity_plus_v1").
-    // target_interval provides the billing interval.
-    const planId = migration.target_plan_id;
-    const interval = migration.target_interval ?? 'month';
-    const response = await BillingService.createCheckoutSession(
-      extid,
-      {
-        id: planId,
-        interval,
-      }
-    );
-
-    // Security (M-9): host-allowlist the API-derived URL before navigating.
-    if (isAllowedCheckoutUrl(response.checkout_url)) {
-      window.location.href = response.checkout_url;
-    } else {
-      error.value = t('web.billing.checkout_session_failed');
-    }
-  } catch (err) {
-    const classified = classifyError(err);
-    error.value = classified.message || t('web.billing.checkout_initiate_failed');
-    console.error('[PlanSelector] Complete migration error:', err);
-  } finally {
-    isCompletingPendingMigration.value = false;
-  }
+  await startCheckoutSession({
+    source: 'migration',
+    id: migration.target_plan_id,
+    interval: migration.target_interval ?? 'month',
+  });
 };
 
 onMounted(async () => {
@@ -591,7 +581,8 @@ onMounted(async () => {
         :target-plan-name="pendingMigration.target_plan_name"
         :target-currency="pendingMigration.target_currency"
         :effective-date="pendingMigration.effective_after"
-        :is-completing-migration="isCompletingPendingMigration"
+        :disabled="pendingCheckout !== null"
+        :is-completing-migration="pendingCheckout?.source === 'migration'"
         @complete-migration="handleCompletePendingMigration"
       />
 
