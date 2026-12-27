@@ -2077,7 +2077,8 @@ module Onetime
       # never disagree with request classification about which hosts are
       # canonical.
       #
-      # Sole consumer: overlaps_canonical_domain? (exact-match arm).
+      # Consumers: the exact-match arm of overlaps_canonical_domain?, and
+      # canonical_host_on_wire.
       def canonical_hosts
         Onetime::Utils::CanonicalHosts.normalized_hosts
       end
@@ -2087,9 +2088,10 @@ module Onetime
       # and site.host only, primary first. NEVER contains an operator
       # link-pool member. These are the hosts generated links anchor on.
       #
-      # Consumers: default_domain? (whole predicate) and the base-domain
-      # arm of overlaps_canonical_domain?. Both would misbehave against
-      # the full set — see the comments on each.
+      # Consumers: default_domain? (whole predicate), the base-domain arm
+      # of overlaps_canonical_domain?, the www name in
+      # canonical_host_on_wire, and anchor_reached_on_wire_only. Each would
+      # misbehave against the full set: see the comments on each.
       def anchor_hosts
         Onetime::Utils::CanonicalHosts.normalized_anchor_hosts
       end
