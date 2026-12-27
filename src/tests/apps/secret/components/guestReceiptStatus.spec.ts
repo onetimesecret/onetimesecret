@@ -143,7 +143,7 @@ describe('guest receipt status checks', () => {
   });
 
   it('keeps confirmed outcomes and excludes new rows from a pending check', async () => {
-    useLocalReceiptStore().markAsBurned('secret-a');
+    useLocalReceiptStore().markReceiptBurned('receipt-a');
     addReceipt('b');
     const fail = delayFailedCheck();
     const table = await showTable();
