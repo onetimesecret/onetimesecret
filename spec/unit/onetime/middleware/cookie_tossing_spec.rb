@@ -153,6 +153,99 @@ RSpec.describe Onetime::Middleware::CookieTossing do
     end
   end
 
+  # A browser separates cookies with `;` only and sends a comma as part of
+  # the value. Rack::Utils.parse_cookies_header, the reader behind the
+  # session's Rack::Request#cookies, splits the header the same way, so the
+  # text after a comma is never a cookie that the browser stores or that
+  # the session reads.
+  describe 'a comma in a cookie value' do
+    it 'is not the start of a cookie with an encoded session name' do
+      header                = 'theme=,onetime%2Esession=1'
+      status, headers, body = request(header)
+
+      expect(Rack::Utils.parse_cookies_header(header).keys).to eq(%w[theme])
+      expect(status).to eq(200)
+      expect(body.to_a.join).to eq('downstream ran')
+      expect(set_cookie_lines(headers)).to be_empty
+    end
+
+    it 'is not the start of a second session cookie' do
+      header           = 'theme=,onetime.session=1; onetime.session=abc'
+      status, headers, = request(header)
+
+      expect(Rack::Utils.parse_cookies_header(header)).to eq('theme' => ',onetime.session=1', 'onetime.session' => 'abc')
+      expect(status).to eq(200)
+      expect(set_cookie_lines(headers)).to be_empty
+    end
+
+    it 'leaves a value made of `=` and `,` pairs as one value' do
+      expect(request('prefs=a=1,b=2,onetime.session=3; onetime.session=abc').first).to eq(200)
+      expect(request('onetime.session=abc; prefs=a=1,onetime%2Esession=2,b=3').first).to eq(200)
+    end
+
+    # One cookie to the session, with a value that is not a session id.
+    it 'reads a session cookie with a comma in its value as one cookie' do
+      header = 'onetime.session=a, onetime.session=b'
+
+      expect(Rack::Utils.parse_cookies_header(header)).to eq('onetime.session' => 'a, onetime.session=b')
+      expect(request(header).first).to eq(200)
+    end
+
+    it 'still refuses and clears a repeated session cookie beside comma values' do
+      status, headers, body = request('theme=a,b; onetime.session=a; prefs=,; onetime.session=b', path: '/', host: 'eu.example.com')
+      lines                 = set_cookie_lines(headers)
+
+      expect(status).to eq(403)
+      expect(body.to_a.join).not_to include('downstream')
+      expect(lines.map { |line| line[/\A[^=]+/] }.uniq).to eq(%w[onetime.session])
+      expect(lines.map { |line| line[/domain=([^;]+)/i, 1] }).to eq(%w[eu.example.com example.com])
+    end
+
+    it 'still refuses and clears a separate cookie with an encoded session name' do
+      status, headers, body = request('theme=a,b; onetime%2Esession=evil', path: '/', host: 'eu.example.com')
+      lines                 = set_cookie_lines(headers)
+
+      expect(status).to eq(403)
+      expect(body.to_a.join).not_to include('downstream')
+      expect(lines.map { |line| line[/\A[^=]+/] }.uniq).to eq(%w[onetime%2Esession])
+      expect(lines.map { |line| line[/domain=([^;]+)/i, 1] }).to eq(%w[eu.example.com example.com])
+    end
+  end
+
+  # Every header is checked, whatever its size or bytes: an error raised
+  # here has no handler above it, and the client gets an empty 500.
+  describe 'a Cookie header of any size or content' do
+    let(:many_cookies) { Array.new(5_000) { |i| "c#{i}=1" }.join('; ') }
+
+    it 'passes values with more than 4,096 commas between them' do
+      commas = ',' * 2_100
+
+      expect(request("prefs=#{commas}; theme=#{commas}").first).to eq(200)
+    end
+
+    it 'passes more than 4,096 cookies' do
+      expect(request(many_cookies).first).to eq(200)
+      expect(request("#{many_cookies}; onetime.session=abc").first).to eq(200)
+    end
+
+    it 'still refuses a repeated or encoded session cookie after more than 4,096 cookies' do
+      expect(request("#{many_cookies}; onetime.session=a; onetime.session=b").first).to eq(403)
+      expect(request("onetime.session=a; #{many_cookies}; onetime.session=b").first).to eq(403)
+      expect(request("#{many_cookies}; onetime%2Esession=a").first).to eq(403)
+    end
+
+    # A web server hands the header over as binary; a test or another
+    # server may tag the same bytes UTF-8.
+    it 'checks a header with bytes that are not valid UTF-8, under either encoding' do
+      passing = "onetime.session=abc; other=\xFF\xFE"
+      refused = "other=\xFF\xFE; onetime.session=a; onetime.session=b"
+
+      expect(passing.valid_encoding?).to be(false)
+      [passing, passing.b].each { |header| expect(request(header).first).to eq(200) }
+      [refused, refused.b].each { |header| expect(request(header).first).to eq(403) }
+    end
+  end
+
   describe '#parent_domains' do
     it 'lists every proper suffix with at least two labels, longest first' do
       expect(middleware.parent_domains('a.b.example.com')).to eq(%w[b.example.com example.com])

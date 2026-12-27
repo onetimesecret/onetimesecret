@@ -46,7 +46,7 @@ module Onetime
     # `Host` to its origin target, Rack's host is that target, and a clear
     # scoped to it never reaches the browser's cookies.
     #
-    # Cookie detection has two application-specific details:
+    # Cookie detection has three application-specific details:
     #
     # 1. The cookie name. The gem's `session_key` option shares its name with
     #    Base's env-key option and defaults to 'rack.session', but here it
@@ -61,6 +61,20 @@ module Onetime
     #    the host would turn every request into a 500. Here a name that
     #    cannot be decoded is simply not the session key: the request is
     #    neither refused nor failed, the same as any other unrelated cookie.
+    #
+    # 3. Cookie boundaries. The gem splits the header at `;` and at `,`. A
+    #    browser separates cookies with `;` only and sends a comma as part of
+    #    the value, and Rack::Utils.parse_cookies_header, the reader behind
+    #    the session's Rack::Request#cookies, splits the same way. Text after
+    #    a comma is therefore a cookie that neither the browser nor the
+    #    session has: some other application's `theme=,onetime%2Esession=1`
+    #    would be refused on every request, with clears for a name the
+    #    browser does not store. The gem's parse is also Rack's query parser,
+    #    which raises past 4,096 pieces, and nothing above this middleware
+    #    handles an error (the client gets an empty 500). Here cookies are
+    #    separated at `;` only, by a split with no limit that reads the
+    #    header as bytes, so every header is checked and none raises. Names
+    #    and repeats are counted as the gem counts them.
     #
     # In rack-protection 4.2.1, the middleware instance retained rejected names
     # between requests. Version 4.2.2 passes the request environment to
@@ -89,9 +103,10 @@ module Onetime
         super
       end
 
-      # Keep the gem's per-request check and tolerate malformed names.
+      # Keep the gem's per-request check, separate cookies at `;` only and
+      # tolerate malformed names.
       def bad_cookies(env)
-        cookies = Rack::Utils.parse_query(env['HTTP_COOKIE'], ';,') { |s| s }
+        cookies = cookie_values(env['HTTP_COOKIE'])
         cookies.filter_map do |name, value|
           name if (name == session_key && Array(value).size > 1) ||
                   (name != session_key && decoded_name(name) == session_key)
@@ -139,6 +154,30 @@ module Onetime
       end
 
       private
+
+      # Each cookie name with its value, or with an Array of values when the
+      # name repeats: the Hash the gem's parse builds, from cookies separated
+      # at `;` only. The spaces after a separator are not part of the name.
+      # See the class comment.
+      #
+      # @param header [String, nil] the raw Cookie header
+      # @return [Hash{String => String, Array, nil}]
+      def cookie_values(header)
+        header.to_s.b.split(';').each_with_object({}) do |cookie, cookies|
+          cookie = cookie.sub(/\A +/, '')
+          next if cookie.empty?
+
+          name, value   = cookie.split('=', 2)
+          seen          = cookies[name]
+          cookies[name] = if seen.is_a?(Array)
+                            seen << value
+                          elsif seen
+                            [seen, value]
+                          else
+                            value
+                          end
+        end
+      end
 
       # nil for a name that is not valid percent-encoding: never the session key.
       def decoded_name(name)
