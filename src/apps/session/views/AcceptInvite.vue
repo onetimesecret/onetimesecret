@@ -105,6 +105,12 @@
   // returns to the signup form (onRetrySignup).
   const signinFallback = ref(false);
 
+  // The signin form is unmounted by onRetrySignup, and an unmounted form cannot
+  // report mfa_required to this view. The way back is disabled while a signin
+  // request is pending. The ref is null when the form is not mounted.
+  const signInForm = ref<InstanceType<typeof InviteSignInForm> | null>(null);
+  const isSigninBusy = computed(() => signInForm.value?.isBusy ?? false);
+
   const inviteState = computed<InviteState>(() => {
     if (isLoading.value) return 'loading';
     if (actionResult.value) return actionResult.value;
@@ -790,7 +796,8 @@
               <button
                 type="button"
                 data-testid="invite-signup-retry"
-                class="mt-2 text-sm font-medium text-blue-800 underline hover:text-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-blue-400 dark:hover:text-blue-300"
+                :disabled="isSigninBusy"
+                class="mt-2 text-sm font-medium text-blue-800 underline hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-blue-400 dark:hover:text-blue-300"
                 @click="onRetrySignup">
                 {{ t('web.organizations.invitations.signup_try_again') }}
               </button>
@@ -801,6 +808,7 @@
         <!-- Inline Sign-in Form -->
         <InviteSignInForm
           v-if="invitation"
+          ref="signInForm"
           :invited-email="invitation.email"
           :invite-token="invitationToken"
           :org-name="invitation.organization_name"

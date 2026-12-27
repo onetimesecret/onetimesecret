@@ -130,6 +130,7 @@ describe('AcceptInvite', () => {
       routes: [
         { path: '/invite/:token', name: 'Accept Invite', component: AcceptInvite },
         { path: '/signin', name: 'Sign In', component: { template: '<div></div>' } },
+        { path: '/mfa-verify', name: 'MFA Verify', component: { template: '<div></div>' } },
         { path: '/dashboard', name: 'Dashboard', component: { template: '<div></div>' } },
         {
           path: '/org/:extid/:tab?',
@@ -521,6 +522,68 @@ describe('AcceptInvite', () => {
           expect(wrapper.find('[data-testid="invite-signin-required"]').exists()).toBe(false);
           expect(wrapper.text()).toContain('web.organizations.invitations.confirm_join_below');
           expect(wrapper.text()).not.toContain(NOTICE_KEY);
+        });
+
+        /**
+         * Removing the signin form while a login is pending would lose its
+         * answer: Vue drops events from an unmounted component.
+         */
+        describe('while a signin request is pending', () => {
+          /** Submits the signin form and returns a function that answers it. */
+          const startLogin = async (wrapper: Awaited<ReturnType<typeof mountComponent>>) => {
+            let answer!: (reply: [number, unknown]) => void;
+            getGlobalAxiosMock()
+              .onPost('/auth/login')
+              .reply(
+                () =>
+                  new Promise<[number, unknown]>((resolvePromise) => {
+                    answer = resolvePromise;
+                  })
+              );
+
+            wrapper.findComponent(InviteSignUpForm).vm.$emit('signin-required');
+            await flushPromises();
+            await wrapper.find('[data-testid="invite-signin-password-input"]').setValue('pw12345678');
+            await wrapper.find('[data-testid="invite-signin-form"]').trigger('submit');
+            await flushPromises();
+            await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
+            return answer;
+          };
+
+          const retryButton = (wrapper: Awaited<ReturnType<typeof mountComponent>>) =>
+            wrapper.find('[data-testid="invite-signup-retry"]').element as HTMLButtonElement;
+
+          it('keeps the signin form on a retry click, so the MFA step is reached', async () => {
+            const wrapper = await mountInSignupState();
+            const answer = await startLogin(wrapper);
+
+            // The element's own click(): trigger() skips a disabled element.
+            retryButton(wrapper).click();
+            await flushPromises();
+            expect(wrapper.find('[data-testid="invite-signin-form"]').exists()).toBe(true);
+
+            // refresh is stubbed, so commit the server's status by hand.
+            bootstrapStore.authStatus = 'mfa_pending';
+            answer([200, { mfa_required: true }]);
+
+            await vi.waitFor(() =>
+              expect(router.currentRoute.value.path).toBe('/mfa-verify')
+            );
+            expect(router.currentRoute.value.query.redirect).toBe('/invite/test-token-123');
+          });
+
+          it('gives the way back again after a failed signin', async () => {
+            const wrapper = await mountInSignupState();
+            const answer = await startLogin(wrapper);
+            expect(retryButton(wrapper).disabled).toBe(true);
+
+            answer([401, { error: 'Invalid credentials' }]);
+            await vi.waitFor(() => expect(retryButton(wrapper).disabled).toBe(false));
+
+            retryButton(wrapper).click();
+            await flushPromises();
+            expect(wrapper.find('[data-testid="invite-signup-form"]').exists()).toBe(true);
+          });
         });
       });
     });
