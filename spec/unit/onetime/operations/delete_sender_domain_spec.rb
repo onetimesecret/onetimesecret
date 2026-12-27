@@ -17,6 +17,13 @@ RSpec.describe Onetime::Operations::DeleteSenderDomain do
     'smtp2go'    => Onetime::Mail::SenderStrategies::Smtp2goSenderStrategy,
   }.freeze
 
+  # The installation sends from another domain than the doubles below, so
+  # their identity is not the installation's.
+  # delete_sender_domain_installation_identity_spec.rb covers the one that is.
+  before do
+    allow(Onetime::Mail::Mailer).to receive(:from_address).and_return('system@installation.test')
+  end
+
   # MailerConfig stand-in. effective_provider is the single input the
   # operation dispatches on (already normalized by the real model).
   def mailer_config_for(provider)
