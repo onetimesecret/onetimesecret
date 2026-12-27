@@ -1753,7 +1753,8 @@ module Auth::Config::Hooks
     #
     # @param account [Hash] the accounts row
     # @param customer [Onetime::Customer] its customer record
-    # @param current_hold [String, nil] email_verification_hold of this sign-in
+    # @param current_hold [String, nil] email_verification_hold of this sign-in,
+    #   when the provider sent the customer's address
     # @return [String, nil]
     def self.invited_address_hold(account, customer, current_hold: nil)
       hold = current_hold || recorded_verification_hold(account, customer)

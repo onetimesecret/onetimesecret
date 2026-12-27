@@ -79,14 +79,14 @@ RSpec.describe 'Tenant SSO and an invitation for an unverified address', :oauth_
   end
 
   # `claims` go in both info and raw_info.
-  def send_sign_in(**claims)
+  def send_sign_in(address: email, **claims)
     clear_cookies
     enable_omniauth_test_mode
     OmniAuth.config.mock_auth[:oidc] = OmniAuth::AuthHash.new(
       provider: 'oidc',
       uid: uid,
-      info: { email: email, name: 'Invited Person', **claims },
-      extra: { raw_info: { sub: uid, email: email, **claims } },
+      info: { email: address, name: 'Invited Person', **claims },
+      extra: { raw_info: { sub: uid, email: address, **claims } },
     )
     header 'Host', host
     post '/auth/sso/oidc'
@@ -191,6 +191,40 @@ RSpec.describe 'Tenant SSO and an invitation for an unverified address', :oauth_
       invitation = invite
       sign_in(email_verified: true)
       expect_invitation_left(invitation)
+    end
+
+    it 'uses the invitation when the provider reports another address as unverified' do
+      open_account_and_leave(email_verified: true)
+      invitation = invite
+      sign_in(address: "other-#{email}", email_verified: false)
+      expect_invitation_used(invitation)
+    end
+
+    it 'leaves the invitation when the address is sent in another case and as unverified' do
+      open_account_and_leave
+      invitation = invite
+      sign_in(address: email.upcase, email_verified: false)
+      expect_invitation_left(invitation)
+    end
+
+    it 'leaves the invitation when another address is sent and this one was unverified at first' do
+      open_account_and_leave(email_verified: false)
+      invitation = invite
+      sign_in(address: "other-#{email}", email_verified: true)
+      expect_invitation_left(invitation)
+    end
+
+    # What the docs tell the owner and the operator to do.
+    it 'uses the invitation left at the first sign-in after the member was removed and the address proven' do
+      invitation = invite
+      sign_in(email_verified: false)
+      expect_invitation_left(invitation)
+      membership.destroy_with_index_cleanup!
+      Auth::Operations::SetCustomerVerification.new(
+        customer: customer, verified: true, verified_by: 'colonel_admin',
+      ).call
+      sign_in(email_verified: false)
+      expect_invitation_used(invitation)
     end
 
     it 'uses the invitation once the address was proven' do
