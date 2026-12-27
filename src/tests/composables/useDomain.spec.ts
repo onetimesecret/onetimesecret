@@ -16,9 +16,10 @@ vi.mock('vue-router', async (importOriginal) => ({
 }));
 
 const mockGetDomain = vi.fn();
+const mockDeleteDomain = vi.fn();
 const mockShow = vi.fn();
 vi.mock('@/shared/stores', () => ({
-  useDomainsStore: () => ({ getDomain: mockGetDomain }),
+  useDomainsStore: () => ({ getDomain: mockGetDomain, deleteDomain: mockDeleteDomain }),
   useNotificationsStore: () => ({ show: mockShow }),
 }));
 
@@ -53,10 +54,67 @@ const mountWithDomain = () => {
 
 // The verify page polls with `refresh`. Transient failures stay quiet so the
 // next poll can retry; a domain that is gone ends the page.
-describe('useDomain background refresh', () => {
+describe('useDomain', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
+  });
+
+  it('dismisses only the last failed load when Reload succeeds', async () => {
+    captureAppLogs();
+    const { api } = mountWithDomain();
+    const first = vi.fn();
+    const second = vi.fn();
+    mockShow.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    mockGetDomain
+      .mockRejectedValueOnce(httpError(503))
+      .mockRejectedValueOnce(httpError(503))
+      .mockResolvedValue({ record, details: {} });
+
+    await api().initialize();
+    await api().initialize();
+    expect(api().error.value?.code).toBe(503);
+    expect(mockShow).toHaveBeenCalledTimes(2);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+
+    expect(await api().initialize()).toBe(true);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(api().error.value).toBeNull();
+    await api().initialize();
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the load warning when a retry finishes after leaving the page', async () => {
+    captureAppLogs();
+    const { wrapper, api } = mountWithDomain();
+    const dismiss = vi.fn();
+    mockShow.mockReturnValueOnce(dismiss);
+    mockGetDomain
+      .mockRejectedValueOnce(httpError(503))
+      .mockResolvedValueOnce({ record, details: {} });
+
+    await api().initialize();
+    const retry = api().initialize();
+    wrapper.unmount();
+
+    expect(await retry).toBe(false);
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed removal visible when a domain read succeeds', async () => {
+    captureAppLogs();
+    const { api } = mountWithDomain();
+    const dismiss = vi.fn();
+    mockShow.mockReturnValueOnce(dismiss);
+    mockDeleteDomain.mockRejectedValueOnce(httpError(503));
+    mockGetDomain.mockResolvedValueOnce({ record, details: {} });
+
+    await api().remove();
+    expect(mockShow).toHaveBeenCalledOnce();
+    expect(await api().initialize()).toBe(true);
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(api().error.value?.code).toBe(503);
   });
 
   // RISK-2026-09-19-04: the poll is a timer, not a person. The first load is
