@@ -10,6 +10,7 @@
     from '@/apps/workspace/layouts/SettingsLayout.vue';
   import ThemeToggle
     from '@/shared/components/ui/ThemeToggle.vue';
+  import { useLocaleSaveNoticeTarget } from '@/shared/composables/useLocaleSaveNoticeTarget';
   import {
     useBootstrapStore,
   } from '@/shared/stores/bootstrapStore';
@@ -66,6 +67,26 @@
     if (!accountInfo.value?.created_at) return '';
     return formatDisplayDate(new Date(accountInfo.value.created_at));
   });
+
+  // A save resumed on page load has no local choice. Keep its warning
+  // at the top until the user selects a language here.
+  const hasSelectedLanguage = ref(false);
+  const languagePicker = ref<HTMLElement | null>(null);
+  const localeSaveNoticeTarget = useLocaleSaveNoticeTarget();
+
+  // Allow the menu to close and restore focus. A slow save must not pull
+  // someone back after they have moved to another control.
+  const showLanguageSaveFailure = () => {
+    requestAnimationFrame(() => {
+      const target = localeSaveNoticeTarget.value;
+      const picker = languagePicker.value;
+      if (!target?.childElementCount || !picker?.contains(document.activeElement)) return;
+
+      target.scrollIntoView({ block: 'nearest' });
+      // Keep the picker visible if both cannot fit on a short screen.
+      picker.scrollIntoView({ block: 'nearest' });
+    });
+  };
 
   const isLoading = ref(false);
 
@@ -399,7 +420,9 @@
           <div
             v-if="i18n_enabled"
             class="px-6 py-4">
-            <div class="flex items-center justify-between">
+            <div
+              ref="languagePicker"
+              class="flex items-center justify-between">
               <div class="flex items-center gap-3">
                 <OIcon
                   collection="heroicons"
@@ -415,8 +438,15 @@
                   </p>
                 </div>
               </div>
-              <LanguageToggle />
+              <LanguageToggle
+                @locale-selected="hasSelectedLanguage = true"
+                @locale-changed="showLanguageSaveFailure" />
             </div>
+            <div
+              v-if="hasSelectedLanguage"
+              ref="localeSaveNoticeTarget"
+              class="scroll-mb-[calc(var(--workspace-mobile-nav-height,3.5625rem)+0.5rem)]
+                md:scroll-mb-[calc(var(--workspace-footer-height,6rem)+0.5rem)]"></div>
 
             <div
               v-if="isOwner"

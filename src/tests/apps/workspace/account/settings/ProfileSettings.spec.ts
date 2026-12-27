@@ -4,6 +4,7 @@
 // preference.
 
 import ProfileSettings from '@/apps/workspace/account/settings/ProfileSettings.vue';
+import LocaleLoadNotice from '@/shared/components/ui/LocaleLoadNotice.vue';
 import { organizationSchema } from '@/schemas/shapes/organizations/organization';
 import type { Organization } from '@/types/organization';
 import { createTestingPinia } from '@pinia/testing';
@@ -29,7 +30,7 @@ vi.mock('@/shared/components/icons/OIcon.vue', () => ({
   default: { name: 'OIcon', template: '<span class="o-icon" />', props: ['collection', 'name', 'class'] },
 }));
 vi.mock('@/shared/components/ui/LanguageToggle.vue', () => ({
-  default: { name: 'LanguageToggle', template: '<div class="language-toggle" />' },
+  default: { name: 'LanguageToggle', template: '<button class="language-toggle" />' },
 }));
 vi.mock('@/shared/components/ui/ThemeToggle.vue', () => ({
   default: {
@@ -60,10 +61,16 @@ const bootstrapStore = {
   authenticated: true,
   email: 'user@example.com',
   i18n_enabled: ref(false),
+  ui: ref({}),
   has_password: ref(true),
 };
 vi.mock('@/shared/stores/bootstrapStore', () => ({
   useBootstrapStore: () => bootstrapStore,
+}));
+
+const localeSaveFailure = ref<{ locale: string; accountExtid: string } | null>(null);
+vi.mock('@/shared/stores/languageStore', () => ({
+  useLanguageStore: () => ({ localeLoadFailure: ref(null), localeSaveFailure }),
 }));
 
 // Identity store: the row reads isCustom (hidden on custom domains).
@@ -121,6 +128,7 @@ beforeEach(() => {
   bootstrapStore.authenticated = true;
   bootstrapStore.has_password.value = true;
   bootstrapStore.i18n_enabled.value = false;
+  localeSaveFailure.value = null;
   isCustomRef.value = false;
   organizationStore.organizations = [];
   organizationStore.isListFetched = true;
@@ -156,6 +164,87 @@ describe('ProfileSettings', () => {
       expect(getAccount).toHaveBeenCalledTimes(1);
       expect(getAccount).toHaveBeenCalledWith('/auth/account');
     });
+  });
+
+  const mountWithLanguageNotice = () => {
+    bootstrapStore.i18n_enabled.value = true;
+    wrapper = mount(
+      {
+        components: { LocaleLoadNotice, ProfileSettings },
+        template: '<div><LocaleLoadNotice /><ProfileSettings /></div>',
+      },
+      {
+        attachTo: document.body,
+        global: {
+          provide: { api: { get: getAccount } },
+          plugins: [i18n, createTestingPinia({ createSpy: vi.fn })],
+        },
+      }
+    );
+    return wrapper;
+  };
+
+  const alert = '[data-testid="locale-save-notice"]';
+  const retry = '[data-testid="locale-save-notice-retry"]';
+
+  it.each(['before', 'after'])(
+    'keeps a save failure received %s Profile mounts at the top until a local choice',
+    async (timing) => {
+      const failure = { locale: 'de', accountExtid: 'account' };
+      if (timing === 'before') localeSaveFailure.value = failure;
+      const page = mountWithLanguageNotice();
+      await flushPromises();
+      if (timing === 'after') localeSaveFailure.value = failure;
+      await nextTick();
+
+      const profile = page.getComponent(ProfileSettings);
+      expect(profile.find('.language-toggle').exists()).toBe(true);
+      expect(profile.find(alert).exists()).toBe(false);
+      expect(page.findAll(retry)).toHaveLength(1);
+    }
+  );
+
+  it('puts the single save alert and retry after Language for a local choice', async () => {
+    const page = mountWithLanguageNotice();
+    await flushPromises();
+    const profile = page.getComponent(ProfileSettings);
+    const toggle = profile.getComponent({ name: 'LanguageToggle' });
+    toggle.vm.$emit('localeSelected', 'de');
+    await nextTick();
+    localeSaveFailure.value = { locale: 'de', accountExtid: 'account' };
+    await nextTick();
+
+    const picker = profile.get<HTMLButtonElement>('.language-toggle').element;
+    expect(page.findAll(alert)).toHaveLength(1);
+    expect(profile.get(alert).attributes('role')).toBe('alert');
+    const position = picker.compareDocumentPosition(profile.get(retry).element);
+    expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // The footer can cover Retry on a short screen. Follow the picker
+    // only if it still has focus when the menu finishes closing.
+    const target = profile.get(alert).element.parentElement!;
+    target.scrollIntoView = vi.fn();
+    picker.parentElement!.scrollIntoView = vi.fn();
+    picker.focus();
+    toggle.vm.$emit('localeChanged', 'de');
+    await new Promise(requestAnimationFrame);
+    expect(target.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(document.activeElement).toBe(picker);
+
+    toggle.vm.$emit('localeChanged', 'de');
+    profile.get<HTMLButtonElement>(retry).element.focus();
+    await new Promise(requestAnimationFrame);
+    expect(target.scrollIntoView).toHaveBeenCalledTimes(1);
+
+    bootstrapStore.i18n_enabled.value = false;
+    await flushPromises();
+    expect(profile.find(alert).exists()).toBe(false);
+    expect(page.findAll(alert)).toHaveLength(1);
+
+    bootstrapStore.i18n_enabled.value = true;
+    await flushPromises();
+    expect(profile.find(retry).exists()).toBe(true);
+    expect(page.findAll(alert)).toHaveLength(1);
   });
 
   describe('Email verification status', () => {

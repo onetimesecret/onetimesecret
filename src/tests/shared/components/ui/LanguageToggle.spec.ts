@@ -75,6 +75,7 @@ describe('LanguageToggle while a switch loads (F20)', () => {
 
     await item('en').trigger('click');
 
+    expect(wrapper!.emitted('localeSelected')).toBeUndefined();
     expect(language.updateLanguage).not.toHaveBeenCalled();
   });
 
@@ -120,6 +121,7 @@ describe('LanguageToggle while a switch loads (F20)', () => {
 
     await item('bg').trigger('click');
     await flushPromises();
+    expect(wrapper!.emitted('localeSelected')).toEqual([['bg']]);
     expect(wrapper!.emitted('localeChanged')).toBeUndefined();
 
     language.updateLanguage.mockImplementation(async () => {
