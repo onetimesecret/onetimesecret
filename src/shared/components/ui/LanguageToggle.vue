@@ -89,8 +89,9 @@
     );
 
   const focusLanguage = (locale: string) => {
-    const items = menuItems();
-    (items.find((item) => item.lang === locale) ?? items[0])?.focus();
+    // English can be active but unlisted. Reset is about to disappear in that case.
+    const items = menuItems().filter((item) => item.lang);
+    (items.find((item) => item.lang === locale) ?? items[0] ?? menu.value)?.focus();
   };
 
   // A failed load can remove Reset while the reopened menu has focus there.

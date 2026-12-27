@@ -25,13 +25,14 @@ const language = vi.hoisted(() => ({
   currentLocale: null as unknown as { value: string },
   pendingLocale: null as unknown as { value: string | null },
   updateLanguage: null as unknown as ReturnType<typeof vi.fn>,
+  names: vi.fn((): Record<string, string> => ({ en: 'English', nl: 'Nederlands', bg: 'Български' })),
 }));
 
 vi.mock('@/shared/composables/useLanguage', () => ({
   useLanguage: () => ({
     currentLocale: language.currentLocale,
     pendingLocale: language.pendingLocale,
-    supportedLocalesWithNames: ref({ en: 'English', nl: 'Nederlands', bg: 'Български' }),
+    supportedLocalesWithNames: ref(language.names()),
     updateLanguage: language.updateLanguage,
     initializeLanguage: vi.fn(),
   }),
@@ -423,7 +424,13 @@ describe('LanguageToggle keyboard use', () => {
     expect(focused()).toBe(toggle().element);
   });
 
-  it('moves focus to English if a failed load removes the focused reset button', async () => {
+  it.each([
+    ['listed', 'en'],
+    ['omitted', 'nl'],
+  ])('keeps focus when a failed load removes Reset with English %s', async (english, fallback) => {
+    if (english === 'omitted') {
+      language.names.mockReturnValueOnce({ nl: 'Nederlands', bg: 'Български' });
+    }
     let failLoad!: () => void;
     language.updateLanguage.mockImplementationOnce((locale: string) => {
       language.pendingLocale.value = locale;
@@ -435,7 +442,8 @@ describe('LanguageToggle keyboard use', () => {
       });
     });
     await openWith('Enter');
-    items()[1].click();
+    await press('End');
+    (focused() as HTMLButtonElement).click();
     await flushPromises();
     await press('Escape');
     await press('Enter');
@@ -447,6 +455,7 @@ describe('LanguageToggle keyboard use', () => {
 
     expect(menu().exists()).toBe(true);
     expect(focused()).toBe(items()[0]);
+    expect(items()[0].lang).toBe(fallback);
     await press('ArrowDown');
     expect(focused()).toBe(items()[1]);
     expect(wrapper!.emitted('localeChanged')).toBeUndefined();
