@@ -23,6 +23,10 @@
     "text": "Brand Color",
     "content_hash": "db3183e3"
   },
+  "web.branding.invalid_hex_color": {
+    "text": "Enter a six-digit hex color, for example 2ACFCF.",
+    "content_hash": "41e1f5f3"
+  },
   "web.branding.secondary_color": {
     "text": "Secondary Color",
     "content_hash": "1f4728f6"

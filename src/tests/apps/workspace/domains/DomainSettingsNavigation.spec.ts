@@ -91,6 +91,64 @@ describe('domain settings unsaved edits', () => {
     }
   });
 
+  it.each([
+    { draft: 'AABBQ0', fromDelivery: false },
+    { draft: '', fromDelivery: true },
+    { draft: '12', fromDelivery: false },
+  ])('blocks Update for "$draft" and saves the corrected color', async ({ draft, fromDelivery }) => {
+    const { wrapper, brandStore, domain } = await mountSettings('brand', DomainBrand);
+    const color = () => wrapper.get<HTMLInputElement>('input[name="brand[primary_color]"]');
+    const update = wrapper.getComponent(DomainHeader);
+    const expected = { ...brandSettingsSchema.parse(mockDefaultBranding), primary_color: '#ABCDEF' };
+    vi.mocked(brandStore.updateSettings).mockResolvedValue(expected);
+    try {
+      await color().setValue('112233');
+      await color().setValue(draft);
+      if (fromDelivery) {
+        await wrapper.findAll('[role="tab"]')[1].trigger('click');
+        await wrapper.get('label input[type="text"]').setValue('Read this first');
+      }
+      update.vm.$emit('save');
+      await flushPromises();
+      expect(brandStore.updateSettings).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(color().element);
+      expect(color().element.value).toBe(draft);
+      expect(color().attributes('aria-invalid')).toBe('true');
+      expect(wrapper.get('#' + color().attributes('aria-describedby')).text()).toBeTruthy();
+
+      await color().setValue('AbCdEf');
+      expect(color().attributes('aria-describedby')).toBeUndefined();
+      update.vm.$emit('save');
+      await flushPromises();
+      expect(brandStore.updateSettings).toHaveBeenCalledExactlyOnceWith(
+        domain.extid,
+        expect.objectContaining({
+          primary_color: '#ABCDEF',
+          ...(fromDelivery ? { instructions_pre_reveal: 'Read this first' } : {}),
+        })
+      );
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('treats an incomplete color alone as an unsaved edit until corrected', async () => {
+    const { wrapper, router, domainPath } = await mountSettings('brand', DomainBrand);
+    try {
+      const color = wrapper.get<HTMLInputElement>('input[name="brand[primary_color]"]');
+      const original = color.element.value;
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await color.setValue('');
+      await router.push(domainPath);
+      expect(confirm).toHaveBeenCalledOnce();
+      await color.setValue(original);
+      await router.push(domainPath);
+      expect(router.currentRoute.value.path).toBe(domainPath);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it.each(['pre', 'post'] as const)('keeps 500 code points %s-reveal', async (side) => {
     const { wrapper, brandStore, domain } = await mountSettings('brand', DomainBrand);
     const key = `instructions_${side}_reveal` as const;
