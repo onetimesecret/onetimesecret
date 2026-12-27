@@ -645,5 +645,23 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
       expect(described_class).not_to have_received(:load_by_display_domain)
       expect(described_class.display_domain_index).not_to have_received(:hsetnx)
     end
+
+    # A spelling the IDNA mapping turns into the canonical domain is
+    # claimed under that domain's name, so it is refused like the name
+    # itself, before anything is claimed.
+    {
+      'the canonical domain spelled with a soft hyphen' => "exam\u00ADple.com",
+      'the canonical domain spelled with a fullwidth letter' => "\uFF45xample.com",
+      'a subdomain of the canonical domain spelled with a soft hyphen' => "secrets.exam\u00ADple.com",
+    }.each do |spelling, name|
+      it "rejects #{spelling} before any Redis access" do
+        expect(described_class).not_to receive(:claim_ascii_display_domain)
+        expect do
+          described_class.create!(name, 'org-test-001')
+        end.to raise_error(Onetime::Problem, /overlaps with the default site domain/)
+
+        expect(described_class).not_to have_received(:load_by_display_domain)
+      end
+    end
   end
 end
