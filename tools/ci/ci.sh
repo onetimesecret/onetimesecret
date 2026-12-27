@@ -27,8 +27,9 @@
 #   bin/ci fresh-clone              the documented contributor path, from bin/setup to a clean tree (GitLab CI only)
 #   bin/ci bash32-gate              parse the install scripts under bash 3.2
 #   bin/ci devcontainer             build the devcontainer and run its test lane (GitLab CI only)
-#   bin/ci gitlab-release [--tag <tag>] [--notes <file>] [--dry-run]
-#                                   create the GitLab release of a v* tag from its message and changelog section
+#   bin/ci gitlab-release [--tag <tag>] [--notes <file>] [--run]
+#                                   print the GitLab release of a v* tag from its message and changelog
+#                                   section; --run creates it
 #
 # See tools/ci/README.md.
 #

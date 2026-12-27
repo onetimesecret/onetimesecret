@@ -114,4 +114,6 @@ gitlab-release:
     # and the Deployment Notes are in this one's message.
     GIT_DEPTH: '0'
   script:
-    - bin/ci gitlab-release
+    # Without --run the command is a dry run, and the job would pass with no
+    # release.
+    - bin/ci gitlab-release --run

@@ -488,7 +488,7 @@ assert_eq "the notes link to the changelog at the tag" "$without_release" "$NOTE
 assert_not_contains "the notes name no GitLab release" "/-/releases/" "$NOTES"
 assert_contains "the run warns" "::warning::GitLab has no release for v1.2.3" "$OUT"
 assert_not_contains "and reports no error" "::error::" "$OUT"
-assert_contains "the warning says how to get the release's text" "bin/ci gitlab-release --tag v1.2.3" "$OUT"
+assert_contains "the warning says how to get the release's text" "bin/ci gitlab-release --tag v1.2.3 --run" "$OUT"
 assert_eq "the visual archive is dispatched" "dispatch_archive=true" "$OUTPUT"
 
 scenario v1.2.3

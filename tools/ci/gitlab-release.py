@@ -28,12 +28,14 @@ GitLab lists releases by that date, and a release for an older tag would
 otherwise be listed as the newest.
 
 Usage:
-  bin/ci gitlab-release [--tag <tag>] [--notes <file>] [--dry-run]
+  bin/ci gitlab-release [--tag <tag>] [--notes <file>] [--run]
+
+Without --run, this is a dry run: it prints the description and calls no API.
 
   --tag <tag>     the tag to release. Default: $CI_COMMIT_TAG.
   --notes <file>  read the tag's message from this file and not from the
                   tag: for a tag that was pushed without its notes.
-  --dry-run       print the description and call no API.
+  --run           create the release.
 
 Environment:
   CI_COMMIT_TAG     the tag, in a tag pipeline
@@ -447,7 +449,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="bin/ci gitlab-release", add_help=True)
     parser.add_argument("--tag", default=os.environ.get("CI_COMMIT_TAG", ""))
     parser.add_argument("--notes", metavar="FILE")
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--run", action="store_true")
     try:
         args = parser.parse_args(argv)
     except SystemExit as stop:
@@ -474,8 +476,10 @@ def main(argv: list[str]) -> int:
 
     try:
         parse_tag(tag)
-        if args.dry_run:
+        if not args.run:
             sys.stdout.write(describe(tag, project_url, message))
+            sys.stdout.flush()
+            print("bin/ci gitlab-release: dry run, nothing was created. Add --run to create the release.", file=sys.stderr)
             return 0
 
         token_header = None

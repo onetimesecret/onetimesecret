@@ -78,8 +78,8 @@ The last job of a release tag's pipeline creates the tag's GitLab release
 (`.gitlab/ci/release.yml`):
 
 ```console
-$ bin/ci gitlab-release                         # in the tag pipeline: the release of $CI_COMMIT_TAG
-$ bin/ci gitlab-release --tag v1.2.3 --dry-run  # print the description, call no API
+$ bin/ci gitlab-release --tag v1.2.3  # dry run: print the description, call no API
+$ bin/ci gitlab-release --run         # in the tag pipeline: create the release of $CI_COMMIT_TAG
 ```
 
 The description is the Deployment Notes in the message of the annotated tag,
@@ -125,7 +125,7 @@ their composite actions.
 | `fresh-clone` | refuses | runs `bin/setup`, its doctor, `bin/setup --test`, the unit and browser lanes and Vitest in the checkout, then requires a clean `git status` |
 | `bash32-gate` | runs `bash -n` over the install scripts in a `bash:3.2` container | the same |
 | `devcontainer` | refuses | builds the devcontainer with the devcontainer CLI as a non-root user and runs its test lane |
-| `gitlab-release` | with `--dry-run`, prints the description of `--tag`; without it, creates that tag's GitLab release with `GITLAB_TOKEN` unless one exists, dated at the tag | creates the release of `CI_COMMIT_TAG` with the job token unless one exists |
+| `gitlab-release` | prints the description of `--tag`; with `--run`, creates that tag's GitLab release with `GITLAB_TOKEN` unless one exists, dated at the tag | the same dry run; with `--run`, creates the release of `CI_COMMIT_TAG` with the job token unless one exists |
 
 The refusals key on `GITLAB_CI=true`. `toolchain`, `prepare` and the daemon
 start mount filesystems, move cgroups, switch the iptables backend, install
@@ -305,13 +305,13 @@ the message of the annotated tag, and no file in the repository has them.
 
    ```console
    $ git tag -a v1.2.3 --cleanup=whitespace -F ../v1.2.3.md <commit>
-   $ bin/ci gitlab-release --tag v1.2.3 --dry-run
+   $ bin/ci gitlab-release --tag v1.2.3
    ```
 
    Without `--cleanup=whitespace`, git removes each line that starts with `#`,
-   and the headings with them. The dry run fails if the notes or the changelog
-   section are missing. To correct the message, delete the local tag with
-   `git tag -d v1.2.3` and make it again.
+   and the headings with them. The second command is a dry run. It fails if the
+   notes or the changelog section are missing. To correct the message, delete
+   the local tag with `git tag -d v1.2.3` and make it again.
 
 3. Push the tag: `git push origin v1.2.3`.
 
@@ -332,7 +332,7 @@ its branch does not have the `gitlab-release` job, such as the `rel/0.26`
 hotfix line. Create the release with a token that can write to the project:
 
 ```console
-$ GITLAB_TOKEN=... bin/ci gitlab-release --tag v1.2.3
+$ GITLAB_TOKEN=... bin/ci gitlab-release --tag v1.2.3 --run
 ```
 
 The command reads the notes and the changelog from the tag, so it runs from
