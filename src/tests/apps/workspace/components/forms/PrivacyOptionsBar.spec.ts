@@ -6,32 +6,25 @@
 
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount } from '@vue/test-utils';
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// Mock usePrivacyOptions composable
-vi.mock('@/shared/composables/usePrivacyOptions', () => ({
-  usePrivacyOptions: vi.fn(() => ({
-    formatDuration: vi.fn((seconds: number) => {
-      if (seconds === 3600) return '1 hour';
-      if (seconds === 86400) return '1 day';
-      if (seconds === 604800) return '7 days';
-      return `${seconds}s`;
-    }),
-    // Must be a computed/ref since TtlSelector accesses .value
-    lifetimeOptions: computed(() => [
-      { value: 3600, label: '1 hour' },
-      { value: 86400, label: '1 day' },
-      { value: 604800, label: '7 days' },
-    ]),
-    state: ref({
-      passphraseVisibility: false,
-      lifetimeOptions: [],
-    }),
-    togglePassphraseVisibility: vi.fn(),
-  })),
+const isMobile = ref(false);
+vi.mock('@vueuse/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@vueuse/core')>()),
+  useMediaQuery: () => isMobile,
 }));
 
+vi.mock('@/shared/composables/useDurationFormat', () => ({
+  useDurationFormat: () => ({
+    formatDuration: (seconds: number) => {
+      if (seconds === 60) return '1 minute';
+      if (seconds === 300) return '5 minutes';
+      if (seconds === 604800) return '7 days';
+      return `${seconds}s`;
+    },
+  }),
+}));
 
 // Mock vue-i18n
 vi.mock('vue-i18n', () => ({
@@ -49,6 +42,7 @@ const OIconStub = {
 
 describe('PrivacyOptionsBar', () => {
   afterEach(() => {
+    isMobile.value = false;
     vi.clearAllMocks();
   });
 
@@ -70,6 +64,7 @@ describe('PrivacyOptionsBar', () => {
             initialState: {
               bootstrap: {
                 secret_options: {
+                  ttl_options: [60, 300, 604800],
                   passphrase: { minimum_length: 6 },
                 },
               },
@@ -88,6 +83,23 @@ describe('PrivacyOptionsBar', () => {
   }
 
   // Note: Workspace mode toggle tests removed - toggle moved to WorkspaceSecretForm
+
+  it('shows the remembered lifetime and subsequent choices on the closed mobile button', async () => {
+    isMobile.value = true;
+    const wrapper = await mountComponent({ currentTtl: 300 });
+    const trigger = wrapper.get('button');
+
+    expect(trigger.text()).toContain('web.COMMON.secret_privacy_options');
+    expect(trigger.text()).toContain('5 minutes');
+
+    await wrapper.setProps({ currentTtl: 604800 });
+    expect(trigger.text()).toContain('7 days');
+    expect(trigger.text()).not.toContain('5 minutes');
+
+    await wrapper.setProps({ currentTtl: 60 });
+    expect(trigger.text()).toContain('1 minute');
+    expect(trigger.text()).not.toContain('7 days');
+  });
 
   describe('TTL dropdown', () => {
     it('displays the formatted TTL value', async () => {
