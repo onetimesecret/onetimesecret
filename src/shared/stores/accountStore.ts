@@ -143,7 +143,14 @@ function useAccountRecord($api: AxiosInstance) {
     abortController.value = new AbortController();
 
     const revision = saves.confirmed;
+    const expectedCustomer = options?.requireNotificationPreference
+      ? account.value?.cust.extid
+      : undefined;
     const record = await fetchAccount($api, abortController.value.signal, options);
+    // A different account's choice cannot confirm this switch, even if the values match.
+    if (expectedCustomer !== undefined && record.cust.extid !== expectedCustomer) {
+      throw new Error('Unable to confirm the notification preference.');
+    }
     const current = account.value?.cust;
     if (revision === saves.confirmed || !current || current.extid !== record.cust.extid) {
       saves.unverified.value = null;

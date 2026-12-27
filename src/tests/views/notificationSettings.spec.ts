@@ -61,16 +61,16 @@ describe('NotificationSettings', () => {
     vi.restoreAllMocks();
   });
 
-  describe('saving from Notification Settings', () => {
-    const openSettings = () =>
-      mount(NotificationSettings, {
-        global: {
-          plugins: [setup.pinia, createTestI18n()],
-          provide: { api: setup.api },
-          stubs: { SettingsLayout: { template: '<slot />' }, OIcon: true },
-        },
-      });
+  const openSettings = () =>
+    mount(NotificationSettings, {
+      global: {
+        plugins: [setup.pinia, createTestI18n()],
+        provide: { api: setup.api },
+        stubs: { SettingsLayout: { template: '<slot />' }, OIcon: true },
+      },
+    });
 
+  describe('interrupted notification saves', () => {
     const endpoint = '/api/account/update-notification-preference';
 
     it.each([false, true])(
@@ -161,6 +161,38 @@ describe('NotificationSettings', () => {
       view.unmount();
     });
 
+    it.each(['lost', 'unreadable'])(
+      'does not confirm a %s save reply with another customer’s preference',
+      async (reply) => {
+        const original = createAccountFixture();
+        const other = createAccountFixture({ notify_on_reveal: true });
+        other.record.cust.extid = 'different-customer';
+        axiosMock!.onGet('/api/account').replyOnce(200, original);
+        if (reply === 'lost') axiosMock!.onPost(endpoint).networkError();
+        else axiosMock!.onPost(endpoint).reply(200, {});
+        axiosMock!.onGet('/api/account').replyOnce(200, other);
+        axiosMock!.onGet('/api/account').replyOnce(200, other);
+        axiosMock!.onGet('/api/account').reply(200, original);
+
+        const view = openSettings();
+        await flushPromises();
+        await view.get('[role="switch"]').trigger('click');
+        await flushPromises();
+        const store = useAccountStore();
+        expect(store.account?.cust.extid).toBe(original.record.cust.extid);
+        expect(view.find('[role="switch"]').exists()).toBe(false);
+        await view.get('button').trigger('click');
+        await flushPromises();
+        expect(store.account?.cust.extid).toBe(original.record.cust.extid);
+        expect(view.get('button').text()).toBe('web.LABELS.reload');
+        await view.get('button').trigger('click');
+        await flushPromises();
+        expect(view.get('[role="switch"]').attributes('aria-checked')).toBe('false');
+        expect(axiosMock!.history.post).toHaveLength(1);
+        view.unmount();
+      }
+    );
+
     it.each([422, 408])('keeps the failure message for an unapplied change (%s)', async (status) => {
       axiosMock!.onGet('/api/account').reply(200, createAccountFixture());
       axiosMock!.onPost(endpoint).reply(status);
@@ -175,7 +207,9 @@ describe('NotificationSettings', () => {
       expect(axiosMock!.history.post).toHaveLength(1);
       view.unmount();
     });
+  });
 
+  describe('returning to Notifications during a save', () => {
     it.each([false, true])(
       'waits for the first write before accepting another choice (initially %s)',
       async (initial) => {
