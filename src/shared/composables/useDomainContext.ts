@@ -416,8 +416,22 @@ async function resetDomainContext($api: AxiosInstance | undefined): Promise<void
   await persistDomainContext($api, domain, false);
 }
 
-function availableChoice(available: string[]): string {
-  return available.includes(chosenDomain) ? chosenDomain : '';
+function readTabDomain(): string {
+  try {
+    return normalizeDomainHost(sessionStorage.getItem('domainContext'));
+  } catch {
+    // Unavailable tab storage must not prevent the permissions request.
+    return '';
+  }
+}
+
+function pendingPoolDomain(orgExtid: string | undefined): string {
+  const { domainsEnabled, serverDomainContext } = getConfig();
+  // A saved workspace domain may still be confirmed. Never replace it with
+  // an older tab choice just because the pool is available first.
+  const choice = chosenDomain ||
+    (orgExtid && domainsEnabled ? serverDomainContext || readTabDomain() : '');
+  return getOfferableLinkDomains().includes(choice) ? choice : '';
 }
 
 /**
@@ -435,7 +449,7 @@ function createPermissionsFetcher(
       domainsOrganization = orgExtid;
       // Only the offerable link pool is known before the new permissions arrive.
       confirmedOrganization.value = undefined;
-      currentDomain.value = availableChoice(getOfferableLinkDomains());
+      currentDomain.value = pendingPoolDomain(orgExtid);
       isInitialized.value = false;
     }
     isLoadingDomains.value = false;
@@ -478,12 +492,14 @@ function createPermissionsFetcher(
  * A fresh page prefers the server over old tab state. A new choice takes precedence.
  */
 function selectBestDomain(available: string[]): string {
-  if (chosenDomain) return availableChoice(available) || getPreferredDomain(available);
+  if (chosenDomain) {
+    return available.includes(chosenDomain) ? chosenDomain : getPreferredDomain(available);
+  }
 
   const { serverDomainContext } = getConfig();
   // Normalized: a value stored by an older build (or by a server that kept the
   // configured spelling) must still match the normalized `available` list.
-  const localContext = normalizeDomainHost(sessionStorage.getItem('domainContext'));
+  const localContext = readTabDomain();
 
   if (serverDomainContext && available.includes(serverDomainContext)) {
     sessionStorage.setItem('domainContext', serverDomainContext); // Sync sessionStorage
