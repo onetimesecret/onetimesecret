@@ -222,6 +222,70 @@ describe('membersStore', () => {
     });
   });
 
+  describe('missing member', () => {
+    const url = '/api/organizations/first/members';
+    const target = mockMembers[2];
+
+    beforeEach(async () => {
+      axiosMock.onGet(url).replyOnce(200, { records: mockMembers, count: mockMembers.length });
+      await store.fetchMembers('first');
+    });
+
+    it.each(['remove', 'role'])('refreshes the roster once on a %s 404 without retrying the write', async (action) => {
+      axiosMock.onGet(url).reply(200, { records: [mockMembers[0]], count: 1 });
+      axiosMock.onDelete().reply(404);
+      axiosMock.onPatch().reply(404);
+      const pending = action === 'remove'
+        ? store.removeMember('first', target.extid)
+        : store.updateMemberRole('first', target.extid, { role: 'admin' });
+
+      await expect(pending).rejects.toMatchObject({ response: { status: 404 } });
+      expect(store.members).toEqual([mockMembers[0]]);
+      expect(axiosMock.history.get).toHaveLength(2);
+      expect(axiosMock.history.delete.length + axiosMock.history.patch.length).toBe(1);
+      expect(store.loading).toBe(false);
+    });
+
+    it('leaves the roster alone on an unrelated rejection', async () => {
+      axiosMock.onDelete().reply(403);
+
+      await expect(store.removeMember('first', target.extid)).rejects.toThrow();
+      expect(axiosMock.history.get).toHaveLength(1);
+      expect(store.members).toEqual(mockMembers);
+      expect(store.loading).toBe(false);
+    });
+
+    it('keeps the original error and offers a read retry if the refresh fails', async () => {
+      axiosMock.onDelete().reply(404);
+      axiosMock.onGet(url).reply(503);
+
+      await expect(store.removeMember('first', target.extid)).rejects.toMatchObject({
+        response: { status: 404 },
+      });
+      expect(store.loadFailed).toBe(true);
+      expect(store.members).toEqual([]);
+      expect(store.loading).toBe(false);
+    });
+
+    it('does not replace another workspace when a 404 arrives late', async () => {
+      let finish!: () => void;
+      axiosMock.onDelete().reply(
+        () => new Promise((resolve) => {
+          finish = () => resolve([404, {}]);
+        })
+      );
+      axiosMock.onGet('/api/organizations/second/members').reply(200, { records: [target], count: 1 });
+      const pending = store.removeMember('first', target.extid);
+      await store.fetchMembers('second');
+      finish();
+
+      await expect(pending).rejects.toThrow();
+      expect(store.currentOrgExtid).toBe('second');
+      expect(store.members).toEqual([target]);
+      expect(axiosMock.history.get).toHaveLength(2);
+    });
+  });
+
   describe('updateMemberRole', () => {
     it('should call correct endpoint with /role suffix', async () => {
       const orgExtid = 'org-ext-123';

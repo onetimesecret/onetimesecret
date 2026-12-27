@@ -1,7 +1,9 @@
 // src/tests/composables/useMembersManager.spec.ts
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { reactive, ref } from 'vue';
+import { effectScope, reactive, ref } from 'vue';
+
+import { wrapError } from '@/schemas/errors';
 
 import { useMembersManager } from '@/shared/composables/useMembersManager';
 import { lenientExtIdSchema } from '@/types/identifiers';
@@ -11,8 +13,9 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key }),
 }));
 
+const push = vi.fn();
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }));
 
 const mockRemoveMember = vi.fn();
@@ -93,6 +96,32 @@ describe('useMembersManager', () => {
       expect(canChangeRole(member(target))).toBe(expected);
     });
   });
+
+  it.each(['removeMember', 'updateMemberRole', 'fetchMembers'] as const)(
+    'does not navigate away from a new page when a late %s returns 404',
+    async (action) => {
+      mockCurrentOrganization.value = { current_user_role: 'owner' };
+      const target = member('member');
+      mockMembers.value = [target];
+      const scope = effectScope();
+      const manager = scope.run(useMembersManager)!;
+      const missing = wrapError('Member unavailable', 'human', 'error', null, 404);
+      const calls = {
+        removeMember: () => manager.removeMember('first', target.extid),
+        updateMemberRole: () => manager.updateMemberRole('first', target.extid, 'admin'),
+        fetchMembers: () => manager.fetchMembers('first'),
+      };
+      mockMembersStore[action].mockRejectedValueOnce(missing);
+      const pending = calls[action]();
+      // Leave Members before the rejection reaches the async handler.
+      scope.stop();
+
+      expect(await pending).toBeUndefined();
+      expect(push).not.toHaveBeenCalled();
+      expect(manager.error.value?.code).toBe(404);
+      expect(manager.isLoading.value).toBe(false);
+    }
+  );
 
   describe('removeMember', () => {
     it('refuses an admin removing another admin without calling the API', async () => {
