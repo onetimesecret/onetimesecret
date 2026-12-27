@@ -130,8 +130,18 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     return undefined;
   });
   const secretMaxLength = computed(() => incomingStore.secretMaxLength);
-  const isFeatureEnabled = computed(() => incomingStore.isFeatureEnabled);
   const recipients = computed(() => incomingStore.recipients);
+  // A custom domain with no recipients cannot accept a submission. Apply
+  // the same check here as on the branded homepage, including after discard.
+  const isFeatureEnabled = computed(
+    () =>
+      incomingStore.isFeatureEnabled &&
+      !incomingStore.isEntitlementBlocked &&
+      (!customDomain.value || recipients.value.length > 0)
+  );
+  const recoveringDraft = computed(
+    () => !isFeatureEnabled.value && !!rejectedMemo.value && !!form.value.secret
+  );
   const passphraseRequired = computed(
     () => incomingStore.config?.passphrase_input_required ?? false
   );
@@ -174,7 +184,10 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
 
   // Form submission: shows user notifications
   const submitHandlerOptions: AsyncHandlerOptions = {
-    notify: (message, severity) => notifications.show(message, severity, 'top'),
+    notify: (message, severity) => {
+      // The recovery view replaces the instruction to correct the reference.
+      if (!recoveringDraft.value) notifications.show(message, severity, 'top');
+    },
     setLoading: (loading) => (isSubmitting.value = loading),
   };
 
@@ -243,8 +256,10 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   // store is called directly, without the loading and error states of
   // loadConfig below: a failed read must not replace the form, and what the
   // sender typed, with the config error state. The loaded settings stay in use.
-  const refreshSettings = (options?: { timeout: number }) =>
-    incomingStore.loadConfig(options).catch(() => undefined);
+  // Bound the wait while the controls are disabled and abort on timeout so
+  // a late reply cannot replace the form once the sender resumes typing.
+  const refreshSettings = () =>
+    incomingStore.loadConfig({ timeout: 10_000 }).catch(() => undefined);
 
   // The server can reject text that looked valid to the browser. Keep its
   // localized message next to that value until the sender corrects it.
@@ -254,6 +269,9 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     }
     const data = error.response.data;
     if (data?.field !== 'memo' || typeof data.error !== 'string') throw error;
+    // Mark the rejection before the store publishes any new settings. Both
+    // pages decide whether to unmount this form as soon as the store changes.
+    rejectedMemo.value = { value: form.value.memo, message: data.error };
     if (data.error_key === 'api.incoming.errors.memo_required') {
       requiredByServer.value = true;
       // Read the settings again so the label, the prompt and the requirement
@@ -261,7 +279,6 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       // alone keeps the memo required.
       await refreshSettings();
     }
-    rejectedMemo.value = { value: form.value.memo, message: data.error };
     errors.value.memo = data.error;
     throw createError(data.error, 'human');
   };
@@ -325,7 +342,9 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     // wrapSubmit has reported the failure and answers it with undefined. A
     // rejected memo can keep the submit button disabled, or be replaced by
     // the required one, so the focus then goes to the memo.
-    if (result === undefined) await refocus(focused, options?.invalidField);
+    if (result === undefined) {
+      await refocus(recoveringDraft.value ? null : focused, options?.invalidField);
+    }
     return result;
   };
 
@@ -335,9 +354,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
    */
   const resetForm = () => {
     clearForm();
-    // The form waits for this request. Abort it on timeout so a late reply
-    // cannot replace the form after the sender has started typing again.
-    return customDomain.value ? refreshSettings({ timeout: 10_000 }) : undefined;
+    return customDomain.value ? refreshSettings() : undefined;
   };
 
   /**
@@ -355,6 +372,8 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     errors,
     isSubmitting,
     justSubmitted,
+    recoveringDraft,
+    discardDraft: clearForm,
 
     // Computed
     customDomain,

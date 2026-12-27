@@ -139,6 +139,46 @@ it.each([
   });
 });
 
+describe.each([
+  { name: 'direct form', page: IncomingForm },
+  { name: 'branded homepage', page: BrandedHomepage },
+])('rejected draft on the $name', ({ page }) => {
+  it.each([
+    { reason: 'disabled', status: 200, data: { config: { enabled: false, recipients: [] } } },
+    { reason: 'no recipients', status: 200, data: { config: { enabled: true, recipients: [] } } },
+    {
+      reason: 'blocked',
+      status: 403,
+      data: { entitlement: 'incoming_secrets', error: 'Unavailable' },
+    },
+  ])('lets the sender copy or discard the draft when delivery is $reason', async ({ status, data }) => {
+    const { wrapper, api, submit } = await openForm(page, {});
+    api.onPost('/api/incoming/secret').replyOnce(422, {
+      field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.',
+    });
+    api.onGet('/api/incoming/config').reply(status, data);
+    submit.element.focus();
+    await wrapper.get('form').trigger('submit');
+    dropFocus();
+    await flushPromises();
+
+    const draft = wrapper.find<HTMLTextAreaElement>('textarea[readonly]');
+    expect(draft.exists()).toBe(true);
+    expect(draft.element.value).toBe('example');
+    expect(document.activeElement).toBe(draft.element);
+    expect(wrapper.text()).toContain('incoming.unsent_draft');
+    expect(wrapper.find('[data-testid="incoming-form"], #incoming-recipient, #incoming-memo').exists()).toBe(false);
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('incoming.upgrade_required_title');
+
+    await wrapper.get('[data-testid="incoming-discard-draft"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('textarea, [data-testid="incoming-form"]').exists()).toBe(false);
+    expect(api.history.get).toHaveLength(2);
+    expect(api.history.post).toHaveLength(1);
+  });
+});
+
 describe('Clear Form on a custom domain', () => {
   it.each([
     { name: 'direct form', page: IncomingForm, recipients: [] },
@@ -379,6 +419,7 @@ describe('Incoming memo', () => {
     api.onGet('/api/incoming/config').networkError();
     await wrapper.get('form').trigger('submit');
     await flushPromises();
+    expect(api.history.get.at(-1)?.timeout).toBe(10_000);
     const memo = wrapper.get<HTMLInputElement>('#incoming-memo');
     expect(memo.element.required).toBe(true);
     expect(wrapper.get('textarea').element.value).toBe('example');

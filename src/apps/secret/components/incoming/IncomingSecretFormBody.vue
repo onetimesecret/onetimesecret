@@ -45,11 +45,14 @@
   const secretContentRef = ref<InstanceType<typeof SecretContentInputArea> | null>(null);
   const clearSecretContent = () => secretContentRef.value?.clearTextarea();
   const formRef = ref<HTMLFormElement | null>(null);
+  const draftRef = ref<HTMLTextAreaElement | null>(null);
   const {
     form,
     errors,
     isSubmitting,
     justSubmitted,
+    recoveringDraft,
+    discardDraft,
     customDomain,
     memoLabel,
     memoPrompt,
@@ -68,8 +71,11 @@
     resetForm,
   } = useIncomingSecret({
     onClear: clearSecretContent,
-    invalidField: () => formRef.value?.querySelector('[aria-invalid="true"]'),
+    invalidField: () => draftRef.value ?? formRef.value?.querySelector('[aria-invalid="true"]'),
   });
+
+  // The host page needs only this flag. The draft stays in the form.
+  defineExpose({ recoveringDraft });
 
   // Ask before the page unloads while secret content is unsubmitted (ADR-046
   // "Forced page load"). Registered only while there is content; a successful
@@ -158,7 +164,37 @@
       </p>
     </div>
 
+    <div
+      v-if="recoveringDraft"
+      class="space-y-4 p-6 sm:p-10">
+      <p
+        id="incoming-unsent"
+        role="alert"
+        class="font-medium text-gray-900 dark:text-white">
+        {{ t('incoming.unsent_draft') }}
+      </p>
+      <textarea
+        ref="draftRef"
+        readonly
+        dir="auto"
+        rows="8"
+        spellcheck="false"
+        autocomplete="off"
+        :value="form.secret"
+        :aria-label="t('incoming.secret_content_label')"
+        aria-describedby="incoming-unsent"
+        class="block w-full rounded-lg border-gray-300 font-mono text-base text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"></textarea>
+      <button
+        type="button"
+        class="rounded-lg border border-gray-300 px-5 py-3 font-medium text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:text-white dark:hover:bg-gray-700"
+        data-testid="incoming-discard-draft"
+        @click="discardDraft">
+        {{ t('incoming.discard_draft') }}
+      </button>
+    </div>
+
     <form
+      v-else
       ref="formRef"
       @submit.prevent="handleSubmit"
       class="space-y-8 p-8 sm:p-10"
