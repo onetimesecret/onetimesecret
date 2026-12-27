@@ -10,6 +10,7 @@
 
 require 'spec_helper'
 require 'rack/mock'
+require 'rack/utf8_sanitizer'
 require 'onetime/middleware/cookie_tossing'
 
 RSpec.describe Onetime::Middleware::CookieTossing do
@@ -226,6 +227,36 @@ RSpec.describe Onetime::Middleware::CookieTossing do
     end
   end
 
+  # Rack::UTF8Sanitizer runs below this middleware and makes a `;` of each
+  # comma in the Cookie header, so the header is a different one when the
+  # response comes back.
+  describe 'a downstream that rewrites the Cookie header' do
+    let(:downstream) do
+      Rack::UTF8Sanitizer.new(
+        lambda do |env|
+          @header_below = env['HTTP_COOKIE']
+          [200, { 'content-type' => 'text/plain' }, ['downstream ran']]
+        end,
+      )
+    end
+
+    ['theme=,onetime%2Esession=1', 'theme=,onetime.session=1'].each do |cookie|
+      it "clears no cookie on a request that passes: #{cookie}" do
+        status, headers, body = request("onetime.session=abc; #{cookie}", path: '/a', host: 'eu.example.com')
+
+        expect(status).to eq(200)
+        expect(body.to_a.join).to eq('downstream ran')
+        expect(@header_below).to match(/; onetime\.session=1\z/)
+        expect(set_cookie_lines(headers)).to be_empty
+      end
+    end
+
+    it 'decides again for each request' do
+      expect(request('onetime.session=a; onetime.session=b').first).to eq(403)
+      expect(request('onetime.session=a').first).to eq(200)
+    end
+  end
+
   # A web server joins several Cookie lines with a comma. Read at `;` only,
   # the first line can lose its last cookie to the join and keep its session
   # cookie, so the repeat would go unseen and the first session would load.
@@ -266,6 +297,19 @@ RSpec.describe Onetime::Middleware::CookieTossing do
 
       expect(Rack::Utils.parse_cookies_header(header).keys).to eq(%w[x])
       expect(request(header).first).to eq(200)
+    end
+
+    # `+` decodes to a space, so the decoded name is not the configured one.
+    it 'refuses the repeat for a session name that changes when it is decoded' do
+      custom = described_class.new(downstream, session_key: 'my+session')
+      env    = Rack::MockRequest.env_for('/')
+      env['HTTP_COOKIE'] = "my+session=#{first_id}; x=1, my+session=#{second_id}"
+      env['rack.errors'] = StringIO.new
+
+      status, headers, = custom.call(env)
+
+      expect(status).to eq(403)
+      expect(set_cookie_lines(headers)).to all(start_with('my+session='))
     end
 
     it 'passes a session id after a comma under another name' do

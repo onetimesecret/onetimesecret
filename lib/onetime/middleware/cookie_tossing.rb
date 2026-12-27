@@ -46,6 +46,13 @@ module Onetime
     # `Host` to its origin target, Rack's host is that target, and a clear
     # scoped to it never reaches the browser's cookies.
     #
+    # The gem asks for the names twice: before the application runs, and for
+    # the clears after it. Rack::UTF8Sanitizer, which runs below, rewrites the
+    # Cookie header and makes a `;` of each comma, so the second answer could
+    # name a cookie that the browser does not have, and a request that passed
+    # would get the clears. #bad_cookies decides once per request, from the
+    # header as it arrived, and keeps the answer in the request environment.
+    #
     # Cookie detection has three application-specific details:
     #
     # 1. The cookie name. The gem's `session_key` option shares its name with
@@ -114,22 +121,19 @@ module Onetime
       JOINED_SESSION_COOKIE = /,[ \t]*([^=;,\s]+)=[a-f0-9]{64}/n
       private_constant :JOINED_SESSION_COOKIE
 
+      # Where #bad_cookies keeps its answer for the request.
+      BAD_COOKIES_KEY = 'onetime.cookie_tossing.bad_cookies'
+      private_constant :BAD_COOKIES_KEY
+
       def initialize(app, options = {})
         options                 = options.dup
         options[:session_key] ||= configured_session_key
         super
       end
 
-      # Keep the gem's per-request check, separate cookies at `;` only and
-      # tolerate malformed names.
+      # The names to refuse, decided once per request; see the class comment.
       def bad_cookies(env)
-        header  = env['HTTP_COOKIE'].to_s.b
-        cookies = cookie_values(header)
-        names   = cookies.filter_map do |name, value|
-          name if (name == session_key && Array(value).size > 1) ||
-                  (name != session_key && decoded_name(name) == session_key)
-        end
-        cookies.key?(session_key) ? names | joined_session_names(header) : names
+        env[BAD_COOKIES_KEY] ||= find_bad_cookies(env['HTTP_COOKIE'].to_s.b)
       end
 
       # The gem's clear (host-scoped, one per path prefix) plus the same clear
@@ -174,6 +178,20 @@ module Onetime
 
       private
 
+      # The gem's check, with cookies separated at `;` only, malformed names
+      # tolerated and joined Cookie lines read.
+      #
+      # @param header [String] the raw Cookie header, as bytes
+      # @return [Array<String>]
+      def find_bad_cookies(header)
+        cookies = cookie_values(header)
+        names   = cookies.filter_map do |name, value|
+          name if (name == session_key && Array(value).size > 1) ||
+                  (name != session_key && decoded_name(name) == session_key)
+        end
+        cookies.key?(session_key) ? names | joined_session_names(header) : names
+      end
+
       # Each cookie name with its value, or with an Array of values when the
       # name repeats: the Hash the gem's parse builds, from cookies separated
       # at `;` only. The spaces after a separator are not part of the name.
@@ -204,7 +222,9 @@ module Onetime
       # @param header [String] the raw Cookie header, as bytes
       # @return [Array<String>]
       def joined_session_names(header)
-        header.scan(JOINED_SESSION_COOKIE).flatten.uniq.select { |name| decoded_name(name) == session_key }
+        header.scan(JOINED_SESSION_COOKIE).flatten.uniq.select do |name|
+          name == session_key || decoded_name(name) == session_key
+        end
       end
 
       # nil for a name that is not valid percent-encoding: never the session key.
