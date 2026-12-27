@@ -107,9 +107,40 @@ RSpec.describe Onetime::Middleware::ValidateAPIParams, :aggregate_failures do
     expect(Rack::Request.new(env).POST).to eq('secret' => { 'secret' => 'body' })
   end
 
+  # The body checks are scoped to the three API mounts. The query check is not:
+  # the locale middleware reads the query on every route.
   %w[/api/v1 /api/account /api/v30 /api/incoming-other /auth].each do |mount|
-    it "does not change the parser boundary for #{mount}" do
-      expect(middleware.call(env_for(query: 'x=%ZZ', body: '{', type: 'application/json', mount: mount)).first).to eq(200)
+    it "leaves the body parser boundary to the application at #{mount}" do
+      env = env_for(query: 'scope[]=org', body: '{', type: 'application/json', mount: mount)
+      expect(middleware.call(env).first).to eq(200)
+      expect(env['rack.input'].pos).to eq(0)
+    end
+
+    it "leaves a malformed form body to the application at #{mount}" do
+      env = env_for(body: 'x=%ZZ', type: 'application/x-www-form-urlencoded', mount: mount)
+      expect(middleware.call(env).first).to eq(200)
+      expect(env).not_to have_key('rack.request.form_hash')
+    end
+
+    ['x=%ZZ', 'x=one&x[]=two', "x#{'[x]' * 40}=value"].each do |query|
+      it "rejects the unparseable query #{query[0, 16].inspect} at #{mount}" do
+        expect_bad_request(env_for(query: query, mount: mount), 'Invalid query parameters')
+      end
+    end
+  end
+
+  %w[/ /reset-password /secret/abc123 /receipt/abc123].each do |path|
+    it "rejects an unparseable query on the web page #{path} without reading the body" do
+      env = env_for(query: 'key=sensitive-query&utm_campaign=50%', body: 'login=sensitive-body', mount: '', path: path)
+      expect_bad_request(env, 'Invalid query parameters')
+      expect(env['rack.input'].pos).to eq(0)
+      expect(env).not_to have_key('rack.request.form_hash')
+    end
+
+    it "serves #{path} when the same query is percent-encoded" do
+      env = env_for(query: 'key=sensitive-query&utm_campaign=50%25', mount: '', path: path)
+      expect(middleware.call(env).first).to eq(200)
+      expect(Rack::Request.new(env).GET).to eq('key' => 'sensitive-query', 'utm_campaign' => '50%')
     end
   end
 

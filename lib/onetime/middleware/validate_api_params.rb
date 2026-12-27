@@ -9,6 +9,15 @@ module Onetime
     # Runs at the existing multipart boundary, before locale/session consumers
     # and Rack::Parser (whose default parse-error response is an empty 400).
     # Keep the rescue around parsing only: downstream failures are not input errors.
+    #
+    # The query check covers every route. Otto::Locale::Middleware reads the
+    # query on each request, above the request logger and the error handling,
+    # so an unparseable query that reaches it leaves the stack as an exception
+    # and the server's own error line prints the raw request line. That line
+    # can carry a reset or verification key, or API v1 query parameters.
+    #
+    # The body checks cover API_PATH only. The other mounts keep their own
+    # answers for a malformed body.
     class ValidateAPIParams
       API_PATH = %r{\A/api/(?:v2|v3|incoming)(?:/|\z)}
 
@@ -26,14 +35,14 @@ module Onetime
       end
 
       def call(env)
-        return @app.call(env) unless self.class.api_request?(env)
-
         request = Rack::Request.new(env)
         begin
           request.GET
         rescue Rack::BadRequest
           return self.class.bad_request(env, 'Invalid query parameters')
         end
+
+        return @app.call(env) unless self.class.api_request?(env)
 
         case request.media_type
         when 'application/json'
