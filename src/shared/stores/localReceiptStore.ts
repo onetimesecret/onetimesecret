@@ -59,6 +59,35 @@ const PREFERRED_TTL_KEY = 'onetimePreferredTtl';
 const PREFERRED_DISPLAY_TYPE_KEY = 'onetimePreferredDisplayType';
 const MAX_STORED_RECEIPTS = 25;
 
+/**
+ * Keep the number on the row, independent of the current list size. For an
+ * older cache, reconstruct the table's original order (including ties) before
+ * dropping expired rows. Reserve valid numbers first for mixed caches.
+ */
+function assignReceiptNumbers(receipts: StoredLocalReceipt[]): void {
+  const used = new Set<number>();
+  const missing: StoredLocalReceipt[] = [];
+  let last = 0;
+  for (const receipt of receipts) {
+    const number = receipt.receiptNumber;
+    if (number === undefined || used.has(number)) {
+      missing.push(receipt);
+    } else {
+      used.add(number);
+      last = Math.max(last, number);
+    }
+  }
+
+  // The table sorts newest first and numbers from the bottom up.
+  for (const receipt of missing.sort((a, b) => b.createdAt - a.createdAt).reverse()) {
+    do {
+      last = last === Number.MAX_SAFE_INTEGER ? 1 : last + 1;
+    } while (used.has(last));
+    receipt.receiptNumber = last;
+    used.add(last);
+  }
+}
+
 /** Whether the receipt's secret is still within its TTL. */
 function isUnexpired(receipt: StoredLocalReceipt, now: number): boolean {
   return receipt.createdAt + receipt.ttl * 1000 > now;
@@ -154,7 +183,7 @@ function loadFromStorage(): LocalReceipt[] {
     return [];
   }
 
-  // Filter out expired entries (createdAt + ttl has passed)
+  assignReceiptNumbers(entries);
   const now = Date.now();
   const receipts = entries.filter((r) => isUnexpired(r, now));
   rewriteIfChanged(receipts, stored);
@@ -327,10 +356,11 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
    */
   function addReceipt(receipt: LocalReceipt) {
     if (authStore.isFullyAuthenticated) return;
-    // Remove any existing receipt with same ID
+    const previous = localReceipts.value.find((r) => r.id === receipt.id);
     const filtered = localReceipts.value.filter((r) => r.id !== receipt.id);
-    // Add new receipt at beginning, enforce max limit
-    localReceipts.value = [receipt, ...filtered].slice(0, MAX_STORED_RECEIPTS);
+    const rows = [{ ...receipt, receiptNumber: previous?.receiptNumber }, ...filtered];
+    assignReceiptNumbers(rows);
+    localReceipts.value = rows.slice(0, MAX_STORED_RECEIPTS);
   }
 
   /**

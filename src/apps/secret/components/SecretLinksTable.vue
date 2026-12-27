@@ -56,7 +56,7 @@ const rows = computed(() => {
   const sorted = [...props.records].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const numbered = sorted.map((record, i) => ({
     record,
-    index: sorted.length - i,
+    index: record.guestReceiptNumber ?? sorted.length - i,
     created: isCreatedLink(record),
   }));
   const match = numbered.findIndex((row) => row.created);

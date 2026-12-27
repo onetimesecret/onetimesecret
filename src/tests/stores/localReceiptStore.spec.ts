@@ -362,6 +362,7 @@ describe('localReceiptStore', () => {
 
       expect(savedData[0]).toEqual({
         id: 'structure-test',
+        receiptNumber: 1,
         receiptExtid: 'receipt-ext-123',
         receiptShortid: 'rcpt1234',
         secretShortid: 'sec12345',
@@ -510,6 +511,7 @@ describe('localReceiptStore', () => {
       // Verify only the expected fields exist
       const allowedKeys = [
         'id',
+        'receiptNumber',
         'receiptExtid',
         'receiptShortid',
         'secretExtid',
