@@ -74,7 +74,21 @@ RSpec.describe Onetime::Middleware::ValidateAPIParams, :aggregate_failures do
     expect_bad_request(env_for(body: 'x=%ZZ', type: 'application/x-www-form-urlencoded'), 'Invalid form parameters')
   end
 
-  ['%ZZ', 'x=one&x[]=two'].each do |body|
+  # Rack raises a plain ArgumentError for this body, not a Rack::BadRequest.
+  unclassified_form_body = 'x=1&a[][%E9]=1&a[][%E9]=2'
+
+  it 'reproduces: Rack does not classify every parse error of a form body' do
+    env = env_for(body: unclassified_form_body, type: 'application/x-www-form-urlencoded')
+    expect { Rack::Request.new(env).POST }.to raise_error(ArgumentError) { |ex| expect(ex).not_to be_a(Rack::BadRequest) }
+  end
+
+  it 'rejects a form body whose parse error Rack does not classify' do
+    env = env_for(body: unclassified_form_body, type: 'application/x-www-form-urlencoded')
+    expect_bad_request(env, 'Invalid form parameters')
+    expect(env['rack.input'].pos).to eq(0)
+  end
+
+  ['%ZZ', 'x=one&x[]=two', unclassified_form_body].each do |body|
     it "rejects malformed implicit form data #{body.inspect} without Content-Type" do
       env = env_for(body: body)
       env.delete('CONTENT_TYPE')
@@ -130,7 +144,7 @@ RSpec.describe Onetime::Middleware::ValidateAPIParams, :aggregate_failures do
       end
     end
 
-    ['%ZZ', 'x=one&x[]=two'].each do |body|
+    ['%ZZ', 'x=one&x[]=two', unclassified_form_body].each do |body|
       it "rejects malformed implicit form data #{body.inspect} without Content-Type at #{mount}" do
         env = env_for(body: body, mount: mount)
         env.delete('CONTENT_TYPE')

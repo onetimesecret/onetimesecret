@@ -142,7 +142,7 @@ RSpec.describe 'V2/V3 HTTP method and parser boundaries', :aggregate_failures, t
     %w[
       / /reset-password /secret/abc123 /receipt/abc123 /auth/login
       /api/v1/status /api/account/account /api/domains /api/organizations
-      /api/invite/abc123
+      /api/invite/abc123 /api/colonel/info
     ].each do |path|
       %w[x=one&x[]=two utm_campaign=50%].each do |query|
         it "refuses the unparseable query #{query} at #{path}" do
@@ -182,6 +182,14 @@ RSpec.describe 'V2/V3 HTTP method and parser boundaries', :aggregate_failures, t
       it "refuses a malformed form body with no Content-Type at #{path}" do
         before_storage = secret_storage
         response       = raw_response(path, method: 'POST', query: 'key=sensitive-query', body: '%ZZ')
+        expect(secret_storage).to eq(before_storage)
+        expect_parser_error(response)
+        expect(JSON.parse(response.last)).to eq('message' => 'Invalid form parameters')
+      end
+
+      it "refuses a form body whose parse error Rack does not classify at #{path}" do
+        before_storage = secret_storage
+        response       = raw_response(path, method: 'POST', query: 'key=sensitive-query', body: '0=1&a[][%E9]=1&a[][%E9]=2')
         expect(secret_storage).to eq(before_storage)
         expect_parser_error(response)
         expect(JSON.parse(response.last)).to eq('message' => 'Invalid form parameters')

@@ -65,9 +65,12 @@ module Onetime
           end
         when 'application/x-www-form-urlencoded', nil
           # Rack also parses POST bodies without a Content-Type as form data.
+          # A name with bytes that are not valid UTF-8 can raise a plain
+          # ArgumentError here: Rack gives that error a class of its own when
+          # it parses a query, and not when it parses a body.
           begin
             request.POST
-          rescue Rack::BadRequest
+          rescue Rack::BadRequest, ArgumentError
             return self.class.bad_request(env, 'Invalid form parameters')
           ensure
             input = env['rack.input']
