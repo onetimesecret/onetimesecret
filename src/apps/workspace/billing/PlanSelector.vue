@@ -14,6 +14,7 @@ import CurrencyMigrationModal from './CurrencyMigrationModal.vue';
 import PendingMigrationBanner from './PendingMigrationBanner.vue';
 import {
   isPlanCurrent as isPlanCurrentLogic,
+  isOtherPrice,
   isPlanCurrencyMismatch as isPlanCurrencyMismatchLogic,
   isPlanButtonDisabled as isPlanButtonDisabledLogic,
   canUpgrade as canUpgradeLogic,
@@ -35,6 +36,7 @@ import { formatDisplayDate } from '@/utils/format';
 import { isAllowedCheckoutUrl } from '@/utils/redirect';
 import { captureMessage, isDiagnosticsEnabled } from '@/services/diagnostics.service';
 import { loggingService } from '@/services/logging.service';
+import { formatCurrency } from '@/utils/format/currency';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 
@@ -55,7 +57,7 @@ const organizationStore = useOrganizationStore();
 // Org extid comes from URL (e.g., /billing/:extid/plans)
 const orgExtid = computed(() => route.params.extid as string);
 
-const billingInterval = ref<BillingInterval>('month');
+const selectedInterval = ref<BillingInterval>();
 const isCreatingCheckout = ref(false);
 const isLoadingPlans = ref(false);
 const isLoadingOrg = ref(false);
@@ -105,14 +107,30 @@ const currentCurrency = computed(() => subscriptionStatus.value?.current_currenc
 const isPlanCurrencyMismatch = (plan: BillingPlan): boolean =>
   isPlanCurrencyMismatchLogic(currentCurrency.value, plan);
 
-// Current plan for the modal (find from plans list based on subscription)
-const currentPlanForModal = computed(() => {
-  if (!subscriptionStatus.value?.current_price_id) return null;
-  return plans.value.find(p => p.stripe_price_id === subscriptionStatus.value?.current_price_id) ?? null;
+const currentPriceId = computed(() => subscriptionStatus.value?.current_price_id);
+const subscribedPlan = computed(() => {
+  if (!currentPriceId.value) return null;
+  return plans.value.find(p => p.stripe_price_id === currentPriceId.value) ?? null;
+});
+
+const subscribedPrice = computed(() => {
+  const plan = subscribedPlan.value;
+  if (!plan || plan.id !== selectedOrg.value?.planid) return null;
+  const period = plan.interval === 'year'
+    ? t('web.billing.plans.per_year')
+    : t('web.billing.plans.per_month');
+  return formatCurrency(plan.amount, plan.currency) + period;
+});
+
+// An explicit choice takes precedence, even while subscription status loads.
+const billingInterval = computed<BillingInterval>(() => {
+  if (selectedInterval.value) return selectedInterval.value;
+  const plan = subscribedPlan.value;
+  return plan?.interval === 'year' && plan.id === selectedOrg.value?.planid ? 'year' : 'month';
 });
 
 // Current plan name for cancel modal
-const currentPlanName = computed(() => currentPlanForModal.value?.name ?? '');
+const currentPlanName = computed(() => subscribedPlan.value?.name ?? '');
 
 // Use entitlements composable for definitions loading
 const {
@@ -202,12 +220,17 @@ const freePlan = computed(() => plans.value.find((plan) => plan.tier === 'free')
  */
 const isLoadingContent = computed(() => isLoadingPlans.value || isLoadingDefinitions.value || isLoadingOrg.value);
 
-/**
- * STRICT id match: the "Current" badge belongs to the plan whose id equals the
- * org's planid. No tier comparison — tier is drift-prone metadata (#3824).
- */
+// Keep the badge, button state and click action on the same subscription.
+const planState = computed(() => ({
+  orgPlanId: selectedOrg.value?.planid,
+  currentPriceId: currentPriceId.value,
+  currentCurrency: currentCurrency.value,
+  isCancelScheduled: isCancelScheduled.value,
+  hasActiveSubscription: hasActiveSubscription.value,
+}));
+
 const isPlanCurrent = (plan: BillingPlan): boolean =>
-  isPlanCurrentLogic(plan, selectedOrg.value?.planid);
+  isPlanCurrentLogic(plan, planState.value.orgPlanId, planState.value.currentPriceId);
 
 // Upgrade/downgrade direction is pure tier-rank logic (#3824). Bind the current
 // tier here so all call sites (getButtonLabel, etc.) stay single-arg.
@@ -219,12 +242,9 @@ const canDowngrade = (plan: BillingPlan): boolean =>
 
 const isPlanButtonDisabled = (plan: BillingPlan): boolean =>
   isPlanButtonDisabledLogic(plan, {
-    orgPlanId: selectedOrg.value?.planid,
-    currentCurrency: currentCurrency.value,
+    ...planState.value,
     isCreatingCheckout: isCreatingCheckout.value,
     isReactivating: isReactivating.value,
-    isCancelScheduled: isCancelScheduled.value,
-    hasActiveSubscription: hasActiveSubscription.value,
   });
 
 const isPlanProcessing = (plan: BillingPlan): boolean =>
@@ -277,11 +297,8 @@ const loadPlans = async () => {
 const handlePlanSelect = async (plan: BillingPlan) => {
   // Pure decision first (shared with the currency spec), then side effects.
   const action = resolvePlanSelectAction(plan, {
+    ...planState.value,
     orgExtid: selectedOrg.value?.extid,
-    orgPlanId: selectedOrg.value?.planid,
-    currentCurrency: currentCurrency.value,
-    isCancelScheduled: isCancelScheduled.value,
-    hasActiveSubscription: hasActiveSubscription.value,
   });
 
   switch (action) {
@@ -525,12 +542,9 @@ onMounted(async () => {
     const intervalParam = route.query.interval as string;
 
     if (productParam) {
-      // Set billing interval from query param
-      if (intervalParam === 'yearly' || intervalParam === 'year') {
-        billingInterval.value = 'year';
-      } else {
-        billingInterval.value = 'month';
-      }
+      selectedInterval.value ??= intervalParam === 'yearly' || intervalParam === 'year'
+        ? 'year'
+        : 'month';
 
       // Find the matching plan based on product (family ID like 'identity_plus_v1')
       // Plan IDs are now family-keyed without interval suffix
@@ -638,7 +652,7 @@ onMounted(async () => {
         role="group"
         aria-label="Billing interval">
         <button
-          @click="billingInterval = 'month'"
+          @click="selectedInterval = 'month'"
           data-testid="billing-interval-month"
           :aria-pressed="billingInterval === 'month'"
           :class="[
@@ -650,7 +664,7 @@ onMounted(async () => {
           {{ t('web.billing.plans.monthly') }}
         </button>
         <button
-          @click="billingInterval = 'year'"
+          @click="selectedInterval = 'year'"
           data-testid="billing-interval-year"
           :aria-pressed="billingInterval === 'year'"
           :class="[
@@ -737,7 +751,16 @@ aria-live="polite">
             :button-disabled="isPlanButtonDisabled(plan)"
             :disabled-reason="isPlanCurrencyMismatch(plan) ? $t('web.billing.plan_unavailable_region_mismatch') : undefined"
             :is-processing="isPlanProcessing(plan)"
-            @select="handlePlanSelect" />
+            @select="handlePlanSelect">
+            <template
+              v-if="subscribedPrice && isOtherPrice(plan, planState)"
+              #action>
+              <p class="text-center text-sm text-gray-700 dark:text-gray-200">
+                {{ t('web.billing.plans.current_plan_label') }}
+                <strong class="inline-block">{{ subscribedPrice }}</strong>
+              </p>
+            </template>
+          </PlanCard>
         </div>
       </div>
 
@@ -761,7 +784,7 @@ aria-live="polite">
     <PlanChangeModal
       :open="showPlanChangeModal"
       :org-ext-id="selectedOrg?.extid ?? ''"
-      :current-plan="currentPlanForModal"
+      :current-plan="subscribedPlan"
       :target-plan="targetPlan"
       @close="handlePlanChangeClose"
       @success="handlePlanChangeSuccess"

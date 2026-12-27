@@ -12,14 +12,15 @@
 import type { Plan as BillingPlan } from '@/services/billing.service';
 
 /**
- * STRICT id match: the "Current" badge belongs to the plan whose id equals the
- * org's planid. No tier comparison — tier is drift-prone metadata (#3824).
+ * Monthly and yearly prices share a plan id. Match the subscription price
+ * within the org's plan family (#3824) when available. Free has no price id.
  */
 export function isPlanCurrent(
   plan: BillingPlan,
-  orgPlanId: string | null | undefined
+  orgPlanId: string | null | undefined,
+  currentPriceId?: string
 ): boolean {
-  return plan.id === orgPlanId;
+  return plan.id === orgPlanId && (!currentPriceId || plan.stripe_price_id === currentPriceId);
 }
 
 /**
@@ -67,8 +68,19 @@ export function isCurrencyMigrationBlocked(
   return currenciesConflict(currentCurrency, targetCurrency);
 }
 
-export interface PlanButtonState {
+interface PlanIdentity {
   orgPlanId: string | null | undefined;
+  currentPriceId?: string;
+}
+
+// The alternate interval is for comparison. The plan change dialog describes
+// upgrades and downgrades, not changes to the same plan's billing interval.
+export function isOtherPrice(plan: BillingPlan, state: PlanIdentity): boolean {
+  return plan.id === state.orgPlanId &&
+    !isPlanCurrent(plan, state.orgPlanId, state.currentPriceId);
+}
+
+export interface PlanButtonState extends PlanIdentity {
   currentCurrency: string | null | undefined;
   isCreatingCheckout: boolean;
   isReactivating: boolean;
@@ -87,10 +99,11 @@ export function isPlanButtonDisabled(
   state: PlanButtonState
 ): boolean {
   return (
-    (isPlanCurrent(plan, state.orgPlanId) && !state.isCancelScheduled) ||
+    (isPlanCurrent(plan, state.orgPlanId, state.currentPriceId) && !state.isCancelScheduled) ||
     state.isCreatingCheckout ||
     state.isReactivating ||
     (plan.tier === 'free' && !state.hasActiveSubscription) ||
+    isOtherPrice(plan, state) ||
     isPlanCurrencyMismatch(state.currentCurrency, plan)
   );
 }
@@ -157,8 +170,9 @@ export function isPlanRecommended(plan: BillingPlan): boolean {
 /**
  * The action handlePlanSelect resolves to before running side effects. Pure
  * classification so the component and its spec share one control-flow contract:
- *   - 'noop'                   no org, current-plan (not cancel-scheduled), or
- *                             free-tier without an active subscription
+ *   - 'noop'                   no org, another price for the same plan, the
+ *                             current price without a cancellation, or free
+ *                             without an active subscription
  *   - 'reactivate'             current plan while a cancellation is scheduled
  *   - 'open-cancel-modal'      free tier with an active subscription
  *   - 'currency-blocked'       target currency conflicts with the subscription
@@ -173,9 +187,8 @@ export type PlanSelectAction =
   | 'checkout'
   | 'noop';
 
-export interface PlanSelectContext {
+export interface PlanSelectContext extends PlanIdentity {
   orgExtid: string | null | undefined;
-  orgPlanId: string | null | undefined;
   currentCurrency: string | null | undefined;
   isCancelScheduled: boolean;
   hasActiveSubscription: boolean;
@@ -191,9 +204,9 @@ export function resolvePlanSelectAction(
   plan: BillingPlan,
   ctx: PlanSelectContext
 ): PlanSelectAction {
-  if (!ctx.orgExtid) return 'noop';
+  if (!ctx.orgExtid || isOtherPrice(plan, ctx)) return 'noop';
 
-  if (isPlanCurrent(plan, ctx.orgPlanId)) {
+  if (isPlanCurrent(plan, ctx.orgPlanId, ctx.currentPriceId)) {
     return ctx.isCancelScheduled ? 'reactivate' : 'noop';
   }
 
