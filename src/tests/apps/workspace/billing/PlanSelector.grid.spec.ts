@@ -23,8 +23,10 @@ import { mount, VueWrapper, flushPromises } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { nextTick, ref } from 'vue';
+import PendingMigrationBanner from '@/apps/workspace/billing/PendingMigrationBanner.vue';
 import PlanSelector from '@/apps/workspace/billing/PlanSelector.vue';
 import type PlanCard from '@/shared/components/billing/PlanCard.vue';
+import { captureConsole } from '@tests/utils/appLogs';
 import { createTestI18n } from '@tests/setup';
 import { mockPlans } from '@/tests/fixtures/billing.fixture';
 import type { Plan as BillingPlan, SubscriptionStatusResponse } from '@/services/billing.service';
@@ -77,14 +79,6 @@ vi.mock('@/apps/workspace/billing/CurrencyMigrationModal.vue', () => ({
     props: ['open', 'orgExtId', 'conflict'],
   },
 }));
-vi.mock('@/apps/workspace/billing/PendingMigrationBanner.vue', () => ({
-  default: {
-    name: 'PendingMigrationBanner',
-    template: '<div class="pending-migration-banner" />',
-    props: ['targetPlanName', 'targetCurrency', 'effectiveDate', 'isCompletingMigration'],
-  },
-}));
-
 // --- Services. extractCurrencyConflict is a NAMED import in PlanSelector.vue,
 // and formatCurrency is called unconditionally by PlanCard.
 const mockListPlans = vi.fn();
@@ -205,6 +199,7 @@ beforeEach(() => {
   setActivePinia(pinia);
   vi.clearAllMocks();
   mockGetSubscriptionStatus.mockReset();
+  mockCreateCheckoutSession.mockReset();
   routeQuery.product = '';
   routeQuery.interval = '';
   mockIsLoadingDefinitions.value = false;
@@ -232,6 +227,94 @@ const mountComponent = async (options: {
   await nextTick();
   return wrapper;
 };
+
+describe('PlanSelector — pending checkout', () => {
+  it.each(['back', 'timeout'])('keeps the selected checkout through navigation until %s', async (end) => {
+    await mountComponent({ planid: 'free_v1', subscription: freeSubscription });
+    const originalUrl = window.location.href;
+    // A same-document destination leaves the controls in the DOM during the handoff.
+    const checkoutUrl = new URL('#checkout', originalUrl).href;
+    mockCreateCheckoutSession.mockResolvedValueOnce({ checkout_url: checkoutUrl });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await wrapper.get(PAID_BUTTON).trigger('click');
+      await flushPromises();
+      expect(window.location.href).toBe(checkoutUrl);
+      expect(wrapper.get(UPGRADE).attributes('disabled')).toBeDefined();
+      if (end === 'back') {
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      } else {
+        vi.advanceTimersByTime(15_000);
+      }
+      await nextTick();
+      expect(wrapper.get(UPGRADE).attributes('disabled')).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+      window.history.replaceState(null, '', originalUrl);
+    }
+  });
+
+  it.each(['year', 'month'] as const)(
+    'keeps the first %s checkout and allows another choice after failure',
+    async (interval) => {
+      await mountComponent({
+        planid: 'free_v1',
+        subscription: {
+          ...freeSubscription,
+          pending_currency_migration: {
+            target_price_id: 'price_yearly',
+            target_plan_name: 'Identity Plus',
+            target_currency: 'cad',
+            target_plan_id: 'identity_plus_v1',
+            target_interval: 'year',
+            effective_after: 1800000000,
+          },
+        },
+      });
+      const errors = captureConsole('error');
+      let fail!: () => void;
+      mockCreateCheckoutSession.mockReturnValueOnce(new Promise((_, reject) => {
+        fail = () => reject(new Error('Unavailable'));
+      }));
+      mockCreateCheckoutSession.mockResolvedValue({ checkout_url: '' });
+
+      const migration = wrapper.getComponent(PendingMigrationBanner).get('button');
+      const upgrade = wrapper.get(PAID_BUTTON);
+      const [first, other] = interval === 'year' ? [migration, upgrade] : [upgrade, migration];
+
+      // A competing click and a repeat can precede Vue's next render.
+      await Promise.all([
+        first.trigger('click'),
+        other.trigger('click'),
+        first.trigger('click'),
+      ]);
+      expect(mockCreateCheckoutSession).toHaveBeenCalledExactlyOnceWith('on1abc123', {
+        id: 'identity_plus_v1', interval,
+      });
+      for (const button of [first, other, wrapper.get(UPGRADE)]) {
+        expect(button.attributes('disabled')).toBeDefined();
+      }
+      expect(first.text()).toBe('web.COMMON.processing');
+      expect(other.text()).not.toBe('web.COMMON.processing');
+      expect(wrapper.get(UPGRADE).text()).not.toBe('web.COMMON.processing');
+
+      fail();
+      await flushPromises();
+      expect(errors).toHaveBeenCalledExactlyOnceWith(expect.any(String), new Error('Unavailable'));
+      expect(wrapper.get('.form-alerts').text()).toContain('Unavailable');
+      expect(first.attributes('disabled')).toBeUndefined();
+      expect(other.attributes('disabled')).toBeUndefined();
+      await other.trigger('click');
+      await flushPromises();
+      expect(mockCreateCheckoutSession).toHaveBeenCalledTimes(2);
+      expect(mockCreateCheckoutSession).toHaveBeenLastCalledWith('on1abc123', {
+        id: 'identity_plus_v1', interval: interval === 'year' ? 'month' : 'year',
+      });
+      expect(first.attributes('disabled')).toBeUndefined();
+      expect(other.attributes('disabled')).toBeUndefined();
+    }
+  );
+});
 
 describe('PlanSelector — subscription lookup', () => {
   it('offers a reload after a failed lookup and recovers the paid plan actions', async () => {
