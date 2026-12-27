@@ -92,6 +92,50 @@ RSpec.describe 'POST /api/domains/add refusals', type: :integration do
     expect(add_domain("taken-#{test_run_id}.example.com")).to eq([422, 'Domain is registered to another organization'])
   end
 
+  # A name is compared with the install's own hosts in the form that goes on
+  # the wire. A spelling the IDNA mapping turns into one of them is claimed
+  # under that host's name, and a lookup of the host would find the record,
+  # so it is refused like the host itself. The canonical host set is stubbed
+  # at its single derivation point: the lane's site.host is an address.
+  context 'when the name is one of the install\'s own hosts on the wire' do
+    let(:site_host) { "app.refusal-#{test_run_id}.net" }
+    let(:overlap_message) { 'This domain overlaps with the default site domain' }
+
+    before do
+      allow(Onetime::Utils::CanonicalHosts).to receive_messages(
+        normalized_hosts: [site_host], normalized_anchor_hosts: [site_host],
+      )
+    end
+
+    after do
+      [site_host, site_host.sub('app', 'secrets')].each do |name|
+        Onetime::CustomDomain.ascii_display_domain_index.remove_field(name)
+      end
+    end
+
+    it 'refuses the site host itself (control)' do
+      expect(add_domain(site_host)).to eq([422, overlap_message])
+    end
+
+    # Each entry: the spelling to add, and the name it is on the wire.
+    {
+      'the site host spelled with a fullwidth letter' =>
+        ->(host) { [host.sub('refusal', "\uFF52efusal"), host] },
+      'the site host spelled with a soft hyphen' =>
+        ->(host) { [host.sub('refusal', "refu\u00ADsal"), host] },
+      'a name under the site host\'s base domain spelled with a fullwidth letter' =>
+        ->(host) { [host.sub('app.refusal', "secrets.\uFF52efusal"), host.sub('app', 'secrets')] },
+    }.each do |label, names_for|
+      it "refuses #{label} with a 422, and registers nothing", :aggregate_failures do
+        spelled, wire_name = names_for.call(site_host)
+
+        expect(add_domain(spelled)).to eq([422, overlap_message])
+        expect(Onetime::CustomDomain.resolve_domain_id(wire_name)).to be_nil
+        expect(organization.list_domains).to be_empty
+      end
+    end
+  end
+
   # A record with no organization (an orphan) is not handed to whoever adds
   # its name. The reply is the one for a name another organization holds,
   # and nothing is written or requested for the name.

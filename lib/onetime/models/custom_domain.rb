@@ -1615,13 +1615,33 @@ module Onetime
           'Then adopt the domain again.'
       end
 
+      # Refuses to adopt a record whose name is one of the deployment's own
+      # on the wire, or is under an anchor's base domain on the wire only
+      # (own_name_conflict), before the name is entered into the ASCII
+      # index. create! refuses to register such a name; a record of
+      # it can exist from before that check compared wire forms, and an
+      # entry under the wire name is what a lookup of that name finds. The
+      # record is left as it is, for an operator to remove.
+      #
+      # @raise [Onetime::Problem] with the answer create! gives the name
+      def refuse_canonical_host_record!(existing)
+        reason = own_name_conflict(existing.display_domain)
+        return if reason.nil?
+
+        OT.le "[CustomDomain.claim_orphaned_domain] #{existing.extid} is stored as " \
+              "#{existing.display_domain.to_s.dump}: #{reason}; not adopted"
+        raise Onetime::Problem, 'This domain overlaps with the default site domain'
+      end
+      private :refuse_canonical_host_record!
+
       # Claims the orphan's ASCII name for the record.
       #
       # @return [Array(String, Boolean)] ASCII name, and whether this call
       #   created the claim (eligible for cleanup if the record is deleted)
-      # @raise [Onetime::Problem] when another record holds the name, or the
-      #   name has no A-label form
+      # @raise [Onetime::Problem] when the name belongs to another record,
+      #   has no A-label form, or is the install's own (own_name_conflict)
       def claim_ascii_for_orphan!(existing, org_id)
+        refuse_canonical_host_record!(existing)
         ascii_name, claim = claim_ascii_display_domain(existing.display_domain, existing.identifier)
         if claim == :created
           OT.info "[CustomDomain.claim_orphaned_domain] Entered #{ascii_name} into the ASCII index for #{existing.extid}"
@@ -1850,6 +1870,34 @@ module Onetime
       # casing differences, and trailing dots cannot circumvent the check.
       # Fails closed: input that cannot be parsed is treated as overlap.
       #
+      # Each arm compares the names twice: as PublicSuffix reads them, and
+      # in the form that goes on the wire (ascii_display_domain: NFC, lower
+      # case, the IDNA mapping, A-labels). The wire form is the one that
+      # decides which host a record answers for: every writer of
+      # ascii_display_domain_index enters a name by it, and a lookup that
+      # misses the name as typed finds the record by it
+      # (display_domain_id_for). A spelling the mapping rewrites (fullwidth
+      # letters, a soft hyphen, U+3002 between labels) differs from a
+      # canonical host as typed and is that host on the wire. So do the
+      # Unicode and A-label spellings of an internationalised canonical
+      # host.
+      #
+      # The wire form is taken of the input as given and of its display
+      # form. A writer enters the name by one of the two (create! by the
+      # display form, IdentityGuard by the stored name), and for a few
+      # names the two differ.
+      #
+      # A name with no wire form (an over-long label) is compared as typed
+      # only. No write path stores it: parse, which create! starts with,
+      # and IdentityGuard's claim both refuse it with the reason, and that
+      # reason is the one to report.
+      #
+      # This is the registration rule: create! and IdentityGuard apply it
+      # to a new record. The two writers that enter the index for a record
+      # that exists already (the orphan adoption and the backfill) apply
+      # own_name_conflict, which leaves a record alone when it is under an
+      # anchor's base domain as it is written.
+      #
       # Placed before entitlement checks in AddDomain so it is absolute
       # (no colonel bypass) — this is a system-integrity invariant.
       def overlaps_canonical_domain?(input)
@@ -1868,24 +1916,155 @@ module Onetime
 
         input_display = display_domain(input)
         input_base    = base_domain(input)
+        input_wires   = [wire_form(input), wire_form(input_display)].compact.uniq
 
         # Exact match against every canonical host, link pool included.
         return true if hosts.include?(input_display)
+        return true if input_wires.intersect?(hosts.filter_map { |host| wire_form(host) })
 
         # Base-domain sweep, anchors only. See the tradeoff note above.
+        input_wire_bases = input_wires.filter_map { |wire| wire_base_domain(wire) }
         anchor_hosts.any? do |host|
-          canonical_base = base_domain(host)
-
-          # Skip base-domain comparison when this canonical host can't be
-          # resolved (e.g. localhost in development)
-          next false if canonical_base.nil? || input_base.nil?
-
-          input_base == canonical_base
+          # A base domain that cannot be resolved (e.g. localhost in
+          # development) matches nothing.
+          same_base_domain?(input_base, base_domain(host)) ||
+            input_wire_bases.include?(wire_base_domain(wire_form(host)))
         end
       rescue PublicSuffix::Error, Onetime::Problem => ex
         OT.le "[CustomDomain.overlaps_canonical_domain?] #{ex.message} for `#{input}`"
         true
       end
+
+      # The name of the install's own that a name is in its wire form, or
+      # nil. For a record that exists already; a new one meets
+      # overlaps_canonical_domain?, which refuses more.
+      #
+      # Two kinds of name are the install's own to DomainStrategy before it
+      # looks a custom domain up (canonical_without_lookup?): a canonical
+      # host, and the www name of an anchor's base domain. A record that is
+      # one of them on the wire is not served as a custom domain, and it
+      # answers for the name wherever a consumer reads the record itself.
+      # The exception is the www name under an internationalised public
+      # suffix: DomainStrategy reads the base domain from the A-labels and
+      # does not recognise that name. create! refuses it all the same.
+      #
+      # @param name [String, #to_s] a display domain, in any spelling
+      # @return [String, nil] the canonical host or www name, in wire form
+      def canonical_host_on_wire(name)
+        wire = wire_form(name)
+        return nil if wire.nil?
+
+        hosts = canonical_hosts.filter_map { |host| wire_form(host) }
+        www   = anchor_hosts.filter_map do |host|
+          base = wire_base_domain(wire_form(host))
+          base && "www.#{base}"
+        end
+        (hosts + www).find { |own| own == wire }
+      end
+
+      # The anchor host whose base domain a name is under on the wire and
+      # not as it is written, or nil.
+      #
+      # A record that is under an anchor's base domain as PublicSuffix reads
+      # its stored name can predate the base-domain arm, and DomainStrategy
+      # serves it as a custom domain (it looks a registration up before its
+      # subdomain sweep). A record that is under the base domain on the wire
+      # only is what the check let through while it compared names as typed:
+      # a spelling the IDNA mapping rewrites, or the Unicode spelling of a
+      # name under an anchor that is configured in A-labels. A lookup of the
+      # wire name finds it.
+      #
+      # @param name [String, #to_s] a display domain, in any spelling
+      # @return [String, nil] the anchor host, normalized
+      def anchor_reached_on_wire_only(name)
+        wire_base = wire_base_domain(wire_form(name))
+        return nil if wire_base.nil?
+
+        typed_base = base_domain(name)
+        anchor_hosts.find do |host|
+          wire_base_domain(wire_form(host)) == wire_base && !same_base_domain?(typed_base, base_domain(host))
+        end
+      end
+
+      # Why a record that exists already may not be entered into
+      # ascii_display_domain_index, or nil: its name is one of the install's
+      # own on the wire (canonical_host_on_wire), or is under an anchor's
+      # base domain on the wire only (anchor_reached_on_wire_only). The
+      # orphan adoption (claim_ascii_for_orphan!) and
+      # Domains::AsciiIndexAudit ask this.
+      #
+      # @param name [String, #to_s] a display domain, in any spelling
+      # @return [String, nil] the reason, for a log line or a report
+      def own_name_conflict(name)
+        own = canonical_host_on_wire(name)
+        return "#{own} is one of this install's own hosts" if own
+
+        anchor = anchor_reached_on_wire_only(name)
+        return nil if anchor.nil?
+
+        "#{wire_form(name)} is under the base domain of this install's own host #{anchor} " \
+          'in DNS, and not as the record is written'
+      end
+
+      # The form of a name that goes on the wire (ascii_display_domain), or
+      # nil when the name has none.
+      #
+      # @param name [String, #to_s]
+      # @return [String, nil]
+      def wire_form(name)
+        ascii_display_domain(name)
+      rescue Onetime::DomainValidation::AsciiHostname::ConversionError
+        nil
+      end
+      private :wire_form
+
+      # The base domain of a name in its wire form, in wire form.
+      #
+      # PublicSuffix lists an internationalised suffix in Unicode only
+      # ("tromsø.no"). Asked about A-labels it takes such a suffix for a
+      # registrable domain, and every name under the suffix would then
+      # share one base domain. So it is asked about the Unicode spelling,
+      # and the answer is cut from the wire name by its number of labels:
+      # decoding an A-label and encoding it again need not give the same
+      # label (see idn_forms).
+      #
+      # @param wire_name [String, nil] a name in its wire form
+      # @return [String, nil] nil when the name has no base domain
+      def wire_base_domain(wire_name)
+        return nil if wire_name.nil?
+
+        base = base_domain(unicode_spelling(wire_name))
+        return nil if base.nil?
+
+        wire_name.split('.').last(base.count('.') + 1).join('.')
+      end
+      private :wire_base_domain
+
+      # Decoded label by label: a label that cannot be decoded is kept as
+      # it is, and the others still decode, so one bad A-label does not
+      # bring the A-label reading of the suffix back.
+      #
+      # @param wire_name [String] a name in its wire form
+      # @return [String] the name with each A-label that decodes, decoded
+      def unicode_spelling(wire_name)
+        wire_name.split('.', -1).map { |label| unicode_label(label) }.join('.')
+      end
+      private :unicode_spelling
+
+      # @param label [String] one label of a name in its wire form
+      # @return [String] the label decoded, or as given when it cannot be
+      def unicode_label(label)
+        SimpleIDN.to_unicode(label)
+      rescue StandardError
+        label
+      end
+      private :unicode_label
+
+      # @return [Boolean] false when either side could not be resolved
+      def same_base_domain?(base, other_base)
+        !base.nil? && !other_base.nil? && base == other_base
+      end
+      private :same_base_domain?
 
       # The FULL canonical host set for this deployment, normalized
       # (lowercased, port-stripped) with the primary host first:
@@ -1898,7 +2077,8 @@ module Onetime
       # never disagree with request classification about which hosts are
       # canonical.
       #
-      # Sole consumer: overlaps_canonical_domain? (exact-match arm).
+      # Consumers: the exact-match arm of overlaps_canonical_domain?, and
+      # canonical_host_on_wire.
       def canonical_hosts
         Onetime::Utils::CanonicalHosts.normalized_hosts
       end
@@ -1908,9 +2088,10 @@ module Onetime
       # and site.host only, primary first. NEVER contains an operator
       # link-pool member. These are the hosts generated links anchor on.
       #
-      # Consumers: default_domain? (whole predicate) and the base-domain
-      # arm of overlaps_canonical_domain?. Both would misbehave against
-      # the full set — see the comments on each.
+      # Consumers: default_domain? (whole predicate), the base-domain arm
+      # of overlaps_canonical_domain?, the www name in
+      # canonical_host_on_wire, and anchor_reached_on_wire_only. Each would
+      # misbehave against the full set: see the comments on each.
       def anchor_hosts
         Onetime::Utils::CanonicalHosts.normalized_anchor_hosts
       end

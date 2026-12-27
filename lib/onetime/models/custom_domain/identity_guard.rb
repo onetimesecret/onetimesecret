@@ -811,7 +811,8 @@ module Onetime
         return yield if display_domain.to_s.empty?
 
         # The same canonical-host check create! applies, before the claim.
-        self.class.refuse_canonical_overlap!(display_domain.to_s.downcase)
+        # It is given the name as stored, the string the claim is made for.
+        self.class.refuse_canonical_overlap!(display_domain.to_s)
         ascii_name, created = claim_ascii_for_new_record!
         begin
           result = yield
