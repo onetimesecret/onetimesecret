@@ -12,6 +12,9 @@
   import BaseLayout from '@/shared/layouts/BaseLayout.vue';
   import type { LayoutProps } from '@/types/ui/layouts';
   import { computed } from 'vue';
+  import { useI18n } from 'vue-i18n';
+
+  const { t } = useI18n();
 
   const props = withDefaults(defineProps<LayoutProps>(), {
     displayMasthead: false,
@@ -37,7 +40,9 @@
     </template>
     <template #main>
       <div class="min-h-screen bg-gray-50 dark:bg-gray-900">
-        <main :class="mainClasses">
+        <main
+          :class="mainClasses"
+          :aria-label="t('web.secrets.secret_viewing_page')">
           <slot></slot>
         </main>
       </div>
