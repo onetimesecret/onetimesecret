@@ -122,9 +122,9 @@ describe('useSecretConcealer', () => {
       return { instance, dispatch, onSuccess };
     }
 
-    describe('Create Link retry in Stay mode', () => {
-      async function failedSubmission() {
-        const instance = useSecretConcealer({ stayOnPage: () => true });
+    describe('Create Link retry', () => {
+      async function failedSubmission(stayOnPage = true) {
+        const instance = useSecretConcealer({ stayOnPage: () => stayOnPage });
         const notices = useNotificationsStore();
         const conceal = vi.mocked(useSecretStore().conceal);
         fillForm(instance, 'conceal');
@@ -155,6 +155,32 @@ describe('useSecretConcealer', () => {
         await expect(retry).resolves.toEqual(mockResponse);
         expect(notices.isVisible).toBe(true);
         expect(notices.duration).toBe(0);
+      });
+
+      it('keeps the queue behind the confirmation when the receipt page fails', async () => {
+        const { instance, notices } = await failedSubmission(false);
+        notices.enqueue('Another notice', 'info');
+        vi.mocked(mockRouter.push).mockRejectedValueOnce(new Error('Navigation failed'));
+
+        await expect(instance.submit()).resolves.toEqual(mockResponse);
+        expect(notices.message).toBe('web.receipt.created_success');
+        notices.hide();
+        await nextTick();
+        expect(notices.message).toBe('Another notice');
+      });
+
+      it('keeps the queue behind a generated password warning', async () => {
+        useBootstrapStore().ui.capabilities = { receipt: false };
+        const fetchReceipt = vi.fn().mockRejectedValue(new Error('Read failed'));
+        vi.mocked(useSecretStore).mockReturnValue({ ...useSecretStore(), fetchReceipt });
+        const { instance, notices } = await failedSubmission();
+        notices.enqueue('Another notice', 'info');
+
+        await expect(instance.submit('generate')).resolves.toEqual(mockResponse);
+        expect(notices.message).toBe('web.secrets.generated_password_not_shown');
+        notices.hide();
+        await nextTick();
+        expect(notices.message).toBe('Another notice');
       });
 
       it('lets a queued notice appear after a successful retry', async () => {

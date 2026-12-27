@@ -199,10 +199,6 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
     { type, hasPassphrase }: SecretSubmitContext,
     attempt: number | null
   ) => {
-    // A confirmed receipt supersedes this form's previous retry message.
-    dismissSubmitError?.();
-    dismissSubmitError = undefined;
-
     // Whatever comes next, the password on screen would pass for the new one.
     if (type === 'generate') generatedPassword.dismiss();
 
@@ -270,7 +266,13 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       }
 
       const receiptId = response?.record?.receipt?.identifier;
-      if (receiptId) await afterCreate(receiptId, context, attempt);
+      if (receiptId) {
+        await afterCreate(receiptId, context, attempt);
+        // Let any confirmation or warning replace the error first. Dismissing
+        // it sooner could advance the queue just as that message arrives.
+        dismissSubmitError?.();
+        dismissSubmitError = undefined;
+      }
 
       return response;
     });
