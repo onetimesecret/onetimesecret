@@ -36,7 +36,7 @@
     logoImage,
     faviconImage,
     previewI18n,
-    hasUnsavedChanges,
+    hasUnsavedChanges: hasSettingsChanges,
     isInitialized,
     initialize: initializeBrand,
     saveBranding,
@@ -63,6 +63,10 @@
   const { can } = useEntitlements(organization);
   const canBrand = computed(() => can(ENTITLEMENTS.CUSTOM_BRANDING));
 
+  // The Brand tab unmounts on Delivery, but Update saves both tabs together.
+  const brandPanel = ref<InstanceType<typeof SimpleBrandPanel> | null>(null);
+  const invalidHex = ref<string | null>(null);
+  const hasUnsavedChanges = computed(() => hasSettingsChanges.value || invalidHex.value !== null);
   const isSaveDisabled = computed(() => isLoading.value || !hasUnsavedChanges.value);
 
   // #3780: gate the "Refresh favicon" button. A forced fetch cannot overwrite a
@@ -99,6 +103,12 @@
   }));
 
   const handleSave = async () => {
+    if (invalidHex.value !== null) {
+      activeTab.value = 'brand';
+      await nextTick();
+      brandPanel.value?.focusColor();
+      return;
+    }
     if (overLimitCounts.value.pre || overLimitCounts.value.post) {
       activeTab.value = 'delivery';
       await nextTick();
@@ -224,6 +234,8 @@
           <!-- Brand tab: the Simple path panel -->
           <SimpleBrandPanel
             v-if="activeTab === 'brand'"
+            ref="brandPanel"
+            v-model:invalid-hex="invalidHex"
             v-model="brandSettings"
             :logo-image="logoImage"
             :on-logo-upload="handleLogoUpload"

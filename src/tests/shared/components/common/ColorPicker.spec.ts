@@ -137,6 +137,19 @@ describe('ColorPicker', () => {
     });
   });
 
+  it('clears invalid text when the same color is chosen in the picker', async () => {
+    wrapper = mountComponent({ disableAlpha: true, variant: 'sketch' });
+    const input = wrapper.get<HTMLInputElement>('input[type="text"]');
+    await input.setValue('BC');
+    expect(input.attributes('aria-invalid')).toBe('true');
+    await wrapper.get('button[aria-haspopup="true"]').trigger('click');
+    wrapper.getComponent({ name: 'SketchPicker' }).vm.$emit('update:modelValue', '#DC4A22');
+    await nextTick();
+    expect(input.element.value).toBe('DC4A22');
+    expect(input.attributes('aria-invalid')).not.toBe('true');
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+  });
+
   describe('Accessibility (ARIA roles)', () => {
     it('exposes exactly one trigger button (no nested-interactive violation)', () => {
       wrapper = mountComponent();
