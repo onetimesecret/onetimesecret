@@ -59,6 +59,10 @@ module InviteAPI::Logic
                                    'invitation. If you already have an account, sign in and then open ' \
                                    'your invitation link again.'
 
+      # Rodauth's max_param_bytesize, which this project leaves at its
+      # default. See validate_password_requirements!.
+      PASSWORD_MAX_BYTES = 1024
+
       attr_reader :invitation, :customer
 
       def process_params
@@ -267,8 +271,11 @@ module InviteAPI::Logic
 
       # Single chokepoint for the "email already has an account" outcome so
       # every path (authdb pre-check, Redis pre-check, Rodauth create race)
-      # returns a byte-identical response. Deliberately: no field (the email
-      # is token-derived, not a submitted field), a conditional message, and
+      # returns a byte-identical response. A create-account refusal that is
+      # not about the password gets the same response (see
+      # create_rodauth_account), so a refusal does not tell the caller
+      # whether the invited address has an account. Deliberately: no field
+      # (the email is token-derived, not a submitted field), a conditional message, and
       # a generic error_type — the frontend keys its sign-in fallback off
       # error_type 'signup_unavailable' without the server confirming that an
       # account exists (#3856).
@@ -289,7 +296,29 @@ module InviteAPI::Logic
       end
 
       # Validate password meets Rodauth requirements
+      #
+      # Every password that Rodauth would refuse has to be refused here, ahead
+      # of the account-existence checks: a rule that only Rodauth applies
+      # answers for an address without an account and not for one with an
+      # account. Rodauth drops a parameter that is over max_param_bytesize or
+      # that contains a null byte, and then reports the password as too short.
       def validate_password_requirements!(password)
+        if password.bytesize > PASSWORD_MAX_BYTES
+          raise_form_error(
+            "Password must be at most #{PASSWORD_MAX_BYTES} bytes",
+            field: :password,
+            error_type: 'validation_error',
+          )
+        end
+
+        if password.include?("\0")
+          raise_form_error(
+            'Password must not contain a null character',
+            field: :password,
+            error_type: 'validation_error',
+          )
+        end
+
         # Minimum length check (matches auth config)
         min_length = 8
         return unless password.length < min_length
@@ -340,27 +369,30 @@ module InviteAPI::Logic
           email: OT::Utils.obscure_email(@email),
           token_prefix: @token[0..7]
 
-        # Parse field errors from Rodauth
-        if ex.field_errors&.any?
-          field, message = ex.field_errors.first
-          # An account created between our pre-check and Rodauth's insert
-          # surfaces here as "already an account with this login". Map it to
-          # the same generic response as the pre-check so the race window
-          # doesn't reopen the account-existence oracle (#3856).
-          raise_signup_unavailable if message.to_s.match?(/already an account/i)
+        # The password is the one field the invitee fills in, so its error is
+        # the one that is forwarded. Sentinel error_type so clients keying on
+        # it never see it absent from this endpoint: Rodauth doesn't supply
+        # machine-readable codes for its validation rules, so a generic
+        # sentinel is the best we can forward without message-sniffing.
+        field, message = ex.field_errors&.first
+        raise_form_error(message, field: :password, error_type: 'validation_error') if field.to_s == 'password'
 
-          # Sentinel error_type so clients keying on it never see it absent
-          # from this endpoint. Rodauth doesn't supply machine-readable codes
-          # for its validation rules, so a generic sentinel is the best we
-          # can forward without message-sniffing.
-          raise_form_error(message, field: field.to_sym, error_type: 'validation_error')
-        else
-          raise_form_error(
-            ex.flash || 'Failed to create account',
-            field: :email,
-            error_type: 'validation_error',
-          )
-        end
+        # Every other refusal gets one answer. raise_concerns has already
+        # answered for an address that has an account, so a different answer
+        # here would tell the caller that the invited address has none. The
+        # refusals are:
+        #
+        #   - an error on the login field: an account created between the
+        #     pre-check and the insert (#3856), or an address that the email
+        #     validation refuses
+        #   - no field error: a refusal from the create-account hooks carries
+        #     the flash alone (sign-up policy, an account or customer record
+        #     that appeared after the pre-check, an invitation that changed,
+        #     an unfinished closure, a sign-up undone for want of its customer
+        #     record), and an internal failure carries neither
+        #
+        # The error log line above records the cause.
+        raise_signup_unavailable
       end
 
       # Set up session for auto-login
