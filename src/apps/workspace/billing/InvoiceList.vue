@@ -9,6 +9,7 @@ import OIcon from '@/shared/components/icons/OIcon.vue';
 import BillingLayout from '@/shared/components/layout/BillingLayout.vue';
 import { classifyError } from '@/schemas/errors';
 import { BillingService, type StripeInvoice } from '@/services/billing.service';
+import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
 import type { InvoiceStatus } from '@/types/billing';
 import { formatCurrency } from '@/utils/format/currency';
 import { formatDisplayDate } from '@/utils/format';
@@ -20,9 +21,11 @@ const route = useRoute();
 // Org extid comes from URL (e.g., /billing/:extid/invoices)
 const orgExtid = computed(() => route.params.extid as string);
 
-const invoices = ref<StripeInvoice[]>([]);
+const invoices = ref<StripeInvoice[] | null>(null);
 const isLoading = ref(false);
 const error = ref('');
+const invoiceResult = ref<HTMLElement | null>(null);
+const focusResult = useRestoreFocus(invoiceResult);
 
 const formatDate = (timestamp: number): string => formatDisplayDate(new Date(timestamp * 1000));
 
@@ -39,12 +42,19 @@ const getStatusBadgeClass = (status: InvoiceStatus): string => {
   return classes[status] || 'bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-400';
 };
 
-const loadInvoices = async (extid: string) => {
+const loadInvoices = async () => {
+  const extid = orgExtid.value;
+  if (!extid || isLoading.value) return;
+
   isLoading.value = true;
-  error.value = '';
   try {
     const response = await BillingService.listInvoices(extid);
-    invoices.value = response.invoices || [];
+    if (!Array.isArray(response?.invoices)) {
+      error.value = t('web.billing.invoices.load_error');
+      return;
+    }
+    invoices.value = response.invoices;
+    error.value = '';
   } catch (err) {
     const classified = classifyError(err);
     error.value = classified.message || t('web.billing.invoices.load_error');
@@ -66,26 +76,44 @@ const handleDownload = async (invoice: StripeInvoice) => {
   }
 };
 
-onMounted(async () => {
-  if (orgExtid.value) {
-    await loadInvoices(orgExtid.value);
-  }
-});
+const reloadInvoices = async () => {
+  await loadInvoices();
+  if (!error.value) await focusResult();
+};
+
+onMounted(loadInvoices);
 </script>
 
 <template>
   <BillingLayout>
     <div class="space-y-6">
       <!-- Error Alert -->
-      <BasicFormAlerts v-if="error" :error="error" />
+      <div v-if="error">
+        <BasicFormAlerts
+          id="invoice-load-error"
+          role="alert"
+          :error="error" />
+        <button
+          type="button"
+          aria-describedby="invoice-load-error"
+          :aria-disabled="isLoading"
+          class="font-medium text-brand-600 underline dark:text-brand-400"
+          @click="reloadInvoices">
+          {{ isLoading ? t('web.COMMON.loading') : t('web.LABELS.reload') }}
+        </button>
+      </div>
 
       <!-- Loading State -->
-      <TableSkeleton v-if="isLoading" />
+      <TableSkeleton v-else-if="!invoices" />
 
       <!-- Invoice Table -->
       <div v-else-if="invoices.length > 0" class="overflow-hidden rounded-lg border border-gray-200/60 bg-white/60 shadow-sm backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/60">
         <div class="overflow-x-auto">
-          <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+          <table
+            ref="invoiceResult"
+            tabindex="-1"
+            :aria-label="t('web.billing.invoices.title')"
+            class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
             <thead class="bg-gray-50 dark:bg-gray-900/50">
               <tr>
                 <th
@@ -167,7 +195,10 @@ onMounted(async () => {
           name="document-text"
           class="mx-auto size-12 text-gray-400"
           aria-hidden="true" />
-        <h3 class="mt-2 text-sm font-medium text-gray-600 dark:text-gray-300">
+        <h3
+          ref="invoiceResult"
+          tabindex="-1"
+          class="mt-2 text-sm font-medium text-gray-600 dark:text-gray-300">
           {{ t('web.billing.invoices.no_invoices') }}
         </h3>
         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
