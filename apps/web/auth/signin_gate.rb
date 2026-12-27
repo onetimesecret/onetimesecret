@@ -78,15 +78,16 @@ module Auth
     #
     # unlock_account* is here for the same reason as reset_password*, and it is
     # not second-factor or account-scoped despite the name: both routes are
-    # PRE-auth (check_already_logged_in), and Rodauth's lockout defaults are
-    # unlock_account_requires_password? false + unlock_account_autologin? true
-    # (config/features/lockout.rb overrides neither), so unlock_account mints a
-    # full session from an emailed key alone. Ungated, a canonical account
-    # holder — or anyone who can trip five failed logins for that login and
-    # reach the resulting mail — obtains a session on a host that never opted
-    # into sign-in. Lockout POLICY stays install-wide and non-overridable
-    # (ADR-024 scope); what is gated here is only WHERE the session may be
-    # obtained, and the canonical host still serves both routes.
+    # PRE-auth (check_already_logged_in) and recover the ability to sign in.
+    # unlock_account opens no session itself (unlock_account_autologin? is
+    # false in config/features/lockout.rb; Rodauth's default is true, with
+    # unlock_account_requires_password? false, which made the emailed key
+    # alone a session). The routes stay gated all the same: a host that never
+    # opted into sign-in does not offer the recovery of one either, and the
+    # gate does not depend on that one setting. Lockout POLICY stays
+    # install-wide and non-overridable (ADR-024 scope); what is gated here is
+    # only WHERE the recovery may run, and the canonical host still serves
+    # both routes.
     SIGNIN_ROUTES = [
       :login,
       :email_auth_request,

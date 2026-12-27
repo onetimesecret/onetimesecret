@@ -214,12 +214,12 @@ RSpec.describe Auth::SigninGate do
       expect(described_class.axis_for(:reset_password)).to eq(:signin)
     end
 
-    # Both unlock routes are PRE-auth, and Rodauth's lockout defaults
-    # (unlock_account_requires_password? false, unlock_account_autologin? true —
-    # config/features/lockout.rb overrides neither) make unlock_account mint a
-    # full session from an emailed key. Exempting them as "account-scoped" would
-    # hand a canonical account holder a session on a host that never opted in.
-    it 'classifies account unlock as sign-in — it mints a session with no password' do
+    # Both unlock routes are PRE-auth and recover the ability to sign in.
+    # unlock_account opens no session (unlock_account_autologin? is false in
+    # config/features/lockout.rb), and the routes are still sign-in routes:
+    # exempting them as "account-scoped" would serve sign-in recovery on a
+    # host that never opted in.
+    it 'classifies account unlock as sign-in, not account-scoped and not exempt' do
       expect(described_class.axis_for(:unlock_account_request)).to eq(:signin)
       expect(described_class.axis_for(:unlock_account)).to eq(:signin)
     end
