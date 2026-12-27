@@ -130,12 +130,19 @@ export const useOrganizationStore = defineStore('organization', () => {
   // Only a validated full list advances this, never a local change to the default.
   const listRevision = ref(0);
   const loading = ref(false);
-  type ConfirmedName = { name: string; updated: number; preferOnTie: boolean };
+  type PlanFields = Pick<Organization, 'planid' | 'limits'>;
+  type ConfirmedRecord = {
+    updated: number;
+    name: string;
+    plan: PlanFields;
+    preferNameOnTie: boolean;
+    preferPlanOnTie: boolean;
+  };
   type SharingFields = Pick<Organization, 'sharing_policy' | 'sharing_policy_invalid'>;
   // Confirmations apply only to the list request in flight when they arrive.
   type PendingList = {
     controller: AbortController;
-    names: Map<string, ConfirmedName>;
+    records: Map<string, ConfirmedRecord>;
     sharing: Map<string, SharingFields>;
   };
   const pendingList = shallowRef<PendingList | null>(null);
@@ -201,17 +208,30 @@ export const useOrganizationStore = defineStore('organization', () => {
     pendingList.value = null;
   }
 
-  // Record the name against the list still pending when the reply arrives.
-  // Server timestamps have second precision. Only a general settings save
-  // or a detail read started after the list takes precedence on a tie.
-  function confirmName(org: Organization, preferOnTie: boolean) {
-    const names = pendingList.value?.names;
-    if (!names) return;
+  // Timestamps have second precision. On a tie, a detail read begun after
+  // the list confirms both fields. A rename alone confirms only the name.
+  function confirmRecord(org: Organization, source: 'detail' | 'earlierDetail' | UpdateKind) {
+    const records = pendingList.value?.records;
+    if (!records) return;
     const updated = org.updated.getTime();
-    const prior = names.get(org.objid);
+    const prior = records.get(org.objid);
     if (prior && prior.updated > updated) return;
-    if (prior?.updated === updated && prior.preferOnTie && !preferOnTie) return;
-    names.set(org.objid, { name: org.display_name, updated, preferOnTie });
+    const next: ConfirmedRecord = {
+      updated,
+      name: org.display_name,
+      plan: org,
+      preferNameOnTie: source === 'detail' || source === 'general',
+      preferPlanOnTie: source === 'detail',
+    };
+    if (prior?.updated === updated) {
+      if (prior.preferPlanOnTie && source === 'earlierDetail') return;
+      if (prior.preferNameOnTie && !next.preferNameOnTie) {
+        next.name = prior.name;
+        next.preferNameOnTie = true;
+      }
+      next.preferPlanOnTie ||= prior.preferPlanOnTie;
+    }
+    records.set(org.objid, next);
   }
 
   function sharingFields(org: Organization): SharingFields {
@@ -227,29 +247,52 @@ export const useOrganizationStore = defineStore('organization', () => {
     if (org.sharing_policy) pendingList.value?.sharing.set(org.objid, sharingFields(org));
   }
 
+  // The list can omit individual limits. Only refresh the lifetime used by
+  // the composer, leaving unrelated details on the destination intact.
+  function planFields(source: PlanFields, target: Organization) {
+    const lifetime = source.limits?.secret_lifetime;
+    return {
+      planid: source.planid,
+      ...(lifetime !== undefined && { limits: { ...target.limits, secret_lifetime: lifetime } }),
+    };
+  }
+
+  function refreshSelection(current: Organization, org: Organization) {
+    const lifetime = org.limits?.secret_lifetime;
+    const lifetimeChanged = lifetime !== undefined && lifetime !== current.limits?.secret_lifetime;
+    if (
+      current.display_name === org.display_name && current.planid === org.planid &&
+      !org.sharing_policy && !lifetimeChanged
+    ) return;
+
+    currentOrganization.value = {
+      ...current,
+      display_name: org.display_name,
+      ...(org.sharing_policy && sharingFields(org)),
+      ...planFields(org, current),
+    };
+  }
+
+  function applyConfirmation(org: Organization, confirmed: ConfirmedRecord) {
+    const updated = org.updated.getTime();
+    if (confirmed.updated < updated) return;
+    if (confirmed.updated > updated || confirmed.preferNameOnTie) {
+      org.display_name = confirmed.name;
+    }
+    if (confirmed.updated > updated || confirmed.preferPlanOnTie) {
+      Object.assign(org, planFields(confirmed.plan, org));
+    }
+  }
+
   function refreshRecords(records: Organization[], list: PendingList) {
     const current = currentOrganization.value;
     for (const org of records) {
-      const name = list.names.get(org.objid);
-      if (name) {
-        const updated = org.updated.getTime();
-        if (name.updated > updated || (name.updated === updated && name.preferOnTie)) {
-          org.display_name = name.name;
-        }
-      }
-
+      const confirmed = list.records.get(org.objid);
+      if (confirmed) applyConfirmation(org, confirmed);
       const sharing = list.sharing.get(org.objid);
       if (sharing) Object.assign(org, sharing);
 
-      // Keep the selection and any details missing from the list.
-      if (current?.objid !== org.objid) continue;
-      if (current.display_name !== org.display_name || org.sharing_policy) {
-        currentOrganization.value = {
-          ...current,
-          display_name: org.display_name,
-          ...(org.sharing_policy && sharingFields(org)),
-        };
-      }
+      if (current?.objid === org.objid) refreshSelection(current, org);
     }
   }
 
@@ -267,7 +310,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   async function fetchOrganizations(): Promise<Organization[]> {
     abort(); // Cancel any previous list fetch (deduplication)
     const controller = new AbortController();
-    const list: PendingList = { controller, names: new Map(), sharing: new Map() };
+    const list: PendingList = { controller, records: new Map(), sharing: new Map() };
     pendingList.value = list;
     loading.value = true;
 
@@ -315,8 +358,9 @@ export const useOrganizationStore = defineStore('organization', () => {
       }
       // A settings view may have been replaced while its detail request was pending.
       if (!isCurrent()) return result.data.record;
-      confirmName(result.data.record, list === pendingList.value);
-      if (list === pendingList.value) confirmSharing(result.data.record);
+      const afterList = list === pendingList.value;
+      confirmRecord(result.data.record, afterList ? 'detail' : 'earlierDetail');
+      if (afterList) confirmSharing(result.data.record);
       currentOrganization.value = result.data.record;
 
       // Update in organizations array if exists (use returned objid for matching)
@@ -411,7 +455,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
 
     const updated = { ...record, ...request.confirmed };
-    confirmName(updated, request.kind === 'general');
+    confirmRecord(updated, request.kind);
     // A rename or billing reply cannot establish a sharing override on its
     // own. Once a detail or sharing save has done so, keep that override in
     // step with the record we apply, including any concurrent sharing save.
