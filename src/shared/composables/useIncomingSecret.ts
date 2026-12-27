@@ -12,7 +12,7 @@ import { secretSize } from '@/shared/utils/secretSize';
 import { incomingMemoHasMarkup, incomingMemoLength } from '@/shared/utils/incomingMemo';
 import { refocus } from '@/shared/utils/refocus';
 import axios from 'axios';
-import { ref, computed, watch } from 'vue';
+import { computed, getCurrentScope, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -57,6 +57,7 @@ interface ValidationErrors {
  */
 /* eslint-disable max-lines-per-function */
 export function useIncomingSecret(options?: IncomingSecretOptions) {
+  const scope = getCurrentScope();
   const incomingStore = useIncomingStore();
   const notifications = useNotificationsStore();
   const router = useRouter();
@@ -186,7 +187,9 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const submitHandlerOptions: AsyncHandlerOptions = {
     notify: (message, severity) => {
       // The recovery view replaces the instruction to correct the reference.
-      if (!recoveringDraft.value) notifications.show(message, severity, 'top');
+      if (scope?.active === false || !recoveringDraft.value) {
+        notifications.show(message, severity, 'top');
+      }
     },
     setLoading: (loading) => (isSubmitting.value = loading),
   };
@@ -272,12 +275,17 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     // Mark the rejection before the store publishes any new settings. Both
     // pages decide whether to unmount this form as soon as the store changes.
     rejectedMemo.value = { value: form.value.memo, message: data.error };
-    if (data.error_key === 'api.incoming.errors.memo_required') {
+    // A later visit shares the store. A read started by this old form would
+    // supersede the new page's settings and could close it over a new draft.
+    if (scope?.active !== false && data.error_key === 'api.incoming.errors.memo_required') {
       requiredByServer.value = true;
       // Read the settings again so the label, the prompt and the requirement
       // match what the server applies now. If the read fails, the rejection
       // alone keeps the memo required.
       await refreshSettings();
+    }
+    if (scope?.active === false) {
+      throw createError(t('incoming.previous_submission_rejected'), 'human');
     }
     errors.value.memo = data.error;
     throw createError(data.error, 'human');

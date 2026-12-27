@@ -5,6 +5,7 @@ import IncomingForm from '@/apps/secret/conceal/IncomingForm.vue';
 import IncomingSuccess from '@/apps/secret/conceal/IncomingSuccess.vue';
 import incomingRoutes from '@/apps/secret/routes/incoming';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createTestI18n, setupTestPinia } from '@tests/setup';
 import { dropFocus } from '@tests/utils/dropFocus';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
@@ -56,6 +57,8 @@ async function openForm(
   return {
     wrapper,
     api: axiosMock!,
+    pinia,
+    client: api,
     memo: wrapper.get<HTMLInputElement>('#incoming-memo'),
     submit: wrapper.get<HTMLButtonElement>('button[type="submit"]'),
   };
@@ -177,6 +180,35 @@ describe.each([
     expect(api.history.get).toHaveLength(2);
     expect(api.history.post).toHaveLength(1);
   });
+});
+
+it('ignores a late reference requirement from a previous form while drafting on another page', async () => {
+  const { wrapper, api, pinia, client } = await openForm(BrandedHomepage, {});
+  const notice = vi.spyOn(useNotificationsStore(), 'show');
+  let rejectMemo!: () => void;
+  api.onPost('/api/incoming/secret').replyOnce(() => new Promise((resolve) => {
+    rejectMemo = () => resolve([422, {
+      field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.',
+    }]);
+  }));
+  await wrapper.get('form').trigger('submit');
+  await vi.waitFor(() => expect(api.history.post).toHaveLength(1));
+  wrapper.unmount();
+
+  const current = mount(IncomingForm, {
+    attachTo: document.body,
+    global: { plugins: [pinia, createTestI18n()], provide: { api: client } },
+  });
+  await flushPromises();
+  await current.get('textarea').setValue('second draft');
+  api.onGet('/api/incoming/config').reply(200, { config: { enabled: true, recipients: [] } });
+  rejectMemo();
+  await flushPromises();
+
+  expect(api.history.get).toHaveLength(2);
+  expect(current.get('textarea').element.value).toBe('second draft');
+  expect(current.get<HTMLInputElement>('#incoming-memo').element.required).toBe(false);
+  expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.previous_submission_rejected', 'error', 'top');
 });
 
 describe('Clear Form on a custom domain', () => {
