@@ -12,6 +12,7 @@
 // secret shows under the new URL: until the response arrives, and for good
 // when the response is a 404.
 
+import SecretRevealLayout from '@/apps/secret/layouts/SecretRevealLayout.vue';
 import BaseShowSecret from '@/shared/components/base/BaseShowSecret.vue';
 import { useSecretStore } from '@/shared/stores/secretStore';
 import { hasUnrecoverableContent } from '@/utils/unrecoverableContent';
@@ -22,7 +23,8 @@ import { defineComponent, h, onMounted } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureAppLogs } from '@/tests/utils/appLogs';
 
-vi.mock('vue-i18n', () => ({
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-i18n')>()),
   useI18n: () => ({ t: (key: string) => key }),
 }));
 
@@ -133,6 +135,42 @@ describe('BaseShowSecret while the secret is loading', () => {
   beforeEach(() => {
     formMounts = 0;
     captureAppLogs();
+  });
+
+  it('keeps one named main landmark around the confirmation and revealed content', async () => {
+    const wrapper = mount(SecretRevealLayout, {
+      global: {
+        plugins: [createTestingPinia({ createSpy: vi.fn, stubActions: true })],
+        stubs: { ...skeletonStub, BrandedHeader: true, BrandedFooter: true },
+      },
+      slots: {
+        default: () =>
+          h(BaseShowSecret, { secretIdentifier: 'abc123', siteHost: 'example.com' }, slots),
+      },
+    });
+    const store = useSecretStore();
+    const expectMain = (testId: string) => {
+      const landmarks = wrapper.findAll('main, [role="main"]');
+      expect(landmarks).toHaveLength(1);
+      expect(landmarks[0].attributes('aria-label')).toBe('web.secrets.secret_viewing_page');
+      expect(landmarks[0].find(`[data-testid="${testId}"]`).exists()).toBe(true);
+    };
+
+    try {
+      expectMain('skeleton');
+      await flushPromises();
+      store.record = record as never;
+      store.details = details as never;
+      await flushPromises();
+      expectMain('probe-submit');
+
+      store.record = { ...record, secret_value: 'example' } as never;
+      store.details = { ...details, show_secret: true } as never;
+      await flushPromises();
+      expectMain('revealed');
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it('shows the skeleton while the secret itself is loading', () => {
