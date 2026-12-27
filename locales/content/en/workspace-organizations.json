@@ -521,6 +521,10 @@
     "text": "Invitation sent successfully",
     "content_hash": "81facbe6"
   },
+  "web.organizations.invitations.sent_with_draft": {
+    "text": "Invitation sent to {email} as {role}. Your edits have not been sent.",
+    "content_hash": "27196c62"
+  },
   "web.organizations.invitations.invite_error": {
     "text": "Failed to send invitation",
     "content_hash": "cedbf507"
