@@ -177,6 +177,16 @@ RSpec.describe Onetime::Middleware::ValidateAPIParams, :aggregate_failures do
     end
   end
 
+  # The query check wraps the parse only. An error with the same class that
+  # comes from the application below is the application's to answer.
+  ['/auth', ''].each do |mount|
+    it "does not classify a downstream parse error below #{mount.empty? ? 'the web root' : mount} as a client parsing failure" do
+      allow(downstream).to receive(:call).and_raise(Rack::QueryParser::ParameterTypeError, 'downstream failure')
+      expect { middleware.call(env_for(mount: mount)) }
+        .to raise_error(Rack::QueryParser::ParameterTypeError, 'downstream failure')
+    end
+  end
+
   describe 'composition at the existing multipart boundary' do
     let(:multipart_boundary) { Onetime::Middleware::ValidateMultipart.new(downstream) }
     let(:multipart) { "--boundary\r\nContent-Disposition: form-data; name=\"secret\"\r\n\r\ncontent\r\n--boundary--\r\n" }
