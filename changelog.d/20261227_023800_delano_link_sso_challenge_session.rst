@@ -9,4 +9,4 @@ Security
   identity by entering their own password. Concerns installs with
   ``AUTHENTICATION_MODE=full`` and install-wide SSO. A linking page opened in
   another browser, or opened before the upgrade and submitted after it, says
-  that the request has expired: sign in with SSO again.
+  that the request has expired: sign in with SSO again. (!5364)
