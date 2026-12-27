@@ -13,6 +13,8 @@
 # stays visible. Covers:
 # - emailer.user / emailer.pass masked (not cleartext), host/port/from visible
 # - mail.verifier_api_key masked, verifier_email / smtp_secure visible
+# - features.domains.approximated.api_key masked, the incoming default
+#   passphrase masked whole, non-secret feature settings visible
 # - 403 non-colonel, 401 anonymous
 #
 # Run: try --agent try/integration/api/colonel/get_system_settings_try.rb
@@ -83,6 +85,33 @@ OT.conf['mail'] = {
 @orig_redis      = OT.conf.get('redis')
 OT.conf['redis'] = (@orig_redis || {}).merge(
   'uri' => 'redis://ops:pa/ss@cache.example.com:6379/0?password=query-secret',
+)
+
+# The features section carries two credentials (the Approximated API key and
+# the incoming default passphrase) next to settings that are not secret. The
+# passphrase is short on purpose: a mask that keeps the last 4 characters
+# would show most of it.
+@orig_features = OT.conf.get('features', nil)
+@features      = @orig_features || {}
+@domains       = @features['domains'] || {}
+
+OT.conf['features'] = @features.merge(
+  'regions' => (@features['regions'] || {}).merge(
+    'jurisdictions' => [
+      {
+        'identifier' => 'EU',
+        'domain' => 'eu.example.com',
+        'display_name_i18n_key' => 'web.regions.jurisdictions.eu.name',
+      },
+    ],
+  ),
+  'incoming' => (@features['incoming'] || {}).merge('default_passphrase' => 'teapot'),
+  'domains' => @domains.merge(
+    'approximated' => (@domains['approximated'] || {}).merge(
+      'api_key' => 'approx-live-key-0123456789wxyz',
+      'proxy_host' => 'proxy.example.com',
+    ),
+  ),
 )
 
 URL = '/api/colonel/config'
@@ -161,10 +190,75 @@ m = @resp['details']['mail']
 #=> 'redis://ops:****@cache.example.com:6379/0?****'
 
 # ----------------------------------------------------------------
+# Features masking
+# ----------------------------------------------------------------
+
+## features.domains.approximated.api_key is masked, keeping last 4
+@resp = JSON.parse(last_response.body)
+k = @resp['details']['features']['domains']['approximated']['api_key']
+[k != 'approx-live-key-0123456789wxyz', k.include?('*'), k.end_with?('wxyz')]
+#=> [true, true, true]
+
+## features.incoming.default_passphrase is masked whole, with no visible tail
+@resp = JSON.parse(last_response.body)
+@resp['details']['features']['incoming']['default_passphrase']
+#=> '****'
+
+## neither feature credential is anywhere in the response body
+[last_response.body.include?('approx-live-key-0123456789wxyz'), last_response.body.include?('teapot')]
+#=> [false, false]
+
+## non-secret feature settings stay visible (host / strategy / limit)
+@resp = JSON.parse(last_response.body)
+f = @resp['details']['features']
+[
+  f['domains']['approximated']['proxy_host'],
+  f['domains']['validation_strategy'] == OT.conf.get('features.domains.validation_strategy'),
+  f['incoming']['memo_max_length'] == OT.conf.get('features.incoming.memo_max_length'),
+]
+#=> ['proxy.example.com', true, true]
+
+## a flag and a section whose names match the secret pattern stay visible
+@resp = JSON.parse(last_response.body)
+f = @resp['details']['features']
+[
+  f['organizations']['incoming_secrets_enabled'] == OT.conf.get('features.organizations.incoming_secrets_enabled'),
+  f['secret_activity'].is_a?(Hash),
+  f['secret_activity'] == OT.conf.get('features.secret_activity'),
+]
+#=> [true, true, true]
+
+## a translation lookup key is not a credential and stays visible
+@resp = JSON.parse(last_response.body)
+@resp['details']['features']['regions']['jurisdictions'].first['display_name_i18n_key']
+#=> 'web.regions.jurisdictions.eu.name'
+
+## the live configuration keeps the clear values (the response is a masked copy)
+[OT.conf.get('features.domains.approximated.api_key'), OT.conf.get('features.incoming.default_passphrase')]
+#=> ['approx-live-key-0123456789wxyz', 'teapot']
+
+## an all-digit passphrase (an Integer once YAML reads it) is masked whole
+OT.conf['features'] = OT.conf.get('features').merge(
+  'incoming' => OT.conf.get('features.incoming').merge('default_passphrase' => 482_913),
+)
+get URL, {}, colonel_headers
+[last_response.status, JSON.parse(last_response.body)['details']['features']['incoming']['default_passphrase']]
+#=> [200, '****']
+
+## an unset passphrase stays unset, so the reader can tell it from a set one
+OT.conf['features'] = OT.conf.get('features').merge(
+  'incoming' => OT.conf.get('features.incoming').merge('default_passphrase' => nil),
+)
+get URL, {}, colonel_headers
+[last_response.status, JSON.parse(last_response.body)['details']['features']['incoming']['default_passphrase']]
+#=> [200, nil]
+
+# ----------------------------------------------------------------
 # Teardown
 # ----------------------------------------------------------------
-OT.conf['emailer'] = @orig_emailer
-OT.conf['mail']    = @orig_mail
-OT.conf['redis']   = @orig_redis
+OT.conf['emailer']  = @orig_emailer
+OT.conf['mail']     = @orig_mail
+OT.conf['redis']    = @orig_redis
+OT.conf['features'] = @orig_features
 @colonel.destroy!  rescue nil
 @regular.destroy!  rescue nil
