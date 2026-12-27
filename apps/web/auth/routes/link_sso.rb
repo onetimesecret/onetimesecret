@@ -114,7 +114,10 @@ module Auth
           # Returns ONLY the provider name and claimed email; never the account
           # id, uid, or issuer. Missing/consumed/expired token → 404.
           r.get String do |token|
-            challenge = Onetime::SsoLinkChallenge.load(token)
+            # Answered only in the browser session whose SSO sign-in minted the
+            # challenge (SsoLinkChallenge#issued_to?). Any other session gets
+            # the unknown-token answer.
+            challenge = Onetime::SsoLinkChallenge.load_for_session(token, session.id)
             unless challenge
               response.status = 404
               next { error: 'This linking request is no longer valid.', error_code: 'link_expired' }
@@ -143,7 +146,10 @@ module Auth
               next { error: 'Token and password are required.', error_code: 'invalid_request' }
             end
 
-            challenge = Onetime::SsoLinkChallenge.load(token)
+            # As on GET: only the session that made the SSO sign-in. Checked
+            # before the rate limit and the single-use consume below, so a
+            # token from another session is neither counted nor spent.
+            challenge = Onetime::SsoLinkChallenge.load_for_session(token, session.id)
             unless challenge
               response.status = 401
               next {

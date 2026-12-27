@@ -67,13 +67,6 @@ RSpec.describe 'Link-SSO password sign-in starts a new session id (#4466)', type
     uid        = "sub-#{SecureRandom.hex(8)}"
     account_id = seed_account_with_password(email)
     extid      = auth_db[:accounts].where(id: account_id).get(:external_id)
-    challenge  = Onetime::SsoLinkChallenge.issue(
-      provider: 'oidc',
-      issuer: 'https://issuer.example.com',
-      uid: uid,
-      email: OT::Utils.normalize_email(email),
-      account_id: account_id,
-    )
 
     # The anonymous session the browser holds on the interstitial, stored
     # server-side and not signed in.
@@ -83,6 +76,10 @@ RSpec.describe 'Link-SSO password sign-in starts a new session id (#4466)', type
     expect(old_sid).not_to be_nil
     expect(blob_for(old_sid)).not_to be_nil
     expect(blob_for(old_sid)['authenticated']).not_to be(true)
+
+    # The callback mints the challenge for that session, and only that
+    # session can complete it.
+    challenge = mint_link_challenge(email: email, uid: uid, account_id: account_id, sid: old_sid)
 
     result = post_link_sso(token: challenge.token, password: AuthTestConstants::TEST_PASSWORD)
     expect(result.status).to eq(200), "link-sso: #{result.status} #{result.body}"
