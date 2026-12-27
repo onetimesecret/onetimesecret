@@ -16,6 +16,9 @@ server, scheduler and worker in one supervised container.
 docker buildx bake -f docker/bake.hcl lite
 ```
 
+Run `bash tools/oci/tests/lite-startup.sh IMAGE` against a locally loaded
+lite image to check datastore selection and debug logging.
+
 ### Run
 
 ```bash
@@ -43,6 +46,10 @@ docker run -p 3000:3000 \
   -e SECRET=your-secret \
   ghcr.io/onetimesecret/onetimesecret-lite:vX.Y.Z
 ```
+
+A mounted `/app/etc/config.yaml` can set `redis.uri` and `site.secret` instead.
+These settings override the environment defaults. With `AUTH_ENABLED=false`
+the scheduler skips account expiry and continues to run other jobs.
 
 Add `JOBS_ENABLED=true` and `RABBITMQ_URL` to run the job worker as well. See
 the [lite image services](../s6/README.md) for what runs when, and for running

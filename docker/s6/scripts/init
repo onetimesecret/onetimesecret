@@ -12,15 +12,29 @@ contenv() { # <name> <value>
   printf '%s' "$2" > "/run/s6/container_environment/$1"
 }
 
-bundled_url=redis://localhost:6379/0 # REDIS_URL in docker/variants/lite.dockerfile
-
-# VALKEY_URL first, as in etc/defaults/config.defaults.yaml. Anything but the
-# image's own default names a store outside this container.
-if [ "${VALKEY_URL:-${REDIS_URL:-}}" != "$bundled_url" ]; then
-  contenv LITE_DATASTORE external
-  echo "[init] Using the datastore in REDIS_URL or VALKEY_URL. The bundled Redis stays off."
-  exit 0
+# A mounted config.yaml can override both URL variables. Never fall back to
+# generating a key if resolution fails. Parser errors can include YAML values.
+cd /app
+if ! mode=$(ruby -Ilib /etc/s6-overlay/scripts/datastore.rb 2>/dev/null); then
+  echo "[init] ERROR: Cannot resolve redis.uri. Check config.yaml, REDIS_URL and VALKEY_URL." >&2
+  exit 1
 fi
+case "$mode" in
+  external)
+    contenv LITE_DATASTORE external
+    echo "[init] Using your datastore. The bundled Redis stays off."
+    exit 0
+    ;;
+  missing-secret)
+    echo "[init] ERROR: Set SECRET or site.secret for an external datastore." >&2
+    exit 1
+    ;;
+  bundled) ;;
+  *)
+    echo "[init] ERROR: Unexpected datastore selection." >&2
+    exit 1
+    ;;
+esac
 
 # Another container or the host shares this network namespace and has a store
 # on the port. Stop here: the app would use that store, with a key that changes

@@ -8,7 +8,8 @@ copies them to `/etc/s6-overlay/`.
 ```
 docker/s6/
 ├── scripts/
-│   └── init         What the init service runs
+│   ├── init         What the init service runs
+│   └── datastore.rb Selects the datastore from the application configuration
 └── services/
     ├── init/        Oneshot: picks the datastore, makes SECRET
     ├── redis/       The bundled Redis
@@ -20,16 +21,18 @@ docker/s6/
 
 ## What runs
 
-| Service     | Bundled Redis            | Your own `REDIS_URL` or `VALKEY_URL` |
-| ----------- | ------------------------ | ------------------------------------ |
-| `redis`     | yes                      | off                                  |
-| `web`       | yes                      | yes                                  |
-| `scheduler` | off                      | yes                                  |
-| `worker`    | with `JOBS_ENABLED=true` | with `JOBS_ENABLED=true`             |
+| Service     | Bundled Redis            | External datastore       |
+| ----------- | ------------------------ | ------------------------ |
+| `redis`     | yes                      | off                      |
+| `web`       | yes                      | yes                      |
+| `scheduler` | off                      | yes                      |
+| `worker`    | with `JOBS_ENABLED=true` | with `JOBS_ENABLED=true` |
 
-The bundled Redis runs only while the address is the image's own default,
-`redis://localhost:6379/0`. Any other value in `REDIS_URL` or `VALKEY_URL`,
-`redis://127.0.0.1:6379/0` included, names your own datastore.
+The bundled Redis runs only when the effective `redis.uri` is the image default,
+`redis://localhost:6379/0`. The defaults read `VALKEY_URL` first, then `REDIS_URL`.
+A mounted `/app/etc/config.yaml` can override that address. Any other address,
+including `redis://127.0.0.1:6379/0`, selects an external datastore. Set a
+stable `SECRET` or `site.secret` before starting with an external datastore.
 
 A service that is off stays up as an idle `s6-pause` process and says so in the
 log.

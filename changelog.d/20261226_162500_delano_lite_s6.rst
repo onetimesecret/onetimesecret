@@ -16,6 +16,15 @@ Changed
   ``.env.example`` and use the bundled Redis. ``JOBS_ENABLED=true`` with
   ``RABBITMQ_URL`` also starts the job worker. (!5354)
 
+Fixed
+-----
+
+- Lite now uses the effective ``redis.uri`` from a mounted configuration
+  and requires a stable secret for external storage. Disabling authentication
+  skips unverified account expiry without stopping other scheduled jobs.
+  The web entrypoint reports whether datastore URLs are set without printing
+  them in debug logs. (!5354)
+
 Removed
 -------
 
