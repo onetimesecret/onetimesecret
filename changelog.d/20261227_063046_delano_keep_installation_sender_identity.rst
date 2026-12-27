@@ -9,7 +9,8 @@ Security
   deleted the identity for the installation as well. The same went for a
   sender on a parent of that domain where the installation's mail depends on
   the parent's identity (SES lets a verified domain cover its subdomains).
-  Such a removal now leaves the identity at the provider and reports
-  ``kept``. Concerns installs with custom mail senders
+  Removing a sender on the installation's sender domain, or on any parent of
+  it, now leaves the identity at the provider and reports ``kept``. Concerns
+  installs with custom mail senders
   (``features.organizations.custom_mail_enabled``) on SES, SendGrid,
   Lettermint or SMTP2GO. (!5381)
