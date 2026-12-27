@@ -423,6 +423,35 @@ describe('LanguageToggle keyboard use', () => {
     expect(focused()).toBe(toggle().element);
   });
 
+  it('moves focus to English if a failed load removes the focused reset button', async () => {
+    let failLoad!: () => void;
+    language.updateLanguage.mockImplementationOnce((locale: string) => {
+      language.pendingLocale.value = locale;
+      return new Promise<void>((resolve) => {
+        failLoad = () => {
+          language.pendingLocale.value = null;
+          resolve();
+        };
+      });
+    });
+    await openWith('Enter');
+    items()[1].click();
+    await flushPromises();
+    await press('Escape');
+    await press('Enter');
+    await press('Home');
+    expect(focused()).toBe(wrapper!.get('[role="menuitem"]').element);
+
+    failLoad();
+    await flushPromises();
+
+    expect(menu().exists()).toBe(true);
+    expect(focused()).toBe(items()[0]);
+    await press('ArrowDown');
+    expect(focused()).toBe(items()[1]);
+    expect(wrapper!.emitted('localeChanged')).toBeUndefined();
+  });
+
   it('returns focus to the toggle when the chosen language does not load', async () => {
     await openWith('Enter');
     items()[2].click();

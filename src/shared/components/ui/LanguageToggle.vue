@@ -7,7 +7,7 @@
   import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { DEFAULT_LOCALE } from '@/shared/stores/languageStore';
   import { onClickOutside } from '@vueuse/core';
-  import { computed, nextTick, onMounted, onUnmounted, ref, useId } from 'vue';
+  import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
 
   import OIcon from '@/shared/components/icons/OIcon.vue';
 
@@ -43,6 +43,7 @@
   const root = ref<HTMLDivElement | null>(null);
   const toggle = ref<HTMLButtonElement | null>(null);
   const menu = ref<HTMLDivElement | null>(null);
+  const resetButton = ref<HTMLButtonElement | null>(null);
 
   useMenuViewportFit(menu, { align: 'end' });
 
@@ -91,6 +92,14 @@
     const items = menuItems();
     (items.find((item) => item.lang === locale) ?? items[0])?.focus();
   };
+
+  // A failed load can remove Reset while the reopened menu has focus there.
+  // Move focus before Vue removes the button, leaving other choices alone.
+  watch(canResetToDefault, (canReset) => {
+    if (!canReset && resetButton.value?.matches(':focus')) {
+      focusLanguage(DEFAULT_LOCALE);
+    }
+  });
 
   const openMenu = async () => {
     isMenuOpen.value = true;
@@ -301,6 +310,7 @@
           role="presentation">
           <button
             v-if="canResetToDefault"
+            ref="resetButton"
             type="button"
             role="menuitem"
             tabindex="-1"
