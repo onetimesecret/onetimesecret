@@ -366,6 +366,112 @@ describe('membersStore', () => {
     });
   });
 
+  describe('uncertain member removal', () => {
+    const url = '/api/organizations/first/members';
+    const target = mockMembers[2];
+    const original = { records: mockMembers, count: mockMembers.length };
+    const withoutTarget = { records: mockMembers.slice(0, 2), count: 2 };
+
+    beforeEach(async () => {
+      axiosMock.onGet(url).replyOnce(200, original);
+      await store.fetchMembers('first');
+    });
+
+    it.each(['lost reply', 'timeout', 'server error', 'malformed reply'])(
+      'checks the current roster after a %s instead of repeating the removal',
+      async (failure) => {
+        const request = axiosMock.onDelete();
+        if (failure === 'lost reply') request.networkError();
+        if (failure === 'timeout') request.timeout();
+        if (failure === 'server error') request.reply(503);
+        if (failure === 'malformed reply') {
+          captureConsole('error');
+          request.reply(200, {});
+        }
+        axiosMock.onGet(url).reply(200, withoutTarget);
+
+        await expect(store.removeMember('first', target.extid)).resolves.toBeUndefined();
+
+        expect(store.members).toEqual(withoutTarget.records);
+        expect(store.loading).toBe(false);
+        expect(axiosMock.history.get).toHaveLength(2);
+        expect(axiosMock.history.delete).toHaveLength(1);
+      }
+    );
+
+    it.each([
+      { deleted: false, member_extid: target.extid },
+      { deleted: true, member_extid: mockMembers[1].extid },
+    ])('does not drop the row for an unconfirmed response %j', async (reply) => {
+      axiosMock.onDelete().reply(200, reply);
+      axiosMock.onGet(url).reply(200, original);
+
+      await expect(store.removeMember('first', target.extid)).rejects.toThrow();
+      expect(store.members).toEqual(mockMembers);
+      expect(axiosMock.history.get).toHaveLength(2);
+      expect(axiosMock.history.delete).toHaveLength(1);
+    });
+
+    it('keeps the removal error if the member is still listed', async () => {
+      axiosMock.onDelete().networkError();
+      axiosMock.onGet(url).reply(200, { records: [target], count: 1 });
+
+      await expect(store.removeMember('first', target.extid)).rejects.toThrow('Network Error');
+      expect(store.members).toEqual([target]);
+      expect(store.loadFailed).toBe(false);
+      expect(store.loading).toBe(false);
+    });
+
+    it.each(['failed', 'invalid', 'incomplete', 'wrong workspace'])(
+      'offers a read retry after a %s roster check without reporting removal',
+      async (failure) => {
+        axiosMock.onDelete().networkError();
+        if (failure === 'failed') axiosMock.onGet(url).replyOnce(503);
+        if (failure === 'invalid') {
+          captureConsole('error');
+          axiosMock.onGet(url).replyOnce(200, {});
+        }
+        if (failure === 'incomplete') axiosMock.onGet(url).replyOnce(200, { records: [], count: 3 });
+        if (failure === 'wrong workspace') {
+          axiosMock.onGet(url).replyOnce(200, { ...withoutTarget, organization_id: 'second' });
+        }
+        axiosMock.onGet(url).reply(200, withoutTarget);
+
+        await expect(store.removeMember('first', target.extid)).rejects.toThrow('Network Error');
+        expect(store.loadFailed).toBe(true);
+        expect(store.isInitialized).toBe(false);
+        expect(store.members).toEqual([]);
+        expect(store.loading).toBe(false);
+
+        await store.fetchMembers('first');
+        expect(store.members).toEqual(withoutTarget.records);
+        expect(axiosMock.history.delete).toHaveLength(1);
+      }
+    );
+
+    it('does not mistake a superseded read for confirmation', async () => {
+      let finish!: () => void;
+      axiosMock.onDelete().networkError();
+      axiosMock.onGet(url).replyOnce(
+        () => new Promise((resolve) => {
+          finish = () => resolve([200, withoutTarget]);
+        })
+      );
+      axiosMock.onGet('/api/organizations/second/members').reply(200, withoutTarget);
+
+      const pending = store.removeMember('first', target.extid);
+      const rejected = expect(pending).rejects.toThrow('Network Error');
+      await vi.waitFor(() => expect(axiosMock.history.get).toHaveLength(2));
+      await store.fetchMembers('second');
+      finish();
+
+      await rejected;
+      expect(store.currentOrgExtid).toBe('second');
+      expect(store.members).toEqual(withoutTarget.records);
+      expect(axiosMock.history.delete).toHaveLength(1);
+    });
+  });
+
   describe('removeMember', () => {
     it('should call correct endpoint', async () => {
       const orgExtid = 'org-ext-123';
