@@ -8,7 +8,9 @@ module V2::Logic
     #
     # @api Updates a receipt's mutable fields. Currently supports setting
     #   the memo field (up to 500 characters). Only the receipt owner
-    #   can perform updates. Returns the updated receipt record.
+    #   can perform updates, while they are an active member with API access
+    #   in the organization the receipt is filed in. Returns the updated
+    #   receipt record.
     class UpdateReceipt < V2::Logic::Base
       SCHEMAS = { response: 'receipt' }.freeze
 

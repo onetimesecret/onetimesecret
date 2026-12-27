@@ -325,6 +325,82 @@ RSpec.describe 'Burn responses report the post-burn receipt (#4835)', type: :int
       expect_fetch_to_agree(last_response, burn_record)
     end
 
+    # Another request consumes the secret while the burn runs: after the burn
+    # has loaded the secret, and right before the given call on it.
+    def consume_before(method_name, secret_id)
+      consumed = false
+      allow_any_instance_of(Onetime::Secret).to receive(method_name).and_wrap_original do |original, *args, **opts|
+        unless consumed
+          consumed = true
+          yield Onetime::Secret.load(secret_id)
+        end
+        original.call(*args, **opts)
+      end
+    end
+
+    {
+      'before the burn looks at its state' => :viewable?,
+      'before the burn claims it' => :burned!,
+    }.each do |moment, method_name|
+      describe "when a reveal takes the secret #{moment}" do
+        {
+          'POST /api/v2/guest/receipt/:identifier/burn' => '/api/v2/guest/receipt/%s/burn',
+          'POST /api/v3/guest/receipt/:identifier/burn' => '/api/v3/guest/receipt/%s/burn',
+        }.each do |label, burn_path|
+          it "#{label} answers success: false with the revealed receipt" do
+            anonymous_post '/api/v3/guest/secret/conceal', { secret: { secret: 'read during the burn', ttl: 3600 } }
+            receipt_id, secret_id = receipt_and_secret_ids
+            consume_before(method_name, secret_id, &:revealed!)
+
+            anonymous_post format(burn_path, receipt_id), { continue: true }
+
+            expect_nothing_burned(receipt_id: receipt_id, secret_id: secret_id, state: 'revealed')
+          end
+        end
+
+        it 'answers the same for a right passphrase' do
+          anonymous_post '/api/v3/guest/secret/conceal',
+            { secret: { secret: 'read during the burn', ttl: 3600, passphrase: 'correct horse battery' } }
+          receipt_id, secret_id = receipt_and_secret_ids
+          consume_before(method_name, secret_id, &:revealed!)
+
+          anonymous_post "/api/v3/guest/receipt/#{receipt_id}/burn",
+            { continue: true, passphrase: 'correct horse battery' }
+
+          expect_nothing_burned(receipt_id: receipt_id, secret_id: secret_id, state: 'revealed')
+        end
+
+        # The request that consumed the secret has not moved the receipt yet.
+        # The burn leaves that to it, and gives no link to a secret that is
+        # gone.
+        it 'gives no link while the receipt is still in its live state' do
+          anonymous_post '/api/v3/guest/secret/conceal', { secret: { secret: 'read during the burn', ttl: 3600 } }
+          receipt_id, secret_id = receipt_and_secret_ids
+          consume_before(method_name, secret_id) { |secret| secret.dbclient.del(secret.dbkey) }
+
+          anonymous_post "/api/v3/guest/receipt/#{receipt_id}/burn", { continue: true }
+
+          expect_nothing_burned(receipt_id: receipt_id, secret_id: secret_id, state: 'new')
+        end
+
+        it 'refuses a guest while the guest receipt route is off' do
+          anonymous_post '/api/v3/guest/secret/conceal', { secret: { secret: 'read during the burn', ttl: 3600 } }
+          receipt_id, secret_id = receipt_and_secret_ids
+          conf = OT.conf
+          allow(conf).to receive(:get).and_call_original
+          allow(conf).to receive(:get).with(%w[site interface api guest_routes receipt], nil).and_return(false)
+          consume_before(method_name, secret_id, &:revealed!)
+
+          anonymous_post "/api/v3/guest/receipt/#{receipt_id}/burn", { continue: true }
+
+          expect(last_response.status).to eq(403), last_response.body
+          body = JSON.parse(last_response.body)
+          expect(body['code']).to eq('GUEST_RECEIPT_DISABLED')
+          expect(body).not_to have_key('record')
+        end
+      end
+    end
+
     # The answer for a secret that is gone is the receipt, and the request
     # destroys nothing, so a guest needs the guest receipt route for it. The
     # guest burn route stays on.

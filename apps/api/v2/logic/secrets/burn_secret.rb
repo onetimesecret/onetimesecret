@@ -13,8 +13,9 @@ module V2::Logic
     #
     # @api Permanently destroys a secret before its expiration time. Requires
     #   the receipt identifier, continue set to true to confirm the burn, and
-    #   a passphrase if one was set. Returns the updated receipt record with
-    #   burn confirmation and related URLs.
+    #   a passphrase if one was set. Returns the receipt record with related
+    #   URLs. success is true when this request burned the secret, and false
+    #   when the secret was already revealed, burned or expired.
     #
     # SECURITY NOTE: Ownership Not Required
     # =====================================
@@ -165,6 +166,7 @@ module V2::Logic
                 action: 'burn',
                 result: :already_consumed,
               }
+            answer_without_secret!
           end
 
           # The receipt expired or was deleted while the burn ran. The
@@ -195,6 +197,12 @@ module V2::Logic
           message = I18n.t('web.COMMON.error_passphrase', locale: locale, default: 'Incorrect passphrase')
           raise_form_error message
 
+        elsif !viewable
+          # A reveal or a burn consumed the secret after raise_concerns
+          # loaded it. The instance from process_params predates that, so it
+          # is loaded again, as after a burn that loses the claim above.
+          answer_without_secret!
+          reload_receipt!
         end
 
         success_data
@@ -207,8 +215,9 @@ module V2::Logic
         # Same share-link gate as ShowReceipt: no link (or bearer key) for a
         # provenance that withholds it, e.g. an incoming secret answered with
         # continue=false, or for a burned secret with nothing left to link to.
-        # A receipt in a state that no transition marks can still name a
-        # secret that is gone, so a secret that did not load gets no link.
+        # A receipt can still name a secret that is gone: in a state that no
+        # transition marks, or before the request that consumed the secret has
+        # moved it. No secret, no link.
         link_visible = receipt.share_link_available? && !potential_secret.nil?
 
         # secret_identifier as its own field follows ShowReceipt's stricter
@@ -296,13 +305,28 @@ module V2::Logic
       def secret_gone_data
         @greenlighted = false
         receipt.secret_expired? ? receipt.expired! : receipt.orphaned!
+        reload_receipt!
 
+        success_data
+      end
+
+      # The secret was consumed by another request while this one ran, so this
+      # one burned nothing and its answer is a read of the receipt. It gets
+      # what a request that starts after the secret is gone gets: a guest
+      # needs the receipt route (see raise_concerns), and the answer has no
+      # link. The other request may not have moved the receipt yet, so the
+      # receipt is not marked here and its link is withheld on the secret's
+      # account, not on the receipt's state.
+      def answer_without_secret!
+        require_guest_route_enabled!(:receipt)
+        @potential_secret = nil
+      end
+
+      def reload_receipt!
         persisted_receipt = Onetime::Receipt.load(receipt.identifier)
         raise OT::MissingSecret if persisted_receipt.nil?
 
         @receipt = persisted_receipt
-
-        success_data
       end
 
       # Client IP for the per-secret+IP passphrase rate-limit tier (M-8). Sourced
