@@ -303,6 +303,99 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
         expect(described_class.overlaps_canonical_domain?('secrets.example.net')).to be true
       end
     end
+
+    # The guard compares the names in the form that goes on the wire as
+    # well as the form typed. create! registers a name under its wire
+    # form, and a lookup that misses the name as typed finds the record by
+    # it. A spelling the IDNA mapping turns into a canonical host is
+    # therefore that host: registered, its record would answer for it.
+    context 'with a spelling that is a canonical host on the wire' do
+      # site.host is example.com (the outer before block).
+      {
+        'a fullwidth letter' => "\uFF45xample.com",
+        'fullwidth letters throughout' => "\uFF45\uFF58\uFF41\uFF4D\uFF50\uFF4C\uFF45.com",
+        'a soft hyphen' => "exam\u00ADple.com",
+        'a zero width space' => "exam\u200Bple.com",
+      }.each do |spelling, name|
+        it "detects the site host spelled with #{spelling}" do
+          expect(described_class.overlaps_canonical_domain?(name)).to be true
+        end
+      end
+
+      it 'detects a name under the site host base domain spelled with a soft hyphen' do
+        expect(described_class.overlaps_canonical_domain?("secrets.exam\u00ADple.com")).to be true
+      end
+
+      it 'detects a name under the site host base domain whose label separator is U+3002' do
+        expect(described_class.overlaps_canonical_domain?("secrets\u3002example.com")).to be true
+      end
+
+      it 'returns false for such a spelling of an unrelated domain' do
+        expect(described_class.overlaps_canonical_domain?("\uFF4Fther-site.org")).to be false
+      end
+
+      it 'returns false for an unrelated internationalised domain, in both spellings', :aggregate_failures do
+        expect(described_class.overlaps_canonical_domain?('bücher.de')).to be false
+        expect(described_class.overlaps_canonical_domain?('xn--bcher-kva.de')).to be false
+      end
+
+      # Compared as typed only: parse and the ASCII claim refuse a name
+      # like this one with the reason (see 'DNS wire length limits' above).
+      it 'returns false for an unrelated name that has no wire form' do
+        expect(described_class.overlaps_canonical_domain?("#{'ü' * 70}.com")).to be false
+      end
+    end
+
+    context 'when a canonical host is an internationalised name' do
+      {
+        'configured as A-labels' => 'xn--bcher-kva.de',
+        'configured in Unicode' => 'bücher.de',
+      }.each do |configured_as, site_host|
+        context configured_as do
+          before do
+            allow(OT).to receive(:conf).and_return(
+              OT::Config.wrap({
+                'site' => { 'host' => site_host },
+                'features' => { 'domains' => { 'default' => nil, 'link_domains' => nil } },
+              }),
+            )
+          end
+
+          it 'detects the host in both spellings', :aggregate_failures do
+            expect(described_class.overlaps_canonical_domain?('bücher.de')).to be true
+            expect(described_class.overlaps_canonical_domain?('xn--bcher-kva.de')).to be true
+          end
+
+          it 'detects a name under its base domain in both spellings', :aggregate_failures do
+            expect(described_class.overlaps_canonical_domain?('secrets.bücher.de')).to be true
+            expect(described_class.overlaps_canonical_domain?('secrets.xn--bcher-kva.de')).to be true
+          end
+        end
+      end
+    end
+
+    # The two arms keep their reach in the wire form (#4063): the exact
+    # match covers the link pool, the base-domain sweep only the anchors.
+    context 'with an operator link pool and a spelling that maps to a pool member' do
+      before do
+        allow(OT).to receive(:conf).and_return(
+          OT::Config.wrap({
+            'site' => { 'host' => 'app.example.net' },
+            'features' => {
+              'domains' => { 'default' => nil, 'link_domains' => ['short.example.com'] },
+            },
+          }),
+        )
+      end
+
+      it 'blocks the pool member itself' do
+        expect(described_class.overlaps_canonical_domain?("sh\u00ADort.example.com")).to be true
+      end
+
+      it 'permits a sibling of the pool member' do
+        expect(described_class.overlaps_canonical_domain?("other.exam\u00ADple.com")).to be false
+      end
+    end
   end
 
   # ------------------------------------------------------------------ #

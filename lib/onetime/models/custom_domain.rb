@@ -1850,6 +1850,22 @@ module Onetime
       # casing differences, and trailing dots cannot circumvent the check.
       # Fails closed: input that cannot be parsed is treated as overlap.
       #
+      # Each arm compares the names twice: as PublicSuffix reads them, and
+      # in the form that goes on the wire (ascii_display_domain: NFC, lower
+      # case, the IDNA mapping, A-labels). The wire form is the one that
+      # decides which host a record answers for: create! and IdentityGuard
+      # claim a name by it, and a lookup that misses the name as typed
+      # finds the record by it (display_domain_id_for). A spelling the
+      # mapping rewrites (fullwidth letters, a soft hyphen, U+3002 between
+      # labels) differs from a canonical host as typed and is that host on
+      # the wire. So do the Unicode and A-label spellings of an
+      # internationalised canonical host.
+      #
+      # A name with no wire form (an over-long label) is compared as typed
+      # only. No write path stores it: parse, which create! starts with,
+      # and IdentityGuard's claim both refuse it with the reason, and that
+      # reason is the one to report.
+      #
       # Placed before entitlement checks in AddDomain so it is absolute
       # (no colonel bypass) — this is a system-integrity invariant.
       def overlaps_canonical_domain?(input)
@@ -1868,24 +1884,49 @@ module Onetime
 
         input_display = display_domain(input)
         input_base    = base_domain(input)
+        input_wire    = wire_form(input_display)
 
         # Exact match against every canonical host, link pool included.
         return true if hosts.include?(input_display)
+        return true if input_wire && hosts.any? { |host| wire_form(host) == input_wire }
 
         # Base-domain sweep, anchors only. See the tradeoff note above.
+        input_wire_base = wire_base_domain(input_wire)
         anchor_hosts.any? do |host|
-          canonical_base = base_domain(host)
-
-          # Skip base-domain comparison when this canonical host can't be
-          # resolved (e.g. localhost in development)
-          next false if canonical_base.nil? || input_base.nil?
-
-          input_base == canonical_base
+          # A base domain that cannot be resolved (e.g. localhost in
+          # development) matches nothing.
+          same_base_domain?(input_base, base_domain(host)) ||
+            same_base_domain?(input_wire_base, wire_base_domain(wire_form(host)))
         end
       rescue PublicSuffix::Error, Onetime::Problem => ex
         OT.le "[CustomDomain.overlaps_canonical_domain?] #{ex.message} for `#{input}`"
         true
       end
+
+      # The form of a name that goes on the wire (ascii_display_domain), or
+      # nil when the name has none.
+      #
+      # @param name [String, #to_s]
+      # @return [String, nil]
+      def wire_form(name)
+        ascii_display_domain(name)
+      rescue Onetime::DomainValidation::AsciiHostname::ConversionError
+        nil
+      end
+      private :wire_form
+
+      # @param wire_name [String, nil] a name in its wire form
+      # @return [String, nil] its base domain, or nil when it has none
+      def wire_base_domain(wire_name)
+        wire_name && base_domain(wire_name)
+      end
+      private :wire_base_domain
+
+      # @return [Boolean] false when either side could not be resolved
+      def same_base_domain?(base, other_base)
+        !base.nil? && !other_base.nil? && base == other_base
+      end
+      private :same_base_domain?
 
       # The FULL canonical host set for this deployment, normalized
       # (lowercased, port-stripped) with the primary host first:

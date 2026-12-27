@@ -168,6 +168,30 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
               .to eq([false, nil, nil])
           end
         end
+
+        # A spelling the IDNA mapping turns into one of those names is
+        # claimed under that name. Stored, the first two would be found by
+        # a lookup of the site host and answer for it. The rewritten
+        # character is in the base domain: as typed, that is another base
+        # domain than the site host's.
+        {
+          'the site host spelled with a soft hyphen' =>
+            ->(suffix) { ["app.gu\u00ADard-#{suffix}.net", "app.guard-#{suffix}.net"] },
+          'the site host spelled with a fullwidth letter' =>
+            ->(suffix) { ["app.\uFF47uard-#{suffix}.net", "app.guard-#{suffix}.net"] },
+          'a subdomain under the site host\'s base domain spelled with a soft hyphen' =>
+            ->(suffix) { ["secrets.gu\u00ADard-#{suffix}.net", "secrets.guard-#{suffix}.net"] },
+        }.each do |label, names_for|
+          it "refuses #{label} on #{writer}, and writes nothing and takes no claim" do
+            name, wire_name = names_for.call(suffix)
+            rec             = build(name)
+
+            expect { write.call(rec) }.to raise_error(Onetime::Problem, overlap_message)
+            expect([rec.exists?, index.get(wire_name), described_class.display_domain_index.get(name)])
+              .to eq([false, nil, nil])
+            expect(described_class.resolve_domain_id(wire_name)).to be_nil
+          end
+        end
       end
     end
 
