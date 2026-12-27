@@ -29,10 +29,11 @@ module Onetime
       #   :collision      two or more records share the A-label; every record
       #                   in the group gets this category, whatever the entry says
       #   :conflict       the entry names a different record that exists, or
-      #                   the record's A-label is one of the install's own
-      #                   hosts (CustomDomain.canonical_host_on_wire), whatever
-      #                   the entry says: entered into the index, the record
-      #                   would be found by a lookup of that host
+      #                   the record's name is one of the install's own on
+      #                   the wire, or under an anchor's base domain on the
+      #                   wire only (CustomDomain.own_name_conflict),
+      #                   whatever the entry says: entered into the index,
+      #                   the record is found by a lookup of that name
       #   :stale          the entry names a record that no longer exists
       #   :unconvertible  the record's name is blank or has no A-label form
       #

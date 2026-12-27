@@ -1895,7 +1895,8 @@ module Onetime
       # This is the registration rule: create! and IdentityGuard apply it
       # to a new record. The two writers that enter the index for a record
       # that exists already (the orphan adoption and the backfill) apply
-      # canonical_host_on_wire, the exact arm alone.
+      # own_name_conflict, which leaves a record alone when it is under an
+      # anchor's base domain as it is written.
       #
       # Placed before entitlement checks in AddDomain so it is absolute
       # (no colonel bypass) — this is a system-integrity invariant.

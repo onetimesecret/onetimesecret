@@ -45,7 +45,7 @@ record in one category:
 | `missing`       | There is no entry for the record's A-label                           | claims the entry for the record |
 | `stale`         | The entry names a record that no longer exists                       | releases it, then claims it for the record |
 | `collision`     | Two or more records share one A-label                                | none: resolve by hand (below) |
-| `conflict`      | The entry names a different record that exists, or the record's A-label is one of the install's own hosts | none: resolve by hand (below) |
+| `conflict`      | The entry names a different record that exists, or the record's name is the install's own in DNS | none: resolve by hand (below) |
 | `unconvertible` | The record's name is blank or has no A-label form                    | none |
 
 It also reports index entries keyed by a name that no record has: `stale`

@@ -10,7 +10,8 @@ Security
   its sign-in and SSO settings. The Unicode and A-label spellings of an
   internationalised host are compared the same way. Concerns installs
   with custom domains enabled (``DOMAINS_ENABLED``). A domain registered
-  that way before the upgrade stays as it is. ``bin/ots domains doctor
+  that way before the upgrade is not removed, and it answers for the
+  host's name until an operator removes it. ``bin/ots domains doctor
   --all`` reports it as an ``ascii_index_conflict``, and the operator
   commands no longer adopt one that has no organization or enter it into
   the ASCII name index. (!5374)
