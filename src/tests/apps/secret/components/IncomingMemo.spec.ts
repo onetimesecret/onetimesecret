@@ -5,6 +5,7 @@ import IncomingForm from '@/apps/secret/conceal/IncomingForm.vue';
 import IncomingSuccess from '@/apps/secret/conceal/IncomingSuccess.vue';
 import incomingRoutes from '@/apps/secret/routes/incoming';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createTestI18n, setupTestPinia } from '@tests/setup';
 import { dropFocus } from '@tests/utils/dropFocus';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
@@ -56,6 +57,8 @@ async function openForm(
   return {
     wrapper,
     api: axiosMock!,
+    pinia,
+    client: api,
     memo: wrapper.get<HTMLInputElement>('#incoming-memo'),
     submit: wrapper.get<HTMLButtonElement>('button[type="submit"]'),
   };
@@ -137,6 +140,75 @@ it.each([
     memo: 'CASE-246',
     secret: 'example',
   });
+});
+
+describe.each([
+  { name: 'direct form', page: IncomingForm },
+  { name: 'branded homepage', page: BrandedHomepage },
+])('rejected draft on the $name', ({ page }) => {
+  it.each([
+    { reason: 'disabled', status: 200, data: { config: { enabled: false, recipients: [] } } },
+    { reason: 'no recipients', status: 200, data: { config: { enabled: true, recipients: [] } } },
+    {
+      reason: 'blocked',
+      status: 403,
+      data: { entitlement: 'incoming_secrets', error: 'Unavailable' },
+    },
+  ])('lets the sender copy or discard the draft when delivery is $reason', async ({ status, data }) => {
+    const { wrapper, api, submit } = await openForm(page, {});
+    api.onPost('/api/incoming/secret').replyOnce(422, {
+      field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.',
+    });
+    api.onGet('/api/incoming/config').reply(status, data);
+    submit.element.focus();
+    await wrapper.get('form').trigger('submit');
+    dropFocus();
+    await flushPromises();
+
+    const draft = wrapper.find<HTMLTextAreaElement>('textarea[readonly]');
+    expect(draft.exists()).toBe(true);
+    expect(draft.element.value).toBe('example');
+    expect(document.activeElement).toBe(draft.element);
+    expect(wrapper.text()).toContain('incoming.unsent_draft');
+    expect(wrapper.find('[data-testid="incoming-form"], #incoming-recipient, #incoming-memo').exists()).toBe(false);
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('incoming.upgrade_required_title');
+
+    await wrapper.get('[data-testid="incoming-discard-draft"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('textarea, [data-testid="incoming-form"]').exists()).toBe(false);
+    expect(api.history.get).toHaveLength(2);
+    expect(api.history.post).toHaveLength(1);
+  });
+});
+
+it('ignores a late reference requirement from a previous form while drafting on another page', async () => {
+  const { wrapper, api, pinia, client } = await openForm(BrandedHomepage, {});
+  const notice = vi.spyOn(useNotificationsStore(), 'show');
+  let rejectMemo!: () => void;
+  api.onPost('/api/incoming/secret').replyOnce(() => new Promise((resolve) => {
+    rejectMemo = () => resolve([422, {
+      field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.',
+    }]);
+  }));
+  await wrapper.get('form').trigger('submit');
+  await vi.waitFor(() => expect(api.history.post).toHaveLength(1));
+  wrapper.unmount();
+
+  const current = mount(IncomingForm, {
+    attachTo: document.body,
+    global: { plugins: [pinia, createTestI18n()], provide: { api: client } },
+  });
+  await flushPromises();
+  await current.get('textarea').setValue('second draft');
+  api.onGet('/api/incoming/config').reply(200, { config: { enabled: true, recipients: [] } });
+  rejectMemo();
+  await flushPromises();
+
+  expect(api.history.get).toHaveLength(2);
+  expect(current.get('textarea').element.value).toBe('second draft');
+  expect(current.get<HTMLInputElement>('#incoming-memo').element.required).toBe(false);
+  expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.previous_submission_rejected', 'error', 'top');
 });
 
 describe('Clear Form on a custom domain', () => {
@@ -379,6 +451,7 @@ describe('Incoming memo', () => {
     api.onGet('/api/incoming/config').networkError();
     await wrapper.get('form').trigger('submit');
     await flushPromises();
+    expect(api.history.get.at(-1)?.timeout).toBe(10_000);
     const memo = wrapper.get<HTMLInputElement>('#incoming-memo');
     expect(memo.element.required).toBe(true);
     expect(wrapper.get('textarea').element.value).toBe('example');

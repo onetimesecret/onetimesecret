@@ -50,6 +50,7 @@
 
   const incomingStore = useIncomingStore();
   const incomingLoading = ref(false);
+  const incomingForm = ref<InstanceType<typeof IncomingSecretFormBody> | null>(null);
 
   const incomingAvailable = computed(
     () =>
@@ -79,7 +80,10 @@
   );
 
   const showIncomingForm = computed(
-    () => incomingMode.value && !incomingLoading.value && incomingAvailable.value
+    () =>
+      incomingMode.value &&
+      !incomingLoading.value &&
+      (incomingAvailable.value || incomingForm.value?.recoveringDraft)
   );
   // The private front door: the homepage is not public, or incoming mode was
   // active but degraded at runtime. Presentation is delegated to the
@@ -88,7 +92,7 @@
   const showDisabledHomepage = computed(
     () =>
       !allowPublicHomepage.value ||
-      (incomingMode.value && !incomingLoading.value && !incomingAvailable.value)
+      (incomingMode.value && !incomingLoading.value && !showIncomingForm.value)
   );
 
   // Send-a-secret copy only while the incoming form is (or is about to be)
@@ -148,6 +152,7 @@
       :class="fontFamilyClass"
       class="relative mx-auto w-full max-w-xl px-4">
       <BrandedHero
+        v-if="!incomingForm?.recoveringDraft"
         class="mb-8"
         :title="headline"
         :subtitle="subline" />
@@ -166,6 +171,7 @@
       <!-- Public incoming mode: send-a-secret form -->
       <IncomingSecretFormBody
         v-else-if="showIncomingForm"
+        ref="incomingForm"
         class="mb-8"
         data-testid="homepage-incoming-form"
         :primary-color="primaryColor" />
