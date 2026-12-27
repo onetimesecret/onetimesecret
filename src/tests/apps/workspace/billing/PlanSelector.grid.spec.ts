@@ -115,7 +115,7 @@ vi.mock('@/utils/format/currency', () => ({
 }));
 
 vi.mock('@/schemas/errors', () => ({
-  classifyError: (err: unknown) => ({ message: err instanceof Error ? err.message : 'Unknown error' }),
+  classifyError: (err: unknown) => err instanceof Error ? err : { message: 'Unknown error' },
 }));
 
 vi.mock('@/services/diagnostics.service', () => ({
@@ -475,6 +475,34 @@ describe('PlanSelector — interrupted reactivation', () => {
     expect(wrapper.text()).toContain('web.billing.cancel.link_text');
     expect(wrapper.get('[role="status"]').text()).toBe('web.billing.cancel.no_longer_scheduled');
     expect(wrapper.find('.form-alerts').exists()).toBe(false);
+  });
+
+  it('keeps the owner requirement after a member receives a 403', async () => {
+    const denied = Object.assign(new Error('Owner access required'), { code: 403 });
+    mockReactivateSubscription.mockReset().mockRejectedValueOnce(denied);
+    await wrapper.get(PAID_BUTTON).trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('.form-alerts').text()).toBe('Owner access required');
+    expect(wrapper.text()).toContain('web.billing.cancel.scheduled_title');
+    expect(mockReactivateSubscription).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for consistent status when the workspace still reports a canceled subscription as active', async () => {
+    mockGetSubscriptionStatus.mockResolvedValueOnce(makeSubscription({
+      subscription_status: 'canceled', cancel_at: null,
+    }));
+    await wrapper.get(PAID_BUTTON).trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('#plans-billing-error').text()).toBe('web.billing.cancel.reactivate_unconfirmed');
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('web.billing.cancel.link_text');
+    mockGetSubscriptionStatus.mockResolvedValueOnce(freeSubscription);
+    await wrapper.get(RELOAD).trigger('click');
+    await flushPromises();
+    expect(wrapper.get('.form-alerts').text()).toBe('web.billing.cancel.no_active_subscription');
+    expect(mockReactivateSubscription).toHaveBeenCalledTimes(1);
   });
 
   it('does not report reactivation when the subscription is no longer active', async () => {

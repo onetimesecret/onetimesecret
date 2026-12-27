@@ -419,10 +419,13 @@ const handlePlanChangeClose = () => {
 
 // An active subscription can still be scheduled to end. After a lost reply,
 // keep Reload available until the cancellation state is clear.
-const hasCancellationStatus = (status: SubscriptionStatusResponse) =>
-  !status.has_active_subscription ||
-  status.cancel_at_period_end === true ||
-  (status.cancel_at_period_end === false && status.cancel_at == null);
+const hasCancellationStatus = (status: SubscriptionStatusResponse) => {
+  if (!status.has_active_subscription) return true;
+  // The workspace flag can lag behind the provider's subscription status.
+  if (status.subscription_status !== 'active' && status.subscription_status !== 'trialing') return false;
+  return status.cancel_at_period_end === true ||
+    (status.cancel_at_period_end === false && status.cancel_at == null);
+};
 
 const showReactivationResult = (status: SubscriptionStatusResponse) => {
   if (!reactivationUnconfirmed.value) return;
@@ -490,7 +493,20 @@ const handleCancelSuccess = async () => {
   await refreshBillingData();
 };
 
-// Reactivation handler
+const requestReactivation = async (extid: string) => {
+  try {
+    const reply = await BillingService.reactivateSubscription(extid);
+    return reply?.success === true ? 'confirmed' : 'unconfirmed';
+  } catch (cause) {
+    const { code, message } = classifyError(cause);
+    if (code === 403) {
+      // Preserve the owner requirement instead of suggesting a retry.
+      error.value = message;
+      return 'denied';
+    }
+    return 'unconfirmed';
+  }
+};
 const handleReactivateSubscription = async () => {
   const extid = selectedOrg.value?.extid;
   if (!extid || isReactivating.value) return;
@@ -502,9 +518,9 @@ const handleReactivateSubscription = async () => {
   try {
     // A failed response can follow a completed change. Check the current
     // subscription before offering another attempt.
-    const reply = await BillingService.reactivateSubscription(extid).catch(() => null);
-    if (orgExtid.value !== extid) return;
-    reactivationUnconfirmed.value = reply?.success !== true;
+    const result = await requestReactivation(extid);
+    if (result === 'denied' || orgExtid.value !== extid) return;
+    reactivationUnconfirmed.value = result === 'unconfirmed';
     if (!reactivationUnconfirmed.value) successMessage.value = t('web.billing.cancel.reactivate_success');
     await refreshBillingData();
   } finally {
