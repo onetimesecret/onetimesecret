@@ -218,6 +218,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockGetSubscriptionStatus.mockReset();
   mockCreateCheckoutSession.mockReset();
+  mockReactivateSubscription.mockReset().mockResolvedValue({ success: true, status: 'active' });
   routeQuery.product = '';
   routeQuery.interval = '';
   mockIsLoadingDefinitions.value = false;
@@ -449,6 +450,102 @@ describe('PlanSelector — subscription lookup', () => {
     expect(wrapper.get(PAID_BUTTON).text()).toBe('web.billing.plans.current');
     expect(mockReactivateSubscription).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('PlanSelector — interrupted reactivation', () => {
+  const scheduled = makeSubscription({ cancel_at_period_end: true, cancel_at: 1900000000 });
+
+  beforeEach(async () => {
+    await mountComponent({ subscription: scheduled });
+    mockReactivateSubscription.mockRejectedValueOnce(new Error('Network Error'));
+  });
+
+  it('checks the subscription once after a lost reply from the banner', async () => {
+    mockGetSubscriptionStatus.mockResolvedValueOnce(makeSubscription());
+    const banner = wrapper.findAll('button').find(btn => btn.text() === 'web.billing.cancel.reactivate_button');
+    expect(banner).toBeDefined();
+    await banner!.trigger('click');
+    await flushPromises();
+
+    expect(mockGetSubscriptionStatus).toHaveBeenCalledTimes(2);
+    expect(mockGetSubscriptionStatus).toHaveBeenLastCalledWith('on1abc123');
+    expect(mockReactivateSubscription).toHaveBeenCalledExactlyOnceWith('on1abc123');
+    expect(wrapper.text()).not.toContain('web.billing.cancel.scheduled_title');
+    expect(wrapper.get(PAID_BUTTON).text()).toBe('web.billing.plans.current');
+    expect(wrapper.text()).toContain('web.billing.cancel.link_text');
+    expect(wrapper.get('[role="status"]').text()).toBe('web.billing.cancel.no_longer_scheduled');
+    expect(wrapper.find('.form-alerts').exists()).toBe(false);
+  });
+
+  it('does not report reactivation when the subscription is no longer active', async () => {
+    mockGetSubscriptionStatus.mockResolvedValueOnce(freeSubscription);
+    await wrapper.get(PAID_BUTTON).trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
+    expect(wrapper.get('.form-alerts').text()).toBe('web.billing.cancel.no_active_subscription');
+    expect(wrapper.text()).not.toContain('web.billing.cancel.scheduled_title');
+    expect(mockReactivateSubscription).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks an unreadable reply before announcing success', async () => {
+    mockReactivateSubscription.mockReset().mockResolvedValueOnce({});
+    await wrapper.get(PAID_BUTTON).trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
+    expect(wrapper.get('.form-alerts').text()).toBe('web.billing.cancel.reactivate_error');
+    expect(wrapper.text()).toContain('web.billing.cancel.scheduled_title');
+  });
+
+  it('allows a deliberate retry only after confirming the cancellation is still scheduled', async () => {
+    let finish!: () => void;
+    mockGetSubscriptionStatus.mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve(scheduled);
+    }));
+    await wrapper.get(PAID_BUTTON).trigger('click');
+    await flushPromises();
+    expect(wrapper.find(PAID_BUTTON).exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('web.billing.cancel.scheduled_title');
+
+    finish();
+    await flushPromises();
+    expect(wrapper.text()).toContain('web.billing.cancel.scheduled_title');
+    expect(wrapper.get('.form-alerts').text()).toBe('web.billing.cancel.reactivate_error');
+    expect(mockReactivateSubscription).toHaveBeenCalledTimes(1);
+
+    mockGetSubscriptionStatus.mockResolvedValueOnce(makeSubscription());
+    await wrapper.get(PAID_BUTTON).trigger('click');
+    await flushPromises();
+    expect(mockReactivateSubscription).toHaveBeenCalledTimes(2);
+    expect(wrapper.get('[role="status"]').text()).toBe('web.billing.cancel.reactivate_success');
+    expect(wrapper.find('.form-alerts').exists()).toBe(false);
+  });
+
+  it.each(['unavailable', 'missing cancellation flag', 'conflicting date'])(
+    'offers a read-only reload when the check fails (%s)',
+    async (reason) => {
+      if (reason === 'unavailable') mockGetSubscriptionStatus.mockRejectedValueOnce(new Error('Offline'));
+      else mockGetSubscriptionStatus.mockResolvedValueOnce(makeSubscription(
+        reason === 'conflicting date' ? { cancel_at: 1900000000 } : { cancel_at_period_end: undefined }
+      ));
+      await wrapper.get(PAID_BUTTON).trigger('click');
+      await flushPromises();
+
+      expect(wrapper.get('#plans-billing-error').text()).toBe('web.billing.cancel.reactivate_unconfirmed');
+      expect(wrapper.find(PAID_BUTTON).exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('web.billing.cancel.scheduled_title');
+      expect(wrapper.find('[role="status"]').exists()).toBe(false);
+      mockGetSubscriptionStatus.mockResolvedValueOnce(makeSubscription());
+      await wrapper.get(RELOAD).trigger('click');
+      await flushPromises();
+      expect(wrapper.find(RELOAD).exists()).toBe(false);
+      expect(wrapper.get(PAID_BUTTON).text()).toBe('web.billing.plans.current');
+      expect(wrapper.get('[role="status"]').text()).toBe('web.billing.cancel.no_longer_scheduled');
+      expect(mockGetSubscriptionStatus).toHaveBeenCalledTimes(3);
+      expect(mockReactivateSubscription).toHaveBeenCalledTimes(1);
+    }
+  );
 });
 
 describe('PlanSelector — authenticated grid', () => {
