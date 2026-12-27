@@ -129,11 +129,11 @@ export const useOrganizationStore = defineStore('organization', () => {
   const _initialized = ref(false);
   const _listFetched = ref(false); // Tracks whether fetchOrganizations() was called (full list)
   const loading = ref(false);
-  // A list fetch is in flight. Unlike `loading`, which every action shares,
-  // this tells a caller whether fetchOrganizations() would cancel one.
+  type ConfirmedName = { name: string; updated: number; preferOnTie: boolean };
+  // Only the current list request can use names confirmed while it runs.
   const pendingList = shallowRef<{
     controller: AbortController;
-    confirmed: Map<string, Organization>;
+    confirmed: Map<string, ConfirmedName>;
   } | null>(null);
 
   // Getters
@@ -197,6 +197,37 @@ export const useOrganizationStore = defineStore('organization', () => {
     pendingList.value = null;
   }
 
+  // Record the name against the list still pending when the reply arrives.
+  // Server timestamps have second precision. Only a general settings save
+  // or a detail read started after the list takes precedence on a tie.
+  function confirmName(org: Organization, preferOnTie: boolean) {
+    const names = pendingList.value?.confirmed;
+    if (!names) return;
+    const updated = org.updated.getTime();
+    const prior = names.get(org.objid);
+    if (prior && prior.updated > updated) return;
+    if (prior?.updated === updated && prior.preferOnTie && !preferOnTie) return;
+    names.set(org.objid, { name: org.display_name, updated, preferOnTie });
+  }
+
+  function refreshNames(records: Organization[], confirmed: Map<string, ConfirmedName>) {
+    const current = currentOrganization.value;
+    for (const org of records) {
+      const name = confirmed.get(org.objid);
+      if (name) {
+        const updated = org.updated.getTime();
+        if (name.updated > updated || (name.updated === updated && name.preferOnTie)) {
+          org.display_name = name.name;
+        }
+      }
+
+      // Keep the selection and any details missing from the list.
+      if (current?.objid === org.objid && current.display_name !== org.display_name) {
+        currentOrganization.value = { ...current, display_name: org.display_name };
+      }
+    }
+  }
+
   /**
    * Fetch all organizations for the current user.
    *
@@ -211,7 +242,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   async function fetchOrganizations(): Promise<Organization[]> {
     abort(); // Cancel any previous list fetch (deduplication)
     const controller = new AbortController();
-    const confirmed = new Map<string, Organization>();
+    const confirmed = new Map<string, ConfirmedName>();
     pendingList.value = { controller, confirmed };
     loading.value = true;
 
@@ -224,18 +255,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       if (!result.ok) {
         throw new Error('Unable to load organizations. Please try again.');
       }
-      const current = currentOrganization.value;
-      for (const org of result.data.records) {
-        // A save or later detail request can confirm a rename before this
-        // list arrives. Prefer that name on a tie (timestamps have second precision).
-        const newer = confirmed.get(org.objid);
-        if (newer && newer.updated >= org.updated) org.display_name = newer.display_name;
-
-        // Keep the selection and any details missing from the list.
-        if (current?.objid === org.objid && current.display_name !== org.display_name) {
-          currentOrganization.value = { ...current, display_name: org.display_name };
-        }
-      }
+      refreshNames(result.data.records, confirmed);
       organizations.value = result.data.records;
       defaultUnconfirmed.value = false;
       _listFetched.value = true;
@@ -270,7 +290,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       }
       // A settings view may have been replaced while its detail request was pending.
       if (!isCurrent()) return result.data.record;
-      list?.confirmed.set(result.data.record.objid, result.data.record);
+      confirmName(result.data.record, list === pendingList.value);
       currentOrganization.value = result.data.record;
 
       // Update in organizations array if exists (use returned objid for matching)
@@ -368,9 +388,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
 
     const updated = { ...record, ...request.confirmed };
-    if (request.kind === 'general') {
-      pendingList.value?.confirmed.set(updated.objid, updated);
-    }
+    confirmName(updated, request.kind === 'general');
     const index = organizations.value.findIndex((o) => o.objid === updated.objid);
     if (index !== -1) organizations.value[index] = updated;
     if (currentOrganization.value?.objid === updated.objid) {

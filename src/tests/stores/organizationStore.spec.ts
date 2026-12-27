@@ -224,6 +224,70 @@ describe('Organization Store', () => {
         expect(store.organizations[0]).toMatchObject(rename);
       });
 
+      it.each([
+        { offset: 1, expected: 'Detail' },
+        { offset: 0, expected: mockOrganizationRaw.display_name },
+      ])('uses $expected when detail starts before the list', async ({ offset, expected }) => {
+        const record = {
+          ...mockOrganizationRaw,
+          display_name: 'Detail',
+          updated: mockOrganizationRaw.updated + offset,
+        };
+        let release!: () => void;
+        const pending = new Promise<void>((resolve) => { release = resolve; });
+        axiosMock?.onGet('/api/organizations/on123abc').reply(async () => {
+          await pending;
+          return [200, { record }];
+        });
+        const detail = store.fetchOrganization('on123abc');
+        const releases = gatedListReplies();
+        const fetching = store.fetchOrganizations();
+        await vi.waitFor(() => expect(releases).toHaveLength(1));
+        release();
+        await detail;
+        expect(store.currentOrganization?.display_name).toBe('Detail');
+        releases[0]();
+        await fetching;
+
+        expect(store.currentOrganization?.display_name).toBe(expected);
+        expect(store.organizations[0].display_name).toBe(expected);
+      });
+
+      it.each(['sharing', 'billing'])('keeps a newer name from a %s save', async (source) => {
+        store.setCurrentOrganization(mockOrganization);
+        const releases = gatedListReplies();
+        const fetching = store.fetchOrganizations();
+        await vi.waitFor(() => expect(releases).toHaveLength(1));
+        const record = {
+          ...mockOrganizationRaw,
+          display_name: 'Renamed elsewhere',
+          updated: mockOrganizationRaw.updated + 1,
+        };
+        const path = '/api/organizations/on123abc';
+        if (source === 'sharing') {
+          const policy = {
+            recipient_email_mode: 'unrestricted' as const,
+            recipient_email_domains: [],
+            passphrase_required: false,
+            max_ttl: 86400,
+          };
+          axiosMock?.onPut(path + '/sharing-policy').reply(200, {
+            record: { ...record, sharing_policy: policy },
+          });
+          await store.updateSharingPolicy('on123abc', policy);
+        } else {
+          const billing = { billing_email: 'billing@example.test' };
+          axiosMock?.onPut(path).reply(200, { record: { ...record, ...billing } });
+          await store.updateOrganization('on123abc', billing);
+        }
+        expect(store.currentOrganization?.display_name).toBe(record.display_name);
+        releases[0]();
+        await fetching;
+
+        expect(store.currentOrganization?.display_name).toBe(record.display_name);
+        expect(store.organizations[0].display_name).toBe(record.display_name);
+      });
+
       it('is set only while a list fetch is in flight', async () => {
         const releases = gatedListReplies();
         const fetching = store.fetchOrganizations();
