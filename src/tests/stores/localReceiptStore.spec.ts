@@ -615,7 +615,7 @@ describe('localReceiptStore', () => {
     });
   });
 
-  describe('status tracking (markAsPreviewed/markAsRevealed/markAsBurned)', () => {
+  describe('status tracking (markAsPreviewed/markAsRevealed/markReceiptBurned)', () => {
     it('markAsPreviewed sets isPreviewed=true on matching message', async () => {
       const message = createMockMessage({
         id: 'previewed-test',
@@ -665,7 +665,7 @@ describe('localReceiptStore', () => {
       expect(store.localReceipts[0].isRevealed).toBeUndefined();
     });
 
-    it('markAsBurned sets isBurned=true on matching message', async () => {
+    it('markReceiptBurned sets isBurned=true on matching message', async () => {
       const message = createMockMessage({
         id: 'burn-test',
         secretExtid: 'secret-burn123',
@@ -676,8 +676,9 @@ describe('localReceiptStore', () => {
 
       expect(store.localReceipts[0].isBurned).toBeUndefined();
 
-      store.markAsBurned('secret-burn123');
+      store.markReceiptBurned(message.receiptExtid);
       await nextTick();
+      expect(store.localReceipts[0].secretExtid).toBeUndefined();
 
       expect(store.localReceipts[0].isBurned).toBe(true);
     });

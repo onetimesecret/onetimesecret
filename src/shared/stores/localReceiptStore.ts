@@ -40,7 +40,7 @@ export type LocalReceiptStore = {
   updateMemo: (id: string, memo: string) => void;
   markAsPreviewed: (secretExtid: string) => void;
   markAsRevealed: (secretExtid: string) => void;
-  markAsBurned: (secretExtid: string) => void;
+  markReceiptBurned: (receiptExtid: string) => void;
   refreshReceiptStatuses: () => Promise<boolean>;
   clearReceipts: () => void;
   setWorkspaceMode: (enabled: boolean) => void;
@@ -386,19 +386,13 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
     }
   }
 
-  /**
-   * Marks a secret as burned (manually destroyed before being revealed).
-   * Called when the creator burns the secret from the receipt page.
-   *
-   * @param secretExtid The secret external ID to mark as burned
-   */
-  function markAsBurned(secretExtid: string) {
-    const index = localReceipts.value.findIndex((r) => r.secretExtid === secretExtid);
-    if (index !== -1) {
-      localReceipts.value[index].isBurned = true;
-      // Trigger reactivity by replacing the array
-      localReceipts.value = [...localReceipts.value];
-    }
+  // The burn response and a restored guest row can both lack the share link.
+  // Match the receipt itself, and never recreate a cleared entry.
+  function markReceiptBurned(receiptExtid: string) {
+    const receipt = localReceipts.value.find((row) => row.receiptExtid === receiptExtid);
+    if (!receipt) return;
+    receipt.isBurned = true;
+    delete receipt.secretExtid;
   }
 
   /**
@@ -566,7 +560,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
     updateMemo,
     markAsPreviewed,
     markAsRevealed,
-    markAsBurned,
+    markReceiptBurned,
     refreshReceiptStatuses,
     clearReceipts,
     setWorkspaceMode,
