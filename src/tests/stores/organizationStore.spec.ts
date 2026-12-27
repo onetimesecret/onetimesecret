@@ -111,6 +111,36 @@ describe('Organization Store', () => {
       expect(store.hasOrganizations).toBe(true);
     });
 
+    it('refreshes the selected name by ID when another workspace takes its old name', async () => {
+      const selected = { ...mockOrganization, display_name: 'Beta', description: 'Detail' };
+      store.setCurrentOrganization(selected);
+      axiosMock?.onGet('/api/organizations').reply(200, {
+        records: [
+          { ...mockOrganizationRaw, objid: 'org-2', extid: 'on2', display_name: 'Beta' },
+          { ...mockOrganizationRaw, display_name: 'Delta' },
+        ],
+        count: 2,
+      });
+
+      await store.fetchOrganizations();
+
+      expect(store.currentOrganization).toEqual({ ...selected, display_name: 'Delta' });
+      expect(store.currentOrganization?.display_name).toBe(store.organizations[1].display_name);
+      expect(axiosMock?.history.post).toHaveLength(0);
+    });
+
+    it('leaves the selection alone when only the name matches', async () => {
+      store.setCurrentOrganization(mockOrganization);
+      axiosMock?.onGet('/api/organizations').reply(200, {
+        records: [{ ...mockOrganizationRaw, objid: 'org-2', extid: 'on2' }],
+        count: 1,
+      });
+
+      await store.fetchOrganizations();
+
+      expect(store.currentOrganization).toEqual(mockOrganization);
+    });
+
     it('handles empty organizations response', async () => {
       axiosMock?.onGet('/api/organizations').reply(200, {
         records: [],
@@ -169,6 +199,30 @@ describe('Organization Store', () => {
         );
         return releases;
       };
+
+      it.each(['save', 'detail'])('keeps a newer name from a %s during refresh', async (source) => {
+        store.setCurrentOrganization(mockOrganization);
+        const releases = gatedListReplies();
+        const fetching = store.fetchOrganizations();
+        await vi.waitFor(() => expect(releases).toHaveLength(1));
+
+        const rename = { display_name: 'Latest' };
+        const path = '/api/organizations/on123abc';
+        const record = { ...mockOrganizationRaw, ...rename };
+        if (source === 'detail') record.updated += 1;
+        if (source === 'save') {
+          axiosMock?.onPut(path).reply(200, { record });
+          await store.updateOrganization('on123abc', rename);
+        } else {
+          axiosMock?.onGet(path).reply(200, { record });
+          await store.fetchOrganization('on123abc');
+        }
+        releases[0]();
+        await fetching;
+
+        expect(store.currentOrganization).toMatchObject(rename);
+        expect(store.organizations[0]).toMatchObject(rename);
+      });
 
       it('is set only while a list fetch is in flight', async () => {
         const releases = gatedListReplies();

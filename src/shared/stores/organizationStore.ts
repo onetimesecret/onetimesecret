@@ -131,9 +131,10 @@ export const useOrganizationStore = defineStore('organization', () => {
   const loading = ref(false);
   // A list fetch is in flight. Unlike `loading`, which every action shares,
   // this tells a caller whether fetchOrganizations() would cancel one.
-  const _listLoading = ref(false);
-  // AbortController for list fetches only - single-org fetches don't need cancellation
-  const abortController = ref<AbortController | null>(null);
+  const pendingList = shallowRef<{
+    controller: AbortController;
+    confirmed: Map<string, Organization>;
+  } | null>(null);
 
   // Getters
   const hasOrganizations = computed(() => organizations.value.length > 0);
@@ -174,7 +175,7 @@ export const useOrganizationStore = defineStore('organization', () => {
 
   const isInitialized = computed(() => _initialized.value);
   const isListFetched = computed(() => _listFetched.value);
-  const isListLoading = computed(() => _listLoading.value);
+  const isListLoading = computed(() => pendingList.value !== null);
 
   // Actions
 
@@ -192,11 +193,8 @@ export const useOrganizationStore = defineStore('organization', () => {
    * Abort ongoing list fetch request
    */
   function abort() {
-    if (abortController.value) {
-      abortController.value.abort();
-      abortController.value = null;
-    }
-    _listLoading.value = false;
+    pendingList.value?.controller.abort();
+    pendingList.value = null;
   }
 
   /**
@@ -213,9 +211,9 @@ export const useOrganizationStore = defineStore('organization', () => {
   async function fetchOrganizations(): Promise<Organization[]> {
     abort(); // Cancel any previous list fetch (deduplication)
     const controller = new AbortController();
-    abortController.value = controller;
+    const confirmed = new Map<string, Organization>();
+    pendingList.value = { controller, confirmed };
     loading.value = true;
-    _listLoading.value = true;
 
     try {
       const response = await $api.get('/api/organizations', {
@@ -226,6 +224,18 @@ export const useOrganizationStore = defineStore('organization', () => {
       if (!result.ok) {
         throw new Error('Unable to load organizations. Please try again.');
       }
+      const current = currentOrganization.value;
+      for (const org of result.data.records) {
+        // A save or later detail request can confirm a rename before this
+        // list arrives. Prefer that name on a tie (timestamps have second precision).
+        const newer = confirmed.get(org.objid);
+        if (newer && newer.updated >= org.updated) org.display_name = newer.display_name;
+
+        // Keep the selection and any details missing from the list.
+        if (current?.objid === org.objid && current.display_name !== org.display_name) {
+          currentOrganization.value = { ...current, display_name: org.display_name };
+        }
+      }
       organizations.value = result.data.records;
       defaultUnconfirmed.value = false;
       _listFetched.value = true;
@@ -233,8 +243,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       return organizations.value;
     } finally {
       loading.value = false;
-      // A fetch that replaced this one still holds the flag.
-      if (abortController.value === controller) _listLoading.value = false;
+      if (pendingList.value?.controller === controller) pendingList.value = null;
     }
   }
 
@@ -249,6 +258,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   ): Promise<Organization> {
     // No abort() call here - single-org fetches are fast and shouldn't
     // cancel in-flight list fetches (which would break the org dropdown)
+    const list = pendingList.value;
     loading.value = true;
 
     try {
@@ -260,6 +270,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       }
       // A settings view may have been replaced while its detail request was pending.
       if (!isCurrent()) return result.data.record;
+      list?.confirmed.set(result.data.record.objid, result.data.record);
       currentOrganization.value = result.data.record;
 
       // Update in organizations array if exists (use returned objid for matching)
@@ -357,6 +368,9 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
 
     const updated = { ...record, ...request.confirmed };
+    if (request.kind === 'general') {
+      pendingList.value?.confirmed.set(updated.objid, updated);
+    }
     const index = organizations.value.findIndex((o) => o.objid === updated.objid);
     if (index !== -1) organizations.value[index] = updated;
     if (currentOrganization.value?.objid === updated.objid) {
@@ -754,11 +768,11 @@ export const useOrganizationStore = defineStore('organization', () => {
       return true;
     } catch (error) {
       if (generation !== syncGeneration || defaultChangesMade !== changes) return false;
-      if (_listLoading.value) {
+      if (isListLoading.value) {
         // Another page replaced this fetch. Wait for the list it requested
         // before announcing success or selecting the submitted workspace.
         await new Promise<void>((resolve) => {
-          watch(_listLoading, () => resolve(), { once: true });
+          watch(isListLoading, () => resolve(), { once: true });
         });
       } else if (!(error instanceof CanceledError)) {
         console.warn('[organizationStore] Failed to refresh after the default change:', error);
@@ -1001,7 +1015,6 @@ export const useOrganizationStore = defineStore('organization', () => {
     _initialized.value = false;
     _listFetched.value = false;
     defaultUnconfirmed.value = false;
-    _listLoading.value = false;
     loading.value = false;
   }
 
