@@ -14,4 +14,6 @@ Security
   host's name until an operator removes it. ``bin/ots domains doctor
   --all`` reports it as an ``ascii_index_conflict``, and the operator
   commands no longer adopt one that has no organization or enter it into
-  the ASCII name index. (!5374)
+  the ASCII name index. The same goes for a domain stored under the plain
+  name of such a host, or as the ``www`` name of the base domain of
+  ``site.host`` or ``features.domains.default``. (!5374)

@@ -146,7 +146,8 @@ module Onetime
                    "or have a name that is this install's own in DNS",
           repair_action: 'Manual decision required: compare the records the entry and the name point at. ' \
                          "Remove a record whose name is this install's own in DNS with " \
-                         'bin/ots domains remove <extid> --apply, unless the host setting is the mistake',
+                         'bin/ots domains remove <extid> --apply, unless the host setting is the mistake. ' \
+                         'Removal also deletes the virtual host the proxy provider has for the name',
         },
         stale: {
           severity: :medium,

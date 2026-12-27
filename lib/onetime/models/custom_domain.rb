@@ -1942,8 +1942,11 @@ module Onetime
       # Two kinds of name are the install's own to DomainStrategy before it
       # looks a custom domain up (canonical_without_lookup?): a canonical
       # host, and the www name of an anchor's base domain. A record that is
-      # one of them on the wire is never served as a custom domain, and it
+      # one of them on the wire is not served as a custom domain, and it
       # answers for the name wherever a consumer reads the record itself.
+      # The exception is the www name under an internationalised public
+      # suffix: DomainStrategy reads the base domain from the A-labels and
+      # does not recognise that name. create! refuses it all the same.
       #
       # @param name [String, #to_s] a display domain, in any spelling
       # @return [String, nil] the canonical host or www name, in wire form

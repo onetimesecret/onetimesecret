@@ -27,7 +27,10 @@ module Onetime
       #   :ok             the entry for the record's A-label names this record
       #   :missing        there is no entry for the record's A-label
       #   :collision      two or more records share the A-label; every record
-      #                   in the group gets this category, whatever the entry says
+      #                   in the group gets this category, whatever the entry
+      #                   says. A record that is a :conflict for its own name
+      #                   is not counted: it is to be removed whichever of
+      #                   the others is kept
       #   :conflict       the entry names a different record that exists, or
       #                   the record's name is one of the install's own on
       #                   the wire, or under an anchor's base domain on the
