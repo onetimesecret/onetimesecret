@@ -10,6 +10,8 @@ import {
   memberResponseSchema,
   membersResponseSchema,
 } from '@/schemas/api/organizations';
+import { useApi } from '@/shared/composables/useApi';
+import { readCoordinatorDisposition } from '@/shared/stores/authStore';
 import type {
   OrganizationMember,
   OrganizationRole,
@@ -17,10 +19,15 @@ import type {
 } from '@/types/organization';
 import { updateMemberRolePayloadSchema } from '@/types/organization';
 import { gracefulParse } from '@/utils/schemaValidation';
-import { useApi } from '@/shared/composables/useApi';
-import { isAxiosError } from 'axios';
+import { isAxiosError, isCancel } from 'axios';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+
+function removalOutcomeUnknown(error: unknown): boolean {
+  if (!isAxiosError(error) || isCancel(error) || readCoordinatorDisposition(error)) return false;
+  const status = error.response?.status;
+  return status === undefined || status === 408 || status >= 500;
+}
 
 /* eslint-disable max-lines-per-function */
 export const useMembersStore = defineStore('members', () => {
@@ -83,7 +90,11 @@ export const useMembersStore = defineStore('members', () => {
       if (signal.aborted) return [];
 
       const result = gracefulParse(membersResponseSchema, response.data, 'MembersResponse');
-      if (!result.ok) {
+      if (
+        !result.ok ||
+        result.data.count !== result.data.records.length ||
+        (response.data.organization_id !== undefined && response.data.organization_id !== orgExtid)
+      ) {
         loadFailed.value = true;
         return [];
       }
@@ -106,7 +117,7 @@ export const useMembersStore = defineStore('members', () => {
   async function refreshCurrentRoster(orgExtid: string) {
     if (currentOrgExtid.value !== orgExtid) return;
     try {
-      await fetchMembers(orgExtid);
+      return await fetchMembers(orgExtid);
     } catch {
       // Keep the write's outcome. The Members panel offers a retry for the read.
     }
@@ -181,18 +192,32 @@ export const useMembersStore = defineStore('members', () => {
     });
   }
 
+  // A lost reply does not tell us whether the removal took effect. Only
+  // accept absence on the list this request loaded, never a reset or a
+  // different workspace's list. A failed read leaves the panel retryable.
+  async function verifyRemoval(orgExtid: string, memberExtid: string, error: unknown) {
+    const refreshed = await refreshCurrentRoster(orgExtid);
+    if (refreshed !== members.value || refreshed.some((member) => member.extid === memberExtid)) {
+      throw error;
+    }
+  }
+
   /**
    * Remove a member from the organization
    */
   async function removeMember(orgExtid: string, memberExtid: string): Promise<void> {
     return changeMember(orgExtid, async (roster) => {
-      const response = await $api.delete(
-        `/api/organizations/${orgExtid}/members/${memberExtid}`
-      );
+      let response;
+      try {
+        response = await $api.delete(`/api/organizations/${orgExtid}/members/${memberExtid}`);
+      } catch (error) {
+        if (!removalOutcomeUnknown(error)) throw error;
+        return verifyRemoval(orgExtid, memberExtid, error);
+      }
 
-      const deleteResult = gracefulParse(memberDeleteResponseSchema, response.data, 'MemberDeleteResponse');
-      if (!deleteResult.ok) {
-        throw new Error('Unable to remove member. Please try again.');
+      const result = gracefulParse(memberDeleteResponseSchema, response.data, 'MemberDeleteResponse');
+      if (!result.ok || !result.data.deleted || result.data.member_extid !== memberExtid) {
+        return verifyRemoval(orgExtid, memberExtid, new Error('Unable to confirm member removal.'));
       }
 
       await applyMemberChange(orgExtid, roster, memberExtid);
