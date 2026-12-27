@@ -19,7 +19,7 @@ import type { Organization } from '@/types/organization';
 import { formatDisplayDate } from '@/utils/format';
 import { parseDateValue } from '@/utils/parse';
 import { isAllowedBillingPortalUrl } from '@/utils/redirect';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, getCurrentScope, onMounted, ref, watch } from 'vue';
 
 const { t } = useI18n();
 const route = useRoute();
@@ -131,21 +131,6 @@ const retryBillingOverview = async () => {
   if (!overviewError.value) await focusPlan();
 };
 
-const loadOrganizationData = async (extid: string) => {
-  isLoading.value = true;
-  error.value = '';
-  try {
-    selectedOrg.value = await organizationStore.fetchOrganization(extid);
-    await loadBillingOverview();
-  } catch (err) {
-    const classified = classifyError(err);
-    error.value = classified.message || t('web.billing.overview.load_error');
-    console.error('[BillingOverview] Error loading organization:', err);
-  } finally {
-    isLoading.value = false;
-  }
-};
-
 const _formatCardBrand = (brand: string): string => brand.charAt(0).toUpperCase() + brand.slice(1);
 
 const formatNextBillingDate = (date: Date): string => formatDisplayDate(date);
@@ -245,19 +230,27 @@ const handleFederationNotificationDismissed = () => {
   federationNotification.value = null;
 };
 
-onMounted(async () => {
-  try {
-    // Initialize entitlement definitions for formatting
-    await initDefinitions();
+const pageScope = getCurrentScope();
 
-    // Load organization data using extid from URL
-    if (orgExtid.value) {
-      await loadOrganizationData(orgExtid.value);
-    }
+onMounted(async () => {
+  const extid = orgExtid.value;
+  const isCurrent = () => pageScope?.active === true && orgExtid.value === extid;
+  try {
+    await initDefinitions();
+    if (!extid || !isCurrent()) return;
+
+    // The store also updates the workspace used by the Dashboard draft.
+    const org = await organizationStore.fetchOrganization(extid, isCurrent);
+    if (!isCurrent()) return;
+    selectedOrg.value = org;
+    await loadBillingOverview();
   } catch (err) {
+    if (!isCurrent()) return;
     const classified = classifyError(err);
     error.value = classified.message || t('web.billing.overview.load_error');
     console.error('[BillingOverview] Error loading billing data:', err);
+  } finally {
+    isLoading.value = false;
   }
 });
 </script>
