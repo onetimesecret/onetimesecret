@@ -591,21 +591,28 @@
     }
   };
 
+  // A send can finish while the list fetched on returning to Members is still in flight.
+  let invitationRequest = 0;
   const loadInvitations = async () => {
     if (!canManageInvitations.value) return;
+    const request = ++invitationRequest;
     const target = orgId.value;
     const visit = invitationVisit;
     try {
       const records = await organizationStore.fetchInvitations(target);
+      if (request !== invitationRequest) return;
       if (stillViewingInvitations(target, visit) && canManageInvitations.value) {
         // The store also updates its array when mutations finish on other pages.
         invitations.value = [...records];
       }
     } catch (err) {
       if (!stillViewingInvitations(target, visit)) return;
-      invitations.value = [];
-      if (classifyError(err).code === 403) clearInvitationAccess(false);
-      else console.error('[OrganizationSettings] Error loading invitations:', err);
+      if (classifyError(err).code === 403) {
+        clearInvitationAccess(false);
+      } else if (request === invitationRequest) {
+        invitations.value = [];
+        console.error('[OrganizationSettings] Error loading invitations:', err);
+      }
     }
   };
 
@@ -730,6 +737,31 @@
     }
   };
 
+  const handleInvitationSent = async (
+    submitted: CreateInvitationPayload,
+    visit: number,
+    focusTarget: () => HTMLElement | null
+  ) => {
+    const draft = inviteFormData.value;
+    const unchanged = draft.email === submitted.email && draft.role === submitted.role;
+    if (visit !== invitationVisit) {
+      // The draft survives tab switches. Leave the new visit's form and focus alone.
+      if (unchanged) resetInviteForm();
+    } else if (unchanged) {
+      void setInviteFormOpen(false, focusTarget() !== null);
+      success.value = t('web.organizations.invitations.invite_sent');
+    } else {
+      inviteDraftNotice.value = t('web.organizations.invitations.sent_with_draft', {
+        email: submitted.email,
+        role: t(`web.organizations.invitations.roles.${submitted.role}`),
+      });
+      await nextTick();
+      focusInviteControl(focusTarget());
+    }
+
+    if (activeTab.value === 'members') await loadInvitations();
+  };
+
   const handleInviteMember = async (event: SubmitEvent) => {
     if (isInviting.value || !canManageInvitations.value) return;
 
@@ -750,25 +782,13 @@
     const target = orgId.value;
     const visit = invitationVisit;
 
-    const submitted = { ...inviteFormData.value };
+    const draft = inviteFormData.value;
+    const submitted = { ...draft };
     try {
       await organizationStore.createInvitation(target, submitted);
-      if (!stillViewingInvitations(target, visit)) return;
+      if (!stillViewing(target) || inviteFormData.value !== draft) return;
 
-      const draft = inviteFormData.value;
-      if (draft.email === submitted.email && draft.role === submitted.role) {
-        void setInviteFormOpen(false, focusTarget() !== null);
-        success.value = t('web.organizations.invitations.invite_sent');
-      } else {
-        inviteDraftNotice.value = t('web.organizations.invitations.sent_with_draft', {
-          email: submitted.email,
-          role: t(`web.organizations.invitations.roles.${submitted.role}`),
-        });
-        await nextTick();
-        focusInviteControl(focusTarget());
-      }
-
-      await loadInvitations();
+      await handleInvitationSent(submitted, visit, focusTarget);
     } catch (err) {
       if (!stillViewingInvitations(target, visit)) return;
       if (err instanceof z.ZodError) {
