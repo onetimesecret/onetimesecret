@@ -27,8 +27,9 @@ import { useDomainsStore } from '@/shared/stores/domainsStore';
 import { storeToRefs } from 'pinia';
 import { computed, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
+
 import { useAsyncHandler, type AsyncHandlerOptions } from './useAsyncHandler';
+import { useDomainNotFoundRedirect } from './useDomainNotFoundRedirect';
 
 export interface EmailConfigFormState {
   from_name: string;
@@ -118,7 +119,7 @@ export function useEmailConfig(domainExtId: string) {
   const { cust } = storeToRefs(bootstrapStore);
   const notifications = useNotificationsStore();
   const { t } = useI18n();
-  const router = useRouter();
+  const redirectToNotFound = useDomainNotFoundRedirect();
 
   /** Whether the email validation endpoint is deployed and stable. */
   const isValidateEndpointStable = computed(
@@ -167,9 +168,7 @@ export function useEmailConfig(domainExtId: string) {
     notify: (message, severity) => notifications.show(message, severity, 'top'),
     setLoading: (loading) => (isLoading.value = loading),
     onError: (err) => {
-      if (err.code === 404) {
-        return router.push({ name: 'NotFound' });
-      }
+      if (err.code === 404) return redirectToNotFound();
       error.value = err;
     },
   };
