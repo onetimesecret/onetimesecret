@@ -573,9 +573,9 @@ module Auth
           auth_session_reason,
         )
       when :session_missing, :not_authenticated
-        # Nothing to destroy, by construction. The evaluator answers
-        # :not_authenticated only when the `authenticated` flag is absent, so
-        # this is one of two requests:
+        # Nothing to destroy for the first two of these, by construction. The
+        # evaluator answers :not_authenticated only when the `authenticated`
+        # flag is absent, so this is one of three requests:
         #
         #   - Genuinely anonymous (no account_id). Rodauth treats it as logged
         #     out; its anonymous routes run and its login-required routes
@@ -589,6 +589,9 @@ module Auth
         #     above and destroyed there. What is left is a valid Rodauth
         #     login, and destroying it would sign the user out on the request
         #     after they verified their account or reset their password.
+        #   - A sign-in that never completed. It is destroyed further down,
+        #     where the two tests for it are, and the request goes on as the
+        #     first kind.
         #
         # Continue to Rodauth, which authorizes it as it would any login.
         #
@@ -624,8 +627,11 @@ module Auth
         #                         `authenticated`) or asks for a second
         #                         factor (PrepareMfaSession sets the marker).
         #                         A stamped session that has neither is a
-        #                         challenge that expired, or a completion
-        #                         that failed.
+        #                         challenge that expired, a completion that
+        #                         failed, or a challenge whose marker could
+        #                         not be read on this request: the store
+        #                         leaves the field out when its sidecar read
+        #                         fails. That last sign-in starts over.
         #
         # The second test does not go by Rodauth's count, because after_login
         # does not: it asks for a second factor by the factors the account
