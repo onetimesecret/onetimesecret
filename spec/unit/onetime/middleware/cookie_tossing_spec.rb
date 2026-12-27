@@ -72,6 +72,15 @@ RSpec.describe Onetime::Middleware::CookieTossing do
     it 'still refuses a duplicate beside a malformed name' do
       expect(request('%=x; onetime.session=a; onetime.session=b').first).to eq(403)
     end
+
+    it 'passes a header with empty pieces between its separators' do
+      ['a=1;; onetime.session=abc', 'a=1; ; onetime.session=abc', '; onetime.session=abc', 'onetime.session=abc;;x=1'].each do |header|
+        status, _headers, body = request(header)
+
+        expect(status).to eq(200), header
+        expect(body.to_a.join).to eq('downstream ran')
+      end
+    end
   end
 
   describe 'a repeated session cookie' do
@@ -86,6 +95,11 @@ RSpec.describe Onetime::Middleware::CookieTossing do
       expect(status).to eq(403)
       expect(body.to_a.join).not_to include('downstream')
       expect(ran).to be(false)
+    end
+
+    # Two planted cookies and the browser's own.
+    it 'refuses three session cookies' do
+      expect(request('onetime.session=a; onetime.session=b; onetime.session=c').first).to eq(403)
     end
 
     it 'refuses it whichever cookie comes first' do
