@@ -1,3 +1,4 @@
+import DomainHeader from '@/apps/workspace/components/dashboard/DomainHeader.vue';
 import DomainBrand from '@/apps/workspace/domains/DomainBrand.vue';
 import DomainEmail from '@/apps/workspace/domains/DomainEmail.vue';
 import DomainSignup from '@/apps/workspace/domains/DomainSignup.vue';
@@ -12,22 +13,14 @@ import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Component } from 'vue';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 
 useRealRouter();
 afterEach(() => vi.restoreAllMocks());
 
 describe('domain settings unsaved edits', () => {
-  it.each([
-    {
-      section: 'brand',
-      page: DomainBrand,
-      field: 'select:has(option[value="serif"])',
-      value: 'serif',
-    },
-    { section: 'email', page: DomainEmail, field: '#email-from-name', value: 'New sender' },
-    { section: 'signup', page: DomainSignup, field: '#signup-domain-enabled', value: 'true' },
-  ])('$section prompts only while the form has unsaved edits', async ({ section, page, field, value }) => {
+  async function mountSettings(section: string, page: Component) {
     const domain = structuredClone(mockDomains['domain-2']);
     const orgid = 'org_example';
     const pinia = createTestingPinia({
@@ -58,11 +51,26 @@ describe('domain settings unsaved edits', () => {
     });
     await router.push(settingsPath);
     const wrapper = mount(RouterView, {
+      attachTo: document.body,
       global: { plugins: [pinia, router, createTestI18n()], stubs: { BrandPreviewColumn: true } },
     });
 
+    await flushPromises();
+    return { wrapper, router, settingsPath, domainPath, brandStore, domain };
+  }
+
+  it.each([
+    {
+      section: 'brand',
+      page: DomainBrand,
+      field: 'select:has(option[value="serif"])',
+      value: 'serif',
+    },
+    { section: 'email', page: DomainEmail, field: '#email-from-name', value: 'New sender' },
+    { section: 'signup', page: DomainSignup, field: '#signup-domain-enabled', value: 'true' },
+  ])('$section prompts only while the form has unsaved edits', async ({ section, page, field, value }) => {
+    const { wrapper, router, settingsPath, domainPath } = await mountSettings(section, page);
     try {
-      await flushPromises();
       const input = wrapper.get<HTMLInputElement | HTMLSelectElement>(field);
       const initialValue = input.element.value;
       await input.setValue(value);
@@ -78,6 +86,47 @@ describe('domain settings unsaved edits', () => {
 
       expect(confirm).toHaveBeenCalledOnce();
       expect(router.currentRoute.value.path).toBe(domainPath);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it.each(['pre', 'post'] as const)('keeps 500 code points %s-reveal', async (side) => {
+    const { wrapper, brandStore, domain } = await mountSettings('brand', DomainBrand);
+    const key = `instructions_${side}_reveal` as const;
+    const exact = '🔔' + 'a'.repeat(488) + ' Case 12345';
+    const expected = { ...brandSettingsSchema.parse(mockDefaultBranding), [key]: exact };
+    vi.mocked(brandStore.updateSettings).mockResolvedValue(expected);
+    try {
+      const [brand, delivery] = wrapper.findAll('[role="tab"]');
+      await delivery.trigger('click');
+      const index = side === 'pre' ? 0 : 1;
+      const instruction = () => wrapper.findAll<HTMLInputElement>('label input[type="text"]')[index];
+      // setValue bypasses the browser's UTF-16 maxlength clipping.
+      expect(instruction().attributes('maxlength')).toBeUndefined();
+      await instruction().setValue(exact);
+      expect(instruction().attributes('aria-invalid')).not.toBe('true');
+      await instruction().setValue('x' + exact);
+      expect(instruction().attributes('aria-invalid')).toBe('true');
+      expect(wrapper.get('#' + instruction().attributes('aria-describedby')).text()).toBeTruthy();
+
+      await brand.trigger('click');
+      const update = wrapper.getComponent(DomainHeader);
+      update.vm.$emit('save');
+      await flushPromises();
+      expect(brandStore.updateSettings).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(instruction().element);
+      expect(instruction().element.value).toBe('x' + exact);
+
+      await instruction().setValue(exact);
+      expect(instruction().attributes('aria-describedby')).toBeUndefined();
+      expect(update.props('saveDisabled')).toBe(false);
+      update.vm.$emit('save');
+      await flushPromises();
+      expect(brandStore.updateSettings).toHaveBeenCalledExactlyOnceWith(
+        domain.extid,
+        expect.objectContaining({ [key]: exact })
+      );
     } finally {
       wrapper.unmount();
     }

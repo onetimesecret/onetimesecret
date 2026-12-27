@@ -17,7 +17,7 @@
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
   import { ENTITLEMENTS } from '@/types/organization';
   import { storeToRefs } from 'pinia';
-  import { computed, onMounted, ref, watch } from 'vue';
+  import { computed, nextTick, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
 
@@ -86,6 +86,28 @@
   ] as const;
   const activeTab = ref<'brand' | 'delivery'>('brand');
 
+  // Both tabs share Update. Validate the draft even when Delivery is unmounted.
+  const deliveryPanel = ref<InstanceType<typeof DeliveryPanel> | null>(null);
+  const overLimitCount = (value?: string | null) => {
+    // The server slices plain text by code point. Native maxlength counts UTF-16 units.
+    const count = Array.from(value ?? '').length;
+    return count > 500 ? count : null;
+  };
+  const overLimitCounts = computed(() => ({
+    pre: overLimitCount(brandSettings.value.instructions_pre_reveal),
+    post: overLimitCount(brandSettings.value.instructions_post_reveal),
+  }));
+
+  const handleSave = async () => {
+    if (overLimitCounts.value.pre || overLimitCounts.value.post) {
+      activeTab.value = 'delivery';
+      await nextTick();
+      deliveryPanel.value?.focusInvalidInstruction();
+      return;
+    }
+    await saveBranding(brandSettings.value);
+  };
+
   // Reveal state of the persistent preview column, page-held so the Delivery
   // tab can drive it: focusing the post-reveal instructions field flips the
   // preview to the revealed state (and the pre-reveal field flips it back), so
@@ -136,7 +158,7 @@
           :save-disabled="isSaveDisabled"
           :save-loading="isLoading"
           @back="handleBack"
-          @save="saveBranding(brandSettings)" />
+          @save="handleSave" />
       </div>
 
       <!-- Upgrade banner when custom_branding entitlement is missing -->
@@ -218,6 +240,8 @@
           <DeliveryPanel
             v-else
             v-model="brandSettings"
+            ref="deliveryPanel"
+            :over-limit-counts="overLimitCounts"
             :i18n-enabled="i18n_enabled"
             :preview-i18n="previewI18n"
             @instructions-focus="(field) => (previewRevealed = field === 'post')" />
