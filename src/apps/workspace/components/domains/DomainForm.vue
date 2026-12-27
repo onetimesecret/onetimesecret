@@ -16,6 +16,7 @@
 
   const emit = defineEmits<{
     (e: 'submit', domain: string): void;
+    (e: 'edit'): void;
     (e: 'back'): void;
   }>();
 
@@ -173,6 +174,7 @@
   <div class="space-y-8">
     <form
       ref="form"
+      @input="emit('edit')"
       @submit.prevent="handleSubmit"
       data-testid="domain-add-form"
       class="space-y-6">

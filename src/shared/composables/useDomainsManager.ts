@@ -37,14 +37,16 @@ export function useDomainsManager() {
   const { refreshDomains: refreshDomainContext, beginDomainAddition } =
     useDomainContext();
 
-  // Track the pending redirect so it can be cleared on scope disposal
-  let redirectTimer: ReturnType<typeof setTimeout> | null = null;
-  onScopeDispose(() => {
-    if (redirectTimer) {
-      clearTimeout(redirectTimer);
-      redirectTimer = null;
-    }
-  });
+  // An edit or retry can arrive before the duplicate response, during
+  // the list lookup, or while the redirect timer is running.
+  let addressRevision = 0;
+  let redirectTimer: ReturnType<typeof setTimeout> | undefined;
+  function cancelDuplicateRedirect() {
+    addressRevision++;
+    clearTimeout(redirectTimer);
+    redirectTimer = undefined;
+  }
+  onScopeDispose(cancelDuplicateRedirect);
 
   // Get org identifier from route params for org-qualified operations
   // Routes use either :orgid (domain routes) or :extid (org settings routes)
@@ -119,7 +121,11 @@ export function useDomainsManager() {
     });
   };
 
-  const handleDomainExistsError = async (domain: string, errorMessage: string) => {
+  const handleDomainExistsError = async (
+    domain: string,
+    errorMessage: string,
+    canRedirect: () => boolean
+  ) => {
     if (errorMessage.includes('already registered in your organization')) {
       notifications.show(t('web.domains.domain_already_in_organization'), 'warning', 'top');
       // Best-effort: refresh and redirect to the existing domain's DNS page —
@@ -129,13 +135,10 @@ export function useDomainsManager() {
       try {
         await store.fetchList();
         const existingDomain = store.records?.find(d => d.display_domain === domain);
-        if (existingDomain && orgid.value) {
+        if (existingDomain && canRedirect()) {
           redirectTimer = setTimeout(() => {
-            redirectTimer = null;
-            router.push({
-              name: isDomainOwnershipChecked() ? 'DomainVerify' : 'DomainDns',
-              params: { orgid: orgid.value, extid: existingDomain.extid },
-            });
+            redirectTimer = undefined;
+            if (canRedirect()) navigateAfterAdd(existingDomain);
           }, 2000);
         }
       } catch {
@@ -174,11 +177,15 @@ export function useDomainsManager() {
 
   const handleAddDomain = async (domain: string) =>
     wrap(async () => {
+      cancelDuplicateRedirect();
+      const revision = addressRevision;
+      const submittedOrg = orgid.value;
+      const canRedirect = () => revision === addressRevision && submittedOrg === orgid.value;
       const addition = beginDomainAddition();
       try {
         error.value = null;
         // Pass org_id from route params to ensure correct org context
-        const result = await store.addDomain(domain, orgid.value);
+        const result = await store.addDomain(domain, submittedOrg);
         if (!result?.record) {
           addition.cancel();
           error.value = createError(t('web.domains.failed_to_add_domain'), 'human', 'error');
@@ -197,7 +204,7 @@ export function useDomainsManager() {
         addition.cancel();
         const axiosErr = err as { response?: { data?: { error?: string } }; message?: string };
         const errorMessage = axiosErr?.response?.data?.error || axiosErr?.message || '';
-        const handled = await handleDomainExistsError(domain, errorMessage);
+        const handled = await handleDomainExistsError(domain, errorMessage, canRedirect);
         if (handled !== undefined) return handled;
         throw err;
       }
@@ -283,6 +290,7 @@ export function useDomainsManager() {
     getDomain,
     verifyDomain,
     handleAddDomain,
+    cancelDuplicateRedirect,
     refreshRecords,
     deleteDomain,
     toggleHomepageConfig,

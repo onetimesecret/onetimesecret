@@ -17,6 +17,7 @@
     isLoading,
     error,
     handleAddDomain,
+    cancelDuplicateRedirect,
     goBack,
   } = useDomainsManager();
 
@@ -70,6 +71,7 @@
       <DomainForm
         :submit-error="error"
         :is-submitting="isLoading"
+        @edit="cancelDuplicateRedirect"
         @submit="handleAddDomain"
         @back="goBack" />
     </template>
