@@ -99,23 +99,24 @@ module ColonelAPI
 
         # Keys whose value is a passphrase. A passphrase is short and chosen
         # by a person, so the 4 characters mask_key keeps would show much of
-        # it: the value is replaced whole. An all-digit passphrase is an
-        # Integer once YAML reads it, so a number is replaced too.
+        # it: the value is replaced whole. Every set value is replaced, a
+        # Boolean too: the application uses each value that is not blank as
+        # the passphrase.
         PASSPHRASE_KEY_PATTERN = /passphrase\z/i
         private_constant :PASSPHRASE_KEY_PATTERN
 
-        # Recursively mask every credential-bearing string value in a (already
-        # deep-copied) config section, keying off the FIELD NAME. Non-string
-        # values under a secret key (e.g. a nested hash) are recursed into.
+        # Recursively mask every credential-bearing value in a (already
+        # deep-copied) config section, keying off the FIELD NAME. A section
+        # under a secret key (a nested Hash or Array) is recursed into.
         def mask_secrets(obj)
           case obj
           when Hash
             obj.each_with_object({}) do |(k, v), acc|
               name   = k.to_s
-              acc[k] = if name.match?(PASSPHRASE_KEY_PATTERN) && (v.is_a?(String) || v.is_a?(Numeric))
+              acc[k] = if name.match?(PASSPHRASE_KEY_PATTERN) && setting?(v)
                          '****'
-                       elsif name.match?(SECRET_KEY_PATTERN) && !name.match?(I18N_KEY_PATTERN) && v.is_a?(String)
-                         mask_key(v)
+                       elsif name.match?(SECRET_KEY_PATTERN) && !name.match?(I18N_KEY_PATTERN) && setting?(v) && !flag?(v)
+                         mask_key(v.to_s)
                        else
                          mask_secrets(v)
                        end
@@ -125,6 +126,20 @@ module ColonelAPI
           else
             obj
           end
+        end
+
+        # A set value that is not a section. The type is not a test for a
+        # credential: YAML gives one to each unquoted value, so a credential
+        # is an Integer when it is all digits, a Date when it reads as one
+        # and a Symbol when it starts with a colon. nil is an unset value.
+        def setting?(value)
+          !(value.nil? || value.is_a?(Hash) || value.is_a?(Array))
+        end
+
+        # true and false under a secret key are a flag
+        # (features.organizations.incoming_secrets_enabled), not a credential.
+        def flag?(value)
+          [true, false].include?(value)
         end
 
         def success_data

@@ -245,6 +245,27 @@ get URL, {}, colonel_headers
 [last_response.status, JSON.parse(last_response.body)['details']['features']['incoming']['default_passphrase']]
 #=> [200, '****']
 
+## a passphrase that YAML reads as a Date, a Symbol or a Boolean is masked whole
+[Date.new(2026, 1, 2), :teapot, true, false].map do |typed|
+  OT.conf['features'] = OT.conf.get('features').merge(
+    'incoming' => OT.conf.get('features.incoming').merge('default_passphrase' => typed),
+  )
+  get URL, {}, colonel_headers
+  [last_response.status, JSON.parse(last_response.body)['details']['features']['incoming']['default_passphrase']]
+end
+#=> [[200, '****'], [200, '****'], [200, '****'], [200, '****']]
+
+## an all-digit API key (an Integer once YAML reads it) is masked, keeping last 4
+OT.conf['features'] = OT.conf.get('features').merge(
+  'domains' => OT.conf.get('features.domains').merge(
+    'approximated' => OT.conf.get('features.domains.approximated').merge('api_key' => 4_815_162_342),
+  ),
+)
+get URL, {}, colonel_headers
+k = JSON.parse(last_response.body)['details']['features']['domains']['approximated']['api_key']
+[last_response.status, k, last_response.body.include?('4815162342')]
+#=> [200, '******2342', false]
+
 ## an unset passphrase stays unset, so the reader can tell it from a set one
 OT.conf['features'] = OT.conf.get('features').merge(
   'incoming' => OT.conf.get('features.incoming').merge('default_passphrase' => nil),
