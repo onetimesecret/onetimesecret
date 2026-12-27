@@ -613,15 +613,53 @@ module Auth
         # only its first factor reads as :not_authenticated, like the autologin
         # above, while still carrying Rodauth's account_id. The custom routes
         # (account, active sessions, identities, passkeys) gate on
-        # rodauth.logged_in? alone, so that session would reach them. A Rodauth
-        # login whose account uses two factors but which has presented one is
-        # never a completed sign-in: destroy it and continue as anonymous.
-        if auth_session_reason == :not_authenticated && mfa_challenge_abandoned?
+        # rodauth.logged_in? alone, and Rodauth's own routes take a login with
+        # one sign-in method as complete, so that session would reach them.
+        # Two tests find it, and `basis` in the log line says which did:
+        #
+        #   :one_factor_of_two    By Rodauth's count of its sign-in methods
+        #                         the account uses two factors, and the login
+        #                         presented one (#mfa_challenge_abandoned?).
+        #                         This is the test an autologin gets, which
+        #                         never passes after_login.
+        #   :login_not_completed  after_login handled the login, and the
+        #                         login presented one factor. after_login
+        #                         stamps auth_method on every login it
+        #                         handles (config/hooks/login.rb). It then
+        #                         completes the sign-in (SyncSession sets
+        #                         `authenticated`) or asks for a second
+        #                         factor (PrepareMfaSession sets the marker).
+        #                         A stamped session that has neither is a
+        #                         challenge that expired, or a completion
+        #                         that failed.
+        #
+        # The second test does not go by Rodauth's count, because after_login
+        # does not: it asks for a second factor by the factors the account
+        # has stored. An account whose only sign-in method is a passkey has
+        # one method by that count, and is still asked for the passkey after
+        # another first factor, so its expired challenge is not
+        # :one_factor_of_two. A login that presented two factors is left as
+        # it is. So is every login where no second-factor feature is loaded:
+        # none can owe a factor there.
+        #
+        # Neither is a completed sign-in: destroy it and continue as
+        # anonymous.
+        unfinished =
+          if auth_session_reason != :not_authenticated
+            nil
+          elsif mfa_challenge_abandoned?
+            :one_factor_of_two
+          elsif session['auth_method'] && rodauth.logged_in? &&
+                rodauth.respond_to?(:two_factor_authenticated?) && !rodauth.two_factor_authenticated?
+            :login_not_completed
+          end
+        if unfinished
           Auth::Logging.log_auth_event(
             :mfa_challenge_expired,
             level: :info,
             path: r.path_info,
             account_id: session['account_id'],
+            basis: unfinished,
             **inflight_session_state,
           )
           clear_gated_session

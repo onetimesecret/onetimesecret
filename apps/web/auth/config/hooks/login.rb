@@ -353,22 +353,6 @@ module Auth::Config::Hooks
             correlation_id: correlation_id,
           )
 
-          # Tell Rodauth that this login owes a second factor. Rodauth works
-          # that out by counting the account's sign-in methods
-          # (two_factor_authentication_setup?), and an account whose only
-          # method is a passkey has one: no password, and neither magic
-          # links nor recovery codes to count beside it. The decision above
-          # goes by the factors the account has stored, and it is the one
-          # that applies, so it is recorded in the session key Rodauth reads
-          # (and would otherwise fill in from its own count on first use).
-          #
-          # awaiting_mfa lasts 15 minutes. After that this is what marks the
-          # session as a sign-in that never completed: the router asks
-          # two_factor_partially_authenticated? and destroys it
-          # (Auth::Router#mfa_challenge_abandoned?), and Rodauth's own
-          # routes refuse it through require_authentication.
-          set_session_value(two_factor_setup_session_key, true)
-
           # For JSON mode, indicate MFA is required and provide auth URL.
           # Route selection lives in Login.mfa_auth_route (unit-tested): OTP
           # keeps precedence when configured; webauthn wins otherwise — even
