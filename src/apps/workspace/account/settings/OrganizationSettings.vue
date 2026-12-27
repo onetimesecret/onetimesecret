@@ -812,8 +812,34 @@
     }
   };
 
-  const updateInvitation = async (action: 'resend' | 'revoke', id: string) => {
-    if (!canManageInvitations.value) return;
+  // Keep the same row busy across list replacements and Members tab switches.
+  const pendingInvitationActions = ref(new Set<string>());
+  const invitationActionKey = (id: string) => `${orgId.value}:${id}`;
+
+  type InvitationAction = 'resend' | 'revoke';
+  const handleInvitationUpdated = async (
+    action: InvitationAction,
+    id: string,
+    { target, visit }: { target: string; visit: number }
+  ) => {
+    if (!stillViewing(target) || activeTab.value !== 'members') return;
+    // Refresh a reopened list without showing the previous visit's message.
+    if (visit === invitationVisit) {
+      success.value = t(`web.organizations.invitations.${action}_success`);
+    }
+    await loadInvitations();
+    // A newer list request can supersede this one. Don't unlock a revoked row
+    // while that newer response is still pending.
+    if (action === 'revoke' && stillViewing(target)) {
+      invitations.value = invitations.value.filter(invitation => invitation.id !== id);
+    }
+  };
+
+  const updateInvitation = async (action: InvitationAction, id: string) => {
+    // aria-disabled keeps keyboard focus on the button. Block both actions here.
+    const key = invitationActionKey(id);
+    if (!canManageInvitations.value || pendingInvitationActions.value.has(key)) return;
+    pendingInvitationActions.value.add(key);
     const target = orgId.value;
     const visit = invitationVisit;
     inviteGeneralError.value = '';
@@ -821,9 +847,7 @@
     try {
       if (action === 'resend') await organizationStore.resendInvitation(target, id);
       else await organizationStore.revokeInvitation(target, id);
-      if (!stillViewingInvitations(target, visit)) return;
-      success.value = t(`web.organizations.invitations.${action}_success`);
-      await loadInvitations();
+      await handleInvitationUpdated(action, id, { target, visit });
     } catch (err) {
       if (!stillViewingInvitations(target, visit)) return;
       if (classifyError(err).code === 403) {
@@ -831,6 +855,8 @@
       } else {
         inviteGeneralError.value = t(`web.organizations.invitations.${action}_error`);
       }
+    } finally {
+      pendingInvitationActions.value.delete(key);
     }
   };
 
@@ -889,6 +915,7 @@
         statusLabel: labelKey ? t(labelKey) : status,
         statusBadgeClass: invitationStatusBadgeClass(status),
         timeRemaining: formatTimeRemaining(invitation.expires_at, nowMs),
+        updating: pendingInvitationActions.value.has(invitationActionKey(invitation.id)),
       };
     });
   });
@@ -1819,9 +1846,11 @@
                     statusLabel,
                     statusBadgeClass,
                     timeRemaining,
+                    updating,
                   } in decoratedInvitations"
                   :key="invitation.id"
                   data-testid="org-invitation-row"
+                  :aria-busy="updating"
                   class="flex items-center justify-between rounded-md bg-gray-50 px-4 py-3 dark:bg-gray-700/50">
                   <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
                     <span class="text-sm font-medium text-gray-900 dark:text-white">{{
@@ -1848,14 +1877,16 @@
                     class="flex gap-2">
                     <button
                       type="button"
+                      :aria-disabled="updating"
                       @click="updateInvitation('resend', invitation.id)"
-                      class="cursor-pointer rounded px-2 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-200 hover:text-gray-900 focus:ring-2 focus:ring-brand-500 focus:ring-offset-1 focus:outline-none dark:text-gray-400 dark:hover:bg-gray-600 dark:hover:text-gray-100 dark:focus:ring-offset-gray-800">
+                      class="cursor-pointer rounded px-2 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-200 hover:text-gray-900 focus:ring-2 focus:ring-brand-500 focus:ring-offset-1 focus:outline-none aria-disabled:cursor-wait aria-disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-600 dark:hover:text-gray-100 dark:focus:ring-offset-gray-800">
                       {{ t('web.organizations.invitations.resend') }}
                     </button>
                     <button
                       type="button"
+                      :aria-disabled="updating"
                       @click="updateInvitation('revoke', invitation.id)"
-                      class="cursor-pointer rounded px-2 py-1 text-xs font-medium text-red-600 transition-colors hover:bg-red-100 hover:text-red-800 focus:ring-2 focus:ring-red-500 focus:ring-offset-1 focus:outline-none dark:text-red-400 dark:hover:bg-red-900/30 dark:hover:text-red-300 dark:focus:ring-offset-gray-800">
+                      class="cursor-pointer rounded px-2 py-1 text-xs font-medium text-red-600 transition-colors hover:bg-red-100 hover:text-red-800 focus:ring-2 focus:ring-red-500 focus:ring-offset-1 focus:outline-none aria-disabled:cursor-wait aria-disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-900/30 dark:hover:text-red-300 dark:focus:ring-offset-gray-800">
                       {{ t('web.organizations.invitations.revoke') }}
                     </button>
                   </div>
