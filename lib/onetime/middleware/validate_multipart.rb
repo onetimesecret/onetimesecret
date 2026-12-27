@@ -69,8 +69,9 @@ module Onetime
       ].freeze
 
       def initialize(app)
-        # This mount precedes every parameter consumer. The API guard also
-        # validates query/JSON/form input here, not after locale has parsed it.
+        # This mount precedes every parameter consumer. ValidateAPIParams
+        # checks the query and a body with no Content-Type on every route, and
+        # JSON and form bodies on the API mounts, before locale parses them.
         @app    = ValidateAPIParams.new(app)
         @logger = Onetime.get_logger('ValidateMultipart')
       end

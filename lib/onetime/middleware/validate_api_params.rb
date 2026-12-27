@@ -9,6 +9,20 @@ module Onetime
     # Runs at the existing multipart boundary, before locale/session consumers
     # and Rack::Parser (whose default parse-error response is an empty 400).
     # Keep the rescue around parsing only: downstream failures are not input errors.
+    #
+    # The query check covers every route. Otto::Locale::Middleware reads the
+    # query on each request, above the request logger and the error handling,
+    # so an unparseable query that reaches it leaves the stack as an exception
+    # and the server's own error line prints the raw request line. That line
+    # can carry a reset or verification key, or API v1 query parameters.
+    #
+    # The checks of a body with a declared type cover API_PATH only. The
+    # other mounts keep their own answers for those.
+    #
+    # A POST body with no Content-Type is checked on every route. Rack parses
+    # it as form data and no mount answers a parse error of it: unchecked, it
+    # leaves the stack as an unparseable query does, with the same request
+    # line.
     class ValidateAPIParams
       API_PATH = %r{\A/api/(?:v2|v3|incoming)(?:/|\z)}
 
@@ -26,14 +40,14 @@ module Onetime
       end
 
       def call(env)
-        return @app.call(env) unless self.class.api_request?(env)
-
         request = Rack::Request.new(env)
         begin
           request.GET
         rescue Rack::BadRequest
           return self.class.bad_request(env, 'Invalid query parameters')
         end
+
+        return @app.call(env) unless self.class.api_request?(env) || implicit_form?(request)
 
         case request.media_type
         when 'application/json'
@@ -51,9 +65,12 @@ module Onetime
           end
         when 'application/x-www-form-urlencoded', nil
           # Rack also parses POST bodies without a Content-Type as form data.
+          # A name with bytes that are not valid UTF-8 can raise a plain
+          # ArgumentError here: Rack gives that error a class of its own when
+          # it parses a query, and not when it parses a body.
           begin
             request.POST
-          rescue Rack::BadRequest
+          rescue Rack::BadRequest, ArgumentError
             return self.class.bad_request(env, 'Invalid form parameters')
           ensure
             input = env['rack.input']
@@ -62,6 +79,13 @@ module Onetime
         end
 
         @app.call(env)
+      end
+
+      private
+
+      # Rack reads the body of a POST with no Content-Type as form data.
+      def implicit_form?(request)
+        request.media_type.nil? && request.form_data?
       end
     end
   end

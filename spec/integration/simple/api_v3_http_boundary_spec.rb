@@ -137,6 +137,83 @@ RSpec.describe 'V2/V3 HTTP method and parser boundaries', :aggregate_failures, t
       end
     end
 
+    # The locale middleware reads the query on every route, so the query
+    # check covers every mount. An unparseable query must not reach it.
+    %w[
+      / /reset-password /secret/abc123 /receipt/abc123 /auth/login
+      /api/v1/status /api/account/account /api/domains /api/organizations
+      /api/invite/abc123 /api/colonel/info
+    ].each do |path|
+      %w[x=one&x[]=two utm_campaign=50%].each do |query|
+        it "refuses the unparseable query #{query} at #{path}" do
+          before_storage = secret_storage
+          response       = raw_response(path, query: "key=sensitive-query&#{query}")
+          expect(secret_storage).to eq(before_storage)
+          expect_parser_error(response)
+          expect(JSON.parse(response.last)).to eq('message' => 'Invalid query parameters')
+        end
+      end
+
+      it "does not refuse #{path} when the query is percent-encoded" do
+        status, = raw_response(path, query: 'key=sensitive-query&utm_campaign=50%25')
+        expect(status).not_to eq(400)
+        expect(status).to be < 500
+      end
+    end
+
+    it 'refuses an unparseable query on an API v1 write before the body is used' do
+      before_storage = secret_storage
+      response       = raw_response(
+        '/api/v1/share',
+        method: 'POST',
+        query: 'passphrase=sensitive-query&ttl=5%',
+        body: 'secret=sensitive-body',
+        content_type: 'application/x-www-form-urlencoded',
+      )
+      expect(secret_storage).to eq(before_storage)
+      expect_parser_error(response)
+    end
+
+    # Rack parses a POST body with no Content-Type as form data. No mount
+    # answers a parse error of it, and the request line of that request can
+    # carry the same keys as one with an unparseable query. The check must
+    # answer it on every route.
+    %w[/api/v1/share /reset-password /api/account/account /auth/login].each do |path|
+      it "refuses a malformed form body with no Content-Type at #{path}" do
+        before_storage = secret_storage
+        response       = raw_response(path, method: 'POST', query: 'key=sensitive-query', body: '%ZZ')
+        expect(secret_storage).to eq(before_storage)
+        expect_parser_error(response)
+        expect(JSON.parse(response.last)).to eq('message' => 'Invalid form parameters')
+      end
+
+      it "refuses a form body whose parse error Rack does not classify at #{path}" do
+        before_storage = secret_storage
+        response       = raw_response(path, method: 'POST', query: 'key=sensitive-query', body: '0=1&a[][%E9]=1&a[][%E9]=2')
+        expect(secret_storage).to eq(before_storage)
+        expect_parser_error(response)
+        expect(JSON.parse(response.last)).to eq('message' => 'Invalid form parameters')
+      end
+
+      # NormalizeContentType gives a body that starts as a form pair the form
+      # type, so it is a body with a declared type: the body parser answers.
+      ['x=%ZZ&sensitive-body=hidden', 'x=one&x[]=two'].each do |body|
+        it "leaves the malformed pair body #{body[0, 13]} with no Content-Type to the body parser at #{path}" do
+          before_storage         = secret_storage
+          status, _headers, text = raw_response(path, method: 'POST', query: 'key=sensitive-query', body: body)
+          expect(secret_storage).to eq(before_storage)
+          expect(status).to eq(400)
+          expect(text).not_to include('sensitive-query', 'sensitive-body')
+        end
+      end
+
+      it "leaves a well-formed body with no Content-Type to the application at #{path}" do
+        status, _headers, body = raw_response(path, method: 'POST', query: 'key=sensitive-query', body: 'x=1')
+        expect(status).to be < 500
+        expect(body).not_to include('Invalid form parameters')
+      end
+    end
+
     it 'suppresses the body even on an early HEAD parser refusal' do
       status, headers, body = raw_response('/api/v3/status', method: 'HEAD', query: 'x=%ZZ')
       expect(status).to eq(400)

@@ -74,7 +74,21 @@ RSpec.describe Onetime::Middleware::ValidateAPIParams, :aggregate_failures do
     expect_bad_request(env_for(body: 'x=%ZZ', type: 'application/x-www-form-urlencoded'), 'Invalid form parameters')
   end
 
-  ['%ZZ', 'x=one&x[]=two'].each do |body|
+  # Rack raises a plain ArgumentError for this body, not a Rack::BadRequest.
+  unclassified_form_body = 'x=1&a[][%E9]=1&a[][%E9]=2'
+
+  it 'reproduces: Rack does not classify every parse error of a form body' do
+    env = env_for(body: unclassified_form_body, type: 'application/x-www-form-urlencoded')
+    expect { Rack::Request.new(env).POST }.to raise_error(ArgumentError) { |ex| expect(ex).not_to be_a(Rack::BadRequest) }
+  end
+
+  it 'rejects a form body whose parse error Rack does not classify' do
+    env = env_for(body: unclassified_form_body, type: 'application/x-www-form-urlencoded')
+    expect_bad_request(env, 'Invalid form parameters')
+    expect(env['rack.input'].pos).to eq(0)
+  end
+
+  ['%ZZ', 'x=one&x[]=two', unclassified_form_body].each do |body|
     it "rejects malformed implicit form data #{body.inspect} without Content-Type" do
       env = env_for(body: body)
       env.delete('CONTENT_TYPE')
@@ -107,9 +121,67 @@ RSpec.describe Onetime::Middleware::ValidateAPIParams, :aggregate_failures do
     expect(Rack::Request.new(env).POST).to eq('secret' => { 'secret' => 'body' })
   end
 
+  # The checks of a body with a declared type are scoped to the three API
+  # mounts. The query check is not: the locale middleware reads the query on
+  # every route. Nor is the check of a POST body with no Content-Type: Rack
+  # reads it as form data, and no mount answers a parse error of it.
   %w[/api/v1 /api/account /api/v30 /api/incoming-other /auth].each do |mount|
-    it "does not change the parser boundary for #{mount}" do
-      expect(middleware.call(env_for(query: 'x=%ZZ', body: '{', type: 'application/json', mount: mount)).first).to eq(200)
+    it "leaves the body parser boundary to the application at #{mount}" do
+      env = env_for(query: 'scope[]=org', body: '{', type: 'application/json', mount: mount)
+      expect(middleware.call(env).first).to eq(200)
+      expect(env['rack.input'].pos).to eq(0)
+    end
+
+    it "leaves a malformed form body to the application at #{mount}" do
+      env = env_for(body: 'x=%ZZ', type: 'application/x-www-form-urlencoded', mount: mount)
+      expect(middleware.call(env).first).to eq(200)
+      expect(env).not_to have_key('rack.request.form_hash')
+    end
+
+    ['x=%ZZ', 'x=one&x[]=two', "x#{'[x]' * 40}=value"].each do |query|
+      it "rejects the unparseable query #{query[0, 16].inspect} at #{mount}" do
+        expect_bad_request(env_for(query: query, mount: mount), 'Invalid query parameters')
+      end
+    end
+
+    ['%ZZ', 'x=one&x[]=two', unclassified_form_body].each do |body|
+      it "rejects malformed implicit form data #{body.inspect} without Content-Type at #{mount}" do
+        env = env_for(body: body, mount: mount)
+        env.delete('CONTENT_TYPE')
+        expect_bad_request(env, 'Invalid form parameters')
+        expect(env['rack.input'].pos).to eq(0)
+      end
+    end
+
+    it "preserves valid implicit form data and rewinds the input at #{mount}" do
+      env = env_for(body: 'login=body', mount: mount)
+      env.delete('CONTENT_TYPE')
+      expect(middleware.call(env).first).to eq(200)
+      expect(env['rack.input'].pos).to eq(0)
+      expect(Rack::Request.new(env).POST).to eq('login' => 'body')
+      expect(env).not_to have_key('CONTENT_TYPE')
+    end
+
+    it "does not read a headerless PUT body at #{mount}" do
+      env = env_for(body: '%ZZ', mount: mount).merge('REQUEST_METHOD' => 'PUT')
+      env.delete('CONTENT_TYPE')
+      expect(middleware.call(env).first).to eq(200)
+      expect(env).not_to have_key('rack.request.form_hash')
+    end
+  end
+
+  %w[/ /reset-password /secret/abc123 /receipt/abc123].each do |path|
+    it "rejects an unparseable query on the web page #{path} without reading the body" do
+      env = env_for(query: 'key=sensitive-query&utm_campaign=50%', body: 'login=sensitive-body', mount: '', path: path)
+      expect_bad_request(env, 'Invalid query parameters')
+      expect(env['rack.input'].pos).to eq(0)
+      expect(env).not_to have_key('rack.request.form_hash')
+    end
+
+    it "serves #{path} when the same query is percent-encoded" do
+      env = env_for(query: 'key=sensitive-query&utm_campaign=50%25', mount: '', path: path)
+      expect(middleware.call(env).first).to eq(200)
+      expect(Rack::Request.new(env).GET).to eq('key' => 'sensitive-query', 'utm_campaign' => '50%')
     end
   end
 
@@ -143,6 +215,16 @@ RSpec.describe Onetime::Middleware::ValidateAPIParams, :aggregate_failures do
     it "does not classify downstream #{error} as a client parsing failure" do
       allow(downstream).to receive(:call).and_raise(error, 'downstream failure')
       expect { middleware.call(env_for) }.to raise_error(error, 'downstream failure')
+    end
+  end
+
+  # The query check wraps the parse only. An error with the same class that
+  # comes from the application below is the application's to answer.
+  ['/auth', ''].each do |mount|
+    it "does not classify a downstream parse error below #{mount.empty? ? 'the web root' : mount} as a client parsing failure" do
+      allow(downstream).to receive(:call).and_raise(Rack::QueryParser::ParameterTypeError, 'downstream failure')
+      expect { middleware.call(env_for(mount: mount)) }
+        .to raise_error(Rack::QueryParser::ParameterTypeError, 'downstream failure')
     end
   end
 
