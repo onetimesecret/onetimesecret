@@ -49,6 +49,15 @@ RSpec.describe Onetime::Middleware::ValidateMultipart do
     JSON.parse(response[2].join)
   end
 
+  # A request with one file part. The block, when given, replaces Rack's
+  # tempfile factory: the hook Rack calls, inside the parse, to store the
+  # part.
+  def file_part_env(&factory)
+    body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\nhello\r\n--#{boundary}--\r\n"
+    env_for(content_type: "multipart/form-data; boundary=#{boundary}", body: body)
+      .merge('rack.multipart.tempfile_factory' => factory)
+  end
+
   describe 'empty multipart body without Content-Length' do
     let(:env) do
       env_for(
@@ -189,6 +198,102 @@ RSpec.describe Onetime::Middleware::ValidateMultipart do
     end
   end
 
+  # Rack tags the parse errors it classifies as client-caused with
+  # Rack::BadRequest. Some part headers make its parser raise an error it
+  # does not classify; each case names the class the installed Rack raises.
+  # No handler sits above this middleware: an exception that leaves it is an
+  # empty 500 for the client, and the web server logs the raw request path.
+  describe 'a part that makes Rack raise an error it does not classify' do
+    def part_body(head, value)
+      "--#{boundary}\r\n#{head.join("\r\n")}\r\n\r\n".b << value.b << "\r\n--#{boundary}--\r\n".b
+    end
+
+    field = 'Content-Disposition: form-data; name=continue'
+    [
+      [
+        'a text part labelled charset=utf-16', Encoding::CompatibilityError,
+        ['Content-Type: text/plain; charset=utf-16', field], 'true'.encode(Encoding::UTF_16)
+      ],
+      [
+        'a charset parameter without a value', NoMethodError,
+        ['Content-Type: text/plain; charset', field], 'true'
+      ],
+      [
+        'a Content-Disposition without parameters', NoMethodError,
+        ['Content-Disposition: form-data'], 'true'
+      ],
+      [
+        'an extended filename with bytes that are not valid UTF-8', ArgumentError,
+        ["Content-Disposition: form-data; name=file; filename*=UTF-8''\xFF\xFE"], 'true'
+      ],
+      [
+        'an ISO-2022-JP text part with an invalid byte sequence', Encoding::InvalidByteSequenceError,
+        ['Content-Type: text/plain; charset=iso-2022-jp', field], "\e$B\xFF\xFF"
+      ],
+    ].each do |label, error_class, head, value|
+      describe label do
+        let(:env) do
+          env_for(content_type: "multipart/form-data; boundary=#{boundary}", body: part_body(head, value))
+        end
+
+        it "reproduces: Rack raises #{error_class}, which is not a Rack::BadRequest" do
+          expect { downstream.call(env) }.to raise_error(error_class) { |error|
+            expect(error.class).to eq(error_class)
+            expect(error).not_to be_a(Rack::BadRequest)
+          }
+        end
+
+        it 'is rejected with a 400 before the app runs' do
+          allow(downstream).to receive(:call).and_call_original
+
+          status, _headers, body = middleware.call(env)
+
+          expect(status).to eq(400)
+          expect(JSON.parse(body.join)).to eq('message' => 'Invalid multipart request: multipart request body could not be parsed')
+          expect(downstream).not_to have_received(:call)
+          expect(env['rack.input'].pos).to eq(0)
+        end
+      end
+    end
+
+    it 'rejects any other StandardError that the parse raises' do
+      allow(downstream).to receive(:call).and_call_original
+      env = file_part_env { |_filename, _content_type| raise KeyError, 'not a class the parser raises' }
+
+      status, _headers, _body = middleware.call(env)
+
+      expect(status).to eq(400)
+      expect(downstream).not_to have_received(:call)
+    end
+  end
+
+  # A failure to read the input or to store an uploaded file is a server
+  # fault, not a malformed request, so it is not answered with a 400.
+  describe 'an I/O failure during the parse' do
+    it 'raises a failure to store an uploaded file' do
+      env = file_part_env { |_filename, _content_type| raise Errno::ENOSPC }
+
+      expect { middleware.call(env) }.to raise_error(Errno::ENOSPC)
+    end
+
+    it 'raises a failure to read the input' do
+      env = env_for(content_type: "multipart/form-data; boundary=#{boundary}", body: multipart_body)
+      allow(env['rack.input']).to receive(:read).and_raise(IOError, 'closed stream')
+
+      expect { middleware.call(env) }.to raise_error(IOError, 'closed stream')
+    end
+
+    # Rack::Multipart::MultipartPartLimitError is an Errno::EMFILE that Rack
+    # tags as a client error.
+    it 'still rejects more file parts than Rack allows with a 400' do
+      allow(Rack::Utils).to receive(:multipart_file_limit).and_return(1)
+      env = file_part_env
+
+      expect { downstream.call(env.dup) }.to raise_error(Rack::Multipart::MultipartPartLimitError)
+      expect(middleware.call(env).first).to eq(400)
+    end
+  end
+
   describe 'a well-formed multipart request' do
     let(:env) do
       env_for(
@@ -233,6 +338,55 @@ RSpec.describe Onetime::Middleware::ValidateMultipart do
       expect(logger).to receive(:warn).with(
         'Rejected malformed multipart request',
         hash_including(path: '/api/v1/secret/[REDACTED]'),
+      )
+
+      status, = described_class.new(downstream).call(env)
+      expect(status).to eq(400)
+    end
+
+    # The class tells an operator which parser failure it was. The message
+    # stays out: it can quote bytes of the body.
+    it 'adds the class of an error Rack does not classify, and nothing else of the request' do
+      key    = 'abcdef0123456789secretkey'
+      logger = instance_double(SemanticLogger::Logger)
+      allow(Onetime).to receive(:get_logger).with('ValidateMultipart').and_return(logger)
+
+      body = "--#{boundary}\r\nContent-Type: text/plain; charset=iso-2022-jp\r\n" \
+             "Content-Disposition: form-data; name=continue\r\n\r\n\e$B\xFF\xFF\r\n--#{boundary}--\r\n".b
+      env  = env_for(content_type: "multipart/form-data; boundary=#{boundary}", body: body)
+        .merge('SCRIPT_NAME' => '/api/v2', 'PATH_INFO' => "/secret/#{key}/reveal")
+
+      expect(logger).to receive(:warn).with(
+        'Rejected malformed multipart request',
+        {
+          reason: 'multipart request body could not be parsed',
+          path: '/api/v2/secret/[REDACTED]/reveal',
+          method: 'POST',
+          content_type: "multipart/form-data; boundary=#{boundary}",
+          content_length: body.bytesize.to_s,
+          error: 'Encoding::InvalidByteSequenceError',
+        },
+      )
+
+      status, = described_class.new(downstream).call(env)
+      expect(status).to eq(400)
+    end
+
+    it 'logs no error class for a failure Rack classifies' do
+      logger = instance_double(SemanticLogger::Logger)
+      allow(Onetime).to receive(:get_logger).with('ValidateMultipart').and_return(logger)
+
+      env = env_for(content_type: "multipart/form-data; boundary=#{boundary}", body: 'no boundary here')
+
+      expect(logger).to receive(:warn).with(
+        'Rejected malformed multipart request',
+        {
+          reason: 'multipart request body could not be parsed',
+          path: '/share',
+          method: 'POST',
+          content_type: "multipart/form-data; boundary=#{boundary}",
+          content_length: '16',
+        },
       )
 
       status, = described_class.new(downstream).call(env)

@@ -112,6 +112,19 @@ module Onetime
           request.POST
         rescue EOFError, Rack::BadRequest
           return reject(env, 'multipart request body could not be parsed')
+        rescue IOError, SystemCallError
+          # Reading the input or storing an uploaded file failed: a server
+          # fault, not a malformed request.
+          raise
+        rescue StandardError => ex
+          # Part headers can make Rack's parser raise an error it does not
+          # classify: Encoding::CompatibilityError for a text part labelled
+          # `charset=utf-16`, NoMethodError for a parameter without a value.
+          # This block contains only the parse, so any other StandardError is
+          # a body Rack could not parse. No handler above this middleware
+          # would answer it: the client gets an empty 500 and the web server
+          # logs the raw request path.
+          return reject(env, 'multipart request body could not be parsed', error: ex.class.name)
         ensure
           rewind_input(env)
         end
@@ -131,16 +144,20 @@ module Onetime
         body.rewind if body.respond_to?(:rewind)
       end
 
-      def reject(env, reason)
-        @logger.warn 'Rejected malformed multipart request',
-          {
-            reason: reason,
-            # Full mount+path, with any secret key in it redacted.
-            path: Onetime::Application::RequestLogger.redacted_path(Rack::Request.new(env)),
-            method: env['REQUEST_METHOD'],
-            content_type: env['CONTENT_TYPE'],
-            content_length: env['CONTENT_LENGTH'],
-          }
+      # @param error [String, nil] the class of an error Rack does not
+      #   classify, for the log line. The class only: an exception message
+      #   can quote bytes of the body.
+      def reject(env, reason, error: nil)
+        details         = {
+          reason: reason,
+          # Full mount+path, with any secret key in it redacted.
+          path: Onetime::Application::RequestLogger.redacted_path(Rack::Request.new(env)),
+          method: env['REQUEST_METHOD'],
+          content_type: env['CONTENT_TYPE'],
+          content_length: env['CONTENT_LENGTH'],
+        }
+        details[:error] = error if error
+        @logger.warn 'Rejected malformed multipart request', details
 
         if ValidateAPIParams.api_request?(env)
           return ValidateAPIParams.bad_request(env, "Invalid multipart request: #{reason}")
