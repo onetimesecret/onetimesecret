@@ -9,4 +9,4 @@ Security
   line could contain a password reset or verification key, or API v1
   parameters sent in the query string. A ``POST`` with no
   ``Content-Type`` and a body that cannot be parsed as form data failed
-  in the same way, and now gets a ``400`` on every route too.
+  in the same way, and now gets a ``400`` on every route too. (!5410)
