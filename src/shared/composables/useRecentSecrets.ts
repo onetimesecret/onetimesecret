@@ -17,7 +17,7 @@ import type { LocalReceipt } from '@/types/ui/local-receipt';
 import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
 import { useDocumentVisibility } from '@vueuse/core';
 import { storeToRefs } from 'pinia';
-import { computed, getCurrentScope, ref, watchEffect, type ComputedRef, type Ref } from 'vue';
+import { computed, getCurrentScope, ref, shallowRef, watchEffect, type ComputedRef, type Ref } from 'vue';
 
 import { AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
 
@@ -70,6 +70,8 @@ export interface RecentSecretRecord {
   terminalAt?: Date;
   /** Whether any of revealed, burned, expired are true (no longer accessible) */
   isDestroyed: boolean;
+  /** The last guest status check failed for this still-active row. */
+  statusUnknown?: boolean;
   /** Original source data for advanced usage */
   source: 'local' | 'api';
   /** Original record for type-specific operations */
@@ -258,8 +260,14 @@ function useLocalRecentSecrets() {
   const { localReceipts, workspaceMode, hasReceipts } = storeToRefs(store);
 
   const now = useGuestReceiptClock(localReceipts);
+  const uncheckedIds = shallowRef<Set<string>>();
+  let latestCheck = 0;
   const records = computed<RecentSecretRecord[]>(() =>
-    localReceipts.value.map((receipt) => transformLocalRecord(receipt, now.value))
+    localReceipts.value.map((receipt) => {
+      const record = transformLocalRecord(receipt, now.value);
+      if (!record.isDestroyed && uncheckedIds.value?.has(record.id)) record.statusUnknown = true;
+      return record;
+    })
   );
 
   const hasRecords = computed(() => hasReceipts.value);
@@ -286,9 +294,12 @@ function useLocalRecentSecrets() {
   };
 
   const refreshStatuses = async (_options: { silent?: boolean } = {}) => {
-    // Note: local storage refresh doesn't make network calls,
-    // so silent option has no effect but we accept it for interface consistency
-    await store.refreshReceiptStatuses();
+    // A retry can overlap a tab return. Only the latest check sets the warning,
+    // and a link created while it was pending was never part of that batch.
+    const check = ++latestCheck;
+    const ids = new Set(localReceipts.value.map((receipt) => receipt.id));
+    const refreshed = await store.refreshReceiptStatuses();
+    if (check === latestCheck) uncheckedIds.value = refreshed ? undefined : ids;
   };
 
   return {

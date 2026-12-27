@@ -71,18 +71,30 @@
     () => initialLoadDone.value
   );
 
-  const showRetry = computed(
-    () =>
-      isAuthenticated.value && initialLoadDone.value && !hasRecords.value && listLoadFailed.value
+  const showLoading = computed(
+    () => isAuthenticated.value && !initialLoadDone.value && !hasRecords.value
+  );
+  const showRetry = computed(() =>
+    isAuthenticated.value
+      ? initialLoadDone.value && !hasRecords.value && listLoadFailed.value
+      : records.value.some((record) => record.statusUnknown)
   );
   const retrying = ref(false);
+  const retryMessage = computed(() => {
+    if (!showRetry.value) return '';
+    if (retrying.value) return t('web.COMMON.loading');
+    return isAuthenticated.value
+      ? t('web.dashboard.fetch_error_description')
+      : t('web.secrets.guest_status_check_failed');
+  });
   const retry = async () => {
     if (retrying.value) return;
     retrying.value = true;
     try {
       // The panel already reports failure. A late toast could otherwise
       // ask for another retry after a background read restored the list.
-      await fetch({ silent: true });
+      if (isAuthenticated.value) await fetch({ silent: true });
+      else await refreshStatuses();
     } finally {
       retrying.value = false;
     }
@@ -219,21 +231,26 @@
 
     <div :id="tableId">
       <p
-        v-if="isAuthenticated && !initialLoadDone && !hasRecords"
+        v-if="showLoading"
         role="status"
         class="py-6 text-center text-sm text-gray-600 dark:text-gray-300">
         {{ t('web.COMMON.loading') }}
       </p>
+      <!-- Mount the live region before a background check can fail. -->
       <div
-        v-else-if="showRetry"
-        class="space-y-3 rounded-lg border border-gray-200 p-4 text-center dark:border-gray-700">
+        :class="{
+          'space-y-3 rounded-lg border border-gray-200 p-4 text-center dark:border-gray-700': showRetry,
+        }">
         <p
+          :id="`${tableId}-message`"
           role="status"
           class="text-sm text-gray-700 dark:text-gray-200">
-          {{ retrying ? t('web.COMMON.loading') : t('web.dashboard.fetch_error_description') }}
+          {{ retryMessage }}
         </p>
         <button
+          v-if="showRetry"
           ref="retryButton"
+          :aria-describedby="`${tableId}-message`"
           type="button"
           class="btn-secondary"
           data-testid="receipt-list-retry"
@@ -242,8 +259,9 @@
           {{ t('web.secrets.receipt_load_retry') }}
         </button>
       </div>
+      <!-- Keep guest rows mounted during an outage, including any open memo editor. -->
       <SecretLinksTable
-        v-else
+        v-if="!isAuthenticated || (!showLoading && !showRetry)"
         :records="records"
         :created-receipt-id="createdReceiptId"
         :aria-labelledby="'recent-secrets-heading'"
