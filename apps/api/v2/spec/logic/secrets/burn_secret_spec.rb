@@ -364,6 +364,153 @@ RSpec.describe V2::Logic::Secrets::BurnSecret, type: :integration do
     end
   end
 
+  # The secret is gone before the burn request arrives: its recipient
+  # revealed it, an earlier request burned it, or it expired. Nothing is left
+  # to destroy, so the request burned nothing and must not answer success.
+  # It gets the answer of a burn that loses the race: success false and the
+  # persisted receipt. The two cases differ only in timing.
+  context 'when the secret is already gone' do
+    def build_burn(params = {})
+      logic = build_logic({ 'identifier' => receipt.identifier, 'continue' => 'true' }.merge(params))
+      logic.process_params
+      logic
+    end
+
+    # The controller's order after process_params.
+    def run_burn(logic)
+      logic.raise_concerns
+      logic.process
+    end
+
+    it 'reports success: false and the revealed receipt after a reveal' do
+      expect(Onetime::Secret.load(secret.identifier).revealed!).to be true
+      before_count = Onetime::Customer.secrets_burned.value
+      logic        = build_burn
+
+      result = run_burn(logic)
+
+      expect(result).to include(success: false)
+      expect(logic.greenlighted).to be false
+      record = result[:record]
+      expect(record[:identifier]).to eq(receipt.identifier)
+      expect(record[:state]).to eq('revealed')
+      expect(record[:is_burned]).to be false
+      expect(record[:share_path]).to be_nil
+      expect(record[:share_url]).to be_nil
+      expect(record).not_to have_key(:secret_identifier)
+      expect(Onetime::Customer.secrets_burned.value).to eq(before_count)
+      # The burn changed nothing: the receipt is still the revealed one.
+      persisted = Onetime::Receipt.load(receipt.identifier)
+      expect(persisted.state).to eq('revealed')
+      expect(persisted.burned.to_i).to eq(0)
+    end
+
+    it 'reports success: false and the burned receipt after an earlier burn' do
+      expect(Onetime::Secret.load(secret.identifier).burned!).to be true
+      before_count = Onetime::Customer.secrets_burned.value
+
+      result = run_burn(build_burn)
+
+      expect(result).to include(success: false)
+      expect(result[:record][:state]).to eq('burned')
+      # The earlier burn was counted once; this request adds nothing.
+      expect(Onetime::Customer.secrets_burned.value).to eq(before_count)
+    end
+
+    it 'runs no burn bookkeeping: no success log line and no activity event' do
+      org = link_receipt_to_org!(receipt)
+      expect(Onetime::Secret.load(secret.identifier).revealed!).to be true
+      logic  = build_burn
+      logged = []
+      logger = double('SecretLogger')
+      %i[debug info warn error].each do |level|
+        allow(logger).to receive(level) { |message, _payload = {}| logged << message }
+      end
+      allow(logic).to receive(:secret_logger).and_return(logger)
+
+      result = run_burn(logic)
+
+      expect(result).to include(success: false)
+      expect(logged).not_to include('Secret burned successfully')
+      expect(org.secret_activity_events_page.map { |event| event['kind'] }).to eq(['revealed'])
+    end
+
+    # Nothing is left to check a guess against, so a right guess and a wrong
+    # one get one answer and neither is counted.
+    it 'does not check the passphrase or change rate-limit state' do
+      secret.update_passphrase!('correct horse battery')
+      expect(Onetime::Secret.load(secret.identifier).revealed!).to be true
+
+      answers = ['wrong', 'correct horse battery'].map do |guess|
+        logic = build_burn('passphrase' => guess)
+        expect(logic).not_to receive(:check_passphrase_rate_limit!)
+        expect(logic).not_to receive(:reserve_passphrase_attempt!)
+        expect(logic).not_to receive(:clear_passphrase_rate_limit!)
+
+        result = run_burn(logic)
+        [result&.dig(:success), result&.dig(:record, :state)]
+      end
+
+      expect(answers).to eq([[false, 'revealed'], [false, 'revealed']])
+      expect(Onetime::Secret.dbclient.keys("passphrase:*#{secret.identifier}*")).to be_empty
+    end
+
+    # A TTL expiry removes the secret key and runs no application code, so
+    # the receipt still names the secret until a fetch marks it expired.
+    # Deleting the key is exactly what the expiry does.
+    it 'reports success: false and no link to an expired secret' do
+      Onetime::Secret.dbclient.del(secret.dbkey)
+      expect(Onetime::Receipt.load(receipt.identifier).secret_identifier).to eq(secret.identifier)
+
+      result = run_burn(build_burn)
+
+      expect(result).to include(success: false)
+      record = result[:record]
+      expect(record[:share_path]).to be_nil
+      expect(record[:share_url]).to be_nil
+      expect(record).not_to have_key(:secret_identifier)
+      expect(result.to_s).not_to include(secret.identifier)
+    end
+
+    # The reveal completes after process_params loaded the receipt and
+    # before the secret is loaded. The loaded instance still shows the
+    # pre-reveal state and a link to the destroyed secret.
+    it 'reports the persisted receipt when the reveal follows the receipt load' do
+      logic = build_burn
+      expect(Onetime::Secret.load(secret.identifier).revealed!).to be true
+
+      result = run_burn(logic)
+
+      expect(result).to include(success: false)
+      expect(result[:record][:state]).to eq('revealed')
+      expect(result[:record][:share_url]).to be_nil
+      expect(result.to_s).not_to include(secret.identifier)
+    end
+
+    it 'raises MissingSecret when the receipt is gone as well, without recreating it' do
+      logic = build_burn
+      Onetime::Secret.dbclient.del(secret.dbkey)
+      Familia.dbclient.del(receipt.dbkey)
+
+      expect { run_burn(logic) }.to raise_error(OT::MissingSecret)
+
+      expect(Familia.dbclient.exists(receipt.dbkey)).to eq(0)
+    end
+
+    # raise_concerns refuses an uncommitted request whatever the state of the
+    # secret; process on its own does not answer success for one either.
+    it 'refuses a request without continue=true as it does for a live secret' do
+      expect(Onetime::Secret.load(secret.identifier).revealed!).to be true
+      logic = build_burn('continue' => 'false')
+
+      expect { logic.raise_concerns }.to raise_error(OT::FormError) { |error|
+        expect(error.field).to eq(:continue)
+        expect(error.error_type).to eq(:missing)
+      }
+      expect(logic.process).to include(success: false)
+    end
+  end
+
   # Actor attribution on burn (#3639). The burned event must carry the actor
   # discriminator computed from the request's customer, with the same anonymous
   # guard as reveal so an anonymous burn of a guest link is never misattributed.

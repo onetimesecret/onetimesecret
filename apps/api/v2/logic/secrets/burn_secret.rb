@@ -73,7 +73,7 @@ module V2::Logic
       end
 
       def process # rubocop:disable Metrics/PerceivedComplexity
-        return unless potential_secret
+        return secret_gone_data unless potential_secret
 
         # Verify the passphrase ONLY on a committed burn (continue=true): a
         # request that is not going through with the burn must never learn
@@ -202,7 +202,9 @@ module V2::Logic
         # Same share-link gate as ShowReceipt: no link (or bearer key) for a
         # provenance that withholds it, e.g. an incoming secret answered with
         # continue=false, or for a burned secret with nothing left to link to.
-        link_visible = receipt.share_link_available?
+        # A receipt whose secret expired keeps naming it until a fetch marks
+        # the receipt expired, so a secret that did not load gets no link.
+        link_visible = receipt.share_link_available? && !potential_secret.nil?
 
         # secret_identifier as its own field follows ShowReceipt's stricter
         # rule: only while the receipt still offers the secret (no passphrase,
@@ -268,6 +270,26 @@ module V2::Logic
         return @potential_secret if defined?(@potential_secret)
 
         @potential_secret = receipt&.load_secret
+      end
+
+      # The answer when the secret is gone before the request arrives: the
+      # request burned nothing, so it gets what a burn that loses the race
+      # in #process gets, success false and the persisted receipt. The two
+      # differ only in timing. No passphrase is checked, because nothing is
+      # left to check it against, and no burn bookkeeping runs.
+      #
+      # The instance from process_params can predate the reveal or burn that
+      # consumed the secret, and would give the earlier state and a link to
+      # the destroyed secret, so the receipt is loaded again. A receipt that
+      # is gone as well answers not found, as a follow-up fetch would.
+      def secret_gone_data
+        @greenlighted     = false
+        persisted_receipt = Onetime::Receipt.load(receipt.identifier)
+        raise OT::MissingSecret if persisted_receipt.nil?
+
+        @receipt = persisted_receipt
+
+        success_data
       end
 
       # Client IP for the per-secret+IP passphrase rate-limit tier (M-8). Sourced
