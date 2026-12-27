@@ -18,6 +18,7 @@ import type {
 import { updateMemberRolePayloadSchema } from '@/types/organization';
 import { gracefulParse } from '@/utils/schemaValidation';
 import { useApi } from '@/shared/composables/useApi';
+import { isAxiosError } from 'axios';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 
@@ -102,6 +103,36 @@ export const useMembersStore = defineStore('members', () => {
     }
   }
 
+  async function refreshCurrentRoster(orgExtid: string) {
+    if (currentOrgExtid.value !== orgExtid) return;
+    try {
+      await fetchMembers(orgExtid);
+    } catch {
+      // Keep the write's outcome. The Members panel offers a retry for the read.
+    }
+  }
+
+  async function changeMember<T>(
+    orgExtid: string,
+    change: (roster: OrganizationMember[]) => Promise<T>
+  ): Promise<T> {
+    const roster = members.value;
+    loading.value = true;
+
+    try {
+      return await change(roster);
+    } catch (error) {
+      // Another admin may have removed this member. Only a fresh list can
+      // tell us which rows are still valid. Never replay the write.
+      if (isAxiosError(error) && error.response?.status === 404) {
+        await refreshCurrentRoster(orgExtid);
+      }
+      throw error;
+    } finally {
+      if (members.value === roster) loading.value = false;
+    }
+  }
+
   // The user may have left and returned while the change was in flight.
   // A read started on that visit can still contain the pre-change rows.
   async function applyMemberChange(
@@ -111,14 +142,7 @@ export const useMembersStore = defineStore('members', () => {
     updated?: OrganizationMember
   ) {
     if (members.value !== roster) {
-      if (currentOrgExtid.value === orgExtid) {
-        try {
-          await fetchMembers(orgExtid);
-        } catch {
-          // The write succeeded. The Members panel offers a retry for the read.
-        }
-      }
-      return;
+      return refreshCurrentRoster(orgExtid);
     }
 
     const index = roster.findIndex((m) => m.extid === memberExtid);
@@ -135,10 +159,7 @@ export const useMembersStore = defineStore('members', () => {
     memberExtid: string,
     payload: UpdateMemberRolePayload
   ): Promise<OrganizationMember> {
-    const roster = members.value;
-    loading.value = true;
-
-    try {
+    return changeMember(orgExtid, async (roster) => {
       const payloadResult = gracefulParse(updateMemberRolePayloadSchema, payload, 'UpdateMemberRolePayload');
       if (!payloadResult.ok) {
         throw new Error('Invalid member role update data.');
@@ -157,19 +178,14 @@ export const useMembersStore = defineStore('members', () => {
       await applyMemberChange(orgExtid, roster, memberExtid, memberResult.data.record);
 
       return memberResult.data.record;
-    } finally {
-      if (members.value === roster) loading.value = false;
-    }
+    });
   }
 
   /**
    * Remove a member from the organization
    */
   async function removeMember(orgExtid: string, memberExtid: string): Promise<void> {
-    const roster = members.value;
-    loading.value = true;
-
-    try {
+    return changeMember(orgExtid, async (roster) => {
       const response = await $api.delete(
         `/api/organizations/${orgExtid}/members/${memberExtid}`
       );
@@ -180,9 +196,7 @@ export const useMembersStore = defineStore('members', () => {
       }
 
       await applyMemberChange(orgExtid, roster, memberExtid);
-    } finally {
-      if (members.value === roster) loading.value = false;
-    }
+    });
   }
 
   /**

@@ -20,7 +20,6 @@ import type {
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
 
 /**
  * Composable for managing organization members
@@ -36,7 +35,6 @@ export function useMembersManager() {
   const store = useMembersStore();
   const orgStore = useOrganizationStore();
   const notifications = useNotificationsStore();
-  const router = useRouter();
   const { t } = useI18n();
 
   const { members, loading: storeLoading } = storeToRefs(store);
@@ -67,11 +65,8 @@ export function useMembersManager() {
     },
     setLoading: (loading) => (isLoading.value = loading),
     onError: (err) => {
-      if (err.code === 404) {
-        return router.push({ name: 'NotFound' });
-      }
+      // A missing member says nothing about the page the user is on now.
       error.value = err;
-      // Note: notification is already handled by the notify handler above
     },
   };
 
