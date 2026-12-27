@@ -119,8 +119,8 @@ RSpec.describe 'Mounted V2/V3 receipt persistence', type: :integration do
       # A receipt is filed in the organization its creator acted in
       # (Receipt#org_id) and shows in that organization's receipt listing.
       # A memo write needs api_access in that organization as well as in the
-      # one the request names, so the answer does not depend on which
-      # organization the creator has selected.
+      # one the request names, so a refusal from the receipt's organization
+      # does not depend on which organization the creator has selected.
       describe 'memo update of a receipt filed in an organization' do
         let(:acme) do
           owner = Onetime::Customer.create!(email: "memo-org-owner-#{SecureRandom.hex(8)}@example.com")

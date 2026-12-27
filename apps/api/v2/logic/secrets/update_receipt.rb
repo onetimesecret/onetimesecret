@@ -57,8 +57,9 @@ module V2::Logic
       # (Receipt#org_id), and a request can name any organization the creator
       # belongs to. require_entitlement! asks only the organization the request
       # names, so the receipt's own organization is asked as well: the creator
-      # needs an active membership there that carries the entitlement. The
-      # answer is then the same whichever organization the request names.
+      # needs an active membership there that carries the entitlement. A
+      # refusal from the receipt's organization is then the same whichever
+      # organization the request names.
       #
       # Runs after the owner check, so a caller who is not the creator learns
       # nothing about the receipt's organization. A receipt with no
