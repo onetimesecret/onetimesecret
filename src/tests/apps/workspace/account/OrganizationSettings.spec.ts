@@ -635,6 +635,52 @@ describe('OrganizationSettings', () => {
     });
 
     it.each([
+      { email: 'next@example.com', role: 'admin' },
+      { email: 'first@example.com', role: 'member' },
+      { email: '', role: 'admin' },
+    ])('keeps the unsent draft ($email, $role) when an earlier invitation succeeds', async (draft) => {
+      const owner = { ...permissionRecord(true, 'owner'), assignable_roles: ['admin', 'member'] };
+      mockGetPermissions.mockResolvedValue({ data: { organizations: [owner] } });
+      let finish!: () => void;
+      mockCreateInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      await mountComponent({ attachTo: document.body });
+      await panel().findAll('button').find(button => button.text() === invite)!.trigger('click');
+      const email = panel().get<HTMLInputElement>('#invite-email');
+      const role = panel().get<HTMLSelectElement>('#invite-role');
+      await email.setValue('first@example.com');
+      await role.setValue('admin');
+      await panel().get('form').trigger('submit');
+
+      await email.setValue(draft.email);
+      await role.setValue(draft.role);
+      role.element.focus();
+      mockFetchInvitations.mockResolvedValueOnce([{ ...pending, email: 'first@example.com' }]);
+      finish();
+      await flushPromises();
+
+      expect(panel().find('#invite-email').exists()).toBe(true);
+      expect(email.element.value).toBe(draft.email);
+      expect(role.element.value).toBe(draft.role);
+      expect(document.activeElement).toBe(role.element);
+      expect(panel().get('[data-testid="org-invitation-row"]').text()).toContain('first@example.com');
+      expect(panel().get('[role="status"]').text()).toContain('web.organizations.invitations.sent_with_draft');
+      expect(mockCreateInvitation).toHaveBeenCalledTimes(1);
+      expect(mockCreateInvitation).toHaveBeenCalledWith(mockOrganization.extid, {
+        email: 'first@example.com', role: 'admin',
+      });
+
+      await email.setValue('second@example.com');
+      mockCreateInvitation.mockRejectedValueOnce(new Error('Check the address'));
+      await panel().get('form').trigger('submit');
+      await flushPromises();
+      expect(mockCreateInvitation).toHaveBeenLastCalledWith(mockOrganization.extid, {
+        email: 'second@example.com', role: draft.role,
+      });
+      expect(panel().get('#invite-error').text()).toContain('Check the address');
+      expect(panel().text()).not.toContain('web.organizations.invitations.sent_with_draft');
+    });
+
+    it.each([
       { when: 'before sending', rejected: false },
       { when: 'after a failed send', rejected: true },
     ])('discards the address and role on Cancel $when', async ({ rejected }) => {

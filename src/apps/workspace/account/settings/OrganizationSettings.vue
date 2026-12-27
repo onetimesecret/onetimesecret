@@ -209,6 +209,7 @@
     invitations.value = [];
     showInviteForm.value = false;
     inviteSubmitError.value = '';
+    inviteDraftNotice.value = '';
     inviteGeneralError.value = '';
   };
   const regularMember = computed(() => targetPermissions.value?.membership.role === 'member');
@@ -327,6 +328,7 @@
   const inviteButton = ref<HTMLButtonElement | null>(null);
   const inviteEmail = ref<HTMLInputElement | null>(null);
   const inviteSubmitError = ref('');
+  const inviteDraftNotice = ref('');
   const emptyInvitation = (): CreateInvitationPayload => ({ email: '', role: 'member' });
   const inviteFormData = ref(emptyInvitation());
   const inviteErrors = ref<Record<string, string>>({});
@@ -347,6 +349,7 @@
   const setInviteFormOpen = async (open: boolean, moveFocus = true) => {
     showInviteForm.value = open;
     inviteSubmitError.value = '';
+    inviteDraftNotice.value = '';
     if (!open) resetInviteForm();
     if (!moveFocus) return;
     await nextTick();
@@ -733,6 +736,8 @@
     inviteErrors.value = {};
     inviteSubmitError.value = '';
     inviteGeneralError.value = '';
+    inviteDraftNotice.value = '';
+    success.value = '';
     isInviting.value = true;
     const email = inviteEmail.value;
     const focusTarget = () => {
@@ -745,12 +750,23 @@
     const target = orgId.value;
     const visit = invitationVisit;
 
+    const submitted = { ...inviteFormData.value };
     try {
-      await organizationStore.createInvitation(target, inviteFormData.value);
+      await organizationStore.createInvitation(target, submitted);
       if (!stillViewingInvitations(target, visit)) return;
 
-      void setInviteFormOpen(false, focusTarget() !== null);
-      success.value = t('web.organizations.invitations.invite_sent');
+      const draft = inviteFormData.value;
+      if (draft.email === submitted.email && draft.role === submitted.role) {
+        void setInviteFormOpen(false, focusTarget() !== null);
+        success.value = t('web.organizations.invitations.invite_sent');
+      } else {
+        inviteDraftNotice.value = t('web.organizations.invitations.sent_with_draft', {
+          email: submitted.email,
+          role: t(`web.organizations.invitations.roles.${submitted.role}`),
+        });
+        await nextTick();
+        focusInviteControl(focusTarget());
+      }
 
       await loadInvitations();
     } catch (err) {
@@ -1651,6 +1667,13 @@
                 id="invite-error"
                 role="alert"
                 :error="inviteSubmitError" />
+              <div role="status">
+                <p
+                  v-if="inviteDraftNotice"
+                  class="mb-4 text-sm wrap-anywhere text-gray-800 dark:text-gray-100">
+                  {{ inviteDraftNotice }}
+                </p>
+              </div>
               <form
                 @submit.prevent="handleInviteMember"
                 class="space-y-4">
