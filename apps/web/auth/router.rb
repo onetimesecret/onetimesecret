@@ -573,9 +573,9 @@ module Auth
           auth_session_reason,
         )
       when :session_missing, :not_authenticated
-        # Nothing to destroy for the first two of these, by construction. The
-        # evaluator answers :not_authenticated only when the `authenticated`
-        # flag is absent, so this is one of three requests:
+        # The evaluator answers :not_authenticated only when the
+        # `authenticated` flag is absent, so this is one of three requests,
+        # and only the third has anything to destroy:
         #
         #   - Genuinely anonymous (no account_id). Rodauth treats it as logged
         #     out; its anonymous routes run and its login-required routes
