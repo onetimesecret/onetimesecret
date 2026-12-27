@@ -15,7 +15,7 @@
 # the host permits.
 #
 # This deployment turns the autologin off. The key lifts the lockout and
-# nothing else, and the account holder signs in the usual way afterwards.
+# opens no session, and the account holder signs in the usual way afterwards.
 #
 # The sibling example for a host restricted to one sign-in method is in
 # restrict_to_enforcement_spec.rb ("a host restricted to sso").
