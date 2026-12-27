@@ -226,6 +226,60 @@ RSpec.describe Onetime::Middleware::CookieTossing do
     end
   end
 
+  # A web server joins several Cookie lines with a comma. Read at `;` only,
+  # the first line can lose its last cookie to the join and keep its session
+  # cookie, so the repeat would go unseen and the first session would load.
+  describe 'two Cookie lines joined with a comma' do
+    let(:first_id) { 'a' * 64 }
+    let(:second_id) { 'b' * 64 }
+
+    {
+      'a cookie after the first session cookie' => 'onetime.session=%s; x=1, onetime.session=%s',
+      'a semicolon after the first session cookie' => 'onetime.session=%s; , onetime.session=%s',
+      'a cookie with no value before the comma' => 'onetime.session=%s; x, onetime.session=%s',
+      'the session cookie last on the first line' => 'onetime.session=%s, onetime.session=%s',
+      'a cookie before the first session cookie' => 'x=1, onetime.session=%s; onetime.session=%s',
+      'no space after the comma' => 'onetime.session=%s; x=1,onetime.session=%s',
+    }.each do |label, header|
+      it "refuses a session id on each line and clears the cookie: #{label}" do
+        status, headers, body = request(format(header, first_id, second_id), path: '/', host: 'eu.example.com')
+        lines                 = set_cookie_lines(headers)
+
+        expect(status).to eq(403)
+        expect(body.to_a.join).not_to include('downstream')
+        expect(lines.map { |line| line[/\A[^=]+/] }.uniq).to eq(%w[onetime.session])
+        expect(lines.map { |line| line[/domain=([^;]+)/i, 1] }).to eq(%w[eu.example.com example.com])
+      end
+    end
+
+    it 'refuses an encoded session name on the second line and clears that name' do
+      status, headers, = request("onetime.session=#{first_id}; x=1, onetime%2Esession=#{second_id}", path: '/')
+
+      expect(status).to eq(403)
+      expect(set_cookie_lines(headers).map { |line| line[/\A[^=]+/] }.uniq).to eq(%w[onetime%2Esession])
+    end
+
+    # The session reads what follows the comma as part of another cookie, and
+    # finds no session cookie of its own: there is no repeat.
+    it 'passes a session id after a comma when there is no session cookie' do
+      header = "x=1, onetime.session=#{first_id}"
+
+      expect(Rack::Utils.parse_cookies_header(header).keys).to eq(%w[x])
+      expect(request(header).first).to eq(200)
+    end
+
+    it 'passes a session id after a comma under another name' do
+      expect(request("onetime.session=#{first_id}; x=1, other=#{second_id}").first).to eq(200)
+    end
+
+    it 'checks a header with many commas' do
+      commas = ', ' * 50_000
+
+      expect(request("onetime.session=#{first_id}; x=#{commas}").first).to eq(200)
+      expect(request("onetime.session=#{first_id}; x=#{commas}onetime.session=#{second_id}").first).to eq(403)
+    end
+  end
+
   # Every header is checked, whatever its size or bytes: an error raised
   # here has no handler above it, and the client gets an empty 500.
   describe 'a Cookie header of any size or content' do

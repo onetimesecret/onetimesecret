@@ -76,6 +76,18 @@ module Onetime
     #    header as bytes, so every header is checked and none raises. Names
     #    and repeats are counted as the gem counts them.
     #
+    #    One comma does separate cookies: a request with several Cookie lines
+    #    reaches Rack as one header, joined with a comma by the web server.
+    #    A browser sends one line, but another client or a front end may not.
+    #    `onetime.session=A; x=1` and `onetime.session=B` then read as the
+    #    session A and a cookie x, and the repeat is lost. The two readings
+    #    of such a header cannot be told apart, so a session cookie beside a
+    #    comma that is followed by the session name with a session id is a
+    #    repeat too. Only a session id counts there: the values of other
+    #    applications do not have one, unless a site on the same parent
+    #    domain puts it there to get the request refused, as it could while
+    #    every comma separated cookies.
+    #
     # In rack-protection 4.2.1, the middleware instance retained rejected names
     # between requests. Version 4.2.2 passes the request environment to
     # `bad_cookies(env)`, so this class no longer duplicates the middleware
@@ -97,6 +109,11 @@ module Onetime
       # and boot.rb's SESSION_DEFAULTS.
       DEFAULT_SESSION_KEY = 'onetime.session'
 
+      # A cookie name with a session id (Onetime::Session::Sidecar::SID_FORMAT)
+      # after a comma. Read from the header as bytes.
+      JOINED_SESSION_COOKIE = /,[ \t]*([^=;,\s]+)=[a-f0-9]{64}/n
+      private_constant :JOINED_SESSION_COOKIE
+
       def initialize(app, options = {})
         options                 = options.dup
         options[:session_key] ||= configured_session_key
@@ -106,11 +123,13 @@ module Onetime
       # Keep the gem's per-request check, separate cookies at `;` only and
       # tolerate malformed names.
       def bad_cookies(env)
-        cookies = cookie_values(env['HTTP_COOKIE'])
-        cookies.filter_map do |name, value|
+        header  = env['HTTP_COOKIE'].to_s.b
+        cookies = cookie_values(header)
+        names   = cookies.filter_map do |name, value|
           name if (name == session_key && Array(value).size > 1) ||
                   (name != session_key && decoded_name(name) == session_key)
         end
+        cookies.key?(session_key) ? names | joined_session_names(header) : names
       end
 
       # The gem's clear (host-scoped, one per path prefix) plus the same clear
@@ -160,10 +179,10 @@ module Onetime
       # at `;` only. The spaces after a separator are not part of the name.
       # See the class comment.
       #
-      # @param header [String, nil] the raw Cookie header
+      # @param header [String] the raw Cookie header, as bytes
       # @return [Hash{String => String, Array, nil}]
       def cookie_values(header)
-        header.to_s.b.split(';').each_with_object({}) do |cookie, cookies|
+        header.split(';').each_with_object({}) do |cookie, cookies|
           cookie = cookie.sub(/\A +/, '')
           next if cookie.empty?
 
@@ -177,6 +196,15 @@ module Onetime
                             value
                           end
         end
+      end
+
+      # The spellings of the session cookie name that follow a comma with a
+      # session id: the start of a second Cookie line. See the class comment.
+      #
+      # @param header [String] the raw Cookie header, as bytes
+      # @return [Array<String>]
+      def joined_session_names(header)
+        header.scan(JOINED_SESSION_COOKIE).flatten.uniq.select { |name| decoded_name(name) == session_key }
       end
 
       # nil for a name that is not valid percent-encoding: never the session key.
