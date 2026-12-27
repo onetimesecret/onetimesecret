@@ -1025,6 +1025,16 @@ module Auth::Config::Hooks
           end
         end
 
+        # The API key goes with the old password, once the watermark above is
+        # stamped. A failure is reported and does not fail the reset: see
+        # Hooks::Account.discard_api_key.
+        Auth::Config::Hooks::Account.discard_api_key(
+          account,
+          account_id: account_id,
+          hook: :after_reset_password,
+          removed_event: :api_key_removed_on_reset,
+        )
+
         # SECURITY (M-2): a password reset MUST invalidate every existing session
         # for the account — the whole point of a reset is to lock out whoever
         # currently holds a live session. The user is UNAUTHENTICATED here (they
