@@ -100,13 +100,16 @@
 
         <div class="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white dark:divide-gray-700 dark:border-gray-700 dark:bg-gray-600">
           <DetailField
+            :group-label="recordType"
             :label="t('web.COMMON.type')"
             :value="recordType" />
           <DetailField
+            :group-label="recordType"
             :label="t('web.COMMON.host')"
             :value="recordHost"
             :appendix="recordHostAppendix" />
           <DetailField
+            :group-label="recordType"
             :label="t('web.COMMON.value')"
             :value="recordTarget" />
         </div>
