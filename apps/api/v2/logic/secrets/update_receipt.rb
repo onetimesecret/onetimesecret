@@ -28,6 +28,8 @@ module V2::Logic
         require_entitlement!('api_access')
         raise OT::MissingSecret if receipt.nil?
         raise OT::Unauthorized, 'Not authorized to update this receipt' unless receipt.owner?(cust)
+
+        require_entitlement_in_receipt_organization!('api_access')
       end
 
       def process
@@ -47,6 +49,27 @@ module V2::Logic
 
       def success_data
         { record: receipt.safe_dump }
+      end
+
+      private
+
+      # A receipt is filed in the organization its creator acted in
+      # (Receipt#org_id), and a request can name any organization the creator
+      # belongs to. require_entitlement! asks only the organization the request
+      # names, so the receipt's own organization is asked as well: the creator
+      # needs an active membership there that carries the entitlement. The
+      # answer is then the same whichever organization the request names.
+      #
+      # Runs after the owner check, so a caller who is not the creator learns
+      # nothing about the receipt's organization. A receipt with no
+      # organization, or with one whose record is gone, has nothing to ask.
+      def require_entitlement_in_receipt_organization!(entitlement)
+        return if receipt.org_id.to_s.empty?
+
+        organization = Onetime::Organization.load(receipt.org_id)
+        return if organization.nil?
+
+        require_entitlement_in!(organization, entitlement)
       end
     end
   end

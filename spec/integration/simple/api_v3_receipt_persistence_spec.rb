@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require_relative '../integration_spec_helper'
+require 'onetime/operations/memberships/add'
+require 'onetime/operations/memberships/remove'
+require 'onetime/operations/memberships/entitlement_override'
 
 RSpec.describe 'Mounted V2/V3 receipt persistence', type: :integration do
   include_context 'auth_rack_test'
@@ -29,10 +32,45 @@ RSpec.describe 'Mounted V2/V3 receipt persistence', type: :integration do
     @receipt_customer = customer
   end
 
-  def patch_memo(path)
-    patch path, { memo: 'mounted concurrent memo' }.to_json,
+  def patch_memo(path, memo = 'mounted concurrent memo')
+    patch path, { memo: memo }.to_json,
       { 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json',
         'HTTP_X_CSRF_TOKEN' => fetch_csrf_token }
+  end
+
+  # Names the organization the following requests act in, as the dashboard
+  # does on every request. nil sends no organization header.
+  def act_in(organization)
+    header 'O-Organization-ID', organization&.objid
+  end
+
+  # The signed-in customer joins the organization and files a receipt there.
+  #
+  # @return [String] the receipt identifier
+  def file_receipt_in(organization, prefix)
+    added = Onetime::Operations::Memberships::Add.new(
+      org: organization, customer: @receipt_customer, actor: 'spec',
+    ).call
+    expect(added.status).to eq(:success)
+
+    act_in(organization)
+    post_json "#{prefix}/secret/conceal", { secret: { secret: 'filed in an organization', ttl: 3600 } }
+    expect(last_response.status).to eq(200), last_response.body
+    receipt_id = JSON.parse(last_response.body).dig('record', 'receipt', 'identifier')
+    expect(Onetime::Receipt.load(receipt_id).org_id).to eq(organization.objid)
+    receipt_id
+  end
+
+  def expect_memo_written(path, receipt_id, memo)
+    patch_memo(path, memo)
+    expect(last_response.status).to eq(200), last_response.body
+    expect(Onetime::Receipt.load(receipt_id).memo).to eq(memo)
+  end
+
+  def expect_memo_refused(path, receipt_id, kept:)
+    patch_memo(path, 'refused memo')
+    expect(last_response.status).to eq(403), last_response.body
+    expect(Onetime::Receipt.load(receipt_id).memo).to eq(kept)
   end
 
   ['/api/v2', '/api/v3'].each do |prefix|
@@ -78,6 +116,88 @@ RSpec.describe 'Mounted V2/V3 receipt persistence', type: :integration do
         expect(JSON.parse(last_response.body).dig('details', 'secret_value')).to be_nil
       end
 
+      # A receipt is filed in the organization its creator acted in
+      # (Receipt#org_id) and shows in that organization's receipt listing.
+      # A memo write needs api_access in that organization as well as in the
+      # one the request names, so the answer does not depend on which
+      # organization the creator has selected.
+      describe 'memo update of a receipt filed in an organization' do
+        let(:acme) do
+          owner = Onetime::Customer.create!(email: "memo-org-owner-#{SecureRandom.hex(8)}@example.com")
+          Onetime::Organization.create!("Acme #{SecureRandom.hex(6)}", owner)
+        end
+        let(:own_workspace) { Onetime::Organization.create!("Own #{SecureRandom.hex(6)}", @receipt_customer) }
+        let(:receipt_path) { "#{prefix}/receipt/#{receipt_id}" }
+
+        context 'when the creator is a member with api_access there' do
+          let!(:receipt_id) { file_receipt_in(acme, prefix) }
+
+          it 'writes the memo whichever organization the request names' do
+            act_in(acme)
+            expect_memo_written(receipt_path, receipt_id, 'named the receipt organization')
+
+            act_in(own_workspace)
+            expect_memo_written(receipt_path, receipt_id, 'named another organization')
+          end
+
+          it 'refuses the memo after api_access is revoked there, whichever organization the request names' do
+            expect_memo_written(receipt_path, receipt_id, 'before the revoke')
+            revoked = Onetime::Operations::Memberships::EntitlementOverride.new(
+              org: acme, customer: @receipt_customer, action: 'revoke', entitlement: 'api_access',
+              actor: 'spec', dry_run: false,
+            ).call
+            expect(revoked.status).to eq(:revoked)
+
+            act_in(acme)
+            expect_memo_refused(receipt_path, receipt_id, kept: 'before the revoke')
+
+            act_in(own_workspace)
+            expect_memo_refused(receipt_path, receipt_id, kept: 'before the revoke')
+          end
+
+          it 'refuses the memo after the creator is removed from that organization' do
+            expect_memo_written(receipt_path, receipt_id, 'before the removal')
+            removed = Onetime::Operations::Memberships::Remove.new(
+              org: acme, customer: @receipt_customer, actor: 'spec',
+            ).call
+            expect(removed.status).to eq(:success)
+
+            act_in(nil)
+            expect_memo_refused(receipt_path, receipt_id, kept: 'before the removal')
+
+            act_in(own_workspace)
+            expect_memo_refused(receipt_path, receipt_id, kept: 'before the removal')
+          end
+        end
+
+        # The organization check runs only for the receipt's creator. Anyone
+        # else gets the not-owner answer, a member of that organization or
+        # not, and learns nothing about where the receipt is filed.
+        it 'keeps the not-owner and not-found answers for a caller outside that organization' do
+          owner_id        = acme.owner_id
+          foreign_receipt = Onetime::Receipt.spawn_pair(owner_id, 3600, 'filed by the owner', org_id: acme.objid).first
+
+          patch_memo("#{prefix}/receipt/#{foreign_receipt.identifier}", 'not the creator')
+          expect(last_response.status).to eq(401), last_response.body
+          expect(Onetime::Receipt.load(foreign_receipt.identifier).memo.to_s).to be_empty
+
+          patch_memo("#{prefix}/receipt/#{'0' * 62}", 'no such receipt')
+          expect(last_response.status).to eq(404), last_response.body
+        end
+
+        # Nothing to ask: the check in the organization the request names is
+        # the only one.
+        it 'writes the memo of a receipt with no organization, or whose organization is gone' do
+          receipt = Onetime::Receipt.spawn_pair(@receipt_customer.objid, 3600, 'filed nowhere').first
+          expect(receipt.org_id.to_s).to be_empty
+          expect_memo_written("#{prefix}/receipt/#{receipt.identifier}", receipt.identifier, 'no organization')
+
+          receipt.org_id = "gone#{SecureRandom.hex(8)}"
+          receipt.save_fields(:org_id)
+          expect(Onetime::Organization.load(receipt.org_id)).to be_nil
+          expect_memo_written("#{prefix}/receipt/#{receipt.identifier}", receipt.identifier, 'organization gone')
+        end
+      end
     end
   end
 end
