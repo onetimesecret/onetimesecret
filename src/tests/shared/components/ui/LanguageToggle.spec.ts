@@ -25,13 +25,14 @@ const language = vi.hoisted(() => ({
   currentLocale: null as unknown as { value: string },
   pendingLocale: null as unknown as { value: string | null },
   updateLanguage: null as unknown as ReturnType<typeof vi.fn>,
+  names: vi.fn((): Record<string, string> => ({ en: 'English', nl: 'Nederlands', bg: 'Български' })),
 }));
 
 vi.mock('@/shared/composables/useLanguage', () => ({
   useLanguage: () => ({
     currentLocale: language.currentLocale,
     pendingLocale: language.pendingLocale,
-    supportedLocalesWithNames: ref({ en: 'English', nl: 'Nederlands', bg: 'Български' }),
+    supportedLocalesWithNames: ref(language.names()),
     updateLanguage: language.updateLanguage,
     initializeLanguage: vi.fn(),
   }),
@@ -390,6 +391,74 @@ describe('LanguageToggle keyboard use', () => {
 
     expect(menu().exists()).toBe(false);
     expect(focused()).toBe(toggle().element);
+  });
+
+  it('keeps focus in the reopened menu when an earlier save finishes', async () => {
+    let finishSave!: () => void;
+    language.updateLanguage.mockImplementationOnce((locale: string) => {
+      language.currentLocale.value = locale;
+      return new Promise<void>((resolve) => {
+        finishSave = resolve;
+      });
+    });
+    await openWith('Enter');
+    await press('ArrowDown');
+    items()[1].click();
+    await flushPromises();
+
+    await press('Escape');
+    await press('Enter');
+    await press('ArrowDown');
+    const nextChoice = items()[2];
+    expect(focused()).toBe(nextChoice);
+
+    finishSave();
+    await flushPromises();
+
+    expect(toggle().attributes('aria-expanded')).toBe('true');
+    expect(focused()).toBe(nextChoice);
+    expect(wrapper!.emitted('localeChanged')).toEqual([['nl']]);
+    nextChoice.click();
+    await flushPromises();
+    expect(language.updateLanguage.mock.calls).toEqual([['nl'], ['bg']]);
+    expect(focused()).toBe(toggle().element);
+  });
+
+  it.each([
+    ['listed', 'en'],
+    ['omitted', 'nl'],
+  ])('keeps focus when a failed load removes Reset with English %s', async (english, fallback) => {
+    if (english === 'omitted') {
+      language.names.mockReturnValueOnce({ nl: 'Nederlands', bg: 'Български' });
+    }
+    let failLoad!: () => void;
+    language.updateLanguage.mockImplementationOnce((locale: string) => {
+      language.pendingLocale.value = locale;
+      return new Promise<void>((resolve) => {
+        failLoad = () => {
+          language.pendingLocale.value = null;
+          resolve();
+        };
+      });
+    });
+    await openWith('Enter');
+    await press('End');
+    (focused() as HTMLButtonElement).click();
+    await flushPromises();
+    await press('Escape');
+    await press('Enter');
+    await press('Home');
+    expect(focused()).toBe(wrapper!.get('[role="menuitem"]').element);
+
+    failLoad();
+    await flushPromises();
+
+    expect(menu().exists()).toBe(true);
+    expect(focused()).toBe(items()[0]);
+    expect(items()[0].lang).toBe(fallback);
+    await press('ArrowDown');
+    expect(focused()).toBe(items()[1]);
+    expect(wrapper!.emitted('localeChanged')).toBeUndefined();
   });
 
   it('returns focus to the toggle when the chosen language does not load', async () => {
