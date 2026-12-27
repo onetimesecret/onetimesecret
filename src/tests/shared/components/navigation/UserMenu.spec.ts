@@ -268,6 +268,18 @@ describe('UserMenu', () => {
       expect(document.activeElement).toBe(trigger.element);
     });
 
+    it('still handles Escape when clicking a non-focusable menu label leaves focus on the page', async () => {
+      const trigger = await openMenu();
+      trigger.element.blur();
+      expect(document.activeElement).toBe(document.body);
+
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await nextTick();
+
+      expect(trigger.attributes('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(trigger.element);
+    });
+
     it('leaves Escape alone during composition or when already handled', async () => {
       const trigger = await openMenu();
       await trigger.trigger('keydown', { key: 'Escape', isComposing: true });

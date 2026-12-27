@@ -409,7 +409,7 @@
   // Toggle dropdown
   const toggleMenu = () => {
     isOpen.value = !isOpen.value;
-    // Safari doesn't focus a clicked button, so Escape would miss the menu.
+    // Start Tab navigation here even when Safari leaves a clicked button unfocused.
     if (isOpen.value) triggerRef.value?.focus();
   };
 
@@ -425,7 +425,11 @@
   };
 
   const handleEscape = (event: KeyboardEvent) => {
-    if (!isOpen.value || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (!isOpen.value || event.key !== 'Escape') return;
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+
+    // Clicking text inside the menu can leave focus on the page body.
+    if (event.target !== document.body && !menuRef.value?.contains(event.target as Node)) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -443,19 +447,20 @@
   onMounted(() => {
     document.addEventListener('click', handleOutside);
     document.addEventListener('focusin', handleOutside);
+    document.addEventListener('keydown', handleEscape);
   });
 
   onUnmounted(() => {
     document.removeEventListener('click', handleOutside);
     document.removeEventListener('focusin', handleOutside);
+    document.removeEventListener('keydown', handleEscape);
   });
 </script>
 
 <template>
   <div
     ref="menuRef"
-    class="relative"
-    @keydown.esc="handleEscape">
+    class="relative">
     <!-- Trigger Button -->
     <button
       ref="triggerRef"
