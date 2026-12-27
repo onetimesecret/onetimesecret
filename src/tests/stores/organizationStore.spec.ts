@@ -4,6 +4,7 @@ import { setupTestPinia } from '../setup';
 import { setupBootstrapMock } from '../setup-bootstrap';
 import { baseBootstrap } from '@/tests/fixtures/bootstrap.fixture';
 
+import { useSharingControls } from '@/shared/composables/useSharingControls';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import {
@@ -98,7 +99,9 @@ describe('Organization Store', () => {
   });
 
   /** Hold each list reply until its release() is called. */
-  const gatedListReplies = (fields: Pick<Organization, 'sharing_policy'> = {}) => {
+  const gatedListReplies = (
+    fields: Partial<Pick<Organization, 'sharing_policy' | 'planid' | 'limits'>> = {}
+  ) => {
     const releases: Array<() => void> = [];
     const record = { ...mockOrganizationRaw, ...fields };
     axiosMock?.onGet('/api/organizations').reply(
@@ -109,6 +112,84 @@ describe('Organization Store', () => {
     );
     return releases;
   };
+
+  describe('Refreshing the selected workspace plan', () => {
+    const day = 86400;
+    const paid = { planid: 'identity_plus_v1', limits: { secret_lifetime: 30 * day } };
+    const free = { planid: 'free_v1', limits: { secret_lifetime: 14 * day } };
+
+    it.each([
+      { limit: 14 * day, ceiling: 14 * day, initial: 7 * day },
+      { limit: day, ceiling: day, initial: day },
+      { limit: -1, ceiling: null, initial: 7 * day },
+    ])('applies a listed lifetime of $limit without reopening settings', async ({ limit, ceiling, initial }) => {
+      const bootstrap = useBootstrapStore();
+      bootstrap.authenticated = true;
+      bootstrap.secret_options = { default_ttl: 7 * day, ttl_options: [day, 7 * day, 14 * day, 30 * day] };
+      store.setCurrentOrganization({
+        ...mockOrganization, ...paid, description: 'Detail', limits: { ...paid.limits, teams: 2 },
+      });
+      const controls = useSharingControls();
+      expect(controls.ttlCeiling.value).toBe(30 * day);
+      axiosMock?.onGet('/api/organizations').reply(200, {
+        records: [{ ...mockOrganizationRaw, limits: { secret_lifetime: limit } }], count: 1,
+      });
+
+      await store.refreshDirectory();
+
+      expect(controls.ttlCeiling.value).toBe(ceiling);
+      expect(controls.defaultTtl.value).toBe(initial);
+      expect(store.currentOrganization).toMatchObject({
+        planid: free.planid, description: 'Detail', limits: { secret_lifetime: limit, teams: 2 },
+      });
+      expect(axiosMock?.history.post).toHaveLength(0);
+    });
+
+    it('refreshes the lifetime even when the plan and name stay the same', async () => {
+      store.setCurrentOrganization({ ...mockOrganization, ...free });
+      axiosMock?.onGet('/api/organizations').reply(200, {
+        records: [{ ...mockOrganizationRaw, limits: { secret_lifetime: day } }], count: 1,
+      });
+
+      await store.fetchOrganizations();
+
+      expect(store.currentOrganization?.limits?.secret_lifetime).toBe(day);
+    });
+
+    it('keeps a known lifetime when the list omits it', async () => {
+      store.setCurrentOrganization({ ...mockOrganization, ...free });
+      axiosMock?.onGet('/api/organizations').reply(200, {
+        records: [{ ...mockOrganizationRaw, display_name: 'Renamed', limits: { teams: 2 } }], count: 1,
+      });
+
+      await store.fetchOrganizations();
+
+      expect(store.currentOrganization).toMatchObject({ ...free, display_name: 'Renamed' });
+    });
+
+    it.each([false, true])('keeps newer plan details ahead of a late list (rename: %s)', async (rename) => {
+      const releases = gatedListReplies(paid);
+      const fetching = store.fetchOrganizations();
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      axiosMock?.onGet('/api/organizations/on123abc').reply(200, {
+        record: { ...mockOrganizationRaw, ...free },
+      });
+      await store.fetchOrganization('on123abc');
+      const latest = rename ? { ...free, limits: { secret_lifetime: day } } : free;
+      if (rename) {
+        const change = { display_name: 'Renamed' };
+        axiosMock?.onPut('/api/organizations/on123abc').reply(200, {
+          record: { ...mockOrganizationRaw, ...change, ...latest },
+        });
+        await store.updateOrganization('on123abc', change);
+      }
+      releases[0]();
+      await fetching;
+
+      expect(store.currentOrganization).toMatchObject(latest);
+      expect(store.organizations[0]).toMatchObject(latest);
+    });
+  });
 
   describe('Refreshing the selected workspace sharing policy', () => {
     const hour = {
@@ -148,6 +229,23 @@ describe('Organization Store', () => {
       await store.refreshDirectory();
 
       expect(store.currentOrganization).toEqual({ ...selected, display_name: 'New name' });
+    });
+
+    it('takes the listed plan limit independently of a concurrent sharing save', async () => {
+      store.setCurrentOrganization({ ...mockOrganization, sharing_policy: hour });
+      const releases = gatedListReplies({ sharing_policy: hour, limits: { secret_lifetime: 86400 } });
+      const fetching = store.fetchOrganizations();
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      axiosMock?.onPut('/api/organizations/on123abc/sharing-policy').reply(200, {
+        record: { ...mockOrganizationRaw, sharing_policy: shorter, limits: { secret_lifetime: 604800 } },
+      });
+      await store.updateSharingPolicy('on123abc', shorter);
+      releases[0]();
+      await fetching;
+
+      const expected = { sharing_policy: shorter, limits: { secret_lifetime: 86400 } };
+      expect(store.currentOrganization).toMatchObject(expected);
+      expect(store.organizations[0]).toMatchObject(expected);
     });
 
     it.each(['sharing', 'detail'])('keeps a %s confirmation ahead of a late list', async (source) => {
