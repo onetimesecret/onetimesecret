@@ -21,8 +21,7 @@ module AccountAPI::Logic
     # accessors, so an unknown or hostile name reaches nothing on the customer.
     #
     class UpdateNotificationPreference < UpdateAccountField
-      # Each writer persists only its preference. Saving the whole customer
-      # could undo a language or workspace change made by another request.
+      # How to read and write one preference on a customer.
       Accessor = Data.define(:read, :write)
 
       # Every updatable preference, keyed by its wire name. Adding a
@@ -30,7 +29,7 @@ module AccountAPI::Logic
       FIELDS = {
         'notify_on_reveal' => Accessor.new(
           read: ->(cust) { cust.notify_on_reveal },
-          write: ->(cust, value) { cust.notify_on_reveal!(value) },
+          write: ->(cust, value) { cust.notify_on_reveal = value },
         ),
       }.freeze
 
@@ -81,6 +80,10 @@ module AccountAPI::Logic
         raise_form_error 'Invalid field' unless valid_field?
 
         FIELDS.fetch(preference_field).write.call(cust, preference_value.to_s)
+        # Keep the activity timestamp that save would set, without writing
+        # back a stale language or default workspace from this request.
+        cust.updated = Familia.now
+        cust.save_fields(field_name, :updated)
       end
 
       def log_update

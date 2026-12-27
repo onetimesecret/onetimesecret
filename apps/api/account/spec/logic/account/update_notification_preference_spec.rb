@@ -12,7 +12,9 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
       objid: 'test-cust-123',
       anonymous?: false,
       notify_on_reveal: false,
-      notify_on_reveal!: nil,
+      'notify_on_reveal=': nil,
+      'updated=': nil,
+      save_fields: true,
     )
   end
 
@@ -112,9 +114,9 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
 
   describe '#process' do
     context 'with valid update' do
-      it 'updates the customer preference' do
+      it 'saves only the preference and activity timestamp' do
         logic.process
-        expect(customer).to have_received(:notify_on_reveal!).with('true')
+        expect(customer).to have_received(:save_fields).with(:notify_on_reveal, :updated)
       end
 
       it 'logs the update' do
@@ -162,6 +164,15 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
       before { logic.raise_concerns }
       after { customer.destroy! }
 
+      it 'refreshes the account activity timestamp' do
+        started = Familia.now.to_i
+        customer.updated!(started - 86_400)
+
+        logic.process
+
+        expect(reload_customer.updated.to_i).to be >= started
+      end
+
       it 'keeps the new default workspace when enabling notifications', :aggregate_failures do
         reload_customer.default_org_id!('new-org')
         expect(reload_customer.default_org_id).to eq('new-org')
@@ -186,7 +197,7 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
 
       it 'returns nil without updating', :aggregate_failures do
         expect(logic.process).to be_nil
-        expect(customer).not_to have_received(:notify_on_reveal!)
+        expect(customer).not_to have_received(:save_fields)
       end
 
       it 'does not set greenlighted' do
@@ -220,7 +231,7 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
 
       it 'updates from false to true' do
         logic.process
-        expect(customer).to have_received(:notify_on_reveal!).with('true')
+        expect(customer).to have_received(:notify_on_reveal=).with('true')
       end
     end
 
@@ -233,7 +244,7 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
 
       it 'updates from true to false' do
         logic.process
-        expect(customer).to have_received(:notify_on_reveal!).with('false')
+        expect(customer).to have_received(:notify_on_reveal=).with('false')
       end
     end
   end
@@ -273,7 +284,7 @@ RSpec.describe AccountAPI::Logic::Account::UpdateNotificationPreference do
 
       it 'writes nothing through it' do
         logic.process
-        expect(customer).not_to have_received(:notify_on_reveal!)
+        expect(customer).not_to have_received(:save_fields)
       end
     end
   end
