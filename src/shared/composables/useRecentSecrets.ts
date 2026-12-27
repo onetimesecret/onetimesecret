@@ -70,6 +70,8 @@ export interface RecentSecretRecord {
   terminalAt?: Date;
   /** Whether any of revealed, burned, expired are true (no longer accessible) */
   isDestroyed: boolean;
+  /** The last guest status check failed for this still-active row. */
+  statusUnknown?: boolean;
   /** Original source data for advanced usage */
   source: 'local' | 'api';
   /** Original record for type-specific operations */
@@ -104,7 +106,9 @@ export interface UseRecentSecretsReturn {
   fetch: (options?: FetchListOptions) => Promise<void>;
   /** Load the workspace dashboard, sharing a pending layout entry read. */
   fetchOnWorkspaceEntry: () => Promise<void>;
-  /** Refresh receipt statuses from server (local mode only, updates isReceived/isBurned) */
+  /** The latest guest status request is still pending. */
+  guestStatusPending: Ref<boolean>;
+  /** Refresh the current receipt list or guest statuses. */
   refreshStatuses: (options?: { silent?: boolean }) => Promise<void>;
   /**
    * Refresh for a timer or a tab-visibility change. Silent, and for a signed-in
@@ -255,11 +259,15 @@ function useGuestReceiptClock(receipts: Ref<LocalReceipt[]>) {
  */
 function useLocalRecentSecrets() {
   const store = useLocalReceiptStore();
-  const { localReceipts, workspaceMode, hasReceipts } = storeToRefs(store);
+  const { localReceipts, workspaceMode, hasReceipts, statusCheckPending } = storeToRefs(store);
 
   const now = useGuestReceiptClock(localReceipts);
   const records = computed<RecentSecretRecord[]>(() =>
-    localReceipts.value.map((receipt) => transformLocalRecord(receipt, now.value))
+    localReceipts.value.map((receipt) => {
+      const record = transformLocalRecord(receipt, now.value);
+      if (!record.isDestroyed && store.uncheckedIds?.has(record.id)) record.statusUnknown = true;
+      return record;
+    })
   );
 
   const hasRecords = computed(() => hasReceipts.value);
@@ -286,8 +294,6 @@ function useLocalRecentSecrets() {
   };
 
   const refreshStatuses = async (_options: { silent?: boolean } = {}) => {
-    // Note: local storage refresh doesn't make network calls,
-    // so silent option has no effect but we accept it for interface consistency
     await store.refreshReceiptStatuses();
   };
 
@@ -296,6 +302,7 @@ function useLocalRecentSecrets() {
     hasRecords,
     workspaceMode,
     fetch,
+    statusCheckPending,
     refreshStatuses,
     clear,
     toggleWorkspaceMode,
@@ -568,6 +575,7 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
     fetch,
     fetchOnWorkspaceEntry,
     refreshStatuses,
+    guestStatusPending: local.statusCheckPending,
     refreshInBackground,
     clear,
     updateMemo,

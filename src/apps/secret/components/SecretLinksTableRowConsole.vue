@@ -152,6 +152,14 @@
 
   // Console-style status configuration
   const statusConfig = computed(() => {
+    if (props.record.statusUnknown) {
+      return {
+        symbol: '?',
+        label: t('web.COMMON.unknown').toUpperCase(),
+        colorClass: 'text-amber-700 dark:text-amber-400',
+        bgClass: '',
+      };
+    }
     switch (itemState.value) {
       case 'expired':
         return {
