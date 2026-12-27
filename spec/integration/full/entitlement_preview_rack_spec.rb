@@ -191,6 +191,57 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
       expect(record['limits']['teams']).to eq(1)
     end
 
+    # The preview is a colonel tool. The role is read on each request that
+    # carries preview keys, so a session from before a demotion or an
+    # unverify is served the actual plan.
+    context 'when the account is not a colonel any more' do
+      before do
+        seed_preview_sets(grants: identity_entitlements, revokes: free_entitlements)
+        colonel.role = 'customer'
+        colonel.save
+        env 'rack.session', preview_session(planid: 'identity_v1')
+      end
+
+      it 'serves the actual plan entitlements and limits' do
+        get '/api/organizations'
+
+        expect(last_response.status).to eq(200)
+        body   = JSON.parse(last_response.body)
+        record = body['records'].find { |r| r['extid'] == organization.extid }
+        expect(record).not_to be_nil
+        expect(record['entitlements']).to match_array(free_entitlements)
+        expect(record['limits']['teams']).to eq(0)
+      end
+
+      it 'removes the preview keys from the session and deletes its override sets' do
+        get '/api/organizations'
+
+        session = last_request.env['rack.session']
+        expect(session['external_id']).to eq(colonel.extid)
+        expect(
+          %w[entitlement_preview_planid entitlement_preview_grants_key entitlement_preview_revokes_key]
+            .map { |key| session[key] },
+        ).to all(be_nil)
+        expect(Familia.dbclient.exists(grants_key, revokes_key)).to eq(0)
+      end
+    end
+
+    it 'serves the actual plan when the colonel account is not mailbox-verified' do
+      seed_preview_sets(grants: identity_entitlements, revokes: free_entitlements)
+      colonel.verified = 'false'
+      colonel.save
+      env 'rack.session', preview_session(planid: 'identity_v1')
+
+      get '/api/organizations'
+
+      expect(last_response.status).to eq(200)
+      body   = JSON.parse(last_response.body)
+      record = body['records'].find { |r| r['extid'] == organization.extid }
+      expect(record).not_to be_nil
+      expect(record['entitlements']).to match_array(free_entitlements)
+      expect(record['limits']['teams']).to eq(0)
+    end
+
     it 'clears the Fiber-local after the request completes' do
       seed_preview_sets(grants: identity_entitlements, revokes: free_entitlements)
       env 'rack.session', preview_session(planid: 'identity_v1')
