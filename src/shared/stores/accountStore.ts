@@ -8,11 +8,29 @@ import type { AxiosInstance } from 'axios';
 import { defineStore } from 'pinia';
 import { computed, reactive, ref, type Ref } from 'vue';
 
-const NOTIFICATION_SAVE_TIMEOUT_MS = 10_000;
+const NOTIFICATION_TIMEOUT_MS = 10_000;
 const NOTIFICATION_PREFERENCE_URL = '/api/account/update-notification-preference';
 
-async function fetchAccount(api: AxiosInstance, signal: AbortSignal) {
-  const response = await api.get('/api/account', { signal });
+interface AccountReadOptions {
+  requireNotificationPreference?: boolean;
+}
+
+async function fetchAccount(
+  api: AxiosInstance,
+  signal: AbortSignal,
+  { requireNotificationPreference }: AccountReadOptions = {}
+) {
+  const response = await api.get('/api/account', {
+    signal,
+    ...(requireNotificationPreference && { timeout: NOTIFICATION_TIMEOUT_MS }),
+  });
+  // The general customer schema defaults a missing preference to false.
+  if (
+    requireNotificationPreference &&
+    typeof response.data?.record?.cust?.notify_on_reveal !== 'boolean'
+  ) {
+    throw new Error('Unable to confirm the notification preference.');
+  }
   const result = gracefulParse(responseSchemas.account, response.data, 'AccountResponse');
   if (!result.ok) {
     throw new Error('Unable to load account. Please try again.');
@@ -22,7 +40,9 @@ async function fetchAccount(api: AxiosInstance, signal: AbortSignal) {
 
 async function recheckPreference(api: AxiosInstance, signal: AbortSignal, customerId: string) {
   // A failed check must not report the successful write as a failure.
-  const latest = await fetchAccount(api, signal).catch(() => null);
+  const latest = await fetchAccount(api, signal, { requireNotificationPreference: true }).catch(
+    () => null
+  );
   if (signal.aborted || (latest && latest.cust.extid !== customerId)) return;
   return latest?.cust.notify_on_reveal ?? null;
 }
@@ -31,7 +51,7 @@ function useNotificationSaves(
   $api: AxiosInstance,
   account: Ref<Account | null>,
   abortController: Ref<AbortController | null>,
-  fetch: () => Promise<Account>
+  fetch: (options?: AccountReadOptions) => Promise<Account>
 ) {
   let started = 0;
   const pending = reactive(new Set<number>());
@@ -60,7 +80,7 @@ function useNotificationSaves(
     let response;
     try {
       response = await $api.post(NOTIFICATION_PREFERENCE_URL, payload, {
-        timeout: NOTIFICATION_SAVE_TIMEOUT_MS,
+        timeout: NOTIFICATION_TIMEOUT_MS,
       });
     } finally {
       // A returning page can replace a stalled verification read once the write settles.
@@ -71,7 +91,7 @@ function useNotificationSaves(
 
     const saved: unknown = data?.record?.notify_on_reveal;
     if (!account.value || field !== 'notify_on_reveal' || typeof saved !== 'boolean') {
-      await fetch();
+      await fetch({ requireNotificationPreference: true });
       return data;
     }
 
@@ -118,12 +138,12 @@ function useAccountRecord($api: AxiosInstance) {
     abortController.value = null;
   }
 
-  async function fetch() {
+  async function fetch(options?: AccountReadOptions) {
     abort();
     abortController.value = new AbortController();
 
     const revision = saves.confirmed;
-    const record = await fetchAccount($api, abortController.value.signal);
+    const record = await fetchAccount($api, abortController.value.signal, options);
     const current = account.value?.cust;
     if (revision === saves.confirmed || !current || current.extid !== record.cust.extid) {
       saves.unverified.value = null;

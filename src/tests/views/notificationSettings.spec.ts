@@ -61,7 +61,7 @@ describe('NotificationSettings', () => {
     vi.restoreAllMocks();
   });
 
-  describe('returning to Notifications during a save', () => {
+  describe('saving from Notification Settings', () => {
     const openSettings = () =>
       mount(NotificationSettings, {
         global: {
@@ -70,6 +70,111 @@ describe('NotificationSettings', () => {
           stubs: { SettingsLayout: { template: '<slot />' }, OIcon: true },
         },
       });
+
+    const endpoint = '/api/account/update-notification-preference';
+
+    it.each([false, true])(
+      'checks the saved setting after a lost reply (initially %s) without repeating the write',
+      async (initial) => {
+        const check = deferred();
+        axiosMock!
+          .onGet('/api/account')
+          .replyOnce(200, createAccountFixture({ notify_on_reveal: initial }));
+        axiosMock!.onPost(endpoint).networkError();
+        axiosMock!.onGet('/api/account').replyOnce(async () => {
+          await check.pending;
+          return [200, createAccountFixture({ notify_on_reveal: !initial })];
+        });
+
+        const view = openSettings();
+        try {
+          await flushPromises();
+          const toggle = view.get('[role="switch"]');
+          await toggle.trigger('click');
+          await flushPromises();
+          expect(toggle.attributes('aria-busy')).toBe('true');
+          await toggle.trigger('click');
+          check.release();
+          await flushPromises();
+
+          expect(toggle.attributes('aria-checked')).toBe(String(!initial));
+          expect(toggle.attributes('aria-disabled')).toBe('false');
+          expect(view.find('[role="alert"]').exists()).toBe(false);
+          expect(axiosMock!.history.post).toHaveLength(1);
+          expect(axiosMock!.history.get).toHaveLength(2);
+          expect(axiosMock!.history.get[1].timeout).toBe(10_000);
+        } finally {
+          check.release();
+          view.unmount();
+        }
+      }
+    );
+
+    it.each(['timeout', 'unreadable', 'gateway'])(
+      'offers Reload when a %s reply leaves the saved choice unknown and the check fails',
+      async (failure) => {
+        axiosMock!.onGet('/api/account').replyOnce(200, createAccountFixture());
+        if (failure === 'timeout') axiosMock!.onPost(endpoint).timeout();
+        if (failure === 'unreadable') axiosMock!.onPost(endpoint).reply(200, {});
+        if (failure === 'gateway') axiosMock!.onPost(endpoint).reply(504);
+        axiosMock!.onGet('/api/account').replyOnce(503);
+        axiosMock!
+          .onGet('/api/account')
+          .reply(200, createAccountFixture({ notify_on_reveal: true }));
+
+        const view = openSettings();
+        await flushPromises();
+        await view.get('[role="switch"]').trigger('click');
+        await flushPromises();
+        expect(view.find('[role="switch"]').exists()).toBe(false);
+        expect(view.get('[role="alert"]').text()).toBe('web.dashboard.fetch_error_description');
+        expect(view.get('button').text()).toBe('web.LABELS.reload');
+        await view.get('button').trigger('click');
+        await flushPromises();
+        expect(view.get('[role="switch"]').attributes('aria-checked')).toBe('true');
+        expect(view.find('[role="alert"]').exists()).toBe(false);
+        expect(axiosMock!.history.post).toHaveLength(1);
+        expect(axiosMock!.history.get).toHaveLength(3);
+        view.unmount();
+      }
+    );
+
+    it('keeps Reload when a read omits the preference instead of assuming off', async () => {
+      const enabled = createAccountFixture({ notify_on_reveal: true });
+      const missing = createAccountFixture();
+      Reflect.deleteProperty(missing.record.cust, 'notify_on_reveal');
+      axiosMock!.onGet('/api/account').replyOnce(200, enabled);
+      axiosMock!.onPost(endpoint).networkError();
+      axiosMock!.onGet('/api/account').reply(200, missing);
+
+      const view = openSettings();
+      await flushPromises();
+      await view.get('[role="switch"]').trigger('click');
+      await flushPromises();
+      expect(view.get('button').text()).toBe('web.LABELS.reload');
+      await view.get('button').trigger('click');
+      await flushPromises();
+      expect(view.find('[role="switch"]').exists()).toBe(false);
+      expect(view.get('button').text()).toBe('web.LABELS.reload');
+      expect(useAccountStore().account?.cust.notify_on_reveal).toBe(true);
+      expect(axiosMock!.history.post).toHaveLength(1);
+      view.unmount();
+    });
+
+    it.each([422, 408])('keeps the failure message for an unapplied change (%s)', async (status) => {
+      axiosMock!.onGet('/api/account').reply(200, createAccountFixture());
+      axiosMock!.onPost(endpoint).reply(status);
+
+      const view = openSettings();
+      await flushPromises();
+      await view.get('[role="switch"]').trigger('click');
+      await flushPromises();
+      expect(view.get('[role="switch"]').attributes('aria-checked')).toBe('false');
+      expect(view.get('[role="alert"]').text()).toBe('web.settings.notifications.error_updating');
+      expect(axiosMock!.history.get).toHaveLength(status === 422 ? 1 : 2);
+      expect(axiosMock!.history.post).toHaveLength(1);
+      view.unmount();
+    });
 
     it.each([false, true])(
       'waits for the first write before accepting another choice (initially %s)',

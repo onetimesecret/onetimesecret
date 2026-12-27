@@ -5,6 +5,7 @@
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useAccountStore } from '@/shared/stores/accountStore';
+  import { isAxiosError } from 'axios';
   import { computed, onMounted, ref, useId, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
 
@@ -29,15 +30,35 @@
 
   const notifyOnReveal = computed(() => accountStore.account?.cust?.notify_on_reveal ?? false);
 
+  async function checkFailedSave(cause: unknown, requested: boolean) {
+    // An unreadable success reply already triggered a read in the store.
+    if (!isAxiosError(cause) || cause.config?.method !== 'post') {
+      loadFailed.value = true;
+      return;
+    }
+
+    // A timeout, lost connection or gateway error can follow a completed save.
+    const status = cause.response?.status;
+    if (!status || status === 408 || status >= 500) {
+      await loadPreference();
+      if (loadFailed.value || notifyOnReveal.value === requested) return;
+    }
+    error.value = t('web.settings.notifications.error_updating');
+  }
+
   const handleToggleNotifyOnReveal = async () => {
     if (isLoading.value) return;
     isLoading.value = true;
     error.value = null;
 
+    const requested = !notifyOnReveal.value;
+    const customerId = accountStore.account?.cust.extid;
     try {
-      await accountStore.updateNotificationPreference('notify_on_reveal', !notifyOnReveal.value);
-    } catch {
-      error.value = t('web.settings.notifications.error_updating');
+      await accountStore.updateNotificationPreference('notify_on_reveal', requested);
+    } catch (cause) {
+      // A returning view owns its own read. Don't cancel it or reload a reset account.
+      if (!revealSwitch.value || customerId !== accountStore.account?.cust.extid) return;
+      await checkFailedSave(cause, requested);
     } finally {
       isLoading.value = false;
     }
@@ -46,7 +67,7 @@
   const loadPreference = async () => {
     isLoading.value = true;
     try {
-      await accountStore.fetch();
+      await accountStore.fetch({ requireNotificationPreference: true });
       loadFailed.value = false;
     } catch {
       loadFailed.value = true;
