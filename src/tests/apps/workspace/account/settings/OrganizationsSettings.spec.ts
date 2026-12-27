@@ -96,6 +96,68 @@ describe('OrganizationsSettings', () => {
   const badge = (extid: string) => wrapper.find(`[data-testid="org-default-badge-${extid}"]`);
   const makeDefault = (extid: string) => wrapper.find(`[data-testid="org-make-default-${extid}"]`);
 
+  it('hides cached workspaces on refresh failure and reloads the current names once', async () => {
+    const api = getGlobalAxiosMock();
+    api.onGet(LIST_URL).replyOnce(200, { records: [own, company], count: 2 });
+    await mountPage();
+    wrapper.unmount();
+
+    api.onGet(LIST_URL).replyOnce(503);
+    await mountPage();
+
+    expect(useOrganizationStore().organizations).toHaveLength(2);
+    expect(wrapper.find('[data-testid="org-name"]').exists()).toBe(false);
+    expect(makeDefault('on_company').exists()).toBe(false);
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'web.organizations.fetch_organizations_error'
+    );
+    const reload = wrapper.get('button[aria-describedby="organizations-load-error"]');
+    (reload.element as HTMLButtonElement).focus();
+
+    api.onGet(LIST_URL).replyOnce(503);
+    await reload.trigger('click');
+    await flushPromises();
+    expect(document.activeElement).toBe(reload.element);
+    expect(reload.attributes('aria-disabled')).toBe('false');
+    expect(makeDefault('on_company').exists()).toBe(false);
+
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    api.onGet(LIST_URL).replyOnce(async () => {
+      await pending;
+      return [200, { records: [own, { ...company, display_name: 'Cedar' }], count: 2 }];
+    });
+    await reload.trigger('click');
+    expect(reload.attributes('aria-disabled')).toBe('true');
+    await reload.trigger('click');
+    finish();
+    await flushPromises();
+
+    expect(api.history.get).toHaveLength(4);
+    expect(api.history.post).toHaveLength(0);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.get('#org-link-on_company').text()).toContain('Cedar');
+    expect(makeDefault('on_company').exists()).toBe(true);
+    expect(document.activeElement).toBe(wrapper.get('h1').element);
+  });
+
+  it('offers first workspace creation only after a confirmed empty response', async () => {
+    const api = getGlobalAxiosMock();
+    api.onGet(LIST_URL).replyOnce(503);
+    await mountPage();
+
+    expect(wrapper.text()).not.toContain('web.organizations.create_first_organization');
+    expect(wrapper.text()).not.toContain('web.organizations.no_organizations');
+    api.onGet(LIST_URL).replyOnce(200, { records: [], count: 0 });
+    await wrapper.get('button[aria-describedby="organizations-load-error"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('web.organizations.create_first_organization');
+  });
+
   it("badges this user's default, and offers Make default on the others", async () => {
     getGlobalAxiosMock()
       .onGet(LIST_URL)
