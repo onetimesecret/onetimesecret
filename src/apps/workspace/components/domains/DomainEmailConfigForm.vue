@@ -127,20 +127,20 @@ const isFormValid = computed(() => {
 // Delete confirmation
 const showDeleteConfirm = ref(false);
 
-const handleSave = () => {
-  if (!isFormValid.value || props.isSaving) return;
-  emit('save');
-};
-
-// The primary Save button now lives in the page header, so surface whether a
-// save is possible (valid + dirty + not busy) — same gating the in-form submit
-// used — and let the page relay it to DomainHeader's `save-disabled`.
+// The header Update button and form submission must agree during removal.
+const isWriting = computed(() => props.isSaving || props.isDeleting);
 const canSave = computed(
-  () => isFormValid.value && props.hasUnsavedChanges && !props.isSaving && !props.isDeleting
+  () => isFormValid.value && props.hasUnsavedChanges && !showDeleteConfirm.value && !isWriting.value
 );
 watch(canSave, (value) => emit('can-save', value), { immediate: true });
 
+const handleSave = () => {
+  if (!canSave.value) return;
+  emit('save');
+};
+
 const handleDelete = () => {
+  if (!showDeleteConfirm.value || isWriting.value) return;
   emit('delete');
   showDeleteConfirm.value = false;
 };
@@ -432,7 +432,7 @@ const providerDisplayName = computed(() => {
         <button
           type="button"
           @click="showDeleteConfirm = true"
-          :disabled="isDeleting || isSaving"
+          :disabled="isWriting"
           class="inline-flex items-center gap-2 rounded-md bg-white px-3 py-2 text-sm font-semibold text-red-600 shadow-sm ring-1 ring-inset ring-red-300 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-700 dark:text-red-400 dark:ring-red-700 dark:hover:bg-red-900/20">
           <OIcon
             collection="heroicons"
@@ -451,7 +451,7 @@ const providerDisplayName = computed(() => {
         <button
           type="button"
           @click="handleDelete"
-          :disabled="isDeleting"
+          :disabled="isWriting"
           class="inline-flex items-center rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400">
           {{ isDeleting ? t('web.COMMON.processing') : t('web.COMMON.yes_delete') }}
         </button>

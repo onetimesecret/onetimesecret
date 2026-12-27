@@ -445,6 +445,49 @@ describe('DomainEmailConfigForm', () => {
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('Delete confirmation', () => {
+    const action = (key: string) =>
+      wrapper.findAll('button').find((button) => button.text().includes(`web.COMMON.${key}`))!;
+
+    it('blocks header Update and form submission until removal is cancelled', async () => {
+      wrapper = mountComponent({
+        formState: configuredFormState,
+        isConfigured: true,
+        hasUnsavedChanges: true,
+      });
+
+      await action('remove').trigger('click');
+      expect(lastCanSave(wrapper)).toBe(false);
+      await wrapper.get('form').trigger('submit');
+      expect(wrapper.emitted('save')).toBeUndefined();
+
+      await action('word_cancel').trigger('click');
+      expect(lastCanSave(wrapper)).toBe(true);
+      await wrapper.get('form').trigger('submit');
+      expect(wrapper.emitted('save')).toHaveLength(1);
+    });
+
+    it('disables an open confirmation if an update starts', async () => {
+      wrapper = mountComponent({ formState: configuredFormState, isConfigured: true });
+      await action('remove').trigger('click');
+      await wrapper.setProps({ isSaving: true });
+
+      expect(action('yes_delete').attributes('disabled')).toBeDefined();
+      await action('yes_delete').trigger('click');
+      expect(wrapper.emitted('delete')).toBeUndefined();
+    });
+
+    it('ignores form submission while removal is pending', async () => {
+      wrapper = mountComponent({
+        formState: configuredFormState,
+        isConfigured: true,
+        hasUnsavedChanges: true,
+        isDeleting: true,
+      });
+
+      await wrapper.get('form').trigger('submit');
+      expect(wrapper.emitted('save')).toBeUndefined();
+    });
+
     it('shows confirmation text after clicking remove', async () => {
       wrapper = mountComponent({
         formState: configuredFormState,

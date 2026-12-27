@@ -264,6 +264,7 @@ export function useEmailConfig(domainExtId: string) {
    * Auto-selects PUT (new config) vs PATCH (update existing).
    */
   const saveConfig = async () => {
+    if (isSaving.value || isDeleting.value) return;
     isSaving.value = true;
     error.value = null;
 
@@ -299,6 +300,7 @@ export function useEmailConfig(domainExtId: string) {
    * Delete the email config, reverting to the global sender.
    */
   const deleteConfig = async () => {
+    if (isSaving.value || isDeleting.value) return;
     isDeleting.value = true;
     error.value = null;
 
