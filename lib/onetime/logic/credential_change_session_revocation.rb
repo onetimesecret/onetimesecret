@@ -14,21 +14,28 @@ module Onetime
     # Full (Rodauth) mode enforces M-2 from apps/web/auth/config/hooks/account.rb.
     # Those hooks never fire in simple mode — the application default
     # (lib/onetime/auth_config.rb) — so the simple-mode logic classes
-    # (UpdatePassword, ResetPassword) run this mixin instead. Same three steps,
-    # same ordering, same fail-secure posture as the hooks:
+    # (UpdatePassword, ResetPassword) run this mixin instead. Same steps, same
+    # ordering, same fail-secure posture as the hooks:
     #
     #   1. Stamp Customer#last_password_update — the credential watermark. The
     #      watermark, not the blob deletion below (hygiene), is the authoritative
     #      revocation boundary: session validation
-    #      (AuthStrategies::Helpers#session_predates_credential_change?) rejects
-    #      any blob authenticated at-or-before it on its very next request, so a
-    #      blob the deletions never reach still dies there.
-    #   2. Enqueue the async FULL sweep (#3810), untracked keyspace scan
+    #      (Onetime::Session::CustomerSessionEvaluator#predates_credential_change?)
+    #      rejects any blob authenticated at-or-before it on its very next
+    #      request, so a blob the deletions never reach still dies there.
+    #   2. Remove the API key (Customer#discard_apitoken!). Whoever could use
+    #      the account before the change may have read the key in the account
+    #      settings or made one there, so it goes with the old password. After
+    #      the stamp, so that a session the watermark retires cannot leave a
+    #      new key behind: AccountAPI's GenerateAPIToken reads the watermark
+    #      again once it has written a key, and removes it when the watermark
+    #      has passed its session. Either that check or this step sees the key.
+    #   3. Enqueue the async FULL sweep (#3810), untracked keyspace scan
     #      included. The publisher degrades to an inline sweep when jobs are
     #      disabled, so the sweep still happens without RabbitMQ. Enqueued
     #      BEFORE the inline revoke so it survives an inline-revoke raise — it
     #      is the durable retry.
-    #   3. Inline tracked-only revoke. scan_untracked: false keeps the bounded
+    #   4. Inline tracked-only revoke. scan_untracked: false keeps the bounded
     #      keyspace SCAN + per-blob decrypt off the request path (mirroring the
     #      full-mode hooks, which keep it out of Rodauth's open SQL
     #      transaction); the guaranteed tracked kill still revokes every
@@ -45,7 +52,7 @@ module Onetime
     module CredentialChangeSessionRevocation
       private
 
-      # Run the full M-2 sequence for +customer+.
+      # Run the full M-2 sequence for +customer+, and remove its API key.
       #
       # @param customer [Onetime::Customer] the account whose credential changed
       # @param except_session_id [String, nil] bare sid to PRESERVE (the session
@@ -58,6 +65,7 @@ module Onetime
       #   kept session on its next request.
       def revoke_sessions_for_credential_change(customer, except_session_id: nil)
         watermark = stamp_credential_watermark(customer)
+        discard_api_key(customer)
         enqueue_credential_change_sweep(customer, except_session_id)
         revoke_session_blobs_inline(customer, except_session_id)
         watermark
@@ -78,7 +86,24 @@ module Onetime
         0
       end
 
-      # Step 2: durable async full sweep (#3810). The worker honors the
+      # Step 2: the API key goes with the old password. The stamp it writes
+      # (Customer#last_apitoken_update) also retires the bearer tokens the key
+      # minted in the same second as the watermark above.
+      def discard_api_key(customer)
+        return unless customer.discard_apitoken!
+
+        auth_logger.info '[credential-change] Removed API key',
+          customer_id: customer.extid
+      rescue StandardError => ex
+        report_credential_revocation_failure(
+          :api_key_discard_FAILED,
+          customer,
+          ex,
+          'credential change succeeded but the API key made before it may still be accepted',
+        )
+      end
+
+      # Step 3: durable async full sweep (#3810). The worker honors the
       # credential watermark, so post-change sessions (including a kept,
       # re-stamped current session) are spared.
       def enqueue_credential_change_sweep(customer, except_session_id)
@@ -93,7 +118,7 @@ module Onetime
         )
       end
 
-      # Step 3: immediate guaranteed kill of every OTHER tracked session blob —
+      # Step 4: immediate guaranteed kill of every OTHER tracked session blob —
       # the encrypted Redis blobs are the app's real auth gate
       # (BaseSessionAuthStrategy), so they must die now, not only when the
       # async sweep lands.

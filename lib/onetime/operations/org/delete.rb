@@ -499,11 +499,19 @@ module Onetime
         # skipped: it degrades to the doctor finding it later, which is exactly
         # where we were before this op existed.
         #
+        # Only the pointer is written. These copies were loaded before the
+        # teardown, and a full save would write every other field of each
+        # member back as it was then: a password, an API key or a credential
+        # watermark that changed in the meantime among them. Customer#save
+        # drops the membership snapshot for a changed pointer; save_fields
+        # does not pass through it, so that is done here.
+        #
         # @return [Array<String>] PUBLIC extids actually cleared.
         def clear_default_org_pointers
           @default_org_holders.filter_map do |customer|
             customer.default_org_id = nil
-            customer.save
+            customer.save_fields(:default_org_id)
+            Onetime::MembershipSnapshot.forget(customer)
             OT.info "[Org::Delete] Cleared default_org_id for #{customer.extid} (org #{@extid} deleted)"
             customer.extid
           rescue StandardError => ex

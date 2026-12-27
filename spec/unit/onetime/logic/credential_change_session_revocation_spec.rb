@@ -109,6 +109,39 @@ RSpec.describe Onetime::Logic::CredentialChangeSessionRevocation do
       .with('ur_cred', except_session_id: current_sid)
   end
 
+  # The API key goes with the old password. AccountAPI's GenerateAPIToken
+  # removes a key that a retired session writes only once it can read the
+  # watermark, so the key has to go after the stamp, never before it.
+  before { allow(customer).to receive(:discard_apitoken!).and_return(true) }
+
+  it 'removes the API key once the watermark is stamped' do
+    host.run(customer, except_session_id: current_sid)
+
+    expect(customer).to have_received(:last_password_update!).ordered
+    expect(customer).to have_received(:discard_apitoken!).ordered
+    expect(auth_logger).to have_received(:info)
+      .with('[credential-change] Removed API key', hash_including(customer_id: 'ur_cred'))
+  end
+
+  it 'says nothing about an API key when the account had none' do
+    allow(customer).to receive(:discard_apitoken!).and_return(false)
+
+    host.run(customer)
+
+    expect(auth_logger).not_to have_received(:info).with('[credential-change] Removed API key', any_args)
+  end
+
+  it 'reports an API key it cannot remove, and still ends the sessions' do
+    allow(customer).to receive(:discard_apitoken!).and_raise(Redis::CannotConnectError)
+
+    host.run(customer, except_session_id: current_sid)
+
+    expect(auth_logger).to have_received(:error)
+      .with('[credential-change] api_key_discard_FAILED', hash_including(customer_id: 'ur_cred'))
+    expect(Onetime::Jobs::Publisher).to have_received(:enqueue_session_revocation_sweep)
+    expect(op).to have_received(:call)
+  end
+
   it 'still revokes inline (by record) when the sweep enqueue raises' do
     allow(Onetime::Jobs::Publisher).to receive(:enqueue_session_revocation_sweep)
       .and_raise(StandardError, 'broker down')

@@ -14,7 +14,7 @@ V2 serializes some stored values as strings, while v3 returns native JSON values
 
 ## Authentication and public access
 
-Authentication is defined per endpoint. V1 and v2 protected endpoints use HTTP Basic authentication. The **username is the account email or customer external ID** (`ur…` prefix); the **password is the API token**. Generate a token in **Account > API settings**, or on a self-hosted instance with `bundle exec bin/ots apitoken user@example.com`.
+Authentication is defined per endpoint. V1 and v2 protected endpoints use HTTP Basic authentication. The **username is the account email or customer external ID** (`ur…` prefix); the **password is the API token**. Generate a token in **Account > API settings**, or on a self-hosted instance with `bundle exec bin/ots apitoken user@example.com`. Changing or resetting the account's password removes the token, as it ends the account's other sessions. Requests with the old token are refused like any unknown token (`401`; API v1 answers `404` with `X-OTS-Intended-Status: 401`), and a new one is generated the same way.
 
 The username is **not** the organization ID (`on…` prefix) or the UUIDv7 `owner_id` returned in API responses. Neither identifies a customer for Basic authentication.
 

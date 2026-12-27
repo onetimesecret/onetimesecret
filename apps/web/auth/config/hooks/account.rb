@@ -38,6 +38,53 @@ module Auth::Config::Hooks
       Onetime::Customer.find_by_email(account[:email])
     end
 
+    # The API key goes with the old password, as the sessions do: whoever
+    # could use the account before the change may have read the key in the
+    # account settings or made one there. The owner makes a new one.
+    #
+    # after_reset_password and after_change_password call this once they have
+    # stamped the credential watermark, so that a session the watermark
+    # retires cannot leave a new key behind: AccountAPI's GenerateAPIToken
+    # reads the watermark again once it has written a key, and removes it
+    # when the watermark has passed its session. Either that check or this
+    # call sees the key.
+    #
+    # A key that cannot be removed does not fail the password change. It is
+    # reported at error level and to Sentry, as a failed session revocation
+    # is. Failing the change instead would leave the old password accepted,
+    # and the stamp, which is not rolled back, would have signed everybody
+    # out for nothing.
+    #
+    # @param account [Hash] the accounts row whose password changed
+    # @param account_id [Integer] for the log
+    # @param hook [Symbol] the calling hook, for the log
+    # @param removed_event [Symbol] the event to log when a key was removed
+    # @return [Boolean] true when the account had a key and it was removed
+    def self.discard_api_key(account, account_id:, hook:, removed_event:)
+      return false unless resolve_customer(account)&.discard_apitoken!
+
+      Auth::Logging.log_auth_event(removed_event, level: :info, account_id: account_id)
+      true
+    rescue StandardError => ex
+      Auth::Logging.log_auth_event(
+        :api_key_discard_FAILED,
+        level: :error,
+        account_id: account_id,
+        hook: hook,
+        error: ex.message,
+        security_warning: 'password changed but the API key made before it may still be accepted',
+      )
+
+      if defined?(Sentry) && Sentry.initialized?
+        Sentry.capture_exception(ex) do |scope|
+          scope.set_level(:error)
+          scope.set_tags(component: 'auth.api_key_removal', hook: hook.to_s)
+          scope.set_context('api_key_removal', { account_id: account_id })
+        end
+      end
+      false
+    end
+
     # The record of a sign-up that failed between the two writes of
     # Customer.create! and could not be undone (after_create_account below).
     # The second write makes the lookup by external_id, so the record is found
@@ -978,6 +1025,16 @@ module Auth::Config::Hooks
           end
         end
 
+        # The API key goes with the old password, once the watermark above is
+        # stamped. A failure is reported and does not fail the reset: see
+        # Hooks::Account.discard_api_key.
+        Auth::Config::Hooks::Account.discard_api_key(
+          account,
+          account_id: account_id,
+          hook: :after_reset_password,
+          removed_event: :api_key_removed_on_reset,
+        )
+
         # SECURITY (M-2): a password reset MUST invalidate every existing session
         # for the account — the whole point of a reset is to lock out whoever
         # currently holds a live session. The user is UNAUTHENTICATED here (they
@@ -1167,6 +1224,16 @@ module Auth::Config::Hooks
             end
           end
         end
+
+        # The API key goes with the old password, once the watermark above is
+        # stamped. A failure is reported and does not fail the change: see
+        # Hooks::Account.discard_api_key.
+        Auth::Config::Hooks::Account.discard_api_key(
+          account,
+          account_id: account_id,
+          hook: :after_change_password,
+          removed_event: :api_key_removed_on_change,
+        )
 
         # SECURITY (M-2): changing the password must sign out every OTHER session
         # (the standard "someone may know my password" remediation) while KEEPING
