@@ -162,8 +162,11 @@ module Auth::Config::Hooks
         # FAILURE: fail closed. An incomplete rotation could leave the old id
         # readable without its awaiting_mfa key (the store's destroy keeps the
         # blob but purges the sidecars when the ended marker cannot be
-        # written), and a Rodauth-logged-in blob without that key is what the
-        # /auth router serves as an autologin session (Auth::SessionRecheck).
+        # written), and a Rodauth-logged-in blob without that key reads as
+        # :not_authenticated to the /auth router, like an autologin session
+        # (Auth::SessionRecheck). The router ends such a blob when
+        # after_login stamped it and it presented one factor. This hook
+        # does not rely on that.
         # Onetime::Session::Rotation writes the marker before touching anything
         # and puts the key back if the blob survives, but the login must not
         # continue on a session it could not end either: the hash is cleared
