@@ -1853,18 +1853,29 @@ module Onetime
       # Each arm compares the names twice: as PublicSuffix reads them, and
       # in the form that goes on the wire (ascii_display_domain: NFC, lower
       # case, the IDNA mapping, A-labels). The wire form is the one that
-      # decides which host a record answers for: create! and IdentityGuard
-      # claim a name by it, and a lookup that misses the name as typed
-      # finds the record by it (display_domain_id_for). A spelling the
-      # mapping rewrites (fullwidth letters, a soft hyphen, U+3002 between
-      # labels) differs from a canonical host as typed and is that host on
-      # the wire. So do the Unicode and A-label spellings of an
-      # internationalised canonical host.
+      # decides which host a record answers for: every writer of
+      # ascii_display_domain_index enters a name by it, and a lookup that
+      # misses the name as typed finds the record by it
+      # (display_domain_id_for). A spelling the mapping rewrites (fullwidth
+      # letters, a soft hyphen, U+3002 between labels) differs from a
+      # canonical host as typed and is that host on the wire. So do the
+      # Unicode and A-label spellings of an internationalised canonical
+      # host.
+      #
+      # The wire form is taken of the input as given and of its display
+      # form. A writer enters the name by one of the two (create! by the
+      # display form, IdentityGuard by the stored name), and for a few
+      # names the two differ.
       #
       # A name with no wire form (an over-long label) is compared as typed
       # only. No write path stores it: parse, which create! starts with,
       # and IdentityGuard's claim both refuse it with the reason, and that
       # reason is the one to report.
+      #
+      # This is the registration rule: create! and IdentityGuard apply it
+      # to a new record. The two writers that enter the index for a record
+      # that exists already (the orphan adoption and the backfill) apply
+      # canonical_host_on_wire, the exact arm alone.
       #
       # Placed before entitlement checks in AddDomain so it is absolute
       # (no colonel bypass) — this is a system-integrity invariant.
@@ -1884,23 +1895,44 @@ module Onetime
 
         input_display = display_domain(input)
         input_base    = base_domain(input)
-        input_wire    = wire_form(input_display)
+        input_wires   = [wire_form(input), wire_form(input_display)].compact.uniq
 
         # Exact match against every canonical host, link pool included.
         return true if hosts.include?(input_display)
-        return true if input_wire && hosts.any? { |host| wire_form(host) == input_wire }
+        return true if input_wires.intersect?(hosts.filter_map { |host| wire_form(host) })
 
         # Base-domain sweep, anchors only. See the tradeoff note above.
-        input_wire_base = wire_base_domain(input_wire)
+        input_wire_bases = input_wires.filter_map { |wire| wire_base_domain(wire) }
         anchor_hosts.any? do |host|
           # A base domain that cannot be resolved (e.g. localhost in
           # development) matches nothing.
           same_base_domain?(input_base, base_domain(host)) ||
-            same_base_domain?(input_wire_base, wire_base_domain(wire_form(host)))
+            input_wire_bases.include?(wire_base_domain(wire_form(host)))
         end
       rescue PublicSuffix::Error, Onetime::Problem => ex
         OT.le "[CustomDomain.overlaps_canonical_domain?] #{ex.message} for `#{input}`"
         true
+      end
+
+      # The canonical host that a name is in its wire form, or nil: the
+      # exact arm of overlaps_canonical_domain? alone, over the full
+      # canonical set.
+      #
+      # For a record that exists already, where the base-domain arm does
+      # not apply: a record under an anchor's base domain that predates
+      # that arm is served as a custom domain (DomainStrategy looks a
+      # registration up before its subdomain sweep), while a request for a
+      # canonical host is never classified as one. The orphan adoption
+      # (claim_ascii_for_orphan!) and Domains::AsciiIndexAudit ask this
+      # before a name is entered into ascii_display_domain_index.
+      #
+      # @param name [String, #to_s] a display domain, in any spelling
+      # @return [String, nil] the canonical host, normalized
+      def canonical_host_on_wire(name)
+        wire = wire_form(name)
+        return nil if wire.nil?
+
+        canonical_hosts.find { |host| wire_form(host) == wire }
       end
 
       # The form of a name that goes on the wire (ascii_display_domain), or
@@ -1915,12 +1947,37 @@ module Onetime
       end
       private :wire_form
 
+      # The base domain of a name in its wire form, in wire form.
+      #
+      # PublicSuffix lists an internationalised suffix in Unicode only
+      # ("tromsø.no"). Asked about A-labels it takes such a suffix for a
+      # registrable domain, and every name under the suffix would then
+      # share one base domain. So it is asked about the Unicode spelling,
+      # and the answer is cut from the wire name by its number of labels:
+      # decoding an A-label and encoding it again need not give the same
+      # label (see idn_forms).
+      #
       # @param wire_name [String, nil] a name in its wire form
-      # @return [String, nil] its base domain, or nil when it has none
+      # @return [String, nil] nil when the name has no base domain
       def wire_base_domain(wire_name)
-        wire_name && base_domain(wire_name)
+        return nil if wire_name.nil?
+
+        base = base_domain(unicode_spelling(wire_name))
+        return nil if base.nil?
+
+        wire_name.split('.').last(base.count('.') + 1).join('.')
       end
       private :wire_base_domain
+
+      # @param wire_name [String] a name in its wire form
+      # @return [String] its A-labels decoded, or the name as given when
+      #   they cannot be
+      def unicode_spelling(wire_name)
+        SimpleIDN.to_unicode(wire_name)
+      rescue StandardError
+        wire_name
+      end
+      private :unicode_spelling
 
       # @return [Boolean] false when either side could not be resolved
       def same_base_domain?(base, other_base)

@@ -107,21 +107,30 @@ RSpec.describe 'POST /api/domains/add refusals', type: :integration do
       )
     end
 
-    after { Onetime::CustomDomain.ascii_display_domain_index.remove_field(site_host) }
+    after do
+      [site_host, site_host.sub('app', 'secrets')].each do |name|
+        Onetime::CustomDomain.ascii_display_domain_index.remove_field(name)
+      end
+    end
 
     it 'refuses the site host itself (control)' do
       expect(add_domain(site_host)).to eq([422, overlap_message])
     end
 
+    # Each entry: the spelling to add, and the name it is on the wire.
     {
-      'the site host spelled with a fullwidth letter' => ->(host) { host.sub('refusal', "\uFF52efusal") },
-      'the site host spelled with a soft hyphen' => ->(host) { host.sub('refusal', "refu\u00ADsal") },
+      'the site host spelled with a fullwidth letter' =>
+        ->(host) { [host.sub('refusal', "\uFF52efusal"), host] },
+      'the site host spelled with a soft hyphen' =>
+        ->(host) { [host.sub('refusal', "refu\u00ADsal"), host] },
       'a name under the site host\'s base domain spelled with a fullwidth letter' =>
-        ->(host) { host.sub('app.refusal', "secrets.\uFF52efusal") },
-    }.each do |label, spell|
+        ->(host) { [host.sub('app.refusal', "secrets.\uFF52efusal"), host.sub('app', 'secrets')] },
+    }.each do |label, names_for|
       it "refuses #{label} with a 422, and registers nothing", :aggregate_failures do
-        expect(add_domain(spell.call(site_host))).to eq([422, overlap_message])
-        expect(Onetime::CustomDomain.resolve_domain_id(site_host)).to be_nil
+        spelled, wire_name = names_for.call(site_host)
+
+        expect(add_domain(spelled)).to eq([422, overlap_message])
+        expect(Onetime::CustomDomain.resolve_domain_id(wire_name)).to be_nil
         expect(organization.list_domains).to be_empty
       end
     end

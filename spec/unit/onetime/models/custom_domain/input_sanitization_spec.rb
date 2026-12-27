@@ -346,31 +346,66 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
       end
     end
 
-    context 'when a canonical host is an internationalised name' do
-      {
-        'configured as A-labels' => 'xn--bcher-kva.de',
-        'configured in Unicode' => 'bücher.de',
-      }.each do |configured_as, site_host|
-        context configured_as do
-          before do
-            allow(OT).to receive(:conf).and_return(
-              OT::Config.wrap({
-                'site' => { 'host' => site_host },
-                'features' => { 'domains' => { 'default' => nil, 'link_domains' => nil } },
-              }),
-            )
-          end
+    # Boot refuses an anchor configured in Unicode while custom domains are
+    # on (Config.validate_domain_anchors!), so the anchor is in A-labels.
+    context 'when the site host is an internationalised name' do
+      before do
+        allow(OT).to receive(:conf).and_return(
+          OT::Config.wrap({
+            'site' => { 'host' => 'xn--bcher-kva.de' },
+            'features' => { 'domains' => { 'default' => nil, 'link_domains' => nil } },
+          }),
+        )
+      end
 
-          it 'detects the host in both spellings', :aggregate_failures do
-            expect(described_class.overlaps_canonical_domain?('bücher.de')).to be true
-            expect(described_class.overlaps_canonical_domain?('xn--bcher-kva.de')).to be true
-          end
+      it 'detects the host in both spellings', :aggregate_failures do
+        expect(described_class.overlaps_canonical_domain?('bücher.de')).to be true
+        expect(described_class.overlaps_canonical_domain?('xn--bcher-kva.de')).to be true
+      end
 
-          it 'detects a name under its base domain in both spellings', :aggregate_failures do
-            expect(described_class.overlaps_canonical_domain?('secrets.bücher.de')).to be true
-            expect(described_class.overlaps_canonical_domain?('secrets.xn--bcher-kva.de')).to be true
-          end
-        end
+      it 'detects a name under its base domain in both spellings', :aggregate_failures do
+        expect(described_class.overlaps_canonical_domain?('secrets.bücher.de')).to be true
+        expect(described_class.overlaps_canonical_domain?('secrets.xn--bcher-kva.de')).to be true
+      end
+    end
+
+    # PublicSuffix lists an internationalised suffix in Unicode only, so
+    # the base domain of a wire name is read from its Unicode spelling.
+    # Read from the A-labels, "xn--troms-zua.no" would be the base domain
+    # of every name under that suffix.
+    context 'when the site host is under an internationalised public suffix' do
+      before do
+        allow(OT).to receive(:conf).and_return(
+          OT::Config.wrap({
+            'site' => { 'host' => 'app.example.xn--troms-zua.no' },
+            'features' => { 'domains' => { 'default' => nil, 'link_domains' => nil } },
+          }),
+        )
+      end
+
+      it 'returns false for another registrable domain under the suffix' do
+        expect(described_class.overlaps_canonical_domain?('secrets.customer.tromsø.no')).to be false
+      end
+
+      it 'detects the host and a name under its base domain in the Unicode spelling', :aggregate_failures do
+        expect(described_class.overlaps_canonical_domain?('app.example.tromsø.no')).to be true
+        expect(described_class.overlaps_canonical_domain?('other.example.tromsø.no')).to be true
+      end
+    end
+
+    context 'when features.domains.default differs from site.host and a spelling maps to it' do
+      before do
+        allow(OT).to receive(:conf).and_return(
+          OT::Config.wrap({
+            'site' => { 'host' => 'example.com' },
+            'features' => { 'domains' => { 'default' => 'branded-links.net', 'link_domains' => nil } },
+          }),
+        )
+      end
+
+      it 'detects the default link domain and a name under it', :aggregate_failures do
+        expect(described_class.overlaps_canonical_domain?("brand\u00ADed-links.net")).to be true
+        expect(described_class.overlaps_canonical_domain?("secrets.brand\u00ADed-links.net")).to be true
       end
     end
 

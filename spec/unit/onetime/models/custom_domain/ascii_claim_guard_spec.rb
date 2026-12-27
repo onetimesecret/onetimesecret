@@ -195,6 +195,25 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       end
     end
 
+    # For a few names the wire form of the stored name and the wire form
+    # of its display form differ: the order of lower-casing and NFC decides
+    # them. The entry is made for the stored name, so the check is given
+    # that string.
+    it 'refuses a name that is the site host on the wire as stored, though not in its display form' do
+      name      = "x\u1FBC\u0342y-#{suffix}.com"
+      site_host = described_class.ascii_display_domain(name)
+      allow(Onetime::Utils::CanonicalHosts).to receive_messages(
+        normalized_hosts: [site_host], normalized_anchor_hosts: [site_host],
+      )
+      rec       = build(name)
+
+      expect(described_class.ascii_display_domain(described_class.display_domain(name))).not_to eq(site_host)
+      expect { rec.save }.to raise_error(Onetime::Problem, 'This domain overlaps with the default site domain')
+      expect([rec.exists?, index.get(site_host)]).to eq([false, nil])
+    ensure
+      index.remove_field(site_host) if site_host
+    end
+
     it 'does not apply the canonical-host check to a record that is already stored' do
       rec        = create
       allow(Onetime::Utils::CanonicalHosts).to receive_messages(
