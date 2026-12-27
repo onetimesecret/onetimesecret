@@ -1,7 +1,7 @@
-// src/tests/apps/workspace/billing/PlanSelector.freetier.spec.ts
+// src/tests/apps/workspace/billing/PlanSelector.grid.spec.ts
 
 //
-// MOUNTED tests for the Free card in the authenticated plan-change grid.
+// Mounted tests for the authenticated plan-change grid.
 //
 // Why a separate file from PlanSelector.spec.ts / PlanSelector.currency.spec.ts:
 // both of those are pure-logic specs that deliberately never mount the
@@ -30,11 +30,12 @@ import type { Plan as BillingPlan, SubscriptionStatusResponse } from '@/services
 
 // --- Route: extid is required or onMounted skips the org + subscription load
 // entirely, leaving selectedOrg null and every assertion below vacuous.
+const routeQuery = vi.hoisted(() => ({ product: '', interval: '' }));
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     path: '/billing/on1abc123/plans',
     params: { extid: 'on1abc123' },
-    query: {},
+    query: routeQuery,
   }),
 }));
 
@@ -187,7 +188,7 @@ const FREE_BUTTON = '[data-testid="plan-select-free_v1"]';
 const PAID_CARD = '[data-testid="plan-card-identity_plus_v1"]';
 const PAID_BUTTON = '[data-testid="plan-select-identity_plus_v1"]';
 
-describe('PlanSelector — free card in the authenticated grid', () => {
+describe('PlanSelector — authenticated grid', () => {
   let wrapper: VueWrapper;
   let pinia: ReturnType<typeof createPinia>;
   const i18n = createTestI18n();
@@ -196,6 +197,8 @@ describe('PlanSelector — free card in the authenticated grid', () => {
     pinia = createPinia();
     setActivePinia(pinia);
     vi.clearAllMocks();
+    routeQuery.product = '';
+    routeQuery.interval = '';
     mockIsLoadingDefinitions.value = false;
     mockDefinitionsError.value = '';
     mockInitDefinitions.mockResolvedValue(undefined);
@@ -303,6 +306,98 @@ describe('PlanSelector — free card in the authenticated grid', () => {
 
       expect(wrapper.find(FREE_CARD).text()).not.toContain('web.billing.plans.current_badge');
       expect(wrapper.find(PAID_CARD).text()).toContain('web.billing.plans.current_badge');
+    });
+  });
+
+  describe('monthly and yearly prices for the same paid plan', () => {
+    const monthly = mockPlans.single_team;
+    const yearly = {
+      ...monthly,
+      interval: 'year',
+      stripe_price_id: 'price_single_yearly',
+      amount: 29000,
+    };
+
+    beforeEach(() => {
+      mockListPlans.mockResolvedValue({ plans: [...gridPlans, yearly] });
+    });
+
+    it('opens on the subscribed yearly price and refreshes it after reactivation', async () => {
+      const subscription = makeSubscription({
+        current_price_id: yearly.stripe_price_id,
+        cancel_at_period_end: true,
+      });
+      await mountComponent({ subscription });
+
+      const year = wrapper.get('[data-testid="billing-interval-year"]');
+      expect(year.attributes('aria-pressed')).toBe('true');
+      expect(wrapper.get(PAID_CARD).text()).toContain('CAD 290.00');
+      expect(wrapper.get(PAID_CARD).text()).toContain('web.billing.plans.current_badge');
+      expect(wrapper.get(PAID_BUTTON).text()).toBe('web.billing.plans.reactivate');
+
+      mockGetSubscriptionStatus.mockResolvedValue({ ...subscription, cancel_at_period_end: false });
+      await wrapper.get(PAID_BUTTON).trigger('click');
+      await flushPromises();
+
+      expect(mockReactivateSubscription).toHaveBeenCalledExactlyOnceWith('on1abc123');
+      expect(wrapper.get(PAID_BUTTON).text()).toBe('web.billing.plans.current');
+      expect(wrapper.get(PAID_BUTTON).attributes('disabled')).toBeDefined();
+    });
+
+    it.each([true, false])(
+      'previews the other interval without reactivating (cancel scheduled: %s)',
+      async (cancelScheduled) => {
+        await mountComponent({
+          subscription: makeSubscription({ cancel_at_period_end: cancelScheduled }),
+        });
+        await wrapper.get('[data-testid="billing-interval-year"]').trigger('click');
+
+        expect(wrapper.get(PAID_CARD).text()).not.toContain('web.billing.plans.current_badge');
+        expect(wrapper.get(PAID_BUTTON).text()).toBe('web.billing.plans.select_plan');
+        expect(wrapper.get(PAID_BUTTON).attributes('disabled')).toBeUndefined();
+        await wrapper.get(PAID_BUTTON).trigger('click');
+
+        const modal = wrapper.getComponent({ name: 'PlanChangeModal' });
+        expect(modal.props('open')).toBe(true);
+        expect(modal.props('currentPlan')).toEqual(monthly);
+        expect(modal.props('targetPlan')).toEqual(yearly);
+        expect(mockReactivateSubscription).not.toHaveBeenCalled();
+        expect(mockCreateCheckoutSession).not.toHaveBeenCalled();
+      }
+    );
+
+    it('respects a monthly pricing link for a yearly subscriber', async () => {
+      routeQuery.product = monthly.id;
+      routeQuery.interval = 'month';
+      await mountComponent({
+        subscription: makeSubscription({ current_price_id: yearly.stripe_price_id }),
+      });
+
+      expect(wrapper.get(PAID_CARD).text()).toContain('CAD 29.00');
+      expect(wrapper.get(PAID_BUTTON).attributes('disabled')).toBeUndefined();
+    });
+
+    it('keeps an interval without a price id out of reactivation and plan changes', async () => {
+      mockListPlans.mockResolvedValue({
+        plans: [...gridPlans, { ...yearly, stripe_price_id: null }],
+      });
+      await mountComponent({ subscription: makeSubscription({ cancel_at_period_end: true }) });
+      await wrapper.get('[data-testid="billing-interval-year"]').trigger('click');
+
+      expect(wrapper.get(PAID_CARD).text()).not.toContain('web.billing.plans.current_badge');
+      expect(wrapper.get(PAID_BUTTON).attributes('disabled')).toBeDefined();
+    });
+
+    it('does not mark a replacement price as current when the old price is absent', async () => {
+      await mountComponent({
+        subscription: makeSubscription({
+          current_price_id: 'price_retired',
+          cancel_at_period_end: true,
+        }),
+      });
+
+      expect(wrapper.get(PAID_CARD).text()).not.toContain('web.billing.plans.current_badge');
+      expect(wrapper.get(PAID_BUTTON).text()).toBe('web.billing.plans.select_plan');
     });
   });
 

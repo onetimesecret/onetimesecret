@@ -12,14 +12,15 @@
 import type { Plan as BillingPlan } from '@/services/billing.service';
 
 /**
- * STRICT id match: the "Current" badge belongs to the plan whose id equals the
- * org's planid. No tier comparison — tier is drift-prone metadata (#3824).
+ * Monthly and yearly prices share a plan id. Match the subscription price
+ * within the org's plan family (#3824) when available. Free has no price id.
  */
 export function isPlanCurrent(
   plan: BillingPlan,
-  orgPlanId: string | null | undefined
+  orgPlanId: string | null | undefined,
+  currentPriceId?: string
 ): boolean {
-  return plan.id === orgPlanId;
+  return plan.id === orgPlanId && (!currentPriceId || plan.stripe_price_id === currentPriceId);
 }
 
 /**
@@ -67,8 +68,14 @@ export function isCurrencyMigrationBlocked(
   return currenciesConflict(currentCurrency, targetCurrency);
 }
 
+// A paid change needs a price for its preview. The free card opens cancellation.
+function cannotPreviewChange(plan: BillingPlan, hasActiveSubscription: boolean): boolean {
+  return hasActiveSubscription && plan.tier !== 'free' && !plan.stripe_price_id;
+}
+
 export interface PlanButtonState {
   orgPlanId: string | null | undefined;
+  currentPriceId?: string;
   currentCurrency: string | null | undefined;
   isCreatingCheckout: boolean;
   isReactivating: boolean;
@@ -87,10 +94,11 @@ export function isPlanButtonDisabled(
   state: PlanButtonState
 ): boolean {
   return (
-    (isPlanCurrent(plan, state.orgPlanId) && !state.isCancelScheduled) ||
+    (isPlanCurrent(plan, state.orgPlanId, state.currentPriceId) && !state.isCancelScheduled) ||
     state.isCreatingCheckout ||
     state.isReactivating ||
     (plan.tier === 'free' && !state.hasActiveSubscription) ||
+    cannotPreviewChange(plan, state.hasActiveSubscription) ||
     isPlanCurrencyMismatch(state.currentCurrency, plan)
   );
 }
@@ -176,6 +184,7 @@ export type PlanSelectAction =
 export interface PlanSelectContext {
   orgExtid: string | null | undefined;
   orgPlanId: string | null | undefined;
+  currentPriceId?: string;
   currentCurrency: string | null | undefined;
   isCancelScheduled: boolean;
   hasActiveSubscription: boolean;
@@ -191,9 +200,9 @@ export function resolvePlanSelectAction(
   plan: BillingPlan,
   ctx: PlanSelectContext
 ): PlanSelectAction {
-  if (!ctx.orgExtid) return 'noop';
+  if (!ctx.orgExtid || cannotPreviewChange(plan, ctx.hasActiveSubscription)) return 'noop';
 
-  if (isPlanCurrent(plan, ctx.orgPlanId)) {
+  if (isPlanCurrent(plan, ctx.orgPlanId, ctx.currentPriceId)) {
     return ctx.isCancelScheduled ? 'reactivate' : 'noop';
   }
 
