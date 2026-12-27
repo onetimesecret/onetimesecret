@@ -38,8 +38,8 @@ import { captureMessage, isDiagnosticsEnabled } from '@/services/diagnostics.ser
 import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
 import { formatCurrency } from '@/utils/format/currency';
 import { useEventListener, useTimeoutFn } from '@vueuse/core';
-import { computed, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router';
 
 const props = withDefaults(
   defineProps<{
@@ -61,7 +61,16 @@ const orgExtid = computed(() => route.params.extid as string);
 const selectedInterval = ref<BillingInterval>();
 
 type Checkout = Pick<BillingPlan, 'id' | 'interval'> & { source: 'card' | 'migration' };
-const pendingCheckout = ref<Checkout | null>(null);
+const pendingCheckout = ref<(Checkout & { abandoned: boolean }) | null>(null);
+
+// A lazy destination can leave Plans mounted while it loads. Ignore the
+// old reply but keep both buttons locked until that request settles.
+const abandonCheckout = () => {
+  if (pendingCheckout.value) pendingCheckout.value.abandoned = true;
+};
+onBeforeRouteLeave(abandonCheckout);
+onBeforeRouteUpdate(abandonCheckout);
+onBeforeUnmount(abandonCheckout);
 
 // Keep both actions disabled while checkout loads. Restore them on Back or
 // after a cancelled navigation that leaves this document visible.
@@ -369,12 +378,14 @@ const startCheckoutSession = async (checkout: Checkout) => {
   const extid = selectedOrg.value?.extid;
   if (!extid) return;
 
-  pendingCheckout.value = checkout;
+  const request = { ...checkout, abandoned: false };
+  pendingCheckout.value = request;
   error.value = '';
   successMessage.value = '';
   try {
     const { id, interval } = checkout;
     const response = await BillingService.createCheckoutSession(extid, { id, interval });
+    if (request.abandoned) return;
 
     // Security (M-9): host-allowlist the API-derived URL before navigating.
     if (isAllowedCheckoutUrl(response.checkout_url)) {
@@ -384,6 +395,7 @@ const startCheckoutSession = async (checkout: Checkout) => {
       error.value = t('web.billing.checkout_session_failed');
     }
   } catch (err) {
+    if (request.abandoned) return;
     // Only a new subscription can start the currency migration flow.
     const conflict = checkout.source === 'card' && extractCurrencyConflict(err);
     if (conflict) {

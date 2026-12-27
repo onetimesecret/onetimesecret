@@ -34,7 +34,13 @@ import type { Plan as BillingPlan, SubscriptionStatusResponse } from '@/services
 // --- Route: extid is required or onMounted skips the org + subscription load
 // entirely, leaving selectedOrg null and every assertion below vacuous.
 const routeQuery = vi.hoisted(() => ({ product: '', interval: '' }));
+const routeGuards = vi.hoisted(() => ({
+  leave: vi.fn<(guard: () => void) => void>(),
+  update: vi.fn<(guard: () => void) => void>(),
+}));
 vi.mock('vue-router', () => ({
+  onBeforeRouteLeave: routeGuards.leave,
+  onBeforeRouteUpdate: routeGuards.update,
   useRoute: () => ({
     path: '/billing/on1abc123/plans',
     params: { extid: 'on1abc123' },
@@ -183,6 +189,18 @@ const freeSubscription: SubscriptionStatusResponse = {
   current_plan: 'free_v1',
 };
 
+const migrationSubscription: SubscriptionStatusResponse = {
+  ...freeSubscription,
+  pending_currency_migration: {
+    target_price_id: 'price_yearly',
+    target_plan_name: 'Identity Plus',
+    target_currency: 'cad',
+    target_plan_id: 'identity_plus_v1',
+    target_interval: 'year',
+    effective_after: 1800000000,
+  },
+};
+
 const RELOAD = '[aria-describedby="plans-billing-error"]';
 const UPGRADE = '[data-testid="plan-select-team_plus_v1"]';
 const FREE_CARD = '[data-testid="plan-card-free_v1"]';
@@ -229,6 +247,50 @@ const mountComponent = async (options: {
 };
 
 describe('PlanSelector — pending checkout', () => {
+  it.each(['leave', 'update', 'unmount'] as const)(
+    'ignores a late checkout after %s, even before a new view finishes loading',
+    async (navigation) => {
+      await mountComponent({ planid: 'free_v1', subscription: migrationSubscription });
+      const originalUrl = window.location.href;
+      const checkoutUrl = new URL('#abandoned', originalUrl).href;
+      let finish!: () => void;
+      mockCreateCheckoutSession.mockReturnValueOnce(new Promise(resolve => {
+        finish = () => resolve({ checkout_url: checkoutUrl });
+      }));
+
+      try {
+        const button = navigation === 'update'
+          ? wrapper.getComponent(PendingMigrationBanner).get('button')
+          : wrapper.get(PAID_BUTTON);
+        await button.trigger('click');
+        expect(mockCreateCheckoutSession).toHaveBeenCalledTimes(1);
+        if (navigation === 'unmount') {
+          wrapper.unmount();
+        } else {
+          // A lazy destination can leave Plans mounted during navigation.
+          for (const [guard] of routeGuards[navigation].mock.calls) guard();
+          expect(button.attributes('disabled')).toBeDefined();
+        }
+
+        finish();
+        await flushPromises();
+        expect(window.location.href).toBe(originalUrl);
+
+        if (navigation !== 'unmount') {
+          // If navigation was cancelled, an explicit retry still works.
+          expect(button.attributes('disabled')).toBeUndefined();
+          const retryUrl = new URL('#retry', originalUrl).href;
+          mockCreateCheckoutSession.mockResolvedValueOnce({ checkout_url: retryUrl });
+          await button.trigger('click');
+          await flushPromises();
+          expect(window.location.href).toBe(retryUrl);
+        }
+      } finally {
+        window.history.replaceState(null, '', originalUrl);
+      }
+    }
+  );
+
   it.each(['back', 'timeout'])('keeps the selected checkout through navigation until %s', async (end) => {
     await mountComponent({ planid: 'free_v1', subscription: freeSubscription });
     const originalUrl = window.location.href;
@@ -259,17 +321,7 @@ describe('PlanSelector — pending checkout', () => {
     async (interval) => {
       await mountComponent({
         planid: 'free_v1',
-        subscription: {
-          ...freeSubscription,
-          pending_currency_migration: {
-            target_price_id: 'price_yearly',
-            target_plan_name: 'Identity Plus',
-            target_currency: 'cad',
-            target_plan_id: 'identity_plus_v1',
-            target_interval: 'year',
-            effective_after: 1800000000,
-          },
-        },
+        subscription: migrationSubscription,
       });
       const errors = captureConsole('error');
       let fail!: () => void;
