@@ -175,6 +175,7 @@ const mockUpdateOrganization = vi.fn();
 const mockUpdateSharingPolicy = vi.fn();
 const mockFetchInvitations = vi.fn();
 const mockCreateInvitation = vi.fn();
+const mockResendInvitation = vi.fn();
 const mockRevokeInvitation = vi.fn();
 const mockGetPermissions = vi.fn();
 const mockSsoStatus = vi.fn().mockResolvedValue({ record: null });
@@ -216,7 +217,7 @@ vi.mock('@/shared/stores/organizationStore', () => ({
     deleteOrganization: mockDeleteOrganization,
     fetchInvitations: mockFetchInvitations,
     createInvitation: mockCreateInvitation,
-    resendInvitation: vi.fn(),
+    resendInvitation: mockResendInvitation,
     revokeInvitation: mockRevokeInvitation,
   }),
 }));
@@ -710,6 +711,96 @@ describe('OrganizationSettings', () => {
       expect(mockFetchInvitations).toHaveBeenCalledOnce();
       expect(panel().text()).toContain(guidance);
       expect(panel().text()).not.toContain(invite);
+    });
+  });
+
+  describe('pending invitation actions', () => {
+    const second = { ...pending, id: 'invitation-2', email: 'second@example.com' };
+    const actionButton = (action: 'resend' | 'revoke', index = 0) => {
+      const row = panel().findAll('[data-testid="org-invitation-row"]')[index];
+      const label = `web.organizations.invitations.${action}`;
+      return row.findAll('button').find(button => button.text() === label)!.element;
+    };
+
+    beforeEach(async () => {
+      mockRouteParams.tab = 'members';
+      mockFetchInvitations.mockResolvedValue([pending, second]);
+      await mountComponent({ attachTo: document.body });
+    });
+
+    it.each(['resend', 'revoke'] as const)('blocks both actions on the same row through the %s refresh', async (action) => {
+      let finish!: () => void;
+      let refresh!: (rows: typeof pending[]) => void;
+      const request = action === 'resend' ? mockResendInvitation : mockRevokeInvitation;
+      const opposite = action === 'resend' ? 'revoke' : 'resend';
+      request.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      mockFetchInvitations.mockReturnValueOnce(new Promise(resolve => { refresh = resolve; }));
+
+      // Repeat the action before Vue renders the disabled buttons.
+      actionButton(action).focus();
+      actionButton(action).click();
+      actionButton(action).click();
+      actionButton(opposite).click();
+      await flushPromises();
+      expect(mockResendInvitation).toHaveBeenCalledTimes(action === 'resend' ? 1 : 0);
+      expect(mockRevokeInvitation).toHaveBeenCalledTimes(action === 'revoke' ? 1 : 0);
+      expect(request).toHaveBeenCalledWith(mockOrganization.extid, pending.id);
+      expect(actionButton(action).getAttribute('aria-disabled')).toBe('true');
+      expect(actionButton(opposite).getAttribute('aria-disabled')).toBe('true');
+
+      expect(document.activeElement).toBe(actionButton(action));
+      actionButton(opposite).click();
+      finish();
+      await flushPromises();
+      expect(action === 'resend' ? mockRevokeInvitation : mockResendInvitation).not.toHaveBeenCalled();
+      expect(actionButton(action).getAttribute('aria-disabled')).toBe('true');
+      expect(actionButton(opposite).getAttribute('aria-disabled')).toBe('true');
+      refresh(action === 'revoke' ? [second] : [pending, second]);
+      await flushPromises();
+      if (action === 'resend') expect(document.activeElement).toBe(actionButton(action));
+      expect(actionButton(action).getAttribute('aria-disabled')).toBe('false');
+      expect(panel().text()).toContain(`web.organizations.invitations.${action}_success`);
+      expect(panel().text()).not.toContain(`web.organizations.invitations.${action}_error`);
+    });
+
+    it('allows a different row to finish and releases the failed row for retry', async () => {
+      let fail!: () => void;
+      mockResendInvitation.mockReturnValueOnce(new Promise((_, reject) => {
+        fail = () => reject({ response: { status: 503 } });
+      }));
+      actionButton('resend').click();
+      await flushPromises();
+      actionButton('resend', 1).click();
+      await flushPromises();
+      expect(mockResendInvitation).toHaveBeenLastCalledWith(mockOrganization.extid, second.id);
+      expect(actionButton('resend', 1).getAttribute('aria-disabled')).toBe('false');
+      expect(actionButton('revoke').getAttribute('aria-disabled')).toBe('true');
+
+      fail();
+      await flushPromises();
+      expect(panel().text()).toContain('web.organizations.invitations.resend_error');
+      actionButton('resend').click();
+      await flushPromises();
+      expect(mockResendInvitation).toHaveBeenCalledTimes(3);
+      expect(panel().text()).not.toContain('web.organizations.invitations.resend_error');
+    });
+
+    it('keeps a revoke pending across tab switches and refreshes the reopened list', async () => {
+      let finish!: () => void;
+      mockRevokeInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      actionButton('revoke').click();
+      await switchToSettingsTab(wrapper);
+      mockGetPermissions.mockResolvedValueOnce(singlePermission(true));
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
+      expect(actionButton('revoke').getAttribute('aria-disabled')).toBe('true');
+
+      mockFetchInvitations.mockResolvedValueOnce([second]);
+      finish();
+      await flushPromises();
+      expect(panel().text()).not.toContain(pending.email);
+      expect(panel().text()).toContain(second.email);
+      expect(panel().text()).not.toContain('web.organizations.invitations.revoke_success');
     });
   });
 
