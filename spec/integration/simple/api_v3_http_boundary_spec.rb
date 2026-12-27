@@ -174,6 +174,38 @@ RSpec.describe 'V2/V3 HTTP method and parser boundaries', :aggregate_failures, t
       expect_parser_error(response)
     end
 
+    # Rack parses a POST body with no Content-Type as form data. No mount
+    # answers a parse error of it, and the request line of that request can
+    # carry the same keys as one with an unparseable query. The check must
+    # answer it on every route.
+    %w[/api/v1/share /reset-password /api/account/account /auth/login].each do |path|
+      it "refuses a malformed form body with no Content-Type at #{path}" do
+        before_storage = secret_storage
+        response       = raw_response(path, method: 'POST', query: 'key=sensitive-query', body: '%ZZ')
+        expect(secret_storage).to eq(before_storage)
+        expect_parser_error(response)
+        expect(JSON.parse(response.last)).to eq('message' => 'Invalid form parameters')
+      end
+
+      # NormalizeContentType gives a body that starts as a form pair the form
+      # type, so it is a body with a declared type: the body parser answers.
+      ['x=%ZZ&sensitive-body=hidden', 'x=one&x[]=two'].each do |body|
+        it "leaves the malformed pair body #{body[0, 13]} with no Content-Type to the body parser at #{path}" do
+          before_storage         = secret_storage
+          status, _headers, text = raw_response(path, method: 'POST', query: 'key=sensitive-query', body: body)
+          expect(secret_storage).to eq(before_storage)
+          expect(status).to eq(400)
+          expect(text).not_to include('sensitive-query', 'sensitive-body')
+        end
+      end
+
+      it "leaves a well-formed body with no Content-Type to the application at #{path}" do
+        status, _headers, body = raw_response(path, method: 'POST', query: 'key=sensitive-query', body: 'x=1')
+        expect(status).to be < 500
+        expect(body).not_to include('Invalid form parameters')
+      end
+    end
+
     it 'suppresses the body even on an early HEAD parser refusal' do
       status, headers, body = raw_response('/api/v3/status', method: 'HEAD', query: 'x=%ZZ')
       expect(status).to eq(400)

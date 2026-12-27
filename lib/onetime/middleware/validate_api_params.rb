@@ -16,8 +16,13 @@ module Onetime
     # and the server's own error line prints the raw request line. That line
     # can carry a reset or verification key, or API v1 query parameters.
     #
-    # The body checks cover API_PATH only. The other mounts keep their own
-    # answers for a malformed body.
+    # The checks of a body with a declared type cover API_PATH only. The
+    # other mounts keep their own answers for those.
+    #
+    # A POST body with no Content-Type is checked on every route. Rack parses
+    # it as form data and no mount answers a parse error of it: unchecked, it
+    # leaves the stack as an unparseable query does, with the same request
+    # line.
     class ValidateAPIParams
       API_PATH = %r{\A/api/(?:v2|v3|incoming)(?:/|\z)}
 
@@ -42,7 +47,7 @@ module Onetime
           return self.class.bad_request(env, 'Invalid query parameters')
         end
 
-        return @app.call(env) unless self.class.api_request?(env)
+        return @app.call(env) unless self.class.api_request?(env) || implicit_form?(request)
 
         case request.media_type
         when 'application/json'
@@ -71,6 +76,13 @@ module Onetime
         end
 
         @app.call(env)
+      end
+
+      private
+
+      # Rack reads the body of a POST with no Content-Type as form data.
+      def implicit_form?(request)
+        request.media_type.nil? && request.form_data?
       end
     end
   end

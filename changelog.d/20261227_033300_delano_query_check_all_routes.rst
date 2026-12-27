@@ -7,4 +7,6 @@ Security
   that way. On the other routes the request failed with an empty ``500``
   and the web server wrote the full request line to its error log. That
   line could contain a password reset or verification key, or API v1
-  parameters sent in the query string.
+  parameters sent in the query string. A ``POST`` with no
+  ``Content-Type`` and a body that cannot be parsed as form data failed
+  in the same way, and now gets a ``400`` on every route too.

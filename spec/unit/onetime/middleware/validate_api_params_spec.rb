@@ -107,8 +107,10 @@ RSpec.describe Onetime::Middleware::ValidateAPIParams, :aggregate_failures do
     expect(Rack::Request.new(env).POST).to eq('secret' => { 'secret' => 'body' })
   end
 
-  # The body checks are scoped to the three API mounts. The query check is not:
-  # the locale middleware reads the query on every route.
+  # The checks of a body with a declared type are scoped to the three API
+  # mounts. The query check is not: the locale middleware reads the query on
+  # every route. Nor is the check of a POST body with no Content-Type: Rack
+  # reads it as form data, and no mount answers a parse error of it.
   %w[/api/v1 /api/account /api/v30 /api/incoming-other /auth].each do |mount|
     it "leaves the body parser boundary to the application at #{mount}" do
       env = env_for(query: 'scope[]=org', body: '{', type: 'application/json', mount: mount)
@@ -126,6 +128,31 @@ RSpec.describe Onetime::Middleware::ValidateAPIParams, :aggregate_failures do
       it "rejects the unparseable query #{query[0, 16].inspect} at #{mount}" do
         expect_bad_request(env_for(query: query, mount: mount), 'Invalid query parameters')
       end
+    end
+
+    ['%ZZ', 'x=one&x[]=two'].each do |body|
+      it "rejects malformed implicit form data #{body.inspect} without Content-Type at #{mount}" do
+        env = env_for(body: body, mount: mount)
+        env.delete('CONTENT_TYPE')
+        expect_bad_request(env, 'Invalid form parameters')
+        expect(env['rack.input'].pos).to eq(0)
+      end
+    end
+
+    it "preserves valid implicit form data and rewinds the input at #{mount}" do
+      env = env_for(body: 'login=body', mount: mount)
+      env.delete('CONTENT_TYPE')
+      expect(middleware.call(env).first).to eq(200)
+      expect(env['rack.input'].pos).to eq(0)
+      expect(Rack::Request.new(env).POST).to eq('login' => 'body')
+      expect(env).not_to have_key('CONTENT_TYPE')
+    end
+
+    it "does not read a headerless PUT body at #{mount}" do
+      env = env_for(body: '%ZZ', mount: mount).merge('REQUEST_METHOD' => 'PUT')
+      env.delete('CONTENT_TYPE')
+      expect(middleware.call(env).first).to eq(200)
+      expect(env).not_to have_key('rack.request.form_hash')
     end
   end
 
