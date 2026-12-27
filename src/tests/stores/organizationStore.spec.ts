@@ -171,6 +171,33 @@ describe('Organization Store', () => {
       expect(store.organizations[0].sharing_policy).toEqual(shorter);
     });
 
+    it('does not replay an older detail over the limit returned by a rename and the list', async () => {
+      const releases = gatedListReplies({ sharing_policy: shorter });
+      const fetching = store.fetchOrganizations();
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      const path = '/api/organizations/on123abc';
+      axiosMock?.onGet(path).reply(200, {
+        record: { ...mockOrganizationRaw, sharing_policy: hour },
+      });
+      await store.fetchOrganization('on123abc');
+
+      const rename = { display_name: 'Renamed' };
+      axiosMock?.onPut(path).reply(200, {
+        record: {
+          ...mockOrganizationRaw, ...rename, updated: mockOrganizationRaw.updated + 1,
+          sharing_policy: shorter,
+        },
+      });
+      await store.updateOrganization('on123abc', rename);
+      expect(store.currentOrganization?.sharing_policy).toEqual(shorter);
+      releases[0]();
+      await fetching;
+
+      const expected = { ...rename, sharing_policy: shorter };
+      expect(store.currentOrganization).toMatchObject(expected);
+      expect(store.organizations[0]).toMatchObject(expected);
+    });
+
     it('accepts the listed limit even when a concurrent rename wins on the same second', async () => {
       store.setCurrentOrganization({ ...mockOrganization, sharing_policy: hour });
       const releases = gatedListReplies({ sharing_policy: shorter });

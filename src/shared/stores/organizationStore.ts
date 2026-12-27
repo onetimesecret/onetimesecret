@@ -412,7 +412,12 @@ export const useOrganizationStore = defineStore('organization', () => {
 
     const updated = { ...record, ...request.confirmed };
     confirmName(updated, request.kind === 'general');
-    if (request.kind === 'sharing') confirmSharing(updated);
+    // A rename or billing reply cannot establish a sharing override on its
+    // own. Once a detail or sharing save has done so, keep that override in
+    // step with the record we apply, including any concurrent sharing save.
+    if (request.kind === 'sharing' || pendingList.value?.sharing.has(updated.objid)) {
+      confirmSharing(updated);
+    }
     const index = organizations.value.findIndex((o) => o.objid === updated.objid);
     if (index !== -1) organizations.value[index] = updated;
     if (currentOrganization.value?.objid === updated.objid) {
