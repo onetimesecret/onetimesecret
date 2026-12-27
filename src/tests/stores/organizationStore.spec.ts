@@ -167,6 +167,41 @@ describe('Organization Store', () => {
       expect(store.currentOrganization).toMatchObject({ ...free, display_name: 'Renamed' });
     });
 
+    it.each([0, 1])('compares the plan in a concurrent rename with the list (offset %i)', async (offset) => {
+      store.setCurrentOrganization({ ...mockOrganization, ...paid });
+      const releases = gatedListReplies(paid);
+      const fetching = store.fetchOrganizations();
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+
+      const change = { display_name: 'Renamed' };
+      axiosMock?.onPut('/api/organizations/on123abc').reply(200, {
+        record: { ...mockOrganizationRaw, ...free, ...change, updated: mockOrganizationRaw.updated + offset },
+      });
+      await store.updateOrganization('on123abc', change);
+      expect(store.currentOrganization).toMatchObject(free);
+      releases[0]();
+      await fetching;
+
+      const expected = { ...change, ...(offset > 0 ? free : paid) };
+      expect(store.currentOrganization).toMatchObject(expected);
+      expect(store.organizations[0]).toMatchObject(expected);
+    });
+
+    it('takes a newer listed plan even if a detail read began during the refresh', async () => {
+      const releases = gatedListReplies(free);
+      const fetching = store.fetchOrganizations();
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      axiosMock?.onGet('/api/organizations/on123abc').reply(200, {
+        record: { ...mockOrganizationRaw, ...paid, updated: mockOrganizationRaw.updated - 1 },
+      });
+      await store.fetchOrganization('on123abc');
+      releases[0]();
+      await fetching;
+
+      expect(store.currentOrganization).toMatchObject(free);
+      expect(store.organizations[0]).toMatchObject(free);
+    });
+
     it.each([false, true])('keeps newer plan details ahead of a late list (rename: %s)', async (rename) => {
       const releases = gatedListReplies(paid);
       const fetching = store.fetchOrganizations();
@@ -437,6 +472,7 @@ describe('Organization Store', () => {
         const record = {
           ...mockOrganizationRaw,
           display_name: 'Detail',
+          limits: { secret_lifetime: 86400 },
           updated: mockOrganizationRaw.updated + offset,
         };
         let release!: () => void;
@@ -446,7 +482,7 @@ describe('Organization Store', () => {
           return [200, { record }];
         });
         const detail = store.fetchOrganization('on123abc');
-        const releases = gatedListReplies();
+        const releases = gatedListReplies({ limits: { secret_lifetime: 604800 } });
         const fetching = store.fetchOrganizations();
         await vi.waitFor(() => expect(releases).toHaveLength(1));
         release();
@@ -457,6 +493,9 @@ describe('Organization Store', () => {
 
         expect(store.currentOrganization?.display_name).toBe(expected);
         expect(store.organizations[0].display_name).toBe(expected);
+        const lifetime = offset > 0 ? 86400 : 604800;
+        expect(store.currentOrganization?.limits?.secret_lifetime).toBe(lifetime);
+        expect(store.organizations[0].limits?.secret_lifetime).toBe(lifetime);
       });
 
       it.each(['sharing', 'billing'])('keeps a newer name from a %s save', async (source) => {
