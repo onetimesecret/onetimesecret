@@ -13,17 +13,20 @@
    * reading as privacy settings. They stay visible on mobile, outside the
    * sheet.
    */
-  import { computed, ref } from 'vue';
-  import { useI18n } from 'vue-i18n';
-  import { useMediaQuery } from '@vueuse/core';
   import OIcon from '@/shared/components/icons/OIcon.vue';
-  import TtlSelector from './privacy-options/TtlSelector.vue';
+  import { useDurationFormat } from '@/shared/composables/useDurationFormat';
   import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useSharingControls } from '@/shared/composables/useSharingControls';
+  import { useMediaQuery } from '@vueuse/core';
+  import { computed, ref } from 'vue';
+  import { useI18n } from 'vue-i18n';
+
   import PassphraseInput from './privacy-options/PassphraseInput.vue';
   import PrivacyOptionsSheet from './privacy-options/PrivacyOptionsSheet.vue';
+  import TtlSelector from './privacy-options/TtlSelector.vue';
 
   const { t } = useI18n();
+  const { formatDuration } = useDurationFormat();
 
   // Disable auto attribute inheritance since we have multiple root nodes
   // (main div + PrivacyOptionsSheet which renders a Dialog via Teleport)
@@ -114,23 +117,26 @@
           name="shield-locked-outline"
           class="size-3.5"
           aria-hidden="true" />
-        <span>{{ t('web.COMMON.secret_privacy_options') }}</span>
-        <!-- A passphrase is required: say so on the pill, as the desktop chip does -->
-        <span
-          v-if="passphraseRequired"
-          data-testid="privacy-options-required-marker">
-          <span aria-hidden="true">*</span>
-          <span class="sr-only">{{ t('web.secrets.passphraseRequired') }}</span>
-        </span>
-        <span
-          v-if="ttlChanged"
-          class="flex items-center justify-center rounded bg-brand-200/60 p-0.5
-            dark:bg-brand-700/40">
-          <OIcon
-            collection="heroicons"
-            name="clock"
-            class="size-3"
-            aria-hidden="true" />
+        <span class="flex flex-col text-start wrap-anywhere">
+          <span>
+            {{ t('web.COMMON.secret_privacy_options') }}
+            <span
+              v-if="passphraseRequired"
+              data-testid="privacy-options-required-marker">
+              <span aria-hidden="true">*</span>
+              <span class="sr-only">{{ t('web.secrets.passphraseRequired') }}</span>
+            </span>
+          </span>
+          <span class="flex items-center gap-1 font-normal">
+            <OIcon
+              v-if="ttlChanged"
+              collection="heroicons"
+              name="clock"
+              size="3"
+              class="shrink-0"
+              aria-hidden="true" />
+            {{ formatDuration(currentTtl) }}
+          </span>
         </span>
         <span
           v-if="hasPassphrase"
