@@ -189,6 +189,24 @@ describe('useRecentSecrets', () => {
       await entry;
     });
 
+    it('checks cached memos until the shared entry read replaces the list', async () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as ReturnType<typeof useAuthStore>);
+      mockApiRecords.value = [createMockApiRecord()];
+      const { records, fetchOnWorkspaceEntry } = useRecentSecrets();
+      const entry = fetchOnWorkspaceEntry();
+      expect(records.value[0].memoRefresh).toBe('pending');
+      await entry;
+      expect(records.value[0].memoRefresh).toBe('failed');
+
+      mockRefreshOnWorkspaceEntry.mockImplementationOnce(async () => {
+        mockApiRecords.value = [...mockApiRecords.value];
+      });
+      await fetchOnWorkspaceEntry();
+      expect(records.value[0].memoRefresh).toBeUndefined();
+    });
+
     it('initializes the local source for guests without a receipt-list request', async () => {
       const { fetchOnWorkspaceEntry } = useRecentSecrets();
 
@@ -521,6 +539,37 @@ describe('useRecentSecrets', () => {
         undefined,
         undefined,
       ]);
+    });
+
+    it('keeps memo edits waiting for the latest list read, including a failed refresh', async () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as ReturnType<typeof useAuthStore>);
+      const receipt = { ...createMockApiRecord(), memo: 'first' };
+      mockApiRecords.value = [receipt];
+      const { records, refreshInBackground, fetch } = useRecentSecrets();
+      let release!: () => void;
+      mockFetchList.mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = () => resolve({ records: [receipt] });
+        })
+      );
+      const older = fetch();
+      mockFetchList.mockResolvedValueOnce(null);
+      const newer = refreshInBackground();
+      expect(records.value[0].memoRefresh).toBe('pending');
+      await newer;
+      release();
+      await older;
+      expect(records.value[0].memoRefresh).toBe('failed');
+
+      mockFetchList.mockImplementationOnce(async () => {
+        mockApiRecords.value = [{ ...receipt, memo: 'newer' }];
+        return { records: mockApiRecords.value };
+      });
+      await refreshInBackground();
+      expect(records.value[0].memoRefresh).toBeUndefined();
+      expect(records.value[0].memo).toBe('newer');
     });
 
     it('projects a queued clear separately from the accepted memo', () => {

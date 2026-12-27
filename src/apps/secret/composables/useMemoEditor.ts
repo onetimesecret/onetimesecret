@@ -26,6 +26,11 @@ function onFailedSave(record: () => RecentSecretRecord, handle: (typed: string) 
   );
 }
 
+export type MemoConflict =
+  | { kind: 'pending' }
+  | { kind: 'failed' }
+  | { kind: 'changed'; memo: string };
+
 /** Compare the draft with the text it started from and the latest receipt. */
 function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo: string) => void) {
   const memoInputValue = ref('');
@@ -55,9 +60,9 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
   // A pending edit can hide a newer memo in the row. Compare with the
   // receipt itself, allowing the pending text we opened to be confirmed.
   // An empty string means the memo was cleared, undefined means no conflict.
-  const memoConflict = computed(() => {
+  const conflictingMemo = computed(() => {
     const current = savedMemo.value;
-    if (!hasEdit.value || current === memoAtOpen.value) return undefined;
+    if (current === memoAtOpen.value) return undefined;
 
     // Use the server's text even if it normalized the submission. Earlier
     // saves also advance this value while a later draft is still queued.
@@ -65,6 +70,15 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
     if (confirmed !== undefined) return current === confirmed ? undefined : current;
     const pendingOrFailed = record().pendingMemo !== undefined || memoAtOpen.value === undefined;
     return pendingOrFailed && current === savedAtStart.value ? undefined : current;
+  });
+
+  const memoConflict = computed<MemoConflict | undefined>(() => {
+    if (!hasEdit.value) return undefined;
+    const refresh = record().memoRefresh;
+    if (refresh === 'pending') return { kind: refresh };
+    const memo = conflictingMemo.value;
+    if (memo !== undefined) return { kind: 'changed', memo };
+    return refresh === 'failed' ? { kind: refresh } : undefined;
   });
 
   const startDraft = () => {
@@ -97,29 +111,11 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
   };
 }
 
-/**
- * Inline memo editor for a recent-secret row.
- *
- * Every row variant (console, ledger, slotmachine, timeline) renders its own
- * markup and binds this state: `ref="memoInputRef"` on ReceiptMemoInput,
- * `ref="memoButtonRef"` on the button that opens it, `v-model="memoInputValue"`,
- * `@keydown="handleMemoKeydown"`, `@blur="saveMemo"` and `@resolve="resolveMemo"`.
- * A conflict leaves the draft open on blur for an explicit decision. The row shows
- * `displayedMemo` and, while `isSavingMemo`, a saving note. When a save fails
- * the editor opens again with the text that was typed. The button is disabled
- * unless `canEditMemo`.
- *
- * @param record - getter for the row's record (the prop, so it stays reactive)
- * @param save - called with the record id and the trimmed memo to store
- */
-export function useMemoEditor(
-  record: () => RecentSecretRecord,
-  save: (id: string, memo: string) => void
-) {
-  const draft = useMemoDraft(record, save);
-  const { memoInputValue, displayedMemo, memoInvalid, memoConflict } = draft;
+/** Keep keyboard focus with the editor when opening or retrying a draft. */
+function useMemoInput(record: () => RecentSecretRecord, draft: ReturnType<typeof useMemoDraft>) {
+  const { memoInputValue } = draft;
   const isEditingMemo = ref(false);
-  const memoInputRef = ref<{ input: HTMLInputElement | null } | null>(null);
+  const memoInputRef = ref<{ input: HTMLInputElement | null; editVersion?: number } | null>(null);
   const memoButtonRef = ref<HTMLButtonElement | null>(null);
 
   // The server may omit the receipt identifier needed for edits.
@@ -146,48 +142,95 @@ export function useMemoEditor(
     memoInputRef.value?.input?.focus();
   };
 
-  const commitMemo = () => {
+  return { isEditingMemo, memoInputRef, memoButtonRef, canEditMemo, startEditingMemo };
+}
+
+/**
+ * Inline memo editor for a recent-secret row.
+ *
+ * Every row variant (console, ledger, slotmachine, timeline) renders its own
+ * markup and binds this state: `ref="memoInputRef"` on ReceiptMemoInput,
+ * `ref="memoButtonRef"` on the button that opens it, `v-model="memoInputValue"`,
+ * `@keydown="handleMemoKeydown"`, `@blur="saveMemo"` and `@resolve="resolveMemo"`.
+ * A conflict leaves the draft open on blur for an explicit decision. The row shows
+ * `displayedMemo` and, while `isSavingMemo`, a saving note. When a save fails
+ * the editor opens again with the text that was typed. The button is disabled
+ * unless `canEditMemo`.
+ *
+ * @param record - getter for the row's record (the prop, so it stays reactive)
+ * @param save - called with the record id and the trimmed memo to store
+ */
+export function useMemoEditor(
+  record: () => RecentSecretRecord,
+  save: (id: string, memo: string) => void
+) {
+  const draft = useMemoDraft(record, save);
+  const { memoInputValue, displayedMemo, memoInvalid, memoConflict } = draft;
+  const input = useMemoInput(record, draft);
+  const { isEditingMemo, memoInputRef, memoButtonRef } = input;
+  const deferred = shallowRef<{ text: string; explicit: boolean; version?: number }>();
+
+  const commitMemo = (explicit: boolean) => {
     if (!isEditingMemo.value || memoInvalid.value) return;
+    if (memoConflict.value?.kind === 'pending') {
+      deferred.value = {
+        text: memoInputValue.value,
+        explicit,
+        version: memoInputRef.value?.editVersion,
+      };
+      return;
+    }
+    if (memoConflict.value && !explicit) return;
     isEditingMemo.value = false;
     draft.submitDraft();
   };
 
-  const saveMemo = () => {
-    if (memoConflict.value === undefined) commitMemo();
-  };
+  const saveMemo = () => commitMemo(false);
 
   const cancelEditingMemo = () => {
+    deferred.value = undefined;
     isEditingMemo.value = false;
     memoInputValue.value = record().memo || '';
   };
 
   const resolveMemo = async (choice: 'save' | 'cancel') => {
-    if (choice === 'save') commitMemo();
+    if (choice === 'save') commitMemo(true);
     else cancelEditingMemo();
     if (!isEditingMemo.value) await nextTick(() => returnFocusTo(memoButtonRef.value));
   };
+
+  // A blur or Enter before the reply cannot confirm an unseen change.
+  // Resume only the same draft, and leave a refocused input alone.
+  watch([deferred, () => record().memoRefresh], ([request, refresh]) => {
+    if (!request || refresh === 'pending') return;
+    deferred.value = undefined;
+    if (request.version !== memoInputRef.value?.editVersion) return;
+    if (request.text !== memoInputValue.value || memoConflict.value) return;
+    if (request.explicit) void resolveMemo('save');
+    else if (!hasFocus(memoInputRef.value?.input ?? null)) saveMemo();
+  });
 
   const handleMemoKeydown = async (event: KeyboardEvent) => {
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key !== 'Enter' && event.key !== 'Escape') return;
 
     // Enter would otherwise activate the button when focus returns to it.
-    if (event.key === 'Enter') event.preventDefault();
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      // A held key cannot confirm a warning that appeared after the press.
+      if (event.repeat) return;
+    }
     await resolveMemo(event.key === 'Enter' ? 'save' : 'cancel');
   };
 
   return {
-    isEditingMemo,
+    ...input,
     displayedMemo,
     isSavingMemo: computed(() => record().pendingMemo !== undefined),
-    canEditMemo,
     memoInputValue,
     memoInvalid,
     memoConflict,
     resolveMemo,
-    memoInputRef,
-    memoButtonRef,
-    startEditingMemo,
     saveMemo,
     cancelEditingMemo,
     handleMemoKeydown,

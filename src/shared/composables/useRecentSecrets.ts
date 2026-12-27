@@ -76,6 +76,8 @@ export interface RecentSecretRecord {
   originalRecord: LocalReceipt | ReceiptList;
   /** Optional user-defined memo for identifying the secret */
   memo?: string;
+  /** A list refresh may bring in a newer memo before this draft is saved. */
+  memoRefresh?: 'pending' | 'failed';
   /** Latest submitted memo for reopening the editor while a save is pending. */
   pendingMemo?: string;
   /** Save in progress or available for retry, including its latest confirmation. */
@@ -301,6 +303,26 @@ function useLocalRecentSecrets() {
   };
 }
 
+function useMemoRefresh() {
+  // Memo writes also toggle isLoading. Only a list read can check for edits
+  // from another tab, and an older read must not release a newer one.
+  const memoRefresh = ref<RecentSecretRecord['memoRefresh']>();
+  let latestRead = 0;
+
+  const checkMemos = async (load: () => Promise<unknown>) => {
+    const read = ++latestRead;
+    memoRefresh.value = 'pending';
+    let refreshed = false;
+    try {
+      refreshed = !!(await load());
+    } finally {
+      if (read === latestRead) memoRefresh.value = refreshed ? undefined : 'failed';
+    }
+  };
+
+  return { memoRefresh, checkMemos };
+}
+
 /**
  * Internal composable for API source (authenticated users)
  */
@@ -313,6 +335,8 @@ function useApiRecentSecrets(
   const { records: storeRecords, listLoadFailed, currentScope, scopeLabel } = storeToRefs(store);
   const { workspaceMode } = storeToRefs(localStore);
 
+  const { memoRefresh, checkMemos } = useMemoRefresh();
+
   // Transform API records to unified format
   // Filter out records with missing secret_shortid to prevent broken share links
   const records = computed<RecentSecretRecord[]>(() => {
@@ -324,6 +348,7 @@ function useApiRecentSecrets(
       .map((record) => {
         const recent = transformApiRecord(record);
         recent.receiptReference = references.get(record);
+        recent.memoRefresh = memoRefresh.value;
         recent.pendingMemo = store.pendingMemoFor(recent.id);
         recent.memoSave = store.memoSaveFor(recent.id);
         recent.failedMemo = store.failedMemoFor(recent.id);
@@ -333,16 +358,21 @@ function useApiRecentSecrets(
 
   const hasRecords = computed(() => records.value.length > 0);
 
-  const fetch = async (options: FetchListOptions = {}) => {
+  const fetch = (options: FetchListOptions = {}) => {
     const wrapper = options.silent ? wrapSilent : wrap;
-    await wrapper(async () => {
-      await store.fetchList(options);
-    });
+    return checkMemos(() => wrapper(() => store.fetchList(options)));
   };
 
-  const fetchOnWorkspaceEntry = async () => {
-    await wrap(() => store.refreshOnWorkspaceEntry(true));
-  };
+  const fetchOnWorkspaceEntry = () =>
+    checkMemos(() =>
+      wrap(async () => {
+        // The shared entry read returns void. A validated list replaces the
+        // array, while a malformed response leaves the cached rows in place.
+        const previous = storeRecords.value;
+        await store.refreshOnWorkspaceEntry(true);
+        return storeRecords.value !== previous;
+      })
+    );
 
   const clear = () => {
     store.$reset();
