@@ -6,8 +6,9 @@ import { useRecentSecrets, type RecentSecretRecord } from '@/shared/composables/
 import { useReceiptListStore } from '@/shared/stores/receiptListStore';
 import { mockReceiptRecord } from '@/tests/fixtures/receipt.fixture';
 import { createTestingPinia } from '@pinia/testing';
-import { createTestI18n } from '@tests/setup';
+import { createRealI18n, createTestI18n } from '@tests/setup';
 import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick } from 'vue';
 
@@ -56,6 +57,15 @@ function record(row: ReceiptList): RecentSecretRecord {
   };
 }
 
+function dashboardFor(createdReceiptId: string) {
+  return defineComponent({
+    setup() {
+      const { records } = useRecentSecrets();
+      return () => h(SecretLinksTable, { records: records.value, createdReceiptId });
+    },
+  });
+}
+
 function mountViews(pending: ReceiptList[], past: ReceiptList[]) {
   const pinia = createTestingPinia({
     createSpy: vi.fn,
@@ -75,16 +85,7 @@ function mountViews(pending: ReceiptList[], past: ReceiptList[]) {
       },
     },
   };
-  const dashboard = mount(
-    defineComponent({
-      setup() {
-        const { records } = useRecentSecrets();
-        return () =>
-          h(SecretLinksTable, { records: records.value, createdReceiptId: pending[0].identifier });
-      },
-    }),
-    { global }
-  );
+  const dashboard = mount(dashboardFor(pending[0].identifier), { global });
   const recent = mount(SecretReceiptTable, {
     global,
     props: { pendingReceipts: [...pending].reverse(), revealedReceipts: past, isLoading: false },
@@ -112,6 +113,37 @@ describe('receipt link references', () => {
       },
     });
     await vi.waitFor(() => expect(dashboard.get('li a[aria-label]').text()).toBe('#1'));
+  });
+
+  it('uses the saved guest number for the link and confirmation even with only one row', async () => {
+    const guest = {
+      id: 'row',
+      receiptExtid: 'guest',
+      receiptShortid: 'g',
+      secretExtid: 'new',
+      secretShortid: 's',
+      receiptNumber: 12,
+      ttl: 300,
+      hasPassphrase: false,
+      shareDomain: null,
+      createdAt: Date.now(),
+    };
+    const pinia = createTestingPinia({
+      createSpy: vi.fn,
+      initialState: { localReceipt: { localReceipts: [guest] } },
+    });
+    const en = JSON.parse(readFileSync('generated/locales/en.json', 'utf8'));
+    const dashboard = mount(dashboardFor(guest.receiptExtid), {
+      global: {
+        plugins: [createRealI18n({ en }), pinia],
+        provide: { api: {} },
+        stubs: { OIcon: true, RouterLink: { template: '<a><slot /></a>' } },
+      },
+    });
+
+    await vi.waitFor(() => expect(dashboard.get('li a[aria-label]').text()).toBe('#12'));
+    expect(dashboard.get('li a[aria-label]').attributes('aria-label')).toContain('#12');
+    expect(dashboard.get('[data-testid="created-receipt"]').text()).toContain('#12');
   });
 
   it.each(['past0001', 'same0001'])(

@@ -215,6 +215,75 @@ describe('localReceiptStore sessionStorage persistence (M10)', () => {
     expect(storedRaw()).toBeNull();
   });
 
+  describe('guest receipt numbers', () => {
+    it('keeps the second link at #2 when an older receipt expires across reloads', async () => {
+      const { store } = await loadPage();
+      const now = Date.now();
+      store.addReceipt(receipt('first', { ttl: 60, createdAt: now }));
+      store.addReceipt(receipt('second', { createdAt: now + 1 }));
+      await nextTick();
+
+      vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
+      const { store: reloaded } = await loadPage();
+      reloaded.addReceipt(receipt('third'));
+      await nextTick();
+
+      const { store: final } = await loadPage();
+      expect(final.localReceipts.map((r) => [r.id, r.receiptNumber])).toEqual([
+        ['third', 3],
+        ['second', 2],
+      ]);
+    });
+
+    it('numbers a legacy list in display order before filtering expired entries', async () => {
+      const now = Date.now();
+      const old = [
+        receipt('newest', { createdAt: now }),
+        receipt('older', { createdAt: now }),
+        receipt('expired', { createdAt: now - 61_000, ttl: 60 }),
+      ];
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(old));
+
+      await loadPage();
+      expect(storedEntries().map((r) => [r.id, r.receiptNumber])).toEqual([
+        ['newest', 3],
+        ['older', 2],
+      ]);
+      expect(storedRaw()).not.toContain('secretExtid');
+    });
+
+    it('repairs invalid and duplicate numbers without discarding valid rows', async () => {
+      const cache = [
+        { ...receipt('current'), receiptNumber: 1 },
+        { ...receipt('invalid'), receiptNumber: -1 },
+        { ...receipt('duplicate'), receiptNumber: 1 },
+        { ...receipt('large'), receiptNumber: Number.MAX_SAFE_INTEGER },
+      ];
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+
+      const { store } = await loadPage();
+      const numbers = store.localReceipts.map((r) => r.receiptNumber);
+      expect(numbers[0]).toBe(1);
+      expect(numbers[3]).toBe(Number.MAX_SAFE_INTEGER);
+      expect(new Set(numbers)).toEqual(new Set([1, 2, 3, Number.MAX_SAFE_INTEGER]));
+    });
+
+    it('keeps the remaining numbers after eviction and updating an existing row', async () => {
+      const { store } = await loadPage();
+      for (let i = 1; i <= 26; i++) store.addReceipt(receipt(String(i)));
+      store.addReceipt(receipt('2', { memo: 'updated' }));
+      await nextTick();
+
+      const { store: reloaded } = await loadPage();
+      expect(reloaded.localReceipts).toHaveLength(25);
+      expect(reloaded.localReceipts[0]).toMatchObject({ id: '2', receiptNumber: 2 });
+      expect(reloaded.localReceipts.map((r) => r.receiptNumber)).toEqual([
+        2,
+        ...Array.from({ length: 24 }, (_, i) => 26 - i),
+      ]);
+    });
+  });
+
   describe('across a reload', () => {
     it('keeps the receipt side and refreshes status by receipt identifier', async () => {
       const { store: before } = await loadPage();
