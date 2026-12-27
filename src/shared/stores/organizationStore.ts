@@ -127,7 +127,8 @@ export const useOrganizationStore = defineStore('organization', () => {
   const currentOrganizationId = computed(() => currentOrganization.value?.objid);
   const invitations = ref<OrganizationInvitation[]>([]);
   const _initialized = ref(false);
-  const _listFetched = ref(false); // Tracks whether fetchOrganizations() was called (full list)
+  // Only a validated full list advances this, never a local change to the default.
+  const listRevision = ref(0);
   const loading = ref(false);
   type ConfirmedName = { name: string; updated: number; preferOnTie: boolean };
   // Only the current list request can use names confirmed while it runs.
@@ -174,7 +175,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   );
 
   const isInitialized = computed(() => _initialized.value);
-  const isListFetched = computed(() => _listFetched.value);
+  const isListFetched = computed(() => listRevision.value > 0);
   const isListLoading = computed(() => pendingList.value !== null);
 
   // Actions
@@ -258,7 +259,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       refreshNames(result.data.records, confirmed);
       organizations.value = result.data.records;
       defaultUnconfirmed.value = false;
-      _listFetched.value = true;
+      listRevision.value += 1;
       resumePendingSelection();
       return organizations.value;
     } finally {
@@ -778,6 +779,26 @@ export const useOrganizationStore = defineStore('organization', () => {
     });
   }
 
+  function waitForList(): Promise<void> {
+    return new Promise((resolve) => {
+      watch(isListLoading, () => resolve(), { once: true });
+    });
+  }
+
+  // A default save started on another page can replace the directory's
+  // request. Use its result even if it finished before the cancellation.
+  async function refreshDirectory(): Promise<void> {
+    const generation = syncGeneration;
+    const revision = listRevision.value;
+    try {
+      await fetchOrganizations();
+    } catch (error) {
+      if (!isCancel(error) || generation !== syncGeneration) throw error;
+      if (isListLoading.value) await waitForList();
+      if (generation !== syncGeneration || listRevision.value === revision) throw error;
+    }
+  }
+
   /** Did a fresh list replace the locally updated flags after this save? */
   async function refreshAfterDefaultChange(generation: number, changes: number): Promise<boolean> {
     const localList = organizations.value;
@@ -789,9 +810,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       if (isListLoading.value) {
         // Another page replaced this fetch. Wait for the list it requested
         // before announcing success or selecting the submitted workspace.
-        await new Promise<void>((resolve) => {
-          watch(isListLoading, () => resolve(), { once: true });
-        });
+        await waitForList();
       } else if (!(error instanceof CanceledError)) {
         console.warn('[organizationStore] Failed to refresh after the default change:', error);
       }
@@ -1031,7 +1050,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     currentOrganization.value = null;
     invitations.value = [];
     _initialized.value = false;
-    _listFetched.value = false;
+    listRevision.value = 0;
     defaultUnconfirmed.value = false;
     loading.value = false;
   }
@@ -1129,6 +1148,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     // Actions
     init,
     fetchOrganizations,
+    refreshDirectory,
     fetchOrganization,
     createOrganization,
     updateOrganization,

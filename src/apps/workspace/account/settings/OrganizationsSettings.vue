@@ -10,6 +10,7 @@
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import CreateOrganizationModal from '@/apps/workspace/components/organizations/CreateOrganizationModal.vue';
   import ListSkeleton from '@/shared/components/closet/ListSkeleton.vue';
+  import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
   import { useEntitlements } from '@/shared/composables/useEntitlements';
   import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -30,6 +31,9 @@
   // Best practice: Initialize loading states to `true` to prevent uninitialized
   // content or empty states from briefly flashing on mount.
   const isLoading = ref(true);
+  const loadFailed = ref(false);
+  const pageTitle = ref<HTMLElement | null>(null);
+  const focusTitle = useRestoreFocus(pageTitle);
   const showCreateModal = ref(false);
   const createTrigger = ref<HTMLButtonElement | null>(null);
   const restoreCreateFocus = useRestoreFocus(createTrigger, showCreateModal);
@@ -82,17 +86,26 @@
     can(ENTITLEMENTS.MANAGE_ORGS)
   );
 
-  onMounted(async () => {
+  const loadOrganizations = async () => {
     isLoading.value = true;
     try {
-      // Fetch organizations - each org includes domain_count from backend
-      await organizationStore.fetchOrganizations();
-    } catch (error) {
-      console.error('[OrganizationsSettings] Error fetching organizations:', error);
+      await organizationStore.refreshDirectory();
+      loadFailed.value = false;
+    } catch {
+      // The shared store keeps its last list on failure. Its names may be stale.
+      loadFailed.value = true;
     } finally {
       isLoading.value = false;
     }
-  });
+  };
+
+  const reloadOrganizations = async () => {
+    if (isLoading.value) return;
+    await loadOrganizations();
+    if (!loadFailed.value) await focusTitle();
+  };
+
+  onMounted(loadOrganizations);
 
   const handleCreateOrganization = () => {
     showCreateModal.value = true;
@@ -164,7 +177,10 @@
     <div class="mb-8">
       <div class="flex items-center justify-between">
         <div>
-          <h1 class="text-xl font-medium text-gray-900 dark:text-white">
+          <h1
+            ref="pageTitle"
+            tabindex="-1"
+            class="text-xl font-medium text-gray-900 dark:text-white">
             {{ t('web.organizations.manage_organizations') }}
           </h1>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
@@ -178,7 +194,7 @@
           - This prevents both CTAs from appearing simultaneously and provides contextual action based on user state
         -->
         <button
-          v-if="hasOrganizations && canCreateMultipleOrgs"
+          v-if="!isLoading && !loadFailed && hasOrganizations && canCreateMultipleOrgs"
           ref="createTrigger"
           @click="handleCreateOrganization"
           class="inline-flex items-center gap-2 rounded-md bg-brand-600 px-3 py-2 font-brand text-sm font-semibold text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:bg-brand-500 dark:hover:bg-brand-400">
@@ -197,8 +213,23 @@
       <section
         class="rounded-lg border border-gray-200/60 bg-white/60 shadow-sm backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/60">
         <div class="p-6">
-          <!-- Loading State -->
-          <ListSkeleton v-if="isLoading" />
+          <!-- Keep Reload mounted during a retry so a second failure preserves focus. -->
+          <div v-if="loadFailed">
+            <BasicFormAlerts
+              id="organizations-load-error"
+              role="alert"
+              :error="t('web.organizations.fetch_organizations_error')" />
+            <button
+              type="button"
+              aria-describedby="organizations-load-error"
+              :aria-disabled="isLoading"
+              class="font-medium text-brand-600 underline dark:text-brand-400"
+              @click="reloadOrganizations">
+              {{ isLoading ? t('web.COMMON.loading') : t('web.LABELS.reload') }}
+            </button>
+          </div>
+
+          <ListSkeleton v-else-if="isLoading" />
 
           <!-- Organizations List -->
           <div
@@ -357,7 +388,7 @@
             owner-only (handleOrgRoleRequirement), so a user who owns no org is
             redirected with a notice before this mounts. It renders only when
             the refetch above disagrees with the list the guard saw: the last
-            owned org was deleted elsewhere, or the response failed to parse.
+            owned workspace was deleted elsewhere, for example.
             Opening /orgs to users with no org, so this becomes their way to
             create one, is an access decision, not a UI fix (#4566).
           -->
