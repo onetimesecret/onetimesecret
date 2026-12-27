@@ -9,4 +9,4 @@ Security
   domain, removing the sender deleted the identity for the installation as
   well. Concerns installs with custom mail senders
   (``features.organizations.custom_mail_enabled``) on SES, SendGrid,
-  Lettermint or SMTP2GO.
+  Lettermint or SMTP2GO. (!5381)
