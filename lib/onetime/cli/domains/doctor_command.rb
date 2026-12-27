@@ -22,6 +22,7 @@
 #  11. ascii_display_domain_index agrees with the records (report-only):
 #      missing entries, collisions, conflicts and unreadable records (HIGH),
 #      stale entries (MEDIUM). From Operations::Domains::AsciiIndexAudit.
+#      A record named as one of the install's own hosts is a conflict.
 #  12. no key of the former ASCII index is left (HIGH, report-only): the
 #      old index key or its backup. The rename migration removes them.
 #  13. a removal of the domain started and did not finish (HIGH,

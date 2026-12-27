@@ -28,7 +28,11 @@ module Onetime
       #   :missing        there is no entry for the record's A-label
       #   :collision      two or more records share the A-label; every record
       #                   in the group gets this category, whatever the entry says
-      #   :conflict       the entry names a different record that exists
+      #   :conflict       the entry names a different record that exists, or
+      #                   the record's A-label is one of the install's own
+      #                   hosts (CustomDomain.canonical_host_on_wire), whatever
+      #                   the entry says: entered into the index, the record
+      #                   would be found by a lookup of that host
       #   :stale          the entry names a record that no longer exists
       #   :unconvertible  the record's name is blank or has no A-label form
       #
