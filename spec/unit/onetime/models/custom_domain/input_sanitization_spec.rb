@@ -391,6 +391,12 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
         expect(described_class.overlaps_canonical_domain?('app.example.tromsø.no')).to be true
         expect(described_class.overlaps_canonical_domain?('other.example.tromsø.no')).to be true
       end
+
+      # The name is decoded label by label: a label that is no A-label is
+      # kept, and the suffix is still read in Unicode.
+      it 'detects a name under its base domain that has a label which does not decode' do
+        expect(described_class.overlaps_canonical_domain?('xn--z.example.tromsø.no')).to be true
+      end
     end
 
     context 'when features.domains.default differs from site.host and a spelling maps to it' do

@@ -1988,15 +1988,25 @@ module Onetime
       end
       private :wire_base_domain
 
+      # Decoded label by label: a label that cannot be decoded is kept as
+      # it is, and the others still decode, so one bad A-label does not
+      # bring the A-label reading of the suffix back.
+      #
       # @param wire_name [String] a name in its wire form
-      # @return [String] its A-labels decoded, or the name as given when
-      #   they cannot be
+      # @return [String] the name with each A-label that decodes, decoded
       def unicode_spelling(wire_name)
-        SimpleIDN.to_unicode(wire_name)
-      rescue StandardError
-        wire_name
+        wire_name.split('.', -1).map { |label| unicode_label(label) }.join('.')
       end
       private :unicode_spelling
+
+      # @param label [String] one label of a name in its wire form
+      # @return [String] the label decoded, or as given when it cannot be
+      def unicode_label(label)
+        SimpleIDN.to_unicode(label)
+      rescue StandardError
+        label
+      end
+      private :unicode_label
 
       # @return [Boolean] false when either side could not be resolved
       def same_base_domain?(base, other_base)
