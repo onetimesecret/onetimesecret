@@ -632,6 +632,45 @@ describe('OrganizationSettings', () => {
       mockFetchInvitations.mockResolvedValue([pending]);
     });
 
+    it.each([
+      { when: 'before sending', rejected: false },
+      { when: 'after a failed send', rejected: true },
+    ])('discards the address and role on Cancel $when', async ({ rejected }) => {
+      const owner = { ...permissionRecord(true, 'owner'), assignable_roles: ['admin', 'member'] };
+      mockGetPermissions.mockResolvedValue({ data: { organizations: [owner] } });
+      await mountComponent();
+      const open = () => panel().findAll('button').find(button => button.text() === invite)!.trigger('click');
+      const email = () => panel().get<HTMLInputElement>('#invite-email');
+      const role = () => panel().get<HTMLSelectElement>('#invite-role');
+
+      await open();
+      await email().setValue('first@example.com');
+      await role().setValue('admin');
+      if (rejected) {
+        mockCreateInvitation.mockRejectedValueOnce(new Error('Check the address'));
+        await panel().get('form').trigger('submit');
+        await flushPromises();
+        expect(panel().get('#invite-error').text()).toContain('Check the address');
+        expect(email().element.value).toBe('first@example.com');
+        expect(role().element.value).toBe('admin');
+      }
+
+      await panel().get('form button[type="button"]').trigger('click');
+      expect(mockCreateInvitation).toHaveBeenCalledTimes(rejected ? 1 : 0);
+      await open();
+      expect(email().element.value).toBe('');
+      expect(role().element.value).toBe('member');
+      expect(panel().get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
+      expect(panel().find('#invite-error').exists()).toBe(false);
+
+      await email().setValue('next@example.com');
+      await panel().get('form').trigger('submit');
+      await flushPromises();
+      expect(mockCreateInvitation).toHaveBeenLastCalledWith(mockOrganization.extid, {
+        email: 'next@example.com', role: 'member',
+      });
+    });
+
     describe.each([true, false])('with billing_enabled=%s', (billingEnabled) => {
       it('lets a member with an organization-wide grant open the list and invite', async () => {
         mockEntitlements.value = [];
