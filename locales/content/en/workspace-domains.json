@@ -375,6 +375,10 @@
     "text": "No domains found.",
     "content_hash": "574264df"
   },
+  "web.domains.setup_load_failed": {
+    "text": "We couldn't load the domain information.",
+    "content_hash": "b26c1491"
+  },
   "web.domains.loading_domain_information": {
     "text": "Loading domain information...",
     "content_hash": "b5549ff7"

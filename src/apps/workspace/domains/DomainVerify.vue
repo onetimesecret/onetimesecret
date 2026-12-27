@@ -4,6 +4,7 @@
   import { useI18n } from 'vue-i18n';
   import DnsWidget from '@/apps/workspace/components/domains/DnsWidget.vue';
   import DomainHeader from '@/apps/workspace/components/dashboard/DomainHeader.vue';
+  import DomainSetupHeading from '@/apps/workspace/components/domains/DomainSetupHeading.vue';
   import DomainVerificationInfo from '@/apps/workspace/components/domains/DomainVerificationInfo.vue';
   import MoreInfoText from '@/shared/components/ui/MoreInfoText.vue';
   import { loggingService } from '@/services/logging.service';
@@ -34,6 +35,8 @@
   const {
     domain,
     details,
+    isLoading,
+    error,
     initialize: initializeDomain,
     refresh: refreshDomain,
   } = useDomain(props.extid);
@@ -243,9 +246,9 @@
     await triggerVerification();
   };
 
-  // On mount: fetch the domain, then run the first check if it has not had one
-  // (see runsFirstCheckOnMount). The DNS widget path is a subset of that.
-  onMounted(async () => {
+  // A retry must finish the same first check as a fresh visit before polling.
+  const loadSetup = async () => {
+    firstCheckComplete.value = false;
     try {
       await fetchDomain();
       if (runsFirstCheckOnMount.value) {
@@ -258,7 +261,9 @@
     } finally {
       firstCheckComplete.value = true;
     }
-  });
+  };
+
+  onMounted(loadSetup);
 </script>
 
 <template>
@@ -276,9 +281,12 @@
     </div>
 
     <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
-    <h2 class="mb-6 text-xl font-bold text-gray-900 dark:text-white">
-      {{ t('web.domains.verify_your_domain') }}
-    </h2>
+      <DomainSetupHeading
+        :loading="!domain && isLoading"
+        :failed="!domain && !!error"
+        @reload="loadSetup">
+        {{ t('web.domains.verify_your_domain') }}
+      </DomainSetupHeading>
 
     <p
       v-if="showCertificateIssued"
@@ -409,11 +417,6 @@
       :check-in-progress="verificationInProgress"
       :with-verify-c-t-a="allowVerifyCTA"
       @domain-verify="handleDomainVerify" />
-    <p
-      v-if="!domain"
-      class="text-gray-600 dark:text-gray-400">
-      {{ t('web.domains.loading_domain_information') }}
-    </p>
     </div>
   </div>
 </template>
