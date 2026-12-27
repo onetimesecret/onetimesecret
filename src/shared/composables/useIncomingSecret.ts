@@ -243,7 +243,8 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   // store is called directly, without the loading and error states of
   // loadConfig below: a failed read must not replace the form, and what the
   // sender typed, with the config error state. The loaded settings stay in use.
-  const refreshSettings = () => incomingStore.loadConfig().catch(() => undefined);
+  const refreshSettings = (options?: { timeout: number }) =>
+    incomingStore.loadConfig(options).catch(() => undefined);
 
   // The server can reject text that looked valid to the browser. Keep its
   // localized message next to that value until the sender corrects it.
@@ -334,7 +335,9 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
    */
   const resetForm = () => {
     clearForm();
-    if (customDomain.value) void refreshSettings();
+    // The form waits for this request. Abort it on timeout so a late reply
+    // cannot replace the form after the sender has started typing again.
+    return customDomain.value ? refreshSettings({ timeout: 10_000 }) : undefined;
   };
 
   /**

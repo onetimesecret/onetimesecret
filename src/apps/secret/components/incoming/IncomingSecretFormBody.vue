@@ -18,15 +18,16 @@
    * form tracks the domain's brand color; without them the form renders
    * exactly as the /incoming route page always has.
    */
-  import { computed, ref } from 'vue';
-  import { useI18n } from 'vue-i18n';
   import { useDurationFormat } from '@/shared/composables/useDurationFormat';
   import { useIncomingSecret } from '@/shared/composables/useIncomingSecret';
   import { usePassphraseRules } from '@/shared/composables/usePassphraseRules';
   import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
+  import { refocus } from '@/shared/utils/refocus';
   import IncomingMemoInput from '@/apps/secret/components/incoming/IncomingMemoInput.vue';
   import IncomingRecipientDropdown from '@/apps/secret/components/incoming/IncomingRecipientDropdown.vue';
   import SecretContentInputArea from '@/apps/secret/components/form/SecretContentInputArea.vue';
+  import { computed, ref } from 'vue';
+  import { useI18n } from 'vue-i18n';
 
   interface Props {
     /** Brand color for the submit button (falls back to the brand classes). */
@@ -87,6 +88,12 @@
     markPassphraseInteracted((event.target as HTMLInputElement).value);
   };
 
+  // The settings reply can remove this form. Wait for it before accepting
+  // another draft, even though Clear Form empties the old one immediately.
+  const isResetting = ref(false);
+  const busy = computed(() => isSubmitting.value || isResetting.value);
+  const canSubmit = computed(() => isFormValid.value && !busy.value);
+
   // Place required references first in both the visual and keyboard order.
   const memoProps = computed(() => ({
     customDomain: customDomain.value,
@@ -97,7 +104,7 @@
     maxLength: memoMaxLength.value,
     modelValue: form.value.memo,
     error: errors.value.memo,
-    disabled: isSubmitting.value,
+    disabled: busy.value,
   }));
 
   const handleMemoUpdate = (value: string) => {
@@ -117,12 +124,24 @@
   };
 
   const handleSubmit = async () => {
+    if (busy.value) return;
     await submit();
   };
 
-  const handleReset = () => {
-    resetForm();
+  const handleReset = async () => {
+    if (busy.value) return;
+    const focused = document.activeElement;
+    const refresh = resetForm();
     clearSecretContent();
+    if (!refresh) return;
+
+    isResetting.value = true;
+    try {
+      await refresh;
+    } finally {
+      isResetting.value = false;
+      await refocus(focused);
+    }
   };
 </script>
 
@@ -149,7 +168,7 @@
         v-model="form.recipientId"
         :recipients="recipients"
         :error="errors.recipientId"
-        :disabled="isSubmitting"
+        :disabled="busy"
         @blur="handleRecipientBlur" />
 
       <IncomingMemoInput
@@ -173,7 +192,7 @@
         <SecretContentInputArea
           ref="secretContentRef"
           :initial-content="form.secret"
-          :disabled="isSubmitting"
+          :disabled="busy"
           :max-length="secretMaxLength"
           @update:content="handleSecretUpdate" />
 
@@ -193,7 +212,7 @@
           autocomplete="new-password"
           required
           data-testid="incoming-passphrase-input"
-          :disabled="isSubmitting"
+          :disabled="busy"
           :aria-invalid="passphraseError ? 'true' : undefined"
           aria-describedby="incoming-passphrase-hints"
           class="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700"
@@ -235,27 +254,28 @@
         class="flex flex-col gap-4 border-t border-gray-200 pt-8 dark:border-gray-700 sm:flex-row sm:items-center sm:justify-between">
         <button
           type="button"
-          :disabled="isSubmitting"
+          :disabled="busy"
+          aria-live="polite"
           class="order-2 rounded-xl border-2 border-gray-300 bg-white px-6 py-3.5 text-base font-semibold text-gray-700 shadow-sm transition-all duration-200 hover:border-gray-400 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-slate-800 dark:text-gray-300 dark:hover:border-gray-500 dark:hover:bg-slate-700 sm:order-1"
           @click="handleReset"
           data-testid="incoming-form-reset">
-          {{ t('incoming.reset_form') }}
+          {{ isResetting ? t('incoming.loading_config') : t('incoming.reset_form') }}
         </button>
 
         <button
           type="submit"
-          :disabled="isSubmitting || !isFormValid"
+          :disabled="!canSubmit"
           class="order-1 flex items-center justify-center gap-2 rounded-xl px-8 py-3.5 text-base font-semibold text-white shadow-md transition-all duration-300 sm:order-2"
           :class="
-            isFormValid && !isSubmitting
+            canSubmit
               ? [
-                  'hover:scale-105 hover:shadow-lg active:scale-100',
-                  props.primaryColor ? '' : 'bg-brand-500 hover:bg-brand-600',
-                ]
+                'hover:scale-105 hover:shadow-lg active:scale-100',
+                props.primaryColor ? '' : 'bg-brand-500 hover:bg-brand-600',
+              ]
               : 'cursor-not-allowed bg-gray-400 opacity-60 dark:bg-gray-600'
           "
           :style="
-            props.primaryColor && isFormValid && !isSubmitting
+            props.primaryColor && canSubmit
               ? { backgroundColor: props.primaryColor }
               : undefined
           "

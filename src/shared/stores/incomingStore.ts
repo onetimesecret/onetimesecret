@@ -39,7 +39,7 @@ export type IncomingStore = {
 
   // Actions
   init: () => { isInitialized: boolean };
-  loadConfig: () => Promise<IncomingConfig | undefined>;
+  loadConfig: (options?: { timeout: number }) => Promise<IncomingConfig | undefined>;
   createIncomingSecret: (payload: IncomingSecretPayload) => Promise<IncomingSecretResponse>;
   getReceipt: (key: string) => Promise<ReceiptResponse>;
   clear: () => void;
@@ -102,12 +102,12 @@ export const useIncomingStore = defineStore('incoming', () => {
    * @returns Validated settings, or undefined for a superseded or entitlement-blocked request
    * @throws If the current request fails for another reason
    */
-  const loadConfig = async () => {
+  const loadConfig = async (options?: { timeout: number }) => {
     const requestId = ++configRequestId;
     configError.value = null;
     entitlementError.value = null;
     try {
-      const response = await $api.get('/api/incoming/config');
+      const response = await $api.get('/api/incoming/config', options);
       if (requestId !== configRequestId) return undefined;
 
       const settings = parseConfig(response.data.config);
