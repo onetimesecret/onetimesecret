@@ -51,8 +51,14 @@
     max_ttl: maxTtl.value === '' ? null : maxTtl.value,
   }));
 
-  function differsFrom(saved: SharingPolicy) {
-    const draft = draftPolicy.value;
+  // Keep the text for a switch back, but only submit edits while the list is visible.
+  const policyToSave = computed<SharingPolicy>(() =>
+    mode.value === 'restricted'
+      ? draftPolicy.value
+      : { ...draftPolicy.value, recipient_email_domains: props.policy.recipient_email_domains }
+  );
+
+  function differsFrom(saved: SharingPolicy, draft: SharingPolicy) {
     return saved.recipient_email_mode !== draft.recipient_email_mode ||
       saved.passphrase_required !== draft.passphrase_required || saved.max_ttl !== draft.max_ttl ||
       saved.recipient_email_domains.join('\n') !== draft.recipient_email_domains.join('\n');
@@ -60,11 +66,11 @@
 
   // A previous visit's save can advance the baseline during this edit.
   watch(() => props.policy, (policy, previous) => {
-    if (!previous || !differsFrom(previous)) resetDraft(policy);
+    if (!previous || !differsFrom(previous, draftPolicy.value)) resetDraft(policy);
   }, { immediate: true });
 
   // An unreadable policy can be replaced even if the displayed values are unchanged.
-  const changed = computed(() => props.invalid || differsFrom(props.policy));
+  const changed = computed(() => props.invalid || differsFrom(props.policy, policyToSave.value));
 
   async function save() {
     if (saving.value || !changed.value) return;
@@ -72,7 +78,7 @@
     error.value = '';
     success.value = '';
     try {
-      const updated = await store.updateSharingPolicy(props.extid, draftPolicy.value);
+      const updated = await store.updateSharingPolicy(props.extid, policyToSave.value);
       if (updated.sharing_policy) resetDraft(updated.sharing_policy);
       emit('saved', updated);
       success.value = t('web.organizations.update_success');

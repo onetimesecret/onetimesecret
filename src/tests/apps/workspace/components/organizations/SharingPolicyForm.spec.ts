@@ -50,6 +50,63 @@ describe('SharingPolicyForm with an unreadable stored policy', () => {
   });
 });
 
+describe('SharingPolicyForm recipient domains', () => {
+  const listed: SharingPolicy = {
+    ...strictest,
+    recipient_email_mode: 'restricted',
+    recipient_email_domains: ['sample.test'],
+  };
+
+  it.each(['disabled', 'unrestricted'] as const)(
+    'saves %s with the confirmed list even after an unfinished edit',
+    async (mode) => {
+      const { wrapper, store } = mountForm();
+      await wrapper.setProps({ policy: listed });
+      await wrapper.get('textarea').setValue('sample.test\nnot-finished');
+      await wrapper.get('select').setValue(mode);
+      expect(wrapper.find('textarea').exists()).toBe(false);
+
+      await wrapper.get('form').trigger('submit');
+      await flushPromises();
+
+      expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', {
+        ...listed,
+        recipient_email_mode: mode,
+      });
+    }
+  );
+
+  it('keeps a hidden edit for a return to listed mode without enabling Save', async () => {
+    const { wrapper, store } = mountForm();
+    const select = wrapper.get('select');
+    await select.setValue('restricted');
+    await wrapper.get('textarea').setValue('new.test');
+    await select.setValue('disabled');
+
+    expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
+    await wrapper.get('form').trigger('submit');
+    expect(store.updateSharingPolicy).not.toHaveBeenCalled();
+
+    await select.setValue('restricted');
+    expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('new.test');
+    await wrapper.get('form').trigger('submit');
+    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', {
+      ...listed,
+      recipient_email_domains: ['new.test'],
+    });
+  });
+
+  it('uses the latest confirmed list when another field is being edited', async () => {
+    const { wrapper, store } = mountForm();
+    await wrapper.get('input[type="number"]').setValue('900');
+    const updated = { ...strictest, recipient_email_domains: ['updated.test'] };
+    await wrapper.setProps({ policy: updated });
+
+    await wrapper.get('form').trigger('submit');
+    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', { ...updated, max_ttl: 900 });
+  });
+});
+
 describe('SharingPolicyForm lifetime limit', () => {
   // What the hint has to describe: a blank field is saved as no limit.
   it('saves a blank lifetime field as max_ttl null, clearing the organization limit', async () => {
