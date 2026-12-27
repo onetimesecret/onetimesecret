@@ -248,12 +248,6 @@ module Auth
     # uses two (Rodauth's two_factor_partially_authenticated?). Only read for
     # a session the evaluator answered :not_authenticated, i.e. without the
     # awaiting_mfa marker of a live challenge.
-    #
-    # Rodauth's answer comes from a session key. after_login writes that key
-    # for every login it asks a second factor of (config/hooks/login.rb), so
-    # the answer follows the app's decision and not Rodauth's count of the
-    # account's sign-in methods, which is one for an account whose only
-    # method is a passkey.
     def mfa_challenge_abandoned?
       return false unless rodauth.respond_to?(:two_factor_partially_authenticated?)
 
