@@ -84,8 +84,9 @@ module Onetime
         # as urlencoded data, producing garbage params. parse_boundary also
         # raises for boundary parameters Rack refuses (duplicated, or with
         # whitespace before the equals sign) — same verdict either way.
-        # Rack tags every client-caused parse error with Rack::BadRequest;
-        # rescuing only that keeps genuine internal errors loud.
+        # parse_boundary tags each client-caused error it raises with
+        # Rack::BadRequest; rescuing only that keeps genuine internal errors
+        # loud.
         boundary = begin
           Rack::Multipart::Parser.parse_boundary(env['CONTENT_TYPE'])
         rescue Rack::BadRequest
@@ -112,6 +113,23 @@ module Onetime
           request.POST
         rescue EOFError, Rack::BadRequest
           return reject(env, 'multipart request body could not be parsed')
+        rescue IOError, SystemCallError
+          # Reading the input or storing an uploaded file failed: a server
+          # fault, not a malformed request.
+          raise
+        rescue StandardError => ex
+          # Part headers can make Rack's parser raise an error it does not
+          # classify: Encoding::CompatibilityError for a text part labelled
+          # `charset=utf-16`, NoMethodError for a parameter without a value.
+          # This block contains only the parse, so any other StandardError is
+          # answered as a body Rack could not parse. No handler above this
+          # middleware would answer it: the client gets an empty 500 and the
+          # web server logs the raw request path.
+          #
+          # A fault of the host can raise here too, for example a file part
+          # when no temporary directory is usable. The log line has the class
+          # and the place of the raise, which separate the two.
+          return reject(env, 'multipart request body could not be parsed', error: ex.class.name, error_at: raise_site(ex))
         ensure
           rewind_input(env)
         end
@@ -131,16 +149,33 @@ module Onetime
         body.rewind if body.respond_to?(:rewind)
       end
 
-      def reject(env, reason)
-        @logger.warn 'Rejected malformed multipart request',
-          {
-            reason: reason,
-            # Full mount+path, with any secret key in it redacted.
-            path: Onetime::Application::RequestLogger.redacted_path(Rack::Request.new(env)),
-            method: env['REQUEST_METHOD'],
-            content_type: env['CONTENT_TYPE'],
-            content_length: env['CONTENT_LENGTH'],
-          }
+      # Where an error was raised, as `file.rb:123`. It has no bytes of the
+      # request.
+      #
+      # @return [String, nil]
+      def raise_site(error)
+        location = error.backtrace_locations&.first
+        return if location.nil?
+
+        "#{File.basename(location.path.to_s)}:#{location.lineno}"
+      end
+
+      # @param error [String, nil] the class of an error Rack does not
+      #   classify, for the log line. The class only: an exception message
+      #   can quote bytes of the body.
+      # @param error_at [String, nil] where that error was raised
+      def reject(env, reason, error: nil, error_at: nil)
+        details            = {
+          reason: reason,
+          # Full mount+path, with any secret key in it redacted.
+          path: Onetime::Application::RequestLogger.redacted_path(Rack::Request.new(env)),
+          method: env['REQUEST_METHOD'],
+          content_type: env['CONTENT_TYPE'],
+          content_length: env['CONTENT_LENGTH'],
+        }
+        details[:error]    = error if error
+        details[:error_at] = error_at if error_at
+        @logger.warn 'Rejected malformed multipart request', details
 
         if ValidateAPIParams.api_request?(env)
           return ValidateAPIParams.bad_request(env, "Invalid multipart request: #{reason}")
