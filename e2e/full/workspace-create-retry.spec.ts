@@ -42,11 +42,18 @@ for (const from of ['button', 'name field']) {
       await page.keyboard.press('Enter');
       try {
         await expect(submit).toBeDisabled();
+        await expect(name).not.toBeEditable();
+        if (from === 'name field') {
+          await expect(name).toBeFocused();
+          await page.keyboard.type(' Team');
+          await expect(name).toHaveValue('Support');
+        }
       } finally {
         refuse();
       }
       const error = dialog.getByText(message);
       await expect(error).toBeVisible();
+      await expect(name).toBeEditable();
       await expect(name).toHaveValue('Support');
       await expect(name).toBeFocused();
       await expect(name).toBeInViewport({ ratio: 1 });
