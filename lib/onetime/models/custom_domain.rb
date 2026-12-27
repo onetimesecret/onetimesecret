@@ -1639,7 +1639,7 @@ module Onetime
       # @return [Array(String, Boolean)] ASCII name, and whether this call
       #   created the claim (eligible for cleanup if the record is deleted)
       # @raise [Onetime::Problem] when the name belongs to another record,
-      #   has no A-label form, or is a canonical host
+      #   has no A-label form, or is the install's own (own_name_conflict)
       def claim_ascii_for_orphan!(existing, org_id)
         refuse_canonical_host_record!(existing)
         ascii_name, claim = claim_ascii_display_domain(existing.display_domain, existing.identifier)

@@ -229,22 +229,25 @@ module Onetime
 
         def classify_records(records, holders)
           ascii_names = records.transform_values { |record| ascii_name_for(record.display_domain) }
-          groups      = ascii_names.compact.group_by { |_id, ascii_name| ascii_name }.transform_values(&:size)
+          own_names   = records.filter_map do |identifier, record|
+            reason = ascii_names[identifier] && model.own_name_conflict(record.display_domain)
+            [identifier, reason] if reason
+          end.to_h
+          groups      = ascii_names.except(*own_names.keys).values.compact.tally
 
           rows = records.map do |identifier, record|
             ascii_name       = ascii_names[identifier]
             holder           = ascii_name && holders[ascii_name]
-            category, detail = categorize(identifier, ascii_name, holder, groups, records)
+            category, detail = categorize(identifier, ascii_name, holder, groups, records, own_names[identifier])
             build_row(identifier, record, category, ascii_name, holder, detail)
           end
 
           rows.sort_by { |row| [row.ascii_name.to_s, row.display_domain.to_s, row.domain_id.to_s] }
         end
 
-        def categorize(identifier, ascii_name, holder, groups, records)
+        def categorize(identifier, ascii_name, holder, groups, records, own_name)
           return [:unconvertible, 'name is blank or has no A-label form'] if ascii_name.nil?
 
-          own_name = model.own_name_conflict(records[identifier].display_domain)
           return [:conflict, own_name] if own_name
 
           shared = groups.fetch(ascii_name, 0)

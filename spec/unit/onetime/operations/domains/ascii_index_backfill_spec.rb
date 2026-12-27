@@ -456,6 +456,20 @@ RSpec.describe Onetime::Operations::Domains::AsciiIndexBackfill, :datastore do
       expect(row_of(audit, :own_host).category).to eq(:conflict)
     end
 
+    # Counted in the group, it would leave the other record a collision of
+    # one, which resolve-collisions reports as resolved without a change.
+    it 'are not counted in a collision group: a record that shares the A-label is entered', :aggregate_failures do
+      legacy!(:eu_as_written, "eu.own-#{sfx}.com")
+
+      expect(row_of(audit, :eu_as_written).category).to eq(:missing)
+      expect(row_of(audit, :under_base_on_wire).category).to eq(:conflict)
+      expect(audit.collision_groups).not_to have_key("eu.own-#{sfx}.com")
+
+      described_class.new(dry_run: false).call
+
+      expect(index.get("eu.own-#{sfx}.com")).to eq(id_of(:eu_as_written))
+    end
+
     it 'get no entry from an apply, which enters the other records', :aggregate_failures do
       result = described_class.new(dry_run: false).call
 

@@ -424,7 +424,8 @@ configured in A-labels. An entry for such a record is found by a lookup of the
 name it is in DNS. The backfill writes nothing for it. Remove the record with
 `bin/ots domains remove <extid> --apply`, unless the host setting is the
 mistake. Removal also deletes the virtual host the proxy provider has for the
-record's name.
+record's name. Such a record is not counted in a collision group, so
+`resolve-collisions` does not propose anything for it.
 
 **Unconvertible.** The record's name has no A-label form, so it cannot be
 indexed, and a name like it cannot be registered again. No action is needed;
