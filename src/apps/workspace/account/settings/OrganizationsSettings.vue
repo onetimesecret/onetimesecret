@@ -89,7 +89,7 @@
   const loadOrganizations = async () => {
     isLoading.value = true;
     try {
-      await organizationStore.fetchOrganizations();
+      await organizationStore.refreshDirectory();
       loadFailed.value = false;
     } catch {
       // The shared store keeps its last list on failure. Its names may be stale.
