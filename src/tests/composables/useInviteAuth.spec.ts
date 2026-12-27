@@ -283,6 +283,73 @@ describe('useInviteAuth', () => {
       expect(result.signinRequired).toBe(true);
     });
 
+    it.each([
+      ['a 422 FormError', 422],
+      ['an error body on a 2xx', 200],
+    ])('returns one result shape for signup_unavailable as %s', async (_label, status) => {
+      // Both transports give the caller the same thing: the signal, the
+      // message, and no field. Nothing in the result says why.
+      const message =
+        'Unable to complete signup for this invitation. If you already have an account, sign in and then open your invitation link again.';
+      axiosMock.onPost('/api/invite/tok/signup').reply(status, {
+        error: message,
+        error_type: 'signup_unavailable',
+      });
+      const spy = vi.spyOn(authStore, 'setAuthenticated').mockResolvedValue('applied');
+
+      const { signupForInvite, error, fieldErrors, isLoading } = useInviteAuth();
+      const result = await signupForInvite('u@e.com', 'pw12345678', true, 'tok');
+
+      expect(result).toEqual({ success: false, error: message, signinRequired: true });
+      expect(error.value).toBe(message);
+      expect(fieldErrors.value).toEqual({});
+      expect(isLoading.value).toBe(false);
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('returns signinRequired: true for signup_unavailable with any message text', async () => {
+      // One client path for every cause: the signal follows error_type, so a
+      // different message with the same error_type gives the same result.
+      axiosMock.onPost('/api/invite/tok/signup').reply(422, {
+        error: 'Signup is not available right now',
+        error_type: 'signup_unavailable',
+      });
+
+      const { signupForInvite } = useInviteAuth();
+      const result = await signupForInvite('u@e.com', 'pw12345678', true, 'tok');
+
+      expect(result.success).toBe(false);
+      expect(result.signinRequired).toBe(true);
+    });
+
+    it('lets a second attempt pass after signup_unavailable', async () => {
+      // Some causes of signup_unavailable do not last. The composable keeps
+      // no state from the refusal that would stop or change a second attempt.
+      axiosMock
+        .onPost('/api/invite/tok/signup')
+        .replyOnce(422, {
+          error: 'Unable to complete signup for this invitation.',
+          error_type: 'signup_unavailable',
+        })
+        .onPost('/api/invite/tok/signup')
+        .replyOnce(200, {});
+      const spy = vi.spyOn(authStore, 'setAuthenticated').mockResolvedValue('applied');
+
+      const { signupForInvite, error, fieldErrors } = useInviteAuth();
+
+      const first = await signupForInvite('u@e.com', 'pw12345678', true, 'tok');
+      expect(first.signinRequired).toBe(true);
+      expect(spy).not.toHaveBeenCalled();
+
+      const second = await signupForInvite('u@e.com', 'pw12345678', true, 'tok');
+      expect(second).toEqual({ success: true });
+      expect(error.value).toBeNull();
+      expect(fieldErrors.value).toEqual({});
+      expect(spy).toHaveBeenCalledWith(true);
+      // CSRF is refreshed before each attempt, not only the first.
+      expect(authStore.refresh).toHaveBeenCalledTimes(2);
+    });
+
     it('does not flip signinRequired on message text mentioning existing accounts', async () => {
       // Regression (#3856): detection must not sniff the message string.
       axiosMock.onPost('/api/invite/tok/signup').reply(200, {
