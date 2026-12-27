@@ -120,8 +120,15 @@ export function getInvoiceStatusLabel(
   return t(`web.billing.invoices.${status}`);
 }
 
+// Stripe sends these charge amounts in whole units. ISK and UGX still use
+// hundredths in the API. See https://docs.stripe.com/currencies#zero-decimal
+const STRIPE_ZERO_DECIMAL_CURRENCIES = new Set([
+  'BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA',
+  'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF',
+]);
+
 /**
- * Format an amount in cents as a localized currency string.
+ * Format a Stripe amount as a localized currency string.
  *
  * Pure helper: no app imports, safe to call from anywhere. For display in
  * components, prefer the locale-aware wrapper in `@/utils/format/currency`
@@ -133,7 +140,7 @@ export function getInvoiceStatusLabel(
  * - An invalid locale falls back to the browser locale; an invalid currency
  *   code degrades to a plain "12.34 XYZ" rendering instead of crashing.
  *
- * @param amount - Amount in cents
+ * @param amount - Integer amount in Stripe API units
  * @param currency - ISO 4217 currency code; falsy values coerce to 'USD'
  * @param locale - BCP-47 or underscore-form locale; omitted = browser locale
  */
@@ -143,6 +150,7 @@ export function formatCurrency(
   locale?: string
 ): string {
   const currencyCode = (currency || 'USD').toUpperCase();
+  const units = STRIPE_ZERO_DECIMAL_CURRENCIES.has(currencyCode) ? amount : amount / 100;
   const normalizedLocale = locale ? locale.replace(/_/g, '-') : undefined;
 
   const localeCandidates: (string | undefined)[] = normalizedLocale
@@ -154,7 +162,9 @@ export function formatCurrency(
       return new Intl.NumberFormat(candidate, {
         style: 'currency',
         currency: currencyCode,
-      }).format(amount / 100); // Amount is in cents
+        // Some locales round currencies such as HUF to whole units by default.
+        minimumFractionDigits: Number.isInteger(units) ? undefined : 2,
+      }).format(units);
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       // RangeError: invalid locale (retry without) or invalid currency (fall
@@ -162,5 +172,5 @@ export function formatCurrency(
     }
   }
 
-  return `${(amount / 100).toFixed(2)} ${currencyCode}`;
+  return `${units.toFixed(2)} ${currencyCode}`;
 }

@@ -229,6 +229,20 @@ describe('InvoiceList', () => {
   });
 
   describe('Currency Formatting', () => {
+    it('shows whole yen alongside amounts received in cents', async () => {
+      mockListInvoices.mockResolvedValueOnce({
+        invoices: [
+          { ...mockInvoices[0], currency: 'jpy', amount: 500 },
+          { ...mockInvoices[1], currency: 'jpy', amount: 10 },
+          { ...mockInvoices[2], currency: 'usd', amount: 500 },
+        ],
+      });
+      wrapper = await mountComponent();
+
+      const amounts = wrapper.findAll('tbody tr').map(row => row.get('td:nth-child(3)').text());
+      expect(amounts).toEqual(['¥500', '¥10', '$5.00']);
+    });
+
     it('formats invoice amount correctly', async () => {
       mockListInvoices.mockResolvedValueOnce({ invoices: mockInvoices });
       wrapper = await mountComponent();
