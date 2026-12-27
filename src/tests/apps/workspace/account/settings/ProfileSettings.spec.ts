@@ -558,6 +558,31 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
     );
   });
 
+  it('confirms the refreshed label if a new workspace takes the old label during save', async () => {
+    const first = org('a', { extid: 'onw1234', display_name: 'Studio' });
+    const second = org('b', { extid: 'one5678', display_name: 'Studio' });
+    const translate = vi.spyOn(i18n.global, 't');
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async () => {
+      organizationStore.organizations = [
+        first,
+        { ...second, is_current_user_default: true },
+        org('c', { display_name: '[5678] Studio' }),
+      ];
+      return { organization_id: 'b' };
+    });
+
+    try {
+      await mountWith([{ ...first, is_current_user_default: true }, second]);
+      await choose('b');
+      await save();
+      expect(translate).toHaveBeenCalledWith('web.organizations.make_default_success', {
+        name: '[e5678] Studio',
+      });
+    } finally {
+      translate.mockRestore();
+    }
+  });
+
   it('marks Save busy and ignores another press while saving', async () => {
     await mountWith([org('a', { is_current_user_default: true }), org('b')]);
     const finish = delaySave();

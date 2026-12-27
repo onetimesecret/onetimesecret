@@ -199,9 +199,9 @@
         return;
       }
       // Another session may have changed the default before the list refreshed.
-      if (currentDefaultObjid.value !== org.objid) return;
+      if (savedDefaultOrg.value?.objid !== org.objid) return;
       notifications.show(
-        t('web.organizations.make_default_success', { name }),
+        t('web.organizations.make_default_success', { name: workspaceLabel(savedDefaultOrg.value) }),
         'success',
         'top'
       );

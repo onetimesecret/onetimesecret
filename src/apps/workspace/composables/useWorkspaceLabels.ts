@@ -27,23 +27,34 @@ function groupCodes(group: Organization[], taken: (code: string) => boolean): st
   return group.map((org) => numbered.get(org.objid)!);
 }
 
+function groupByName(organizations: Organization[]) {
+  const groups = new Map<string, Organization[]>();
+  for (const org of organizations) {
+    const key = nameKey(org.display_name);
+    const group = groups.get(key) ?? [];
+    group.push(org);
+    groups.set(key, group);
+  }
+  return groups;
+}
+
 /** Label duplicate names consistently across workspace choices without renaming records. */
 export function useWorkspaceLabels(organizations: Ref<Organization[]>) {
   const codes = computed(() => {
-    const groups = new Map<string, Organization[]>();
-    for (const org of organizations.value) {
-      const key = nameKey(org.display_name);
-      const group = groups.get(key) ?? [];
-      group.push(org);
-      groups.set(key, group);
-    }
-
+    const groups = groupByName(organizations.value);
     const result = new Map<string, string>();
-    for (const [name, group] of groups) {
+    // The compact trigger only shows the code, so reserve codes across all
+    // groups. Sort the names to keep the same codes after a list reorder.
+    const used = new Set<string>();
+    for (const name of [...groups.keys()].sort()) {
+      const group = groups.get(name)!;
       if (group.length < 2) continue;
 
-      const labels = groupCodes(group, (code) => groups.has(`${code} ${name}`));
-      group.forEach((org, index) => result.set(org.objid, labels[index]));
+      const labels = groupCodes(group, (code) => used.has(code) || groups.has(`${code} ${name}`));
+      group.forEach((org, index) => {
+        used.add(labels[index]);
+        result.set(org.objid, labels[index]);
+      });
     }
     return result;
   });

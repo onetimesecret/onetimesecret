@@ -162,6 +162,33 @@ describe('OrganizationScopeSwitcher real-HeadlessUI close behaviour', () => {
     expect(wrapper.get('[data-testid="org-menu-item-o1"]').text()).toContain('[#1] Studio');
   });
 
+  it('keeps the compact code unique across groups regardless of list order', async () => {
+    const orgs = [
+      { objid: 'a', extid: 'onw1234', display_name: 'Studio' },
+      { objid: 'b', extid: 'one5678', display_name: 'Studio' },
+      { objid: 'c', extid: 'onk1234', display_name: 'Bridge' },
+      { objid: 'd', extid: 'onm9012', display_name: 'Bridge' },
+    ];
+    mockOrganizations.value = orgs;
+    wrapper = mount(OrganizationScopeSwitcher, { attachTo: document.body });
+    const trigger = wrapper.get('[data-testid="org-scope-switcher-trigger"]');
+
+    const codes = async () => {
+      const result: string[] = [];
+      for (const org of orgs) {
+        mockCurrentOrganization.value = org;
+        await nextTick();
+        result.push(trigger.get('[aria-hidden="true"]').text());
+      }
+      return result;
+    };
+
+    const original = await codes();
+    expect(new Set(original).size).toBe(4);
+    mockOrganizations.value = [...orgs].reverse();
+    expect(await codes()).toEqual(original);
+  });
+
   it('closes the dropdown when the gear/settings icon is clicked (the twin bug)', async () => {
     wrapper = mount(OrganizationScopeSwitcher, { attachTo: document.body });
     await openMenu(wrapper);
