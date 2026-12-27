@@ -12,6 +12,7 @@
    * DomainVerify instead; see isDomainOwnershipChecked().
    */
   import DomainHeader from '@/apps/workspace/components/dashboard/DomainHeader.vue';
+  import DomainSetupHeading from '@/apps/workspace/components/domains/DomainSetupHeading.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import DetailField from '@/shared/components/ui/DetailField.vue';
   import { useDomain } from '@/shared/composables/useDomain';
@@ -28,7 +29,7 @@
     orgid: string;
   }>();
 
-  const { domain, details, initialize: initializeDomain } = useDomain(props.extid);
+  const { domain, details, isLoading, error, initialize: initializeDomain } = useDomain(props.extid);
 
   // Record type, host and target. Shared with the DomainVerify screen; see
   // useDomainDnsRecord for where the record points under each strategy.
@@ -74,9 +75,12 @@
     </div>
 
     <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
-      <h2 class="mb-6 text-xl font-bold text-gray-900 dark:text-white">
+      <DomainSetupHeading
+        :loading="!domain && isLoading"
+        :failed="!domain && !!error"
+        @reload="initializeDomain">
         {{ t('web.domains.dns.title') }}
-      </h2>
+      </DomainSetupHeading>
 
       <p
         v-if="domain"
@@ -145,12 +149,6 @@
           </p>
         </div>
       </div>
-
-      <p
-        v-else
-        class="text-gray-600 dark:text-gray-400">
-        {{ t('web.domains.loading_domain_information') }}
-      </p>
     </div>
   </div>
 </template>

@@ -40,12 +40,16 @@ vi.mock('@/shared/components/ui/DetailField.vue', () => ({
 const mockDomain = ref<any>(null);
 const mockDetails = ref<any>(null);
 const mockInitialize = vi.fn();
+const mockLoading = ref(false);
+const mockLoadError = ref<Error | null>(null);
 
 vi.mock('@/shared/composables/useDomain', () => ({
   useDomain: () => ({
     domain: mockDomain,
     details: mockDetails,
     initialize: mockInitialize,
+    isLoading: mockLoading,
+    error: mockLoadError,
   }),
 }));
 
@@ -94,6 +98,8 @@ describe('DomainDns', () => {
     mockDetails.value = null;
     mockCanonicalDomain.value = 'secrets.example.com';
     mockSiteHost.value = 'secrets.example.com';
+    mockLoading.value = false;
+    mockLoadError.value = null;
     mockInitialize.mockResolvedValue(undefined);
   });
 
@@ -287,7 +293,38 @@ describe('DomainDns', () => {
     expect(wrapper.text()).not.toContain(t('web.domains.dns.apex_notice'));
   });
 
-  it('shows a loading message when the domain has not loaded', async () => {
+  it('keeps a failed load retryable and ignores repeated clicks during a reload', async () => {
+    mockDomain.value = null;
+    mockLoadError.value = new Error('Unavailable');
+    const wrapper = await mountComponent();
+    expect(wrapper.get('[role="status"]').text()).toBe(t('web.domains.setup_load_failed'));
+    expect(wrapper.text()).not.toContain(t('web.domains.loading_domain_information'));
+    const reload = wrapper.get('[data-testid="reload-domain"]');
+    expect(reload.text()).toBe(t('web.LABELS.reload'));
+
+    mockInitialize.mockImplementationOnce(() => {
+      mockLoading.value = true;
+    });
+    await reload.trigger('click');
+    expect(wrapper.get('[role="status"]').text()).toBe(t('web.domains.loading_domain_information'));
+    expect(reload.attributes('aria-disabled')).toBe('true');
+    await reload.trigger('click');
+    expect(mockInitialize).toHaveBeenCalledTimes(2);
+
+    mockLoading.value = false;
+    await flushPromises();
+    expect(wrapper.get('[role="status"]').text()).toBe(t('web.domains.setup_load_failed'));
+    mockInitialize.mockImplementationOnce(() => {
+      mockDomain.value = createMockDomain();
+    });
+    await reload.trigger('click');
+    expect(mockInitialize).toHaveBeenCalledTimes(3);
+    expect(wrapper.text()).not.toContain(t('web.domains.setup_load_failed'));
+    expect(findFieldByLabel(wrapper, t('web.COMMON.type'))?.attributes('data-value')).toBe('CNAME');
+  });
+
+  it('shows a loading message while the domain request is pending', async () => {
+    mockLoading.value = true;
     mockDomain.value = null;
     const wrapper = await mountComponent();
     expect(wrapper.text()).toContain(t('web.domains.loading_domain_information'));
