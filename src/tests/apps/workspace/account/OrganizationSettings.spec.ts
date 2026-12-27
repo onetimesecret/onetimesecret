@@ -20,6 +20,7 @@ const mockRouteParams = reactive<Record<string, string | undefined>>({
   orgid: 'on1abc123',
 });
 const mockRoute = {
+  name: 'Organization Settings',
   path: '/org/on1abc123',
   params: mockRouteParams,
   query: {},
@@ -296,6 +297,7 @@ describe('OrganizationSettings', () => {
     mockCanCreateDomain.value = true;
     mockOrgsSsoEnabled.value = false;
     mockOrgsAuditLogsEnabled.value = true;
+    mockRoute.name = 'Organization Settings';
     mockRoute.query = {};
     mockRoute.hash = '';
     delete mockRouteParams.tab;
@@ -1752,29 +1754,54 @@ describe('OrganizationSettings', () => {
       expect(findSubscriptionNotice(wrapper).exists()).toBe(false);
     });
 
-    it.each(['workspace switch', 'unmount'])(
-      'leaves the next page in place when deletion finishes late (%s)',
-      async navigation => {
-        mockFetchOrganization.mockResolvedValue(ownedOrg());
-        let finish!: () => void;
-        mockDeleteOrganization.mockReturnValueOnce(
-          new Promise<void>(resolve => { finish = resolve; })
-        );
-        mockRouteParams.tab = 'settings';
-        await mountComponent();
-        await findDeleteButton(wrapper).trigger('click');
-        wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm');
-        await flushPromises();
-        expect(mockDeleteOrganization).toHaveBeenCalledWith(mockOrganization.extid);
+    const startDeletion = async () => {
+      mockFetchOrganization.mockResolvedValue(ownedOrg());
+      let finish!: () => void;
+      mockDeleteOrganization.mockReturnValueOnce(
+        new Promise<void>(resolve => { finish = resolve; })
+      );
+      mockRouteParams.tab = 'settings';
+      await mountComponent();
+      await findDeleteButton(wrapper).trigger('click');
+      wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm');
+      await flushPromises();
+      expect(mockDeleteOrganization).toHaveBeenCalledWith(mockOrganization.extid);
+      return finish;
+    };
 
-        if (navigation === 'unmount') wrapper.unmount();
-        else mockRouteParams.extid = 'next-org';
-        finish();
-        await flushPromises();
+    it('keeps the next workspace open when deletion finishes late', async () => {
+      const finish = await startDeletion();
+      mockRouteParams.extid = 'next-org';
+      finish();
+      await flushPromises();
 
-        expect(mockRouter.push).not.toHaveBeenCalled();
-      }
-    );
+      expect(mockRouter.push).not.toHaveBeenCalled();
+    });
+
+    it('leaves another page with the same workspace ID alone', async () => {
+      const finish = await startDeletion();
+      wrapper.unmount();
+      mockRoute.name = 'Billing Overview';
+      finish();
+      await flushPromises();
+
+      expect(mockRouter.push).not.toHaveBeenCalled();
+    });
+
+    it('redirects after returning to the deleted workspace before the reply', async () => {
+      const finish = await startDeletion();
+      wrapper.unmount();
+      mockRouteParams.extid = 'next-org';
+      await nextTick();
+      mockRouteParams.extid = mockOrganization.extid;
+      await mountComponent();
+      expect(findDeleteButton(wrapper).exists()).toBe(true);
+
+      finish();
+      await flushPromises();
+
+      expect(mockRouter.push).toHaveBeenCalledWith('/dashboard');
+    });
 
     it('disables the button when the organization has an active subscription', async () => {
       mockFetchOrganization.mockResolvedValue(ownedOrg({ active_subscription: true }));

@@ -446,13 +446,16 @@
     if (deleteBlocked.value) return;
 
     const target = orgId.value;
+    const settingsRoute = route.name;
     const { isCanceled } = await revealDelete();
     if (isCanceled || !stillViewing(target)) return;
 
     try {
       await organizationStore.deleteOrganization(target);
-      if (!stillViewing(target)) return;
-      handleCancel();
+      // Back can reopen the deleted workspace in a new settings instance.
+      // Navigate by the live route, but only reset this instance's form.
+      if (route.name !== settingsRoute || route.params.extid !== target) return;
+      if (!isUnmounted) handleCancel();
       router.push('/dashboard');
     } catch (err) {
       if (!stillViewing(target)) return;
