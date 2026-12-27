@@ -267,6 +267,10 @@ A missing identity is treated as already-deleted (idempotent teardown). This is
 covered by the multi-provider deletion dispatch
 ([#3369](https://github.com/onetimesecret/onetimesecret/pull/3369)).
 
+One identity is left in place: the one the installation's own mail is sent
+with. See
+[The installation's own identity](../development/domain-sender-lifecycle.md#the-installations-own-identity).
+
 ## Data residency
 
 Choose the SES region to match the data-residency requirements of the

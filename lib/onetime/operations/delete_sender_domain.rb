@@ -19,13 +19,14 @@ module Onetime
     # to a transport without a sender strategy (e.g. 'logger'), are
     # skipped rather than treated as errors.
     #
-    # The identity that the installation's own mail is sent with is never
+    # The identity that the installation's own mail is sent with is not
     # deleted. A provider has one identity per sender domain, and a sender
     # config can name the domain of the installation's sender address
-    # (emailer.from). Deleting the identity with that config would take it
-    # from the installation as well, so it is left in place and the outcome
-    # is :kept. A comparison that cannot be made deletes nothing and
-    # reports :failed.
+    # (emailer.from) or a parent of it. Deleting the identity with that
+    # config would take it from the installation as well, so it is left in
+    # place and the outcome is :kept. A comparison that raises deletes
+    # nothing and reports :failed. An installation address with no domain
+    # that can be read protects nothing: the identity is deleted as before.
     #
     # Never raises — all errors are wrapped in the Result.
     # Callers can fire-and-forget: domain/config removal proceeds regardless.

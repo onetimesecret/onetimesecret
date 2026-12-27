@@ -82,6 +82,19 @@ from `mail.example.com` can depend on the identity of `example.com`.
 The comparison reads configuration only, so it takes no lock beyond the one
 its callers have.
 
+Limits:
+
+- The rule does not ask the provider whether the installation depends on a
+  parent domain's identity. It keeps the identity of every parent of the
+  installation's sender domain, also where the provider does not let a domain
+  cover its subdomains or where the subdomain has an identity of its own. An
+  identity kept that way stays at the provider until it is removed there by
+  hand.
+- The installation's address is the one in the configuration of the process
+  that removes. A CLI run needs the same `emailer.from` as the application.
+- An installation address with no domain that can be read protects nothing:
+  the identity is deleted as before.
+
 ## Why removal covers teardown through destruction
 
 Domain removal deletes the provider identity before `CustomDomain#destroy!`

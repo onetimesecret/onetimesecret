@@ -74,6 +74,39 @@ RSpec.describe Onetime::Operations::DeleteSenderDomain, 'with the identity the i
     expect(strategy).not_to have_received(:delete_sender_identity)
   end
 
+  ['Sender@EXAMPLE.com', 'sender@example.com.'].each do |config_address|
+    it "keeps it for the sender config address #{config_address}" do
+      installation_sends_from('ops@example.com')
+      spelled = mailer_config_for('ses', from_address: config_address)
+
+      expect(described_class.new(mailer_config: spelled).call.outcome).to eq(:kept)
+      expect(strategy).not_to have_received(:delete_sender_identity)
+    end
+  end
+
+  # The rule does not ask the provider whether the installation depends on a
+  # parent's identity, and a public suffix is a parent like any other.
+  it 'keeps the identity of a public suffix above the installation domain' do
+    installation_sends_from('ops@example.co.uk')
+    suffix = mailer_config_for('ses', from_address: 'sender@co.uk')
+
+    expect(described_class.new(mailer_config: suffix).call.outcome).to eq(:kept)
+    expect(strategy).not_to have_received(:delete_sender_identity)
+  end
+
+  Onetime::Mail::SenderStrategies::PROVISIONING_PROVIDERS.each do |provider|
+    it "keeps it on #{provider}" do
+      installation_sends_from('ops@mail.example.com')
+      provider_strategy = double("#{provider} strategy", delete_sender_identity: deleted)
+      allow(Onetime::Mail::SenderStrategies).to receive(:for_provider).with(provider).and_return(provider_strategy)
+
+      result = described_class.new(mailer_config: mailer_config_for(provider)).call
+
+      expect(result.outcome).to eq(:kept)
+      expect(provider_strategy).not_to have_received(:delete_sender_identity)
+    end
+  end
+
   # The identity of example.com is not the installation's when the
   # installation sends from a parent of it or from a name that only looks
   # like it.

@@ -82,6 +82,7 @@ RSpec.describe 'Sender identity that the installation sends with', type: :integr
   before do
     require 'aws-sdk-sesv2'
     enable_sender_feature_flag
+    installation_sends_from('system@installation.test')
     # Signing in builds the app, which loads the API logic classes that the
     # stubs below name.
     sign_in(test_owner)
@@ -118,8 +119,12 @@ RSpec.describe 'Sender identity that the installation sends with', type: :integr
     reset_csrf_token
   end
 
+  # Sets emailer.from, the installation's sender address, in the
+  # configuration that the removal reads.
   def installation_sends_from(address)
-    allow(Onetime::Mail::Mailer).to receive(:from_address).and_return(address)
+    conf            = OT.conf.dup
+    conf['emailer'] = (conf['emailer'] || {}).merge('from' => address)
+    allow(OT).to receive(:conf).and_return(OT::Config.wrap(conf))
   end
 
   def json_body
