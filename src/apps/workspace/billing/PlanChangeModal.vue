@@ -26,10 +26,10 @@ const emit = defineEmits<{
 }>();
 
 // State
-const isLoadingPreview = ref(false);
 const isChangingPlan = ref(false);
 const preview = ref<PlanChangePreviewResponse | null>(null);
 const error = ref('');
+const isLoadingPreview = computed(() => props.open && !preview.value && !error.value);
 
 // Computed
 // Determine if this is an upgrade based on price (industry standard approach).
@@ -131,52 +131,55 @@ const amountDueAtNextBilling = computed(() => {
   return due > 0 ? due : 0;
 });
 
-// Load preview when modal opens with target plan
+// A canceled request can finish after the dialog reopens, even for the same price.
 watch(
-  () => [props.open, props.targetPlan],
-  async ([isOpen, plan]) => {
-    if (isOpen && plan) {
-      await loadPreview();
-    } else {
-      // Reset state when closing
-      preview.value = null;
-      error.value = '';
+  [() => props.open, () => props.orgExtId, () => props.targetPlan?.stripe_price_id],
+  ([open, orgExtId, priceId], _, onCleanup) => {
+    preview.value = null;
+    error.value = '';
+    if (!open) return;
+    if (!orgExtId || !priceId) {
+      error.value = t('web.billing.overview.load_error');
+      return;
     }
+
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+
+    BillingService.previewPlanChange(orgExtId, priceId)
+      .then((result) => {
+        if (!active) return;
+        if (result?.new_plan?.price_id === priceId) {
+          preview.value = result;
+        } else {
+          error.value = t('web.billing.overview.load_error');
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        error.value = classifyError(err).message || t('web.billing.overview.load_error');
+        console.error('[PlanChangeModal] Preview error:', err);
+      });
   },
   { immediate: true }
 );
 
-async function loadPreview() {
-  if (!props.targetPlan?.stripe_price_id || !props.orgExtId) return;
-
-  isLoadingPreview.value = true;
-  error.value = '';
-
-  try {
-    preview.value = await BillingService.previewPlanChange(
-      props.orgExtId,
-      props.targetPlan.stripe_price_id
-    );
-  } catch (err) {
-    const classified = classifyError(err);
-    error.value = classified.message || 'Failed to load pricing preview';
-    console.error('[PlanChangeModal] Preview error:', err);
-  } finally {
-    isLoadingPreview.value = false;
-  }
-}
+const confirmablePriceId = computed(() => {
+  if (!props.open || isChangingPlan.value || error.value) return null;
+  return preview.value?.new_plan.price_id ?? null;
+});
 
 async function handleConfirm() {
-  if (!props.targetPlan?.stripe_price_id || !props.orgExtId) return;
+  const priceId = confirmablePriceId.value;
+  if (!priceId) return;
 
   isChangingPlan.value = true;
   error.value = '';
 
   try {
-    const result = await BillingService.changePlan(
-      props.orgExtId,
-      props.targetPlan.stripe_price_id
-    );
+    const result = await BillingService.changePlan(props.orgExtId, priceId);
 
     if (result.success) {
       // Emit the display name from props, not the API's plan ID
@@ -437,13 +440,13 @@ aria-live="polite">
               <div class="mt-6 sm:flex sm:flex-row-reverse sm:gap-3">
                 <button
                   type="button"
-                  :disabled="isChangingPlan || isLoadingPreview || !!error"
+                  :disabled="!confirmablePriceId"
                   :class="[
                     'inline-flex w-full justify-center rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm sm:w-auto',
                     isUpgrade
                       ? 'bg-brand-600 hover:bg-brand-500 dark:bg-brand-500 dark:hover:bg-brand-400'
                       : 'bg-yellow-600 hover:bg-yellow-500 dark:bg-yellow-500 dark:hover:bg-yellow-400',
-                    (isChangingPlan || isLoadingPreview || error) && 'cursor-not-allowed opacity-50'
+                    !confirmablePriceId && 'cursor-not-allowed opacity-50'
                   ]"
                   @click="handleConfirm">
                   <OIcon

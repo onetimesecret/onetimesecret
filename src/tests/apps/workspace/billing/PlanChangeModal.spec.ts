@@ -1,6 +1,6 @@
 // src/tests/apps/workspace/billing/PlanChangeModal.spec.ts
 
-import { mount, VueWrapper } from '@vue/test-utils';
+import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import PlanChangeModal from '@/apps/workspace/billing/PlanChangeModal.vue';
@@ -235,6 +235,102 @@ describe('PlanChangeModal', () => {
       const html = wrapper.html();
       expect(html).toContain('Identity Plus');
       expect(html).toContain('Team Plus');
+    });
+  });
+
+  describe('Preview selection', () => {
+    const yearlyPlan = {
+      ...mockTargetPlan, stripe_price_id: 'price_yearly', amount: 99000, interval: 'year',
+    };
+    const yearlyPreview = {
+      ...mockPreviewResponse,
+      new_plan: { price_id: yearlyPlan.stripe_price_id, amount: 99000, interval: 'year' },
+    };
+
+    function deferPreview() {
+      let resolve!: (value: typeof mockPreviewResponse) => void;
+      let reject!: (error: Error) => void;
+      mockPreviewPlanChange.mockReturnValueOnce(new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      }));
+      return { resolve, reject };
+    }
+
+    async function reopenYearly() {
+      const monthly = deferPreview();
+      const yearly = deferPreview();
+      wrapper = await mountComponent();
+      await wrapper.setProps({ open: false, targetPlan: null });
+      await wrapper.setProps({ open: true, targetPlan: yearlyPlan });
+      return { monthly, yearly };
+    }
+
+    const confirm = () => wrapper.get('button');
+
+    it('keeps the yearly quote and submits its price when a canceled monthly quote arrives last', async () => {
+      const { monthly, yearly } = await reopenYearly();
+      yearly.resolve(yearlyPreview);
+      await flushPromises();
+      monthly.resolve(mockPreviewResponse);
+      await flushPromises();
+
+      expect(wrapper.text()).toContain('/year');
+      mockChangePlan.mockResolvedValueOnce({ success: true });
+      await confirm().trigger('click');
+      expect(mockChangePlan).toHaveBeenCalledExactlyOnceWith('org_123', yearlyPlan.stripe_price_id);
+    });
+
+    it('keeps loading until the new preview arrives, even when reopening the same price', async () => {
+      const first = deferPreview();
+      const second = deferPreview();
+      wrapper = await mountComponent();
+      await wrapper.setProps({ open: false });
+      await wrapper.setProps({ open: true });
+      first.resolve(mockPreviewResponse);
+      await flushPromises();
+
+      expect(wrapper.find('[aria-busy="true"]').exists()).toBe(true);
+      expect(confirm().attributes('disabled')).toBeDefined();
+      second.resolve(mockPreviewResponse);
+      await flushPromises();
+      expect(confirm().attributes('disabled')).toBeUndefined();
+    });
+
+    it('ignores a canceled preview error after the yearly preview succeeds', async () => {
+      const { monthly, yearly } = await reopenYearly();
+      yearly.resolve(yearlyPreview);
+      await flushPromises();
+      monthly.reject(new Error('Monthly preview failed'));
+      await flushPromises();
+
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(wrapper.text()).toContain('/year');
+      expect(confirm().attributes('disabled')).toBeUndefined();
+    });
+
+    it('requires a fresh preview when the workspace changes at the same price', async () => {
+      mockPreviewPlanChange.mockResolvedValueOnce(mockPreviewResponse);
+      const next = deferPreview();
+      wrapper = await mountComponent();
+      await wrapper.setProps({ orgExtId: 'org_other' });
+
+      expect(mockPreviewPlanChange).toHaveBeenLastCalledWith('org_other', mockTargetPlan.stripe_price_id);
+      expect(confirm().attributes('disabled')).toBeDefined();
+      next.resolve(mockPreviewResponse);
+      await flushPromises();
+      expect(confirm().attributes('disabled')).toBeUndefined();
+    });
+
+    it('does not display or confirm a response for another price', async () => {
+      mockPreviewPlanChange.mockResolvedValueOnce(mockPreviewResponse);
+      wrapper = await mountComponent({ targetPlan: yearlyPlan });
+
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+      expect(wrapper.text()).not.toContain('/month');
+      expect(confirm().attributes('disabled')).toBeDefined();
+      await confirm().trigger('click');
+      expect(mockChangePlan).not.toHaveBeenCalled();
     });
   });
 
