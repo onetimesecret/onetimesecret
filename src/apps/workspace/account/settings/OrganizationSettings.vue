@@ -445,14 +445,17 @@
     // refuse.
     if (deleteBlocked.value) return;
 
+    const target = orgId.value;
     const { isCanceled } = await revealDelete();
-    if (isCanceled) return;
+    if (isCanceled || !stillViewing(target)) return;
 
     try {
-      await organizationStore.deleteOrganization(orgId.value);
+      await organizationStore.deleteOrganization(target);
+      if (!stillViewing(target)) return;
       handleCancel();
       router.push('/dashboard');
     } catch (err) {
+      if (!stillViewing(target)) return;
       const classified = classifyError(err);
       error.value = classified.message || t('web.organizations.delete_error');
       console.error('[OrganizationSettings] Error deleting organization:', err);

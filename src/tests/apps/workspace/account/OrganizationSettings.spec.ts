@@ -1752,6 +1752,30 @@ describe('OrganizationSettings', () => {
       expect(findSubscriptionNotice(wrapper).exists()).toBe(false);
     });
 
+    it.each(['workspace switch', 'unmount'])(
+      'leaves the next page in place when deletion finishes late (%s)',
+      async navigation => {
+        mockFetchOrganization.mockResolvedValue(ownedOrg());
+        let finish!: () => void;
+        mockDeleteOrganization.mockReturnValueOnce(
+          new Promise<void>(resolve => { finish = resolve; })
+        );
+        mockRouteParams.tab = 'settings';
+        await mountComponent();
+        await findDeleteButton(wrapper).trigger('click');
+        wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm');
+        await flushPromises();
+        expect(mockDeleteOrganization).toHaveBeenCalledWith(mockOrganization.extid);
+
+        if (navigation === 'unmount') wrapper.unmount();
+        else mockRouteParams.extid = 'next-org';
+        finish();
+        await flushPromises();
+
+        expect(mockRouter.push).not.toHaveBeenCalled();
+      }
+    );
+
     it('disables the button when the organization has an active subscription', async () => {
       mockFetchOrganization.mockResolvedValue(ownedOrg({ active_subscription: true }));
 
