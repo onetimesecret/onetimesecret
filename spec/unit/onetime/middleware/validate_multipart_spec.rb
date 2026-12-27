@@ -285,12 +285,16 @@ RSpec.describe Onetime::Middleware::ValidateMultipart do
 
     # Rack::Multipart::MultipartPartLimitError is an Errno::EMFILE that Rack
     # tags as a client error.
+    # Each call gets its own request: a second parse of one input would
+    # start at the end of the body and fail for a different reason.
     it 'still rejects more file parts than Rack allows with a 400' do
       allow(Rack::Utils).to receive(:multipart_file_limit).and_return(1)
-      env = file_part_env
 
-      expect { downstream.call(env.dup) }.to raise_error(Rack::Multipart::MultipartPartLimitError)
+      expect { downstream.call(file_part_env) }.to raise_error(Rack::Multipart::MultipartPartLimitError)
+
+      env = file_part_env
       expect(middleware.call(env).first).to eq(400)
+      expect(env[Rack::RACK_REQUEST_FORM_ERROR]).to be_a(Rack::Multipart::MultipartPartLimitError)
     end
   end
 
@@ -356,20 +360,41 @@ RSpec.describe Onetime::Middleware::ValidateMultipart do
       env  = env_for(content_type: "multipart/form-data; boundary=#{boundary}", body: body)
         .merge('SCRIPT_NAME' => '/api/v2', 'PATH_INFO' => "/secret/#{key}/reveal")
 
-      expect(logger).to receive(:warn).with(
-        'Rejected malformed multipart request',
-        {
-          reason: 'multipart request body could not be parsed',
-          path: '/api/v2/secret/[REDACTED]/reveal',
-          method: 'POST',
-          content_type: "multipart/form-data; boundary=#{boundary}",
-          content_length: body.bytesize.to_s,
-          error: 'Encoding::InvalidByteSequenceError',
-        },
-      )
+      logged = nil
+      allow(logger).to receive(:warn) { |_message, payload| logged = payload }
 
       status, = described_class.new(downstream).call(env)
+
       expect(status).to eq(400)
+      expect(logger).to have_received(:warn).with('Rejected malformed multipart request', anything).once
+      expect(logged.keys).to eq(%i[reason path method content_type content_length error error_at])
+      expect(logged).to include(
+        reason: 'multipart request body could not be parsed',
+        path: '/api/v2/secret/[REDACTED]/reveal',
+        method: 'POST',
+        content_type: "multipart/form-data; boundary=#{boundary}",
+        content_length: body.bytesize.to_s,
+        error: 'Encoding::InvalidByteSequenceError',
+      )
+      # The place in Rack's parser, as a file name and a line number.
+      expect(logged[:error_at]).to match(/\Aparser\.rb:\d+\z/)
+    end
+
+    # A fault of the host can raise inside the parse with the class of a
+    # parser failure. The place of the raise separates the two.
+    it 'logs where an unclassified error was raised' do
+      logger = instance_double(SemanticLogger::Logger)
+      allow(Onetime).to receive(:get_logger).with('ValidateMultipart').and_return(logger)
+      logged = nil
+      allow(logger).to receive(:warn) { |_message, payload| logged = payload }
+      env    = file_part_env { |_filename, _content_type| raise ArgumentError, 'could not find a temporary directory' }
+
+      status, = described_class.new(downstream).call(env)
+
+      expect(status).to eq(400)
+      expect(logged).to include(error: 'ArgumentError')
+      expect(logged[:error_at]).to match(/\A#{Regexp.escape(File.basename(__FILE__))}:\d+\z/)
+      expect(logged.to_s).not_to include('temporary directory')
     end
 
     it 'logs no error class for a failure Rack classifies' do
