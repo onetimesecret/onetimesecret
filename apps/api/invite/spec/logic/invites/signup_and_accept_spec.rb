@@ -743,10 +743,10 @@ RSpec.describe InviteAPI::Logic::Invites::SignupAndAccept do
     end
 
     context 'when Rodauth rejects the signup for a non-race validation reason' do
-      # Any other Rodauth validation rule (a server-side password plugin, a
-      # login-format rejection) forwards the field error with the generic
-      # 'validation_error' sentinel, so clients keying on error_type never
-      # see it absent from this endpoint.
+      # A Rodauth rule for the password that this class does not know (a
+      # server-side password plugin) forwards the field error with the
+      # generic 'validation_error' sentinel, so clients keying on error_type
+      # never see it absent from this endpoint.
       before do
         validation_error              = Rodauth::InternalRequestError.new('There was an error creating your account')
         validation_error.field_errors = { 'password' => 'invalid password, does not meet requirements' }
@@ -759,6 +759,26 @@ RSpec.describe InviteAPI::Logic::Invites::SignupAndAccept do
           expect(err.message).to eq('invalid password, does not meet requirements')
           expect(err.field).to eq(:password)
           expect(err.error_type).to eq('validation_error')
+        end
+      end
+    end
+
+    context 'when Rodauth rejects the invited address itself' do
+      # The email validation refuses with an error on the login. The invitee
+      # does not fill in that field, and an address with an account never
+      # gets this far, so the answer is the generic one.
+      before do
+        login_error              = Rodauth::InternalRequestError.new('There was an error creating your account')
+        login_error.field_errors = { 'login' => 'invalid login, not a valid email address' }
+        allow(Auth::Config).to receive(:create_account).and_raise(login_error)
+        logic.raise_concerns
+      end
+
+      it 'raises the same generic signup_unavailable error as the pre-check' do
+        expect { logic.process }.to raise_error(Onetime::FormError) do |err|
+          expect(err.message).to eq(described_class::SIGNUP_UNAVAILABLE_MESSAGE)
+          expect(err.field).to be_nil
+          expect(err.error_type).to eq('signup_unavailable')
         end
       end
     end

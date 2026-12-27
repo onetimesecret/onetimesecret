@@ -66,9 +66,9 @@ RSpec.describe 'Invite signup for an address the sign-up policy refuses', type: 
 
   # The status and the body of a signup from a signed-out browser. request_id
   # is the per-request correlation value, not part of the answer.
-  def signup(token)
+  def signup(token, password: test_password)
     clear_cookies
-    post_json "/api/invite/#{token}/signup", { password: test_password }
+    post_json "/api/invite/#{token}/signup", { password: password }
     [last_response.status, json_response.except('request_id')]
   end
 
@@ -88,6 +88,49 @@ RSpec.describe 'Invite signup for an address the sign-up policy refuses', type: 
     expect(unregistered_body['error_type']).to eq(registered_body['error_type'])
     expect(unregistered_body).not_to have_key('field')
     expect(unregistered_body).to eq(registered_body)
+  end
+
+  # The other rule for an address: the email validation that Rodauth runs on
+  # the login. It refuses with a field error on the login, a field that the
+  # invitee does not fill in.
+  it 'answers the same for an address that the email validation refuses', :aggregate_failures do
+    create_verified_account(db: test_db, email: registered_email)
+    invitations_for = [registered_email, unregistered_email].map { |email| invite(email) }
+    refusal         = instance_double(Truemail::Validator, result: instance_double(Truemail::Validator::Result, valid?: false))
+    allow(Truemail).to receive(:validate).and_return(refusal)
+
+    registered, unregistered = invitations_for.map { |invitation| signup(invitation.token) }
+
+    expect(registered.last['error_type']).to eq('signup_unavailable')
+    expect(unregistered).to eq(registered)
+    expect(test_db[:accounts].where(email: unregistered_email).count).to eq(0)
+  end
+
+  # Rodauth drops a password parameter that is over its size limit or that
+  # contains a null byte. The same password has to get the same answer for an
+  # address with an account, which never reaches Rodauth.
+  {
+    'over the size limit' => 'a' * 1025,
+    'over the size limit in bytes only' => 'é' * 513,
+    'with a null byte' => "Test1234\u0000!@",
+  }.each do |label, password|
+    it "answers the same password error with and without an account: #{label}", :aggregate_failures do
+      create_verified_account(db: test_db, email: registered_email)
+
+      registered   = signup(invite(registered_email).token, password: password)
+      unregistered = signup(invite(unregistered_email).token, password: password)
+
+      expect(registered.first).to eq(422)
+      expect(registered.last).to include('field' => 'password', 'error_type' => 'validation_error')
+      expect(unregistered).to eq(registered)
+    end
+  end
+
+  it 'signs up with a password at the size limit', :aggregate_failures do
+    status, body = signup(invite(allowed_email).token, password: 'aB3!' * 256)
+
+    expect(status).to eq(200), body.inspect
+    expect(test_db[:accounts].where(email: allowed_email).count).to eq(1)
   end
 
   it 'creates no account and leaves the invitation pending', :aggregate_failures do
