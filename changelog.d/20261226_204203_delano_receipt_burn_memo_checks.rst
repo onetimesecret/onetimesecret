@@ -9,8 +9,8 @@ Fixed
   ``details.title`` of a burn answer is "Secret not burned" when the
   request burned nothing. A guest gets this answer only while the
   guest receipt route is on; with that route off the answer is the
-  403 that the receipt view gives.
+  403 that the receipt view gives. (!5370)
 - A receipt memo can be edited only while its creator is an active
   member with API access in the organization where the receipt is
   filed. Before, API access in any other organization of the creator
-  was sufficient, also after removal from that organization.
+  was sufficient, also after removal from that organization. (!5370)
