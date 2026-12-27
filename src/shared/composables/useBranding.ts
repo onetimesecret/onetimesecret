@@ -12,9 +12,9 @@ import { shouldUseLightText } from '@/utils';
 import { AxiosError } from 'axios';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
 
 import { AsyncHandlerOptions, useAsyncHandler, createError } from './useAsyncHandler';
+import { useDomainNotFoundRedirect } from './useDomainNotFoundRedirect';
 
 /**
  * Composable for displaying domain-specific branding settings
@@ -37,7 +37,7 @@ export function useBranding(domainId?: string) {
   const domainsStore = useDomainsStore();
   const notifications = useNotificationsStore();
   const { t } = useI18n();
-  const router = useRouter(); // Must be called at setup time, not in callbacks
+  const redirectToNotFound = useDomainNotFoundRedirect();
   const isLoading = ref(false);
   const isInitialized = ref(false);
   const error = ref<ApplicationError | null>(null);
@@ -93,9 +93,7 @@ export function useBranding(domainId?: string) {
     setLoading: (loading) => (isLoading.value = loading),
     onError: (err) => {
       // 404 → domain not found, redirect to NotFound page
-      if (err.code === 404) {
-        return router.push({ name: 'NotFound' });
-      }
+      if (err.code === 404) return redirectToNotFound();
 
       // 403 → entitlement missing (e.g., custom_branding). Set error state
       // so the component can render its upgrade banner instead of redirecting.
@@ -124,10 +122,7 @@ export function useBranding(domainId?: string) {
 
       const settings = await store.fetchSettings(extid);
 
-      if (!settings) {
-        // Redirect to 404 if settings not found
-        return router.push('NotFound');
-      }
+      if (!settings) return redirectToNotFound();
 
       // Set locale immediately after getting settings
       if (settings.locale) {
