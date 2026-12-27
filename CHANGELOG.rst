@@ -960,9 +960,11 @@ Security
 - The v1 API refuses Basic auth from a suspended account, with the response
   a wrong token gets; unsuspending restores access with the same token. The
   development-only ``dev_`` Basic auth strategy refuses one too.
+  (GHSA-7266-mq6v-gjjm)
 - In full mode, a suspended account can no longer use a session that Rodauth
   signed in without the app's own sign-in step: one started by an email
   verification link, or one waiting for its second factor.
+  (GHSA-7266-mq6v-gjjm)
 - Suspending an account revokes the tokens it granted through the OAuth/OIDC
   provider, and suspending it again reruns the revocation. Unsuspending does
   not restore them: the relying party asks for consent again. The CLI, the
@@ -974,32 +976,33 @@ Security
   export ``AUTHENTICATION_MODE=simple``), and exits non-zero when it could
   not check the grants. The grant revocation and the Rodauth session check
   above find an account without an ``external_id`` by its email, as sign-in
-  does.
+  does. (GHSA-7266-mq6v-gjjm)
 - In full mode, the simple-mode sign-in, sign-up and password reset handlers
   under ``/auth`` answer 404 and the simple-mode reset logic refuses. A path
   that reached them only after decoding skipped full mode's second factor,
   lockout and session revocation. A signed-in session without a Rodauth
   account is refused (see the upgrade note above).
+  (GHSA-75xm-v358-9rw4)
 - A request whose decoded path (``%2f``, ``%2e``, backslashes, ``..``
   segments) belongs to a different mounted application than the path as sent
   gets 400, as does a path over 4096 bytes or one whose decoded forms keep
-  changing or grow far beyond its own size.
+  changing or grow far beyond its own size. (GHSA-75xm-v358-9rw4)
 - CSRF exemptions, the ``/health`` private-address check, the colonel host
   and network allowlists and the read-only guard on an impersonating session
-  apply to every decoded form of the path.
+  apply to every decoded form of the path. (GHSA-75xm-v358-9rw4)
 - A member scoped to one custom domain sees and can choose only that domain
   as the domain context, in the bootstrap data and through
   ``update-domain-context``. The DNS widget token gives such a member the
   install's answer for a sibling domain, and adding a domain needs an
   org-wide membership (403). Domains of archived organizations are no longer
-  listed or accepted as the domain context.
+  listed or accepted as the domain context. (GHSA-76f4-cqvj-7mvh)
 - A domain's SSO settings list only the verified email domains the member
   can access. Creating, changing or deleting them needs an organization-wide
   membership (403); reading them, testing the connection and running
   diagnostics stay available, and diagnostics report activation as
   ``not_permitted`` for a domain-scoped member. A site operator acting
   without a membership is not refused. Settings saved before the upgrade
-  stay in effect (see the upgrade note above).
+  stay in effect (see the upgrade note above). (GHSA-76f4-cqvj-7mvh)
 - SSO token exchanges now reject cross-origin redirects after the ``oauth2``
   2.1.0 update (GHSA-h4fh-g8xf-8255). ``webauthn`` 3.4.5 fixes passkey origin
   validation and unsafe CBOR decoding (GHSA-97v8-p42x-qfhv,
