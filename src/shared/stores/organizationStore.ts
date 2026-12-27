@@ -573,10 +573,10 @@ export const useOrganizationStore = defineStore('organization', () => {
 
   // A Settings route is a newer choice for this tab, even when it names
   // the workspace already shown. It can open before the first list arrives.
-  let settingsOpened = false;
+  let settingsExtid: string | undefined;
 
   function enterOrganizationSettings(extid: string) {
-    settingsOpened = true;
+    settingsExtid = extid;
     const cached = getOrganizationByExtid.value(extid);
     if (cached) setCurrentOrganization(cached);
   }
@@ -695,7 +695,8 @@ export const useOrganizationStore = defineStore('organization', () => {
     const reply = await postOrganizationContext(org, Math.max(0, Date.now() - at));
     const untouched =
       generation === syncGeneration &&
-      !settingsOpened &&
+      // A matching retry can supply a Members route that skipped the detail read.
+      (settingsExtid === undefined || settingsExtid === org.extid) &&
       selections === selectionsMade &&
       currentOrganizationId.value === shown;
     const wouldMoveDraft = draftEdits > 0 && shown !== undefined && shown !== org.objid;
@@ -1120,7 +1121,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   function resetSelectionSync() {
     syncGeneration += 1;
     draftEdits = 0;
-    settingsOpened = false;
+    settingsExtid = undefined;
     queuedSelection = null;
     syncInFlight = null;
     writePendingSelection(null);
