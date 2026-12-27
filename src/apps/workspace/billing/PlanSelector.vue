@@ -35,7 +35,7 @@ import type { Organization } from '@/types/organization';
 import { formatDisplayDate } from '@/utils/format';
 import { isAllowedCheckoutUrl } from '@/utils/redirect';
 import { captureMessage, isDiagnosticsEnabled } from '@/services/diagnostics.service';
-import { loggingService } from '@/services/logging.service';
+import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
 import { formatCurrency } from '@/utils/format/currency';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -61,6 +61,9 @@ const selectedInterval = ref<BillingInterval>();
 const isCreatingCheckout = ref(false);
 const isLoadingPlans = ref(false);
 const isLoadingOrg = ref(false);
+const billingLoadFailed = ref(false);
+const monthlyButton = ref<HTMLButtonElement | null>(null);
+const yearlyButton = ref<HTMLButtonElement | null>(null);
 const error = ref('');
 const suggestedPlanId = ref<string | null>(null);
 const successMessage = ref('');
@@ -128,6 +131,10 @@ const billingInterval = computed<BillingInterval>(() => {
   const plan = subscribedPlan.value;
   return plan?.interval === 'year' && plan.id === selectedOrg.value?.planid ? 'year' : 'month';
 });
+
+const focusInterval = useRestoreFocus(() =>
+  billingInterval.value === 'year' ? yearlyButton.value : monthlyButton.value
+);
 
 // Current plan name for cancel modal
 const currentPlanName = computed(() => subscribedPlan.value?.name ?? '');
@@ -295,6 +302,8 @@ const loadPlans = async () => {
 };
 
 const handlePlanSelect = async (plan: BillingPlan) => {
+  if (!subscriptionStatus.value) return;
+
   // Pure decision first (shared with the currency spec), then side effects.
   const action = resolvePlanSelectAction(plan, {
     ...planState.value,
@@ -377,12 +386,33 @@ const handlePlanChangeClose = () => {
   targetPlan.value = null;
 };
 
-// Refresh subscription + org data after any billing state change
+// Only an explicit inactive status permits checkout. Publish the workspace
+// and status together so a failed refresh cannot leave stale actions available.
 const refreshBillingData = async () => {
-  if (!orgExtid.value) return;
-  await loadSubscriptionStatus(orgExtid.value);
-  const org = await organizationStore.fetchOrganization(orgExtid.value);
-  selectedOrg.value = org;
+  const extid = orgExtid.value;
+  if (!extid || isLoadingOrg.value) return;
+
+  isLoadingOrg.value = true;
+  subscriptionStatus.value = null;
+  selectedOrg.value = null;
+  try {
+    const org = await organizationStore.fetchOrganization(extid);
+    const status = await BillingService.getSubscriptionStatus(extid);
+    billingLoadFailed.value = typeof status?.has_active_subscription !== 'boolean';
+    if (billingLoadFailed.value) return;
+
+    selectedOrg.value = org;
+    subscriptionStatus.value = status;
+  } catch {
+    billingLoadFailed.value = true;
+  } finally {
+    isLoadingOrg.value = false;
+  }
+};
+
+const retryBillingData = async () => {
+  await refreshBillingData();
+  if (subscriptionStatus.value) await focusInterval();
 };
 
 const handlePlanChangeSuccess = async (newPlan: string) => {
@@ -508,33 +538,15 @@ const handleCompletePendingMigration = async () => {
   }
 };
 
-// Helper to load subscription status with error handling
-const loadSubscriptionStatus = async (extid: string) => {
-  try {
-    subscriptionStatus.value = await BillingService.getSubscriptionStatus(extid);
-  } catch (_err) {
-    // Non-fatal: user may not have a subscription yet
-    loggingService.info('[PlanSelector] No active subscription found');
-  }
-};
-
 onMounted(async () => {
   try {
-    isLoadingOrg.value = true;
-
     // Load entitlement definitions and plans in parallel
     await Promise.all([
       initDefinitions(),
       loadPlans(),
     ]);
 
-    // Load organization data using extid from URL
-    if (orgExtid.value) {
-      const org = await organizationStore.fetchOrganization(orgExtid.value);
-      selectedOrg.value = org;
-      // Load subscription status to determine checkout vs plan change flow
-      await loadSubscriptionStatus(orgExtid.value);
-    }
+    await refreshBillingData();
 
     // Check for product/interval query params (from billing redirect flow)
     // These come from /pricing page -> signup/login -> redirect here
@@ -566,8 +578,6 @@ onMounted(async () => {
     const classified = classifyError(err);
     error.value = classified.message || t('web.billing.plans.load_error');
     console.error('[PlanSelector] Error loading billing data:', err);
-  } finally {
-    isLoadingOrg.value = false;
   }
 });
 </script>
@@ -652,6 +662,7 @@ onMounted(async () => {
         role="group"
         aria-label="Billing interval">
         <button
+          ref="monthlyButton"
           @click="selectedInterval = 'month'"
           data-testid="billing-interval-month"
           :aria-pressed="billingInterval === 'month'"
@@ -664,6 +675,7 @@ onMounted(async () => {
           {{ t('web.billing.plans.monthly') }}
         </button>
         <button
+          ref="yearlyButton"
           @click="selectedInterval = 'year'"
           data-testid="billing-interval-year"
           :aria-pressed="billingInterval === 'year'"
@@ -702,8 +714,26 @@ aria-live="polite">
       <BasicFormAlerts v-if="error" :error="error" />
       <BasicFormAlerts v-if="definitionsError" :error="definitionsError" />
 
-      <!-- Loading State -->
-      <PlanCardSkeleton v-if="isLoadingContent" />
+      <div
+        v-if="billingLoadFailed"
+        class="rounded-md bg-red-50 p-4 text-red-800 dark:bg-red-900 dark:text-red-100">
+        <p
+          id="plans-billing-error"
+          role="alert"
+          class="font-medium">
+          {{ t('web.billing.overview.load_error') }}
+        </p>
+        <button
+          type="button"
+          aria-describedby="plans-billing-error"
+          :aria-disabled="isLoadingOrg"
+          class="mt-2 font-medium underline"
+          @click="retryBillingData">
+          {{ isLoadingOrg ? t('web.COMMON.loading') : t('web.LABELS.reload') }}
+        </button>
+      </div>
+
+      <PlanCardSkeleton v-else-if="isLoadingContent" />
 
       <!-- Free Tier Section (standalone banner mode) -->
       <div
@@ -734,7 +764,9 @@ aria-live="polite">
       </div>
 
       <!-- Plan Cards -->
-      <div v-else class="mx-auto flex max-w-[1600px] flex-wrap justify-center gap-6">
+      <div
+        v-else-if="subscriptionStatus"
+        class="mx-auto flex max-w-[1600px] flex-wrap justify-center gap-6">
         <div
           v-for="plan in filteredPlans"
           :key="plan.id"

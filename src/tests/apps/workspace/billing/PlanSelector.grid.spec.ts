@@ -184,51 +184,139 @@ const makeSubscription = (
   ...overrides,
 });
 
+const freeSubscription: SubscriptionStatusResponse = {
+  has_active_subscription: false,
+  current_plan: 'free_v1',
+};
+
+const RELOAD = '[aria-describedby="plans-billing-error"]';
+const UPGRADE = '[data-testid="plan-select-team_plus_v1"]';
 const FREE_CARD = '[data-testid="plan-card-free_v1"]';
 const FREE_BUTTON = '[data-testid="plan-select-free_v1"]';
 const PAID_CARD = '[data-testid="plan-card-identity_plus_v1"]';
 const PAID_BUTTON = '[data-testid="plan-select-identity_plus_v1"]';
 
-describe('PlanSelector — authenticated grid', () => {
-  let wrapper: VueWrapper;
-  let pinia: ReturnType<typeof createPinia>;
-  const i18n = createTestI18n();
+let wrapper: VueWrapper;
+let pinia: ReturnType<typeof createPinia>;
+const i18n = createTestI18n();
 
-  beforeEach(() => {
-    pinia = createPinia();
-    setActivePinia(pinia);
-    vi.clearAllMocks();
-    routeQuery.product = '';
-    routeQuery.interval = '';
-    mockIsLoadingDefinitions.value = false;
-    mockDefinitionsError.value = '';
-    mockInitDefinitions.mockResolvedValue(undefined);
-    mockListPlans.mockResolvedValue({ plans: gridPlans });
+beforeEach(() => {
+  pinia = createPinia();
+  setActivePinia(pinia);
+  vi.clearAllMocks();
+  mockGetSubscriptionStatus.mockReset();
+  routeQuery.product = '';
+  routeQuery.interval = '';
+  mockIsLoadingDefinitions.value = false;
+  mockDefinitionsError.value = '';
+  mockInitDefinitions.mockResolvedValue(undefined);
+  mockListPlans.mockResolvedValue({ plans: gridPlans });
+});
+
+afterEach(() => {
+  wrapper?.unmount();
+});
+
+const mountComponent = async (options: {
+  planid?: string;
+  subscription?: SubscriptionStatusResponse;
+} = {}) => {
+  mockFetchOrganization.mockResolvedValue(makeOrg(options.planid ?? 'identity_plus_v1'));
+  mockGetSubscriptionStatus.mockResolvedValue(options.subscription ?? makeSubscription());
+
+  wrapper = mount(PlanSelector, {
+    attachTo: document.body,
+    global: { plugins: [i18n, pinia] },
   });
+  await flushPromises();
+  await nextTick();
+  return wrapper;
+};
 
-  afterEach(() => {
-    wrapper?.unmount();
-  });
+describe('PlanSelector — subscription lookup', () => {
+  it('offers a reload after a failed lookup and recovers the paid plan actions', async () => {
+    mockGetSubscriptionStatus.mockRejectedValueOnce(new Error('Unavailable'));
+    await mountComponent();
 
-  const mountComponent = async (options: {
-    planid?: string;
-    subscription?: SubscriptionStatusResponse | null;
-  } = {}) => {
-    mockFetchOrganization.mockResolvedValue(makeOrg(options.planid ?? 'identity_plus_v1'));
-    if (options.subscription === null) {
-      mockGetSubscriptionStatus.mockRejectedValue(new Error('no subscription'));
-    } else {
-      mockGetSubscriptionStatus.mockResolvedValue(options.subscription ?? makeSubscription());
-    }
+    expect(wrapper.get('[role="alert"]').text()).toBe('web.billing.overview.load_error');
+    expect(wrapper.find(UPGRADE).exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('web.billing.cancel.link_text');
 
-    wrapper = mount(PlanSelector, {
-      global: { plugins: [i18n, pinia] },
-    });
+    const reload = wrapper.get<HTMLButtonElement>(RELOAD);
+    reload.element.focus();
+    await reload.trigger('click');
     await flushPromises();
-    await nextTick();
-    return wrapper;
-  };
 
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="billing-interval-month"]').element);
+    expect(mockGetSubscriptionStatus).toHaveBeenCalledTimes(2);
+    expect(wrapper.find(RELOAD).exists()).toBe(false);
+    expect(wrapper.text()).toContain('web.billing.cancel.link_text');
+    await wrapper.get(UPGRADE).trigger('click');
+    expect(wrapper.getComponent({ name: 'PlanChangeModal' }).props('open')).toBe(true);
+    expect(mockCreateCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  it.each([null, {}, { has_active_subscription: 'false' }])(
+    'keeps checkout unavailable for an unreadable status %j',
+    async (response) => {
+      mockGetSubscriptionStatus.mockResolvedValueOnce(response);
+      await mountComponent();
+
+      expect(wrapper.find(UPGRADE).exists()).toBe(false);
+      expect(wrapper.get(RELOAD).text()).toBe('web.LABELS.reload');
+    }
+  );
+
+  it('allows checkout after an explicit inactive reply', async () => {
+    await mountComponent({ planid: 'free_v1', subscription: freeSubscription });
+    mockCreateCheckoutSession.mockResolvedValueOnce({ checkout_url: '' });
+
+    await wrapper.get(PAID_BUTTON).trigger('click');
+    await flushPromises();
+
+    expect(mockCreateCheckoutSession).toHaveBeenCalledExactlyOnceWith('on1abc123', {
+      id: 'identity_plus_v1', interval: 'month',
+    });
+  });
+
+  it('keeps a failed retry available without starting overlapping reads', async () => {
+    mockGetSubscriptionStatus.mockRejectedValueOnce(new Error('Unavailable'));
+    await mountComponent();
+
+    mockGetSubscriptionStatus.mockRejectedValueOnce(new Error('Still unavailable'));
+    const reload = wrapper.get<HTMLButtonElement>(RELOAD);
+    reload.element.focus();
+    await Promise.all([reload.trigger('click'), reload.trigger('click')]);
+    await flushPromises();
+    expect(mockGetSubscriptionStatus).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(wrapper.get(RELOAD).element);
+    expect(wrapper.get(RELOAD).attributes('aria-disabled')).toBe('false');
+    expect(wrapper.find(UPGRADE).exists()).toBe(false);
+  });
+
+  it('keeps reactivation success and drops the stale cancellation when refresh fails', async () => {
+    await mountComponent({
+      subscription: makeSubscription({ cancel_at_period_end: true, cancel_at: 1820000000 }),
+    });
+    expect(wrapper.text()).toContain('web.billing.cancel.scheduled_title');
+    mockGetSubscriptionStatus.mockRejectedValueOnce(new Error('Unavailable'));
+
+    await wrapper.get(PAID_BUTTON).trigger('click');
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('web.billing.cancel.reactivate_success');
+    expect(wrapper.text()).not.toContain('web.billing.cancel.scheduled_title');
+    expect(wrapper.find(PAID_BUTTON).exists()).toBe(false);
+    mockGetSubscriptionStatus.mockResolvedValue(makeSubscription());
+    await wrapper.get(RELOAD).trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get(PAID_BUTTON).text()).toBe('web.billing.plans.current');
+    expect(mockReactivateSubscription).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PlanSelector — authenticated grid', () => {
   // ============================================================
   // Rendering
   // ============================================================
@@ -261,7 +349,7 @@ describe('PlanSelector — authenticated grid', () => {
   // ============================================================
   describe('button state', () => {
     it('disables the Free card for a customer with no active subscription', async () => {
-      await mountComponent({ planid: 'free_v1', subscription: null });
+      await mountComponent({ planid: 'free_v1', subscription: freeSubscription });
 
       const button = wrapper.find(FREE_BUTTON);
       expect(button.exists()).toBe(true);
@@ -296,7 +384,7 @@ describe('PlanSelector — authenticated grid', () => {
   // ============================================================
   describe('current badge', () => {
     it('lands the Current badge on the Free card when org.planid is free_v1', async () => {
-      await mountComponent({ planid: 'free_v1', subscription: null });
+      await mountComponent({ planid: 'free_v1', subscription: freeSubscription });
 
       expect(wrapper.find(FREE_CARD).text()).toContain('web.billing.plans.current_badge');
       expect(wrapper.find(PAID_CARD).text()).not.toContain('web.billing.plans.current_badge');
