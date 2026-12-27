@@ -220,6 +220,20 @@ describe('OrganizationsSettings list recovery', () => {
 });
 
 describe('OrganizationsSettings', () => {
+  it('distinguishes same-name workspace links without changing other names', async () => {
+    const records = [
+      orgRecord('a', 'on1234', { display_name: 'Studio' }),
+      orgRecord('b', 'on5678', { display_name: 'Studio' }),
+      own,
+    ];
+    getGlobalAxiosMock().onGet(LIST_URL).reply(200, { records, count: records.length });
+    await mountPage();
+
+    expect(wrapper.get('[data-testid="org-link-on1234"]').text()).toBe('[1234] Studio');
+    expect(wrapper.get('[data-testid="org-link-on5678"]').text()).toBe('[5678] Studio');
+    expect(wrapper.get('[data-testid="org-link-on_own"]').text()).toBe(own.display_name);
+  });
+
   it("badges this user's default, and offers Make default on the others", async () => {
     getGlobalAxiosMock()
       .onGet(LIST_URL)

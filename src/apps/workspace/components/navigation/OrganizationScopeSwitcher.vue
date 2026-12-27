@@ -20,6 +20,7 @@
 -->
 
 <script setup lang="ts">
+import { useWorkspaceLabels } from '@/apps/workspace/composables/useWorkspaceLabels';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import type { ScopeSwitcherItem } from '@/shared/components/navigation/scopeSwitcher';
 import ScopeSwitcher from '@/shared/components/navigation/ScopeSwitcher.vue';
@@ -111,11 +112,20 @@ const hasPaidPlan = (org: Organization): boolean => {
 const getOrganizationInitial = (org: Organization): string =>
   (org.display_name || org.objid || 'O').charAt(0).toUpperCase();
 
-/**
- * Get display name for organization
- */
+const { workspaceCode, workspaceLabel } = useWorkspaceLabels(visibleOrganizations);
 const getOrganizationDisplayName = (org: Organization): string =>
-  org.display_name || org.objid || t('web.organizations.organization');
+  workspaceLabel(org) || org.objid || t('web.organizations.organization');
+
+const currentLabel = computed(() =>
+  currentOrganization.value ? getOrganizationDisplayName(currentOrganization.value) : undefined
+);
+const currentCode = computed(() =>
+  currentOrganization.value ? workspaceCode(currentOrganization.value) : undefined
+);
+const triggerLabel = computed(() => {
+  const action = t('web.organizations.select_organization');
+  return currentCode.value ? `${action} – ${currentLabel.value}` : action;
+});
 
 /**
  * Check if an organization is the currently selected one
@@ -293,8 +303,8 @@ const navigateToManageOrganizations = (close?: () => void): void => {
     :header="t('web.organizations.my_organizations')"
     :locked="props.locked"
     :can-manage="canOpenOrganizationsList"
-    :trigger-aria-label="t('web.organizations.select_organization')"
-    :trigger-title="currentOrganization ? getOrganizationDisplayName(currentOrganization) : undefined"
+    :trigger-aria-label="triggerLabel"
+    :trigger-title="currentLabel"
     :locked-title="t('web.organizations.switcher_locked')"
     :settings-label="t('web.organizations.organization_settings')"
     testid="org-scope-switcher"
@@ -303,8 +313,15 @@ const navigateToManageOrganizations = (close?: () => void): void => {
     @open-settings="onOpenSettings">
     <!-- Trigger: org avatar + current org name -->
     <template #trigger>
+      <!-- The compact header normally shows only an initial. -->
       <span
-        v-if="currentOrganization"
+        v-if="currentCode"
+        class="font-mono text-xs lg:hidden"
+        aria-hidden="true">
+        {{ currentCode }}
+      </span>
+      <span
+        v-else-if="currentOrganization"
         class="flex size-5 items-center justify-center rounded text-xs font-bold"
         :class="
           isCurrentOrgDefault
@@ -321,12 +338,8 @@ const navigateToManageOrganizations = (close?: () => void): void => {
       </span>
       <span
         class="hidden max-w-[80px] truncate lg:inline lg:max-w-[120px]"
-        :title="currentOrganization ? getOrganizationDisplayName(currentOrganization) : undefined">
-        {{
-          currentOrganization
-            ? getOrganizationDisplayName(currentOrganization)
-            : t('web.organizations.select_organization')
-        }}
+        :title="currentLabel">
+        {{ currentLabel ?? t('web.organizations.select_organization') }}
       </span>
     </template>
 

@@ -104,6 +104,91 @@ describe('OrganizationScopeSwitcher real-HeadlessUI close behaviour', () => {
     if (wrapper) wrapper.unmount();
   });
 
+  it('keeps each duplicate name tied to its workspace after a reorder and a switch', async () => {
+    const west = { ...acme, extid: 'onw1234', display_name: 'Studio' };
+    const east = { ...personal, extid: 'one1234', display_name: 'Studio' };
+    mockOrganizations.value = [west, east];
+    mockCurrentOrganization.value = west;
+    wrapper = mount(OrganizationScopeSwitcher, { attachTo: document.body });
+    const trigger = wrapper.get('[data-testid="org-scope-switcher-trigger"]');
+    expect(trigger.attributes('title')).toBe('[w1234] Studio');
+    expect(trigger.attributes('aria-label')).toContain('[w1234] Studio');
+
+    mockOrganizations.value = [east, west];
+    await openMenu(wrapper);
+    const choice = wrapper.get('[data-testid="org-menu-item-one1234"]');
+    expect(choice.text()).toContain('[e1234] Studio');
+    expect(wrapper.get('[data-testid="org-menu-item-onw1234"]').text()).toContain('[w1234] Studio');
+    const gear = '[aria-label="web.organizations.organization_settings – [e1234] Studio"]';
+    expect(wrapper.find(gear).exists()).toBe(true);
+    await choice.trigger('click');
+    expect(mockSelectOrganization).toHaveBeenCalledWith(east);
+    mockCurrentOrganization.value = east;
+    await nextTick();
+    expect(trigger.attributes('title')).toBe('[e1234] Studio');
+    expect(trigger.attributes('aria-label')).toContain('[e1234] Studio');
+
+    mockOrganizations.value = [east];
+    await nextTick();
+    expect(trigger.attributes('title')).toBe('Studio');
+    expect(trigger.attributes('aria-label')).toBe('web.organizations.select_organization');
+  });
+
+  it('keeps codes distinct from existing names even when whitespace collapses', async () => {
+    const first = { ...acme, extid: 'onw1234', display_name: 'Team West' };
+    const second = { ...personal, extid: 'one5678', display_name: 'Team  West' };
+    const third = { objid: 'o3', extid: 'other', display_name: '[1234] Team West' };
+    mockOrganizations.value = [first, second, third];
+    mockCurrentOrganization.value = first;
+    wrapper = mount(OrganizationScopeSwitcher, { attachTo: document.body });
+    await openMenu(wrapper);
+
+    expect(wrapper.get('[data-testid="org-menu-item-onw1234"]').text()).toContain('[w1234]');
+    expect(wrapper.get('[data-testid="org-menu-item-other"]').text()).toContain('[1234] Team West');
+  });
+
+  it('numbers duplicate choices consistently when there is no short external suffix', async () => {
+    const first = { ...acme, extid: undefined, display_name: 'Studio' };
+    const second = { ...personal, extid: undefined, display_name: 'Studio' };
+    mockOrganizations.value = [second, first];
+    mockCurrentOrganization.value = first;
+    wrapper = mount(OrganizationScopeSwitcher, { attachTo: document.body });
+    await openMenu(wrapper);
+
+    expect(wrapper.get('[data-testid="org-menu-item-o1"]').text()).toContain('[#1] Studio');
+    expect(wrapper.get('[data-testid="org-menu-item-o2"]').text()).toContain('[#2] Studio');
+    mockOrganizations.value = [first, second];
+    await nextTick();
+    expect(wrapper.get('[data-testid="org-menu-item-o1"]').text()).toContain('[#1] Studio');
+  });
+
+  it('keeps the compact code unique across groups regardless of list order', async () => {
+    const orgs = [
+      { objid: 'a', extid: 'onw1234', display_name: 'Studio' },
+      { objid: 'b', extid: 'one5678', display_name: 'Studio' },
+      { objid: 'c', extid: 'onk1234', display_name: 'Bridge' },
+      { objid: 'd', extid: 'onm9012', display_name: 'Bridge' },
+    ];
+    mockOrganizations.value = orgs;
+    wrapper = mount(OrganizationScopeSwitcher, { attachTo: document.body });
+    const trigger = wrapper.get('[data-testid="org-scope-switcher-trigger"]');
+
+    const codes = async () => {
+      const result: string[] = [];
+      for (const org of orgs) {
+        mockCurrentOrganization.value = org;
+        await nextTick();
+        result.push(trigger.get('[aria-hidden="true"]').text());
+      }
+      return result;
+    };
+
+    const original = await codes();
+    expect(new Set(original).size).toBe(4);
+    mockOrganizations.value = [...orgs].reverse();
+    expect(await codes()).toEqual(original);
+  });
+
   it('closes the dropdown when the gear/settings icon is clicked (the twin bug)', async () => {
     wrapper = mount(OrganizationScopeSwitcher, { attachTo: document.body });
     await openMenu(wrapper);

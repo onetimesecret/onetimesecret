@@ -3,6 +3,7 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import { useAccount } from '@/shared/composables/useAccount';
+  import { useWorkspaceLabels } from '@/apps/workspace/composables/useWorkspaceLabels';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import LanguageToggle
     from '@/shared/components/ui/LanguageToggle.vue';
@@ -115,6 +116,7 @@
 
   // The list endpoint already leaves out archived organizations.
   const organizations = computed(() => organizationStore.organizations);
+  const { workspaceLabel } = useWorkspaceLabels(organizations);
   // Not on a custom domain: the domain chooses the workspace there, and the
   // endpoint refuses organizations outside the membership's domain scope.
   // The list is not filtered by domain, so the row would offer refusals.
@@ -184,21 +186,22 @@
     const org = unsavedDefaultOrg.value;
     if (!org || isSavingDefault.value) return;
 
+    const name = workspaceLabel(org);
     savingDefaultObjid.value = org.objid;
     try {
       const result = await organizationStore.setDefaultOrganization(org);
       if (result.unavailable) {
         notifications.show(
-          t('web.organizations.make_default_unavailable', { name: org.display_name }),
+          t('web.organizations.make_default_unavailable', { name }),
           'info',
           'top'
         );
         return;
       }
       // Another session may have changed the default before the list refreshed.
-      if (currentDefaultObjid.value !== org.objid) return;
+      if (savedDefaultOrg.value?.objid !== org.objid) return;
       notifications.show(
-        t('web.organizations.make_default_success', { name: org.display_name }),
+        t('web.organizations.make_default_success', { name: workspaceLabel(savedDefaultOrg.value) }),
         'success',
         'top'
       );
@@ -209,7 +212,7 @@
       notifications.show(
         organizationStore.defaultUnconfirmed
           ? t('web.organizations.make_default_unconfirmed')
-          : t('web.organizations.make_default_error', { name: org.display_name }),
+          : t('web.organizations.make_default_error', { name }),
         'error',
         'top'
       );
@@ -520,7 +523,9 @@
                         {{ t('web.organizations.default') }}
                       </span>
                       <bdi>{{
-                        savedDefaultOrg?.display_name ?? t('web.settings.default_workspace.not_set')
+                        savedDefaultOrg
+                          ? workspaceLabel(savedDefaultOrg)
+                          : t('web.settings.default_workspace.not_set')
                       }}</bdi>
                     </span>
                   </p>
@@ -545,7 +550,7 @@
                     v-for="org in organizations"
                     :key="org.objid"
                     :value="org.objid">
-                    {{ org.display_name }}
+                    {{ workspaceLabel(org) }}
                   </option>
                 </select>
                 <button
