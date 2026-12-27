@@ -17,7 +17,7 @@ import type { LocalReceipt } from '@/types/ui/local-receipt';
 import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
 import { useDocumentVisibility } from '@vueuse/core';
 import { storeToRefs } from 'pinia';
-import { computed, getCurrentScope, ref, shallowRef, watchEffect, type ComputedRef, type Ref } from 'vue';
+import { computed, getCurrentScope, ref, watchEffect, type ComputedRef, type Ref } from 'vue';
 
 import { AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
 
@@ -106,7 +106,9 @@ export interface UseRecentSecretsReturn {
   fetch: (options?: FetchListOptions) => Promise<void>;
   /** Load the workspace dashboard, sharing a pending layout entry read. */
   fetchOnWorkspaceEntry: () => Promise<void>;
-  /** Refresh receipt statuses from server (local mode only, updates isReceived/isBurned) */
+  /** The latest guest status request is still pending. */
+  guestStatusPending: Ref<boolean>;
+  /** Refresh the current receipt list or guest statuses. */
   refreshStatuses: (options?: { silent?: boolean }) => Promise<void>;
   /**
    * Refresh for a timer or a tab-visibility change. Silent, and for a signed-in
@@ -257,15 +259,13 @@ function useGuestReceiptClock(receipts: Ref<LocalReceipt[]>) {
  */
 function useLocalRecentSecrets() {
   const store = useLocalReceiptStore();
-  const { localReceipts, workspaceMode, hasReceipts } = storeToRefs(store);
+  const { localReceipts, workspaceMode, hasReceipts, statusCheckPending } = storeToRefs(store);
 
   const now = useGuestReceiptClock(localReceipts);
-  const uncheckedIds = shallowRef<Set<string>>();
-  let latestCheck = 0;
   const records = computed<RecentSecretRecord[]>(() =>
     localReceipts.value.map((receipt) => {
       const record = transformLocalRecord(receipt, now.value);
-      if (!record.isDestroyed && uncheckedIds.value?.has(record.id)) record.statusUnknown = true;
+      if (!record.isDestroyed && store.uncheckedIds?.has(record.id)) record.statusUnknown = true;
       return record;
     })
   );
@@ -294,12 +294,7 @@ function useLocalRecentSecrets() {
   };
 
   const refreshStatuses = async (_options: { silent?: boolean } = {}) => {
-    // A retry can overlap a tab return. Only the latest check sets the warning,
-    // and a link created while it was pending was never part of that batch.
-    const check = ++latestCheck;
-    const ids = new Set(localReceipts.value.map((receipt) => receipt.id));
-    const refreshed = await store.refreshReceiptStatuses();
-    if (check === latestCheck) uncheckedIds.value = refreshed ? undefined : ids;
+    await store.refreshReceiptStatuses();
   };
 
   return {
@@ -307,6 +302,7 @@ function useLocalRecentSecrets() {
     hasRecords,
     workspaceMode,
     fetch,
+    statusCheckPending,
     refreshStatuses,
     clear,
     toggleWorkspaceMode,
@@ -579,6 +575,7 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
     fetch,
     fetchOnWorkspaceEntry,
     refreshStatuses,
+    guestStatusPending: local.statusCheckPending,
     refreshInBackground,
     clear,
     updateMemo,

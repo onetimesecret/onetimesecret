@@ -35,6 +35,7 @@
     fetch,
     fetchOnWorkspaceEntry,
     refreshStatuses,
+    guestStatusPending,
     refreshInBackground,
     clear,
     updateMemo,
@@ -79,7 +80,10 @@
       ? initialLoadDone.value && !hasRecords.value && listLoadFailed.value
       : records.value.some((record) => record.statusUnknown)
   );
-  const retrying = ref(false);
+  const retryingList = ref(false);
+  const retrying = computed(() =>
+    isAuthenticated.value ? retryingList.value : guestStatusPending.value
+  );
   const retryMessage = computed(() => {
     if (!showRetry.value) return '';
     if (retrying.value) return t('web.COMMON.loading');
@@ -89,14 +93,14 @@
   });
   const retry = async () => {
     if (retrying.value) return;
-    retrying.value = true;
+    if (!isAuthenticated.value) return refreshStatuses();
+    retryingList.value = true;
     try {
       // The panel already reports failure. A late toast could otherwise
       // ask for another retry after a background read restored the list.
-      if (isAuthenticated.value) await fetch({ silent: true });
-      else await refreshStatuses();
+      await fetch({ silent: true });
     } finally {
-      retrying.value = false;
+      retryingList.value = false;
     }
   };
 

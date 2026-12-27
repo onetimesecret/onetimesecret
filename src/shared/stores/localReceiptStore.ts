@@ -15,7 +15,7 @@ import { loggingService } from '@/services/logging.service';
 import { useApi } from '@/shared/composables/useApi';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { defineStore, PiniaCustomProperties } from 'pinia';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 
 /**
  * Type definition for LocalReceiptStore.
@@ -24,6 +24,8 @@ export type LocalReceiptStore = {
   // State
   _initialized: boolean;
   localReceipts: LocalReceipt[];
+  uncheckedIds: Set<string>;
+  statusCheckPending: boolean;
   workspaceMode: boolean;
   preferredTtl: number | null;
   preferredDisplayType: SecretDisplayType | null;
@@ -223,6 +225,10 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
   // State
   const _initialized = ref(false);
   const localReceipts = ref<LocalReceipt[]>(loadFromStorage());
+  // Transient status checks use local row IDs and stay out of sessionStorage.
+  const uncheckedIds = shallowRef(new Set<string>());
+  const statusCheckPending = ref(false);
+  let latestCheck = 0;
   const workspaceMode = ref(loadWorkspaceModePreference());
   const preferredTtl = ref<number | null>(loadPreferredTtl());
   const preferredDisplayType = ref<SecretDisplayType | null>(loadPreferredDisplayType());
@@ -405,13 +411,19 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
   async function refreshReceiptStatuses(): Promise<boolean> {
     if (localReceipts.value.length === 0) return true;
 
-    // Send full receipt identifiers (receiptExtid) - backend uses Receipt.load_multi
+    // A retry can overlap a tab return. Only the latest check controls the
+    // warning and busy state. A receipt added mid-request is outside this batch.
+    const check = ++latestCheck;
+    const unchecked = new Set(localReceipts.value.map((r) => r.id));
     const identifiers = localReceipts.value.map((r) => r.receiptExtid);
+    statusCheckPending.value = true;
 
     try {
-      const response = await $api.post('/api/v3/guest/receipts', {
-        identifiers,
-      });
+      const response = await $api.post(
+        '/api/v3/guest/receipts',
+        { identifiers },
+        { timeout: 10_000 }
+      );
 
       // Validate API response with schema
       const parseResult = guestReceiptsResponseSchema.safeParse(response.data);
@@ -434,6 +446,8 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
         if (localIndex === -1) continue;
 
         const local = localReceipts.value[localIndex];
+        // A valid response can omit a receipt. Only a match confirms its status.
+        unchecked.delete(local.id);
         // Only update if status changed
         if (serverRecord.is_previewed && !local.isPreviewed) {
           localReceipts.value[localIndex].isPreviewed = true;
@@ -457,13 +471,24 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
     } catch (error) {
       loggingService.error(new Error(`Failed to refresh receipt statuses: ${error}`));
       return false;
+    } finally {
+      finishStatusCheck(check, unchecked);
     }
+  }
+
+  function finishStatusCheck(check: number, unchecked: Set<string>) {
+    if (check !== latestCheck) return;
+    uncheckedIds.value = unchecked;
+    statusCheckPending.value = false;
   }
 
   /**
    * Clears all local receipts from the store and sessionStorage.
    */
   function clearReceipts() {
+    latestCheck++;
+    uncheckedIds.value = new Set();
+    statusCheckPending.value = false;
     localReceipts.value = [];
     try {
       sessionStorage.removeItem(STORAGE_KEY);
@@ -525,6 +550,8 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
     // State
     _initialized,
     localReceipts,
+    uncheckedIds,
+    statusCheckPending,
     workspaceMode,
     preferredTtl,
     preferredDisplayType,

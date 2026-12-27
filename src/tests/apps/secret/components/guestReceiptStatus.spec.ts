@@ -83,10 +83,16 @@ describe('guest receipt status checks', () => {
   }
 
   it('flags an outdated row on return and retries without losing it or changing a new link', async () => {
-    mock.onPost(endpoint).replyOnce(200, { records: [], count: 0 });
+    mock.onPost(endpoint).replyOnce(200, {
+      records: [{ identifier: 'receipt-a', shortid: 'a', secret_shortid: 'a' }],
+      count: 1,
+    });
     mock.onPost(endpoint).replyOnce(503);
     mock.onPost(endpoint).replyOnce(200, 'unexpected');
-    mock.onPost(endpoint).reply(200, revealed);
+    mock.onPost(endpoint).reply(200, {
+      records: [...revealed.records, { identifier: 'receipt-b', shortid: 'b', secret_shortid: 'b' }],
+      count: 2,
+    });
     const table = await showTable();
     expect(table.get('li').text()).toContain('NEW');
     expect(table.find(retry).exists()).toBe(false);
@@ -154,6 +160,56 @@ describe('guest receipt status checks', () => {
     useLocalReceiptStore().markAsRevealed('secret-b');
     await flushPromises();
     expect(table.find(retry).exists()).toBe(false);
+  });
+
+  it('keeps only the omitted row unknown after a partial retry', async () => {
+    addReceipt('b');
+    mock.onPost(endpoint).replyOnce(503);
+    mock.onPost(endpoint).replyOnce(200, revealed);
+    mock.onPost(endpoint).reply(200, {
+      records: [{ identifier: 'receipt-b', shortid: 'b', secret_shortid: 'b' }],
+      count: 1,
+    });
+    const table = await showTable();
+    await table.get(retry).trigger('click');
+    await flushPromises();
+    const rows = table.findAll('li').map((row) => row.text());
+    expect(rows).toEqual([expect.stringContaining('UNKNOWN'), expect.stringContaining('REVEALED')]);
+    await table.get(retry).trigger('click');
+    await flushPromises();
+    expect(table.find(retry).exists()).toBe(false);
+    expect(table.get('li').text()).toContain('NEW');
+  });
+
+  it('releases a superseded retry without letting it unlock a newer retry', async () => {
+    mock.onPost(endpoint).replyOnce(503);
+    const failOld = delayFailedCheck();
+    mock.onPost(endpoint).replyOnce(200, {
+      records: [{ identifier: 'receipt-a', shortid: 'a', secret_shortid: 'a' }],
+      count: 1,
+    });
+    mock.onPost(endpoint).replyOnce(503);
+    const failNew = delayFailedCheck();
+    const table = await showTable();
+    await table.get(retry).trigger('click');
+    await flushPromises();
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flushPromises();
+    expect(table.find(retry).exists()).toBe(false);
+
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flushPromises();
+    const button = table.get(retry);
+    expect(button.attributes('aria-disabled')).toBe('false');
+    await button.trigger('click');
+    await flushPromises();
+    failOld();
+    await flushPromises();
+    expect(button.attributes('aria-disabled')).toBe('true');
+    failNew();
+    await flushPromises();
+    expect(button.attributes('aria-disabled')).toBe('false');
   });
 
   it('recovers a failed initial check in the background', async () => {
