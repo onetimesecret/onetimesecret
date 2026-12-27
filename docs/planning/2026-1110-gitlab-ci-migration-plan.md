@@ -821,12 +821,14 @@ commits are mirrored there (inferred).
 **Release.** Each release has two pages.
 
 - The GitLab release is created by the `gitlab-release` job, alone in the
-  last stage of the tag pipeline (`bin/ci gitlab-release`).
-  Its description is the tag's section of `CHANGELOG.rst` converted to
-  Markdown. The scriv section for a version exists only after someone runs
-  `scriv collect` and commits it before tagging, so a tag with no suffix
-  and no section fails the job, and with it the pipeline and GitHub's
-  publish. A tag with a suffix is a pre-release and may have no section. A
+  last stage of the tag pipeline (`bin/ci gitlab-release --run`).
+  Its description is the Deployment Notes in the annotated tag's message,
+  followed by the tag's section of `CHANGELOG.rst` converted to Markdown.
+  Someone writes the notes, and the scriv section for a version exists only
+  after someone runs `scriv collect` and commits it before tagging. A tag
+  with no suffix that lacks either fails the job, and with it the pipeline
+  and GitHub's publish. A tag with a suffix is a pre-release and may have
+  neither. A
   release that already exists, such as one written by hand, is left as it
   is. A request that GitLab refuses or does not answer, for a tag that is
   in order, fails the job with a warning only (exit 75,

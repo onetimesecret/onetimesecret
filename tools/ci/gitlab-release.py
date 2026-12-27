@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
 """tools/ci/gitlab-release.py — bin/ci gitlab-release: the GitLab release of a tag.
 
-Creates the release page of a v* tag on GitLab from CHANGELOG.rst at the
-tag: the section of the tag's version, converted from reStructuredText to
-Markdown. A release candidate (v1.2.3-rc0) reads the section of the version
-it leads to (1.2.3).
+Creates the release page of a v* tag on GitLab, from two parts of the tag:
 
-A tag with no suffix must have a changelog section, or the command fails
-and creates nothing. A tag with a suffix is a pre-release: its page says so
-and may have no section.
+  - The Deployment Notes in the message of the annotated tag: Markdown, from
+    the line `## Deployment Notes` to the end. Copied as they are, to the top
+    of the page. The text above that line is not copied.
+  - The section of the tag's version in CHANGELOG.rst at the tag, converted
+    from reStructuredText to Markdown. A release candidate (v1.2.3-rc0) reads
+    the section of the version it leads to (1.2.3).
+
+A tag with no suffix must have both, or the command fails and creates
+nothing. A tag with a suffix is a pre-release: its page says so and may have
+neither.
+
+git removes each line that starts with `#` from a tag's message, headings
+included, unless the tag is made with --cleanup=whitespace. A dry run of the
+local tag shows what is left (tools/ci/README.md, "Release pages").
 
 A release that exists is left as it is, whoever wrote it, so a second run
 changes nothing.
@@ -20,10 +28,14 @@ GitLab lists releases by that date, and a release for an older tag would
 otherwise be listed as the newest.
 
 Usage:
-  bin/ci gitlab-release [--tag <tag>] [--dry-run]
+  bin/ci gitlab-release [--tag <tag>] [--notes <file>] [--run]
 
-  --tag <tag>   the tag to release. Default: $CI_COMMIT_TAG.
-  --dry-run     print the description and call no API.
+Without --run, this is a dry run: it prints the description and calls no API.
+
+  --tag <tag>     the tag to release. Default: $CI_COMMIT_TAG.
+  --notes <file>  read the tag's message from this file and not from the
+                  tag: for a tag that was pushed without its notes.
+  --run           create the release.
 
 Environment:
   CI_COMMIT_TAG     the tag, in a tag pipeline
@@ -36,7 +48,8 @@ Environment:
 Exit status:
   0   the release exists now, or the description was printed
   1   the tag cannot be released: it is not a release tag, it is not in
-      this clone, or it has no suffix and no changelog section
+      this clone, or it has no suffix and lacks its Deployment Notes or
+      its changelog section
   64  usage
   75  the tag can be released, and GitLab refused a request or did not
       answer. Nothing was created.
@@ -73,6 +86,9 @@ INLINE_RE = re.compile(
     r"|`(?P<ref>[^`]+)`__?"
 )
 CONTRIBUTION_RE = re.compile(r"^`Contribution records <[^>]+>`__\.?$")
+
+NOTES_RE = re.compile(r"^## Deployment Notes[ \t]*\n", re.MULTILINE)
+HEADING_RE = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
 
 CHANGELOG = "CHANGELOG.rst"
 DEFAULT_API = "https://gitlab.com/api/v4"
@@ -313,7 +329,40 @@ def container_images(tag: str) -> str:
     )
 
 
-def describe(tag: str, project_url: str) -> str:
+def tag_message(tag: str) -> str:
+    """An annotated tag's message without its signature, or nothing.
+
+    git answers for a lightweight tag with the message of its commit, so the
+    type is asked for too.
+    """
+    ref = f"refs/tags/{tag}"
+    if (git("cat-file", "-t", ref) or "").strip() != "tag":
+        return ""
+    message = git("for-each-ref", "--format=%(contents)", ref) or ""
+    signature = (git("for-each-ref", "--format=%(contents:signature)", ref) or "").strip()
+    return message.rstrip().removesuffix(signature)
+
+
+def deployment_notes(message: str) -> str | None:
+    """The Deployment Notes in a tag's message, or None when it has none."""
+    match = NOTES_RE.search(message)
+    if not match:
+        return None
+
+    # Require text in this section, but copy the rest of the message intact.
+    for line in message[match.end():].splitlines():
+        heading = HEADING_RE.match(line)
+        if heading:
+            if len(heading.group(1)) <= 2:
+                return None
+            continue
+        if line.strip():
+            return message[match.start():].rstrip()
+    return None
+
+
+def describe(tag: str, project_url: str, message: str | None = None) -> str:
+    """The release's description. A message replaces the tag's own."""
     version, suffix = parse_tag(tag)
     if git("rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}") is None:
         raise ReleaseError(f"tag {tag} is not in this clone")
@@ -326,16 +375,31 @@ def describe(tag: str, project_url: str) -> str:
             section = changelog_section(changelog, name)
             if section is not None:
                 break
-    if section is None and suffix is None:
-        raise ReleaseError(
-            f"{CHANGELOG} at {tag} has no section for {number} "
-            f"(.. _changelog-{number}:). Run `scriv collect` and commit it before tagging."
-        )
+    notes = deployment_notes(tag_message(tag) if message is None else message)
+    if suffix is None:
+        problems = []
+        if section is None:
+            problems.append(
+                f"{CHANGELOG} at {tag} has no section for {number} "
+                f"(.. _changelog-{number}:). Run `scriv collect` and commit it before tagging."
+            )
+        if notes is None:
+            source = f"the message of tag {tag}" if message is None else "the file given with --notes"
+            problems.append(
+                f"{source} has no '## Deployment Notes' line with text below it. "
+                "Make the tag with `git tag -a --cleanup=whitespace -F <file>`, or see "
+                '"When the release job fails" in tools/ci/README.md for a tag that is pushed.'
+            )
+        if problems:
+            raise ReleaseError("\n".join(problems))
 
     parts: list[str] = []
     if suffix is not None:
         kind = "Release candidate" if suffix.lower().startswith("rc") else "Pre-release"
         parts.append(f"**{kind}.** Not for production.")
+
+    if notes is not None:
+        parts.append(notes)
 
     if section is not None:
         changes = rst_to_markdown(section)
@@ -394,9 +458,10 @@ def request(method: str, url: str, token_header: tuple[str, str] | None, body: d
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="bin/ci gitlab-release", add_help=True)
+    parser = argparse.ArgumentParser(prog="bin/ci gitlab-release", allow_abbrev=False)
     parser.add_argument("--tag", default=os.environ.get("CI_COMMIT_TAG", ""))
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--notes", metavar="FILE")
+    parser.add_argument("--run", action="store_true")
     try:
         args = parser.parse_args(argv)
     except SystemExit as stop:
@@ -404,6 +469,15 @@ def main(argv: list[str]) -> int:
     if not args.tag:
         print("bin/ci gitlab-release: no tag: pass --tag or run in a tag pipeline", file=sys.stderr)
         return 64
+
+    message = None
+    if args.notes is not None:
+        try:
+            with open(args.notes, encoding="utf-8") as handle:
+                message = handle.read()
+        except (OSError, UnicodeDecodeError) as error:
+            print(f"bin/ci gitlab-release: --notes {args.notes}: {error}", file=sys.stderr)
+            return 64
 
     tag = args.tag
     api = os.environ.get("CI_API_V4_URL") or DEFAULT_API
@@ -414,8 +488,10 @@ def main(argv: list[str]) -> int:
 
     try:
         parse_tag(tag)
-        if args.dry_run:
-            sys.stdout.write(describe(tag, project_url))
+        if not args.run:
+            sys.stdout.write(describe(tag, project_url, message))
+            sys.stdout.flush()
+            print("bin/ci gitlab-release: dry run, nothing was created. Add --run to create the release.", file=sys.stderr)
             return 0
 
         token_header = None
@@ -434,7 +510,7 @@ def main(argv: list[str]) -> int:
         if status != 404:
             raise GitLabError(f"looking for the release of {tag}: HTTP {status}: {found}")
 
-        release = {"name": tag, "tag_name": tag, "description": describe(tag, project_url)}
+        release = {"name": tag, "tag_name": tag, "description": describe(tag, project_url, message)}
         if not in_job:
             released_at = tag_date(tag)
             if released_at:
@@ -452,7 +528,7 @@ def main(argv: list[str]) -> int:
         # GitLab may have failed before the tag was read. The tag is read
         # here, so one that cannot be released fails as such.
         try:
-            describe(tag, project_url)
+            describe(tag, project_url, message)
         except ReleaseError as unreleasable:
             print(f"bin/ci gitlab-release: {unreleasable}", file=sys.stderr)
             return 1

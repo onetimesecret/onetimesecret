@@ -12,7 +12,7 @@
 # are published by then and the product's footers link to this page. Such a
 # page names no GitLab release: a link to a release that does not exist is
 # what v0.26.21 had. Create the GitLab release (`bin/ci gitlab-release --tag
-# <tag>`), then run the workflow by hand with that tag, and the page takes
+# <tag> --run`), then run the workflow by hand with that tag, and the page takes
 # the release's text.
 #
 # A new page also needs the images: it is created only when the registry has
@@ -323,7 +323,7 @@ This page is a copy of the [GitLab release](${page}). Development, issues and me
 EOF
 else
   notes_from="${GITLAB_URL}/-/blob/${TAG}/CHANGELOG.rst"
-  echo "::warning::GitLab has no release for ${TAG} (${page}). Create it with \`bin/ci gitlab-release --tag ${TAG}\`, then run this workflow by hand with tag ${TAG}: the GitHub page takes its text."
+  echo "::warning::GitLab has no release for ${TAG} (${page}). Create it with \`bin/ci gitlab-release --tag ${TAG} --run\`, then run this workflow by hand with tag ${TAG}: the GitHub page takes its text."
   cat > "${work}/notes.md" << EOF
 The changes in ${TAG} are in the [changelog](${notes_from}).
 
