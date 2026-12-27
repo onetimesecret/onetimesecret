@@ -390,6 +390,7 @@ RSpec.describe V2::Logic::Secrets::BurnSecret, type: :integration do
       result = run_burn(logic)
 
       expect(result).to include(success: false)
+      expect(result[:details][:title]).to eq('Secret not burned')
       expect(logic.greenlighted).to be false
       record = result[:record]
       expect(record[:identifier]).to eq(receipt.identifier)
@@ -456,20 +457,61 @@ RSpec.describe V2::Logic::Secrets::BurnSecret, type: :integration do
     end
 
     # A TTL expiry removes the secret key and runs no application code, so
-    # the receipt still names the secret until a fetch marks it expired.
-    # Deleting the key is exactly what the expiry does.
-    it 'reports success: false and no link to an expired secret' do
+    # the receipt still names the secret until a request marks it. Deleting
+    # the key is exactly what the expiry does.
+    def expect_no_link(result)
+      record = result[:record]
+      expect(record[:share_path]).to be_nil
+      expect(record[:share_url]).to be_nil
+      expect(record).not_to have_key(:secret_identifier)
+      expect(result.to_s).not_to include(secret.identifier)
+    end
+
+    it 'marks the receipt expired and reports it when the secret expired' do
+      # Backdate creation past the secret TTL so secret_expired? is true.
+      receipt.created = Familia.now.to_i - receipt.secret_ttl.to_i - 60
+      receipt.save_fields(:created)
       Onetime::Secret.dbclient.del(secret.dbkey)
       expect(Onetime::Receipt.load(receipt.identifier).secret_identifier).to eq(secret.identifier)
 
       result = run_burn(build_burn)
 
       expect(result).to include(success: false)
-      record = result[:record]
-      expect(record[:share_path]).to be_nil
-      expect(record[:share_url]).to be_nil
-      expect(record).not_to have_key(:secret_identifier)
-      expect(result.to_s).not_to include(secret.identifier)
+      expect(result[:record]).to include(state: 'expired', is_expired: true, is_destroyed: true)
+      expect(result[:details][:is_orphaned]).to be false
+      expect_no_link(result)
+      persisted = Onetime::Receipt.load(receipt.identifier)
+      expect(persisted.state).to eq('expired')
+      expect(persisted.secret_identifier.to_s).to be_empty
+    end
+
+    it 'marks the receipt orphaned and reports it when the secret is gone before its expiry' do
+      Onetime::Secret.dbclient.del(secret.dbkey)
+
+      result = run_burn(build_burn)
+
+      expect(result).to include(success: false)
+      expect(result[:record]).to include(state: 'orphaned', is_orphaned: true, is_destroyed: true)
+      expect(result[:details][:is_orphaned]).to be true
+      expect_no_link(result)
+      persisted = Onetime::Receipt.load(receipt.identifier)
+      expect(persisted.state).to eq('orphaned')
+      expect(persisted.secret_identifier.to_s).to be_empty
+    end
+
+    # No transition applies to the legacy state 'viewed', so the receipt
+    # still names the secret after the request. The answer has no link.
+    it 'reports no link for a receipt in a state that no transition marks' do
+      receipt.state = 'viewed'
+      receipt.save_fields(:state)
+      Onetime::Secret.dbclient.del(secret.dbkey)
+
+      result = run_burn(build_burn)
+
+      expect(result).to include(success: false)
+      expect(result[:record][:state]).to eq('viewed')
+      expect_no_link(result)
+      expect(Onetime::Receipt.load(receipt.identifier).secret_identifier).to eq(secret.identifier)
     end
 
     # The reveal completes after process_params loaded the receipt and

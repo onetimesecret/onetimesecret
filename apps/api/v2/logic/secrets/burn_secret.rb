@@ -63,6 +63,11 @@ module V2::Logic
             error_type: :missing
         end
 
+        # A burn of a secret that is already gone destroys nothing and
+        # answers with the receipt, so it is a read of the receipt. A guest
+        # needs the receipt route for it, as for every other receipt read.
+        require_guest_route_enabled!(:receipt) if potential_secret.nil?
+
         # Check passphrase rate limit before allowing passphrase attempts.
         # Burn is the same brute-force oracle as show/reveal: each wrong
         # guess confirms the passphrase is wrong, and a correct guess
@@ -202,8 +207,8 @@ module V2::Logic
         # Same share-link gate as ShowReceipt: no link (or bearer key) for a
         # provenance that withholds it, e.g. an incoming secret answered with
         # continue=false, or for a burned secret with nothing left to link to.
-        # A receipt whose secret expired keeps naming it until a fetch marks
-        # the receipt expired, so a secret that did not load gets no link.
+        # A receipt in a state that no transition marks can still name a
+        # secret that is gone, so a secret that did not load gets no link.
         link_visible = receipt.share_link_available? && !potential_secret.nil?
 
         # secret_identifier as its own field follows ShowReceipt's stricter
@@ -244,7 +249,7 @@ module V2::Logic
           record: attributes,
           details: {
             type: 'record',
-            title: 'Secret burned',
+            title: greenlighted ? 'Secret burned' : 'Secret not burned',
             display_lines: 0,
             display_feedback: false,
             no_cache: true,
@@ -256,7 +261,7 @@ module V2::Logic
             show_receipt_link: false, # maintain public API
             show_receipt: true, # maintain public API
             show_recipients: !receipt.recipients.to_s.empty?,
-            is_orphaned: false,
+            is_orphaned: receipt.state?(:orphaned),
           },
         }
       end
@@ -278,12 +283,20 @@ module V2::Logic
       # differ only in timing. No passphrase is checked, because nothing is
       # left to check it against, and no burn bookkeeping runs.
       #
+      # A secret that expired leaves its receipt in a live state until a
+      # request marks it. It is marked here as the receipt view marks it, so
+      # the answer gives the state that a follow-up fetch gives. Each
+      # transition is a compare-and-set from a live state: a receipt that a
+      # reveal or a burn has moved stays as it is.
+      #
       # The instance from process_params can predate the reveal or burn that
       # consumed the secret, and would give the earlier state and a link to
       # the destroyed secret, so the receipt is loaded again. A receipt that
       # is gone as well answers not found, as a follow-up fetch would.
       def secret_gone_data
-        @greenlighted     = false
+        @greenlighted = false
+        receipt.secret_expired? ? receipt.expired! : receipt.orphaned!
+
         persisted_receipt = Onetime::Receipt.load(receipt.identifier)
         raise OT::MissingSecret if persisted_receipt.nil?
 
