@@ -308,7 +308,7 @@ def tag_date(tag: str) -> str | None:
 # itself (docker/bake.hcl, the `ci` group; .github/workflows/
 # build-and-publish-oci-images.yml). They are published after this release
 # is created, so the links go to each image's page and not to a digest.
-IMAGES = ("onetimesecret", "onetimesecret-s6", "onetimesecret-lite")
+IMAGES = ("onetimesecret", "onetimesecret-lite")
 GHCR_PAGE = "https://github.com/onetimesecret/onetimesecret/pkgs/container"
 DOCKER_HUB_PAGE = "https://hub.docker.com/r/onetimesecret"
 

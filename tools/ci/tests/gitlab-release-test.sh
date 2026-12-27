@@ -365,7 +365,6 @@ Published to GHCR and Docker Hub once the image workflow for the tag completes.
 | Image | GHCR | Docker Hub |
 | --- | --- | --- |
 | `onetimesecret` | [`ghcr.io/onetimesecret/onetimesecret:v1.1.0`](https://github.com/onetimesecret/onetimesecret/pkgs/container/onetimesecret) | [`docker.io/onetimesecret/onetimesecret:v1.1.0`](https://hub.docker.com/r/onetimesecret/onetimesecret/tags?name=v1.1.0) |
-| `onetimesecret-s6` | [`ghcr.io/onetimesecret/onetimesecret-s6:v1.1.0`](https://github.com/onetimesecret/onetimesecret/pkgs/container/onetimesecret-s6) | [`docker.io/onetimesecret/onetimesecret-s6:v1.1.0`](https://hub.docker.com/r/onetimesecret/onetimesecret-s6/tags?name=v1.1.0) |
 | `onetimesecret-lite` | [`ghcr.io/onetimesecret/onetimesecret-lite:v1.1.0`](https://github.com/onetimesecret/onetimesecret/pkgs/container/onetimesecret-lite) | [`docker.io/onetimesecret/onetimesecret-lite:v1.1.0`](https://hub.docker.com/r/onetimesecret/onetimesecret-lite/tags?name=v1.1.0) |
 
 [Changelog](https://gitlab.example/group/project/-/blob/v1.1.0/CHANGELOG.rst) · [Contribution records](https://gitlab.example/group/project/-/compare/v1.0.0...v1.1.0)

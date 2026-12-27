@@ -1,332 +1,88 @@
-# S6 Overlay Multi-Process Container Setup
+# Lite image services
 
-This directory contains S6 overlay service definitions for running multiple processes in a single container with proper supervision and graceful shutdown.
-
-## Quick Start
-
-Build with S6 overlay using the build script:
-
-```bash
-./docker/s6/build.sh
-```
-
-Or manually using the main Dockerfile:
-
-```bash
-docker build --target final-s6 -t onetimesecret:s6 .
-```
-
-The S6 build is a multi-stage target in the main `Dockerfile` that adds process supervision to run web + scheduler + worker in a single container.
-
-## Overview
-
-The S6 overlay provides a production-ready init system (PID 1) and process supervisor for Docker containers. It solves common container problems:
-
-- **Zombie process reaping**: Properly handles orphaned child processes
-- **Automatic restart**: Services restart on crash
-- **Graceful shutdown**: Coordinated shutdown of all services
-- **Service dependencies**: Ensures services start in correct order
-- **Signal handling**: Proper SIGTERM/SIGINT forwarding
-
-## Directory Structure
+The [lite image](../variants/README.md#lite-image) runs several processes in
+one container under [s6-overlay](https://github.com/just-containers/s6-overlay).
+This directory has its service definitions. `docker/variants/lite.dockerfile`
+copies them to `/etc/s6-overlay/`.
 
 ```
-docker/s6/services/
-├── redis-ready/          # Oneshot: Redis connectivity check
-│   ├── type
-│   └── up
-├── config-check/         # Oneshot: Config validation (v0.24.0 migration)
-│   ├── type
-│   └── up
-├── web/                  # Longrun: Puma web server
-│   ├── type
-│   ├── dependencies
-│   ├── run
-│   └── finish
-├── scheduler/            # Longrun: Job scheduler
-│   ├── type
-│   ├── dependencies
-│   ├── run
-│   └── finish
-├── worker/               # Longrun: Job worker
-│   ├── type
-│   ├── dependencies
-│   ├── run
-│   └── finish
-└── user/                 # Bundle: Groups all services
-    ├── type
-    └── contents.d/
-        ├── web
-        ├── scheduler
-        └── worker
+docker/s6/
+├── scripts/
+│   ├── init         What the init service runs
+│   └── datastore.rb Selects the datastore from the application configuration
+└── services/
+    ├── init/        Oneshot: picks the datastore, makes SECRET
+    ├── redis/       The bundled Redis
+    ├── web/         Puma, through bin/entrypoint.sh as in the main image
+    ├── scheduler/   bin/ots scheduler
+    ├── worker/      bin/ots worker
+    └── user/        Bundle: everything the container starts
 ```
 
-## Service Types
+## What runs
 
-### Oneshot Services (Pre-Flight Checks)
+| Service     | Bundled Redis            | External datastore       |
+| ----------- | ------------------------ | ------------------------ |
+| `redis`     | yes                      | off                      |
+| `web`       | yes                      | yes                      |
+| `scheduler` | off                      | yes                      |
+| `worker`    | with `JOBS_ENABLED=true` | with `JOBS_ENABLED=true` |
 
-Run once at container startup before longrun services start.
+The bundled Redis runs only when the effective `redis.uri` is the image default,
+`redis://localhost:6379/0`. The defaults read `VALKEY_URL` first, then `REDIS_URL`.
+A mounted `/app/etc/config.yaml` can override that address. Any other address,
+including `redis://127.0.0.1:6379/0`, selects an external datastore. Set a
+stable `SECRET` or `site.secret` before starting with an external datastore.
 
-- **redis-ready**: Validates Redis/Valkey environment configuration
-- **config-check**: Ensures config migration for v0.24.0 is complete
+A service that is off stays up as an idle `s6-pause` process and says so in the
+log.
 
-### Longrun Services (Supervised Processes)
+The worker needs RabbitMQ: set `RABBITMQ_URL`. Set `JOBS_ENABLED=true` in the
+environment even when your `config.yaml` turns jobs on, because the service
+reads only the environment.
 
-Continuous processes supervised by S6. Automatically restart on crash.
+Run **one container per datastore**. Nothing coordinates between schedulers, so
+a second container would run every scheduled job again. Start further replicas
+web only.
 
-- **web**: Puma web server
-- **scheduler**: Job scheduler (`bin/ots scheduler`)
-- **worker**: Job worker (`bin/ots worker`)
+## Web server only
 
-### Bundle
-
-The `user` bundle groups all three longrun services. When S6 starts, it brings up the entire bundle.
-
-## Build Options
-
-The build script accepts all standard Docker build arguments:
-
-```bash
-# Multi-platform build
-./docker/s6/build.sh --platform linux/amd64,linux/arm64
-
-# No cache
-./docker/s6/build.sh --no-cache
-
-# Custom tag
-TAG=myregistry/onetimesecret:s6 ./docker/s6/build.sh
-
-# Build args
-./docker/s6/build.sh --build-arg VERSION=1.0.0
-```
-
-## Usage Patterns
-
-### 1. All Services (Default - Multi-Process Container)
-
-Run web + scheduler + worker in a single container:
-
-```bash
-# No command override needed - S6 starts all services
-docker run -p 3000:3000 \
-  -e REDIS_URL=redis://redis:6379/0 \
-  -e SECRET=your-secret \
-  onetimesecret
-```
-
-**Use case**: Development, staging, single-server deploys
-
-Run this mode in one container per datastore. Scheduled jobs assume a single scheduler process and nothing coordinates between schedulers, so every replica of the all-in-one container would run each scheduled job again. Additional replicas should use the web-server-only mode below.
-
-### 2. Web Server Only
-
-Run only the web server by replacing the S6 entrypoint. Overriding only the command leaves `/init` in place and still starts the full service bundle.
+Replace the entrypoint. This leaves out s6, the bundled Redis, the scheduler and
+the worker, as in the main image:
 
 ```bash
 docker run -p 3000:3000 \
   -e REDIS_URL=redis://redis:6379/0 \
   -e SECRET=your-secret \
-  --entrypoint bin/entrypoint.sh onetimesecret
+  --entrypoint bin/entrypoint.sh \
+  ghcr.io/onetimesecret/onetimesecret-lite:vX.Y.Z
 ```
 
-**Use case**: Production multi-container setup, separate web scaling
+Changing only the command leaves `/init` in place and still starts the services.
 
-### 3. Individual Services (Advanced)
+## Start, restart and stop
 
-Run specific services using S6:
+- **Start order.** `init`, then `redis`, then the other three. They wait until
+  the bundled Redis answers `PING`. When `init` fails, or Redis does not answer
+  within 30 seconds, the container stops.
+- **Crash.** s6 starts a service again when it exits. The bundled Redis comes
+  back empty.
+- **Stop.** On SIGTERM, `web`, `scheduler` and `worker` stop first and Redis
+  last. The container exits with status 0. Puma gives open requests up to 30
+  seconds (`etc/puma.rb`), and Docker kills the container after 10 unless you
+  pass `docker stop --time`.
 
-```bash
-# Web only (supervised by S6)
-docker run -p 3000:3000 onetimesecret:s6 \
-  /init with-contenv s6-rc -u change web
+`/init` must be PID 1. Do not combine it with `docker run --init`, Compose's
+`init: true` or a shared PID namespace.
 
-# Scheduler only
-docker run onetimesecret:s6 \
-  /init with-contenv s6-rc -u change scheduler
+## Inside a running container
 
-# Worker only
-docker run onetimesecret:s6 \
-  /init with-contenv s6-rc -u change worker
-```
-
-## Environment Variables
-
-### Web Server Configuration
-
-- `PORT`: Port to bind (default: `3000`)
-
-### Puma Configuration
-
-- `PUMA_WORKERS`: Number of worker processes (default: `2`)
-- `PUMA_MIN_THREADS`: Minimum threads per worker (default: `4`)
-- `PUMA_MAX_THREADS`: Maximum threads per worker (default: `16`)
-
-### S6 Configuration
-
-- `S6_BEHAVIOUR_IF_STAGE2_FAILS`: Behavior when services fail (default: `2` - continue)
-- `S6_CMD_WAIT_FOR_SERVICES_MAXTIME`: Max wait for services (default: `0` - no timeout)
-- `S6_VERBOSITY`: Logging verbosity (default: `2` - info)
-
-## Debugging
-
-### Check Service Status
+`with-contenv` gives a command the settings that `init` made, such as `SECRET`:
 
 ```bash
-# List all services
-docker exec <container> s6-rc-db list all
-
-# Check specific service status
+docker exec <container> with-contenv bin/ots status
 docker exec <container> s6-svstat /run/service/web
-docker exec <container> s6-svstat /run/service/scheduler
-docker exec <container> s6-svstat /run/service/worker
-
-# View service logs (real-time)
-docker exec <container> s6-tail /run/service/web
+docker exec <container> s6-svc -r /run/service/worker   # restart
 ```
 
-### Manual Service Control
-
-```bash
-# Restart a service
-docker exec <container> s6-svc -r /run/service/web
-
-# Stop a service
-docker exec <container> s6-svc -d /run/service/worker
-
-# Start a service
-docker exec <container> s6-svc -u /run/service/worker
-```
-
-### Common Issues
-
-**Container exits immediately**
-- Check logs: `docker logs <container>`
-- Verify config migration: Look for "Migration required" message
-- Check Redis connectivity: Set `ONETIME_DEBUG=1` for verbose output
-
-**Service keeps restarting**
-- View service logs: `docker exec <container> s6-tail /run/service/<name>`
-- Check exit codes in finish script output
-- Verify dependencies are met (Redis connectivity)
-
-**Graceful shutdown timeout**
-- Increase Docker stop timeout: `docker stop -t 60 <container>`
-- Check Puma `worker_shutdown_timeout` in `etc/puma.rb`
-
-## Architecture Details
-
-### Service Dependencies
-
-```
-user (bundle)
-├── web
-│   ├── redis-ready (oneshot)
-│   └── config-check (oneshot)
-├── scheduler
-│   ├── redis-ready (oneshot)
-│   └── config-check (oneshot)
-└── worker
-    ├── redis-ready (oneshot)
-    └── config-check (oneshot)
-```
-
-All longrun services depend on pre-flight checks completing successfully.
-
-### Process Hierarchy
-
-```
-S6 PID 1 (/init)
-  └─ s6-svscan (supervisor)
-       ├─ s6-supervise web
-       │    └─ puma master
-       │         ├─ puma worker 1
-       │         ├─ puma worker 2
-       │         └─ puma worker N
-       ├─ s6-supervise scheduler
-       │    └─ bin/ots scheduler
-       └─ s6-supervise worker
-            └─ bin/ots worker
-```
-
-**Important**: S6 supervises the master process. Puma's fork hooks work unchanged - S6 doesn't interfere with worker forking.
-
-### Graceful Shutdown Sequence
-
-1. Docker sends SIGTERM to PID 1 (S6 init)
-2. S6 stops services in reverse dependency order
-3. Each service receives SIGTERM
-4. Finish scripts run (log exit codes)
-5. Container exits cleanly
-
-## Puma Integration
-
-Existing Puma configuration in `etc/puma.rb` requires **NO changes**. S6 supervises the master process only.
-
-```ruby
-# etc/puma.rb (unchanged)
-before_fork do
-  Onetime::Boot::InitializerRegistry.cleanup_before_fork
-end
-
-before_worker_boot do
-  Onetime::Boot::InitializerRegistry.reconnect_after_fork
-end
-```
-
-**What S6 adds**:
-- If Puma master crashes, S6 restarts it automatically
-- Graceful shutdown: S6 → Puma master → workers (clean connection close)
-- Stdout/stderr logging from master and all workers
-
-## Migration from Legacy Entrypoints
-
-### Before (entrypoint.sh)
-
-```dockerfile
-CMD ["bin/entrypoint.sh"]
-```
-
-### After (S6 multi-process)
-
-```dockerfile
-ENTRYPOINT ["/init"]
-CMD []
-```
-
-### Rollback Plan
-
-To revert to legacy entrypoint behavior, override the entrypoint:
-
-```bash
-docker run --entrypoint bin/entrypoint.sh onetimesecret
-```
-
-Or update Dockerfile:
-
-```dockerfile
-ENTRYPOINT []
-CMD ["bin/entrypoint.sh"]
-```
-
-## Production Considerations
-
-**Memory overhead**: S6 adds ~3-5 MB RSS (negligible)
-
-**Health checks**: Verify critical services
-
-```dockerfile
-HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD s6-svstat /run/service/web && curl -f http://127.0.0.1:3000/health
-```
-
-**Deployment strategy**:
-- Test multi-process container in staging first
-- Monitor for 24-48 hours
-- Compare metrics: restart rate, memory, response times
-- Roll out to production gradually
-
-## References
-
-- [S6 Overlay Documentation](https://github.com/just-containers/s6-overlay)
-- [S6 Service Management](https://skarnet.org/software/s6/overview.html)
-- [Execline Language](https://skarnet.org/software/execline/) (used in run/up scripts)
+Every service logs to the container's output (`docker logs`).

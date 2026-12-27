@@ -29,8 +29,7 @@ Config:
         "platforms": ["linux/amd64"],
         "variants": [
             {"suffix": "", "dockerfile": "Dockerfile", "target": ""},
-            {"suffix": "-lite", "dockerfile": "docker/variants/lite.dockerfile", "target": ""},
-            {"suffix": "-s6", "dockerfile": "Dockerfile", "target": "final-s6"}
+            {"suffix": "-lite", "dockerfile": "docker/variants/lite.dockerfile", "target": ""}
         ]
     }
 
@@ -42,7 +41,6 @@ Config:
         "base": {"dockerfile": "docker/base.dockerfile"},
         "variants": [
             {"suffix": "", "dockerfile": "Dockerfile", "target": "final"},
-            {"suffix": "-s6", "dockerfile": "Dockerfile", "target": "final-s6"},
             {"suffix": "-lite", "dockerfile": "docker/variants/lite.dockerfile",
              "contexts": {"main": ""}}
         ]

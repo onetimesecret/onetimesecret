@@ -63,7 +63,7 @@ their names and stay thin.
   `bash:3.2` and runs the dev and test lanes under `/bin/bash` on macOS.
 - **The image ships the lanes.** The container images include `bin/`, so
   the `Dockerfile` copies `setup.sh` and `lib.sh`, and nothing else from
-  this package, into both final stages (`final`, `final-s6`).
+  this package, into the `final` stage, which every image starts from.
 - **CI path filters.** A change here triggers `fresh-clone.yml`,
   `installer.yml` and `devcontainer-ci.yml` (`bin/setup`,
   `tools/setup/**`).

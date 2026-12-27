@@ -1,14 +1,14 @@
-#!/command/execlineb -P
+#!/command/with-contenv bash
+exec 2>&1
+cd /app || exit 1
 
-# Change to app directory
-cd /app
+# The app publishes jobs only with JOBS_ENABLED=true. Without it there may be
+# no RabbitMQ, and a worker that cannot reach it exits and is started again
+# every few seconds.
+if [ "${JOBS_ENABLED:-}" != true ]; then
+  echo "[worker] Off. Set JOBS_ENABLED=true and RABBITMQ_URL to run it."
+  exec s6-pause
+fi
 
-# Preserve environment variables
-with-contenv
-
-foreground { s6-echo "[worker] Starting job worker..." }
-
-# Set RUBY_UNBUFFERED for immediate output
-export RUBY_UNBUFFERED 1
-
+export RUBY_UNBUFFERED=1
 exec bin/ots worker
