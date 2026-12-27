@@ -969,6 +969,7 @@
 
   const loadPage = async () => {
     const target = orgId.value;
+    organizationStore.enterOrganizationSettings(target);
     isLoading.value = true;
     await refreshTargetPermissions();
     if (!stillViewing(target)) return;
@@ -993,11 +994,7 @@
     await loadInitialTabData();
   };
 
-  onMounted(() => {
-    const cached = organizationStore.organizations?.find((o) => o.extid === orgId.value);
-    if (cached) organizationStore.setCurrentOrganization(cached);
-    return loadPage();
-  });
+  onMounted(loadPage);
 
   watch(
     () => canCreateDomain.value && (activeTab.value === 'domains' || activeTab.value === 'sso'),

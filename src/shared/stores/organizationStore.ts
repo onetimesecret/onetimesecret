@@ -571,6 +571,16 @@ export const useOrganizationStore = defineStore('organization', () => {
     currentOrganization.value = org;
   }
 
+  // A Settings route is a newer choice for this tab, even when it names
+  // the workspace already shown. It can open before the first list arrives.
+  let settingsOpened = false;
+
+  function enterOrganizationSettings(extid: string) {
+    settingsOpened = true;
+    const cached = getOrganizationByExtid.value(extid);
+    if (cached) setCurrentOrganization(cached);
+  }
+
   /**
    * Sync the selected organization to the backend (fire-and-forget). Resolves
    * once this selection has been sent, or skipped because a later one
@@ -685,6 +695,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     const reply = await postOrganizationContext(org, Math.max(0, Date.now() - at));
     const untouched =
       generation === syncGeneration &&
+      !settingsOpened &&
       selections === selectionsMade &&
       currentOrganizationId.value === shown;
     const wouldMoveDraft = draftEdits > 0 && shown !== undefined && shown !== org.objid;
@@ -1106,6 +1117,15 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
+  function resetSelectionSync() {
+    syncGeneration += 1;
+    draftEdits = 0;
+    settingsOpened = false;
+    queuedSelection = null;
+    syncInFlight = null;
+    writePendingSelection(null);
+  }
+
   /**
    * Reset the store
    */
@@ -1113,11 +1133,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     pendingUpdates.clear();
     lastSettingsSave.value = null;
     abort();
-    syncGeneration += 1;
-    draftEdits = 0;
-    queuedSelection = null;
-    syncInFlight = null;
-    writePendingSelection(null);
+    resetSelectionSync();
     organizations.value = [];
     currentOrganization.value = null;
     invitations.value = [];
@@ -1227,6 +1243,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     updateSharingPolicy,
     deleteOrganization,
     setCurrentOrganization,
+    enterOrganizationSettings,
     noteDraftEdit,
     selectOrganization,
     setDefaultOrganization,

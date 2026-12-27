@@ -210,7 +210,7 @@ vi.mock('@/shared/stores/organizationStore', () => ({
     organizations: [],
     get currentOrganization() { return currentWorkspace.value; },
     get lastSettingsSave() { return lastSettingsSave.value; },
-    setCurrentOrganization: vi.fn(),
+    enterOrganizationSettings: vi.fn(),
     fetchOrganization: mockFetchOrganization,
     updateOrganization: mockUpdateOrganization,
     updateSharingPolicy: mockUpdateSharingPolicy,
