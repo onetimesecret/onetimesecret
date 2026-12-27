@@ -589,9 +589,10 @@ module Auth
         #     above and destroyed there. What is left is a valid Rodauth
         #     login, and destroying it would sign the user out on the request
         #     after they verified their account or reset their password.
-        #   - A sign-in that never completed. It is destroyed further down,
-        #     where the two tests for it are, and the request goes on as the
-        #     first kind.
+        #   - A sign-in that never completed. That includes an autologin on
+        #     an account that uses two factors by Rodauth's count. It is
+        #     destroyed further down, where the two tests for it are, and
+        #     the request goes on as the first kind.
         #
         # Continue to Rodauth, which authorizes it as it would any login.
         #
