@@ -2326,6 +2326,74 @@ describe('useDomainContext', () => {
       expect(mockApiPost).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['server', 'tab'])('uses the %s pool preference before the first permissions reply', async (source) => {
+      const primary = 'primary.example.com';
+      const alternate = 'alternate.example.com';
+      setupBootstrapStore({
+        link_domains: [primary, alternate],
+        domain_context: source === 'server' ? 'ALTERNATE.example.com:443' : null,
+      });
+      const previous = source === 'server' ? primary : alternate;
+      mockSessionStorage.setItem('domainContext', previous);
+      setMockDomains('org-ext-test-123', ['custom.example.com']);
+      const { useDomainContext } = await importWithMockApi();
+      const { currentContext, initialized } = useDomainContext();
+
+      expect.soft(currentContext.value.domain).toBe(alternate);
+      expect(mockSessionStorage.getItem('domainContext')).toBe(previous);
+      await initialized;
+      expect(currentContext.value.domain).toBe(alternate);
+      expect(mockSessionStorage.getItem('domainContext')).toBe(alternate);
+      expect(mockApiPost).not.toHaveBeenCalled();
+    });
+
+    it('waits for a saved custom domain without reviving an older pool choice', async () => {
+      const primary = 'primary.example.com';
+      const alternate = 'alternate.example.com';
+      const custom = 'custom.example.com';
+      setupBootstrapStore({ link_domains: [primary, alternate], domain_context: custom });
+      mockSessionStorage.setItem('domainContext', alternate);
+      setMockDomains('org-ext-test-123', [custom]);
+      const { useDomainContext } = await importWithMockApi();
+      const { currentContext, initialized } = useDomainContext();
+
+      expect(currentContext.value.domain).toBe(primary);
+      await initialized;
+      expect(currentContext.value.domain).toBe(custom);
+      expect(mockApiPost).not.toHaveBeenCalled();
+    });
+
+    it('still loads workspace domains when the tab preference cannot be read', async () => {
+      setupBootstrapStore({});
+      setMockDomains('org-ext-test-123', ['custom.example.com']);
+      const read = vi.spyOn(mockSessionStorage, 'getItem').mockImplementation(() => {
+        throw new Error('Storage unavailable');
+      });
+      try {
+        const { useDomainContext } = await importWithMockApi();
+        const { currentContext, initialized } = useDomainContext();
+        await initialized;
+        expect(currentContext.value.domain).toBe('custom.example.com');
+      } finally {
+        read.mockRestore();
+      }
+    });
+
+    it('excludes a saved canonical domain on a branded host before permissions arrive', async () => {
+      const primary = 'primary.example.com';
+      const alternate = 'alternate.example.com';
+      setupBootstrapStore({
+        canonical_domain: primary, link_domains: [primary, alternate], domain_context: primary,
+        domain_strategy: 'custom', display_domain: 'branded.example.com',
+      });
+      const { useDomainContext } = await importWithMockApi();
+      const { currentContext, initialized } = useDomainContext();
+
+      expect(currentContext.value.domain).toBe(alternate);
+      await initialized;
+      expect(currentContext.value.domain).toBe(alternate);
+    });
+
     it('keeps the chosen pool domain during and after an organization switch', async () => {
       const primary = 'primary.example.com';
       const alternate = 'alternate.example.com';
