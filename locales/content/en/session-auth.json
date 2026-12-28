@@ -548,41 +548,53 @@
     "text": "Close Account",
     "content_hash": "e1513814"
   },
+  "web.help.sign_in_address": {
+    "text": "Use the email address you signed up with.",
+    "content_hash": "761b9034"
+  },
   "web.help.regions.title": {
     "text": "Are you on the right site?",
     "content_hash": "a17921b8"
   },
+  "web.help.regions.current": {
+    "text": "You’re on the {region} site.",
+    "content_hash": "463191db"
+  },
+  "web.help.regions.elsewhere": {
+    "text": "Your account may be in another region.",
+    "content_hash": "456937ee"
+  },
+  "web.help.regions.automatic": {
+    "text": "Our main website may have chosen a region for you when you signed up.",
+    "content_hash": "3c4fa5e5"
+  },
+  "web.help.regions.separate": {
+    "text": "Each region has separate accounts.",
+    "content_hash": "ccd46af5"
+  },
   "web.help.regions.explanation": {
-    "text": "Current region: {region}. Each region has separate accounts, even if you use the same email address. You can only sign in or get a reset email or magic link from a site where you have an account.",
-    "content_hash": "4335c9e9"
+    "text": "Each region has separate accounts, even if you use the same email address.",
+    "content_hash": "d54ef20c"
   },
   "web.help.regions.find_site": {
-    "text": "Our main website may have sent you to a region automatically before you signed up. Check the subject of an earlier sign-in or password reset email for the site address.",
-    "content_hash": "4923d9a4"
+    "text": "Check the subject of an earlier sign-in or password reset email for the site address.",
+    "content_hash": "1cb2bb94"
   },
   "web.help.regions.no_signup": {
-    "text": "You don’t need to create another account. Sign in on the site you used before.",
-    "content_hash": "43e10217"
+    "text": "You don’t need to create a new account.",
+    "content_hash": "49cd6eb6"
   },
   "web.help.regions.missing_email": {
-    "text": "No email? Your account may be in another region.",
-    "content_hash": "62d73733"
+    "text": "Didn’t receive an email?",
+    "content_hash": "3b6a1e28"
   },
   "web.help.regions.sign_in": {
-    "text": "Sign in to another region",
-    "content_hash": "39c8fda5"
+    "text": "Sign in on another site",
+    "content_hash": "a3f465fc"
   },
   "web.help.regions.reset": {
-    "text": "Request a reset in another region",
-    "content_hash": "e7ec86cf"
-  },
-  "web.help.regions.reset_confirmation": {
-    "text": "If you have an account in this region ({region}), check your inbox for a password reset link.",
-    "content_hash": "d7b356c6"
-  },
-  "web.help.regions.magic_confirmation": {
-    "text": "If you have an account in this region ({region}), check {email} for a sign-in link.",
-    "content_hash": "2626dee2"
+    "text": "Reset your password on another site",
+    "content_hash": "f0ba0040"
   },
   "web.help.magic_link_expiry": {
     "text": "Sign-in links are valid for up to 15 minutes.",

@@ -80,7 +80,10 @@ describe('Help', () => {
 
     const firstHeading = wrapper.get('h3');
     expect(firstHeading.text()).toBe('web.help.regions.title');
-    expect(wrapper.get('[data-testid="recovery-region-help"] a').attributes('href')).toBe(
+    const help = wrapper.get('[data-testid="recovery-region-help"]');
+    expect(help.text()).toContain('web.help.regions.find_site');
+    expect(help.get('a').text()).toContain('eu.example.com');
+    expect(help.get('a').attributes('href')).toBe(
       'https://eu.example.com/signin'
     );
     expect(wrapper.find('a[href="/forgot"]').exists()).toBe(true);

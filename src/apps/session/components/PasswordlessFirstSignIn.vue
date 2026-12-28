@@ -4,7 +4,6 @@
 import { useI18n } from 'vue-i18n';
 import { TabGroup, TabList, Tab, TabPanels, TabPanel } from '@headlessui/vue';
 import RecoveryRegionHelp from '@/shared/components/ui/RecoveryRegionHelp.vue';
-import { useAuthRegions } from '@/shared/composables/useAuthRegions';
 import LockoutAlert from '@/apps/session/components/LockoutAlert.vue';
 import { focusSignInError } from '@/apps/session/logic/focusSignInError';
 import OIcon from '@/shared/components/icons/OIcon.vue';
@@ -190,7 +189,6 @@ const {
   authenticateWebAuthn,
   clearError: clearWebAuthnError
 } = useWebAuthn();
-const regions = useAuthRegions();
 
 // Combined loading state
 const isLoading = computed(() =>
@@ -276,42 +274,24 @@ const isPasswordTab = (index: number): boolean => tabs.value[index]?.id === 'pas
 
 <template>
   <!-- Magic link sent success state -->
-  <div v-if="magicLinkSent"
-class="space-y-6"
-data-testid="magic-link-sent">
-    <div class="rounded-md bg-green-50 p-6 text-center dark:bg-green-900/20">
-      <svg
-        class="mx-auto size-12 text-green-600 dark:text-green-400"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-        aria-hidden="true">
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          d="M3 19v-8.93a2 2 0 01.89-1.664l7-4.666a2 2 0 012.22 0l7 4.666A2 2 0 0121 10.07V19M3 19a2 2 0 002 2h14a2 2 0 002-2M3 19l6.75-4.5M21 19l-6.75-4.5M3 10l6.75 4.5M21 10l-6.75 4.5m0 0l-1.14.76a2 2 0 01-2.22 0l-1.14-.76" />
-      </svg>
-      <h3 class="mt-4 text-lg font-medium text-green-900 dark:text-green-100">
+  <div
+    v-if="magicLinkSent"
+    class="space-y-5 text-sm text-gray-700 dark:text-gray-300"
+    data-testid="magic-link-sent">
+    <div role="status" class="space-y-1">
+      <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
         {{ t('web.auth.magicLink.checkEmail') }}
-      </h3>
-      <p class="mt-2 text-sm text-green-800 dark:text-green-200">
-        {{ regions
-          ? t('web.help.regions.magic_confirmation', { region: regions.current.display_name, email })
-          : t('web.help.magic_confirmation', { email }) }}
-      </p>
-      <p class="mt-3 text-xs text-green-700 dark:text-green-300">
+      </h2>
+      <p class="break-words">{{ t('web.help.magic_confirmation', { email }) }}</p>
+      <p class="text-xs text-gray-600 dark:text-gray-300">
         {{ t('web.help.magic_link_expiry') }}
       </p>
     </div>
-
-    <RecoveryRegionHelp
-      class="text-sm text-gray-700 dark:text-gray-300"
-      destination="/signin" />
+    <RecoveryRegionHelp destination="/signin" />
     <button
       type="button"
       @click="handleTryAgain"
-      class="text-sm text-brand-600 transition duration-300 ease-in-out hover:underline dark:text-brand-400"
+      class="font-medium text-brand-700 underline underline-offset-2 dark:text-brand-300"
       data-testid="try-different-email">
       {{ t('web.auth.magicLink.tryDifferentEmail') }}
     </button>
@@ -584,7 +564,7 @@ data-testid="passkey-panel">
 
           <!-- Helper text -->
           <p class="text-center text-sm text-gray-500 dark:text-gray-400">
-            {{ t('web.login.secure_link_helper') }}
+            {{ t('web.help.sign_in_address') }}
           </p>
         </form>
 
