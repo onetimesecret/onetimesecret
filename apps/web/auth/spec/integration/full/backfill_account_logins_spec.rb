@@ -609,7 +609,7 @@ RSpec.describe 'Account login backfill (ADR-051)', type: :integration do
       expect(row_for(result, account_id)[:outcome]).to eq(:skipped_dangling_external_id)
     end
 
-    it 'names the Customer that holds the address, which sync-auth-accounts re-links' do
+    it 'names the Customer that holds the address and the reviewed link, not the sweep' do
       customer   = create_customer(email)
       account_id = insert_account(email, external_id: dangling_extid)
 
@@ -618,7 +618,7 @@ RSpec.describe 'Account login backfill (ADR-051)', type: :integration do
       report = row_for(result, account_id)
       expect(report[:outcome]).to eq(:skipped_dangling_external_id)
       expect(report[:detail]).to include(customer.extid)
-      expect(report[:detail]).to include('bin/ots customers sync-auth-accounts --run')
+      expect(report[:detail]).not_to include('sync-auth-accounts --run')
       expect(report[:detail]).to include("bin/ots customers sync-auth-accounts --link-account #{account_id} --run")
       expect(account_row(account_id)[:external_id]).to eq(dangling_extid)
     end

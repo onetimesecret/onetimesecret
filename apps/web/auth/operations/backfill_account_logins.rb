@@ -286,12 +286,11 @@ module Auth
 
       # The repair for a dangling link depends on a fact `bin/ots customers
       # doctor` cannot see (it walks Customers, and this row's is gone):
-      # whether some Customer holds the row's address. With one, the current
-      # binary re-links the row to it on the account's next sign-in
-      # (SyncSession link-on-login), except through SSO, and
-      # `sync-auth-accounts` does the same for a live row now, unless the row
-      # has an SSO identity: that one an operator looks at and links with
-      # `--link-account`. With none the row is orphaned; `customers diagnose`
+      # whether some Customer holds the row's address. With one, the row is not
+      # linked to it by any sign-in or sweep, because the Customer can be
+      # somebody else's (SyncSession.other_customer_at_address): an operator
+      # looks at the row and links it with `sync-auth-accounts
+      # --link-account`. With none the row is orphaned; `customers diagnose`
       # resolves a numeric account id without a Customer and names it so, and
       # the next sign-in recreates a Customer under the address
       # (SyncSession#recreate_customer). Either way the row stays a candidate
@@ -319,9 +318,8 @@ module Auth
             'and re-links the row; otherwise decide by hand whether the account stays. Re-run afterwards'
         else
           base +
-            "Customer #{holders.map(&:extid).join(', ')} has this address: `bin/ots customers sync-auth-accounts " \
-            '--run` re-links a live row to it (so does the account\'s next sign-in, except through SSO). It leaves ' \
-            'a row with an SSO identity for review: look at who can sign in to it, then link it with ' \
+            "Customer #{holders.map(&:extid).join(', ')} has this address and can be somebody else's, so sign-ins to " \
+            'the row are refused. Look at who can sign in to it, then link a live row with ' \
             "`bin/ots customers sync-auth-accounts --link-account #{row[:id]} --run`. Re-run afterwards"
         end
       end
