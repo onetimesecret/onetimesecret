@@ -1,7 +1,6 @@
 // src/router/index.ts
 
 import NotFound from '@/shared/components/errors/ErrorNotFound.vue';
-import TransactionalLayout from '@/shared/layouts/TransactionalLayout.vue';
 import type { Router, RouteRecordRaw } from 'vue-router';
 import { createRouter, createWebHistory } from 'vue-router';
 
@@ -11,7 +10,6 @@ import sessionRoutes from '@/apps/session/routes';
 import workspaceRoutes from '@/apps/workspace/routes';
 
 // Cross-cutting routes
-import { apiUnavailableRoute } from '@/utils/apiAvailability';
 import { watchRouteLoads } from '@/utils/routeLoadFailure';
 
 import { watchNavigationAttempts } from './navigationAttempts';
@@ -128,10 +126,6 @@ export function createAppRouter(): Router {
           requiresAuth: false,
         },
       },
-      apiUnavailableRoute({
-        layout: TransactionalLayout,
-        layoutProps: { displayNavigation: false, displayVersion: false },
-      }),
     ],
     scrollBehavior(to, from, savedPosition) {
       if (savedPosition) {
