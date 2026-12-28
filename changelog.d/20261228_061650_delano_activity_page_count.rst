@@ -1,5 +1,6 @@
 Fixed
 -----
 
-- Organization Activity no longer offers an empty next page when a new
-  event arrives while the current page is loading. (#3978)
+- Organization Activity now counts events before looking up who performed
+  each action. New events during that lookup no longer cause Next to open
+  an empty page. (#3978)
