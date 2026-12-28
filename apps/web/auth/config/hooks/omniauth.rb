@@ -346,8 +346,10 @@ module Auth::Config::Hooks
       linked, so first make sure that all of it belongs to the owner of the
       record. If it does,
       `bin/ots customers sync-auth-accounts --link-account <account_id> --run`
-      links this one row. An identity that is not the owner's has to be deleted
-      from account_identities before that.
+      links this one row. A password, passkey or identity that is not the
+      owner's has to be deleted before that:
+      docs/authentication/switching-to-full-mode.md, "Before you link an
+      existing row".
     HINT
 
     # An SSO sign-in reaches a customer record through accounts.external_id and

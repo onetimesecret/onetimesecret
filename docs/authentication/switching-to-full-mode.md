@@ -183,7 +183,8 @@ Until an operator links it, no sign-in to a row that names a customer that is
 gone is accepted while another customer has the address. The person gets
 "Your account needs attention from an administrator", and the auth log has
 `login_blocked_account_of_removed_customer` with the `account_id` and the
-`external_id` of the customer with the address.
+`external_id` of the customer with the address. A password reset does not help:
+it gives the row a new password and does not link it.
 
 Look at each row that was left for review:
 
@@ -193,9 +194,25 @@ AUTHENTICATION_MODE=full bin/ots customers diagnose <external_id>
 
 `has_password` and `external_identities` in the `auth_account` section, and
 `webauthn_credentials` in the `mfa` section, show how people sign in to the row.
-An SSO identity that belongs to somebody else has to be deleted from
-`account_identities` first. When all of it belongs to the owner of the customer
-record, link that one row:
+They do not show whose they are. An SSO identity that belongs to somebody else
+has to be deleted from `account_identities` first.
+
+A row that names a customer that is gone was set up before the customer record
+with its address was made. Unless you know that both are the same person, delete
+every way to sign in to the row before you link it. The owner of the customer
+record then signs in with the password from simple mode or sets one with a
+password reset:
+
+```sql
+DELETE FROM account_password_hashes WHERE id = <account_id>;
+DELETE FROM account_webauthn_keys WHERE account_id = <account_id>;
+DELETE FROM account_identities WHERE account_id = <account_id>;
+DELETE FROM account_otp_keys WHERE id = <account_id>;
+DELETE FROM account_recovery_codes WHERE id = <account_id>;
+```
+
+When everything that is left belongs to the owner of the customer record, link
+that one row:
 
 ```bash
 # Shows the row and the customer, and writes nothing

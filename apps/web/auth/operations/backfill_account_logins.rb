@@ -286,7 +286,7 @@ module Auth
 
       # The repair for a dangling link depends on a fact `bin/ots customers
       # doctor` cannot see (it walks Customers, and this row's is gone):
-      # whether some Customer holds the row's address. With one, the row is not
+      # whether some Customer has the row's address. With one, the row is not
       # linked to it by any sign-in or sweep, because the Customer can be
       # somebody else's (SyncSession.other_customer_at_address): an operator
       # looks at the row and links it with `sync-auth-accounts

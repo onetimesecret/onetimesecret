@@ -609,7 +609,7 @@ RSpec.describe 'Account login backfill (ADR-051)', type: :integration do
       expect(row_for(result, account_id)[:outcome]).to eq(:skipped_dangling_external_id)
     end
 
-    it 'names the Customer that holds the address and the reviewed link, not the sweep' do
+    it 'names the Customer that has the address and the reviewed link, not the sweep' do
       customer   = create_customer(email)
       account_id = insert_account(email, external_id: dangling_extid)
 
