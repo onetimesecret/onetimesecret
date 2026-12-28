@@ -17,8 +17,9 @@ import type {
   OrganizationRole,
   UpdateMemberRolePayload,
 } from '@/types/organization';
+import type { NotificationSeverity } from '@/types/ui/notifications';
 import { storeToRefs } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 /**
@@ -58,12 +59,22 @@ export function useMembersManager() {
 
   const memberCount = computed(() => store.memberCount);
 
-  // Async handler configuration
+  // Dismiss only this table's previous notice, even if another notice replaced it.
+  let dismissNotice: (() => void) | undefined;
+  const scope = getCurrentScope();
+  if (scope) onScopeDispose(() => dismissNotice?.());
+
+  const notify = (message: string, severity: NotificationSeverity) => {
+    if (scope && !scope.active) return;
+    dismissNotice = notifications.show(message, severity, 'top');
+  };
+
   const defaultAsyncHandlerOptions: AsyncHandlerOptions = {
-    notify: (message, severity) => {
-      notifications.show(message, severity, 'top');
+    notify,
+    setLoading: (loading) => {
+      if (loading) dismissNotice?.();
+      isLoading.value = loading;
     },
-    setLoading: (loading) => (isLoading.value = loading),
     onError: (err) => {
       // A missing member says nothing about the page the user is on now.
       error.value = err;
@@ -137,31 +148,19 @@ export function useMembersManager() {
       }
 
       if (!canChangeRole(member)) {
-        notifications.show(
-          t('web.organizations.members.insufficient_permissions'),
-          'error',
-          'top'
-        );
+        notify(t('web.organizations.members.insufficient_permissions'), 'error');
         return undefined;
       }
 
       if (newRole === 'owner') {
-        notifications.show(
-          t('web.organizations.members.cannot_change_own_role'),
-          'error',
-          'top'
-        );
+        notify(t('web.organizations.members.cannot_change_own_role'), 'error');
         return undefined;
       }
 
       const payload: UpdateMemberRolePayload = { role: newRole as 'admin' | 'member' };
       const result = await store.updateMemberRole(orgExtid, memberExtid, payload);
 
-      notifications.show(
-        t('web.organizations.members.role_updated'),
-        'success',
-        'top'
-      );
+      notify(t('web.organizations.members.role_updated'), 'success');
 
       return result;
     });
@@ -180,28 +179,16 @@ export function useMembersManager() {
 
       if (!canModifyMember(member)) {
         if (member.role === 'owner') {
-          notifications.show(
-            t('web.organizations.members.cannot_remove_owner'),
-            'error',
-            'top'
-          );
+          notify(t('web.organizations.members.cannot_remove_owner'), 'error');
         } else {
-          notifications.show(
-            t('web.organizations.members.insufficient_permissions'),
-            'error',
-            'top'
-          );
+          notify(t('web.organizations.members.insufficient_permissions'), 'error');
         }
         return undefined;
       }
 
       await store.removeMember(orgExtid, memberExtid);
 
-      notifications.show(
-        t('web.organizations.members.member_removed'),
-        'success',
-        'top'
-      );
+      notify(t('web.organizations.members.member_removed'), 'success');
 
       return true;
     });

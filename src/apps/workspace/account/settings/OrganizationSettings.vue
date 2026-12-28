@@ -927,16 +927,6 @@
     () => invitations.value.filter((inv) => inv.status === 'pending').length
   );
 
-  // Member management event handlers
-  const handleMemberUpdated = () => {
-    // Member was updated in the store, no additional action needed
-    success.value = t('web.organizations.members.role_updated');
-  };
-
-  const handleMemberRemoved = () => {
-    success.value = t('web.organizations.members.member_removed');
-  };
-
   const checkInitialTabRedirect = () => {
     // Redirect away from unavailable SSO, activity and sharing tabs.
     // 'activity' is entitlement-exempt (deep links land; the panel swaps in an
@@ -1786,6 +1776,18 @@
               </form>
             </div>
 
+            <!-- A verification read clears the rows while the action is pending.
+                 Keep its table instance until the result arrives for this workspace. -->
+            <MembersTable
+              v-if="canUseOrgSettings && membersMatch && !membersStore.loadFailed"
+              v-show="membersReady && membersStore.members.length > 0"
+              :key="orgId"
+              :members="membersStore.members"
+              :org-extid="orgId"
+              :is-loading="membersStore.loading"
+              :assignable-roles="assignableRoles"
+              compact />
+
             <div
               v-if="canUseOrgSettings && membersMatch && membersStore.loadFailed"
               class="space-y-3 p-6 text-center">
@@ -1804,19 +1806,8 @@
               </button>
             </div>
 
-            <div v-else-if="canUseOrgSettings && membersReady && membersStore.members.length > 0">
-              <MembersTable
-                :members="membersStore.members"
-                :org-extid="orgId"
-                :is-loading="membersStore.loading"
-                :assignable-roles="assignableRoles"
-                compact
-                @member-updated="handleMemberUpdated"
-                @member-removed="handleMemberRemoved" />
-            </div>
-
             <div
-              v-else-if="canUseOrgSettings && membersReady"
+              v-else-if="canUseOrgSettings && membersReady && membersStore.members.length === 0"
               class="py-8 text-center">
               <OIcon
                 collection="heroicons"
@@ -1828,7 +1819,7 @@
               </p>
             </div>
 
-            <TableSkeleton v-else-if="canUseOrgSettings" />
+            <TableSkeleton v-else-if="canUseOrgSettings && !membersReady" />
 
             <div
               v-if="canManageInvitations && invitations.length > 0"

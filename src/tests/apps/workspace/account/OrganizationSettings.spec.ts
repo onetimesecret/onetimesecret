@@ -380,6 +380,41 @@ describe('OrganizationSettings', () => {
    */
   const findEditLink = (w: VueWrapper) => w.find('[data-testid="org-billing-email-edit-link"]');
 
+  it('keeps the pending member action mounted while the roster is rechecked', async () => {
+    mockRouteParams.tab = 'members';
+    mockMembers.push(ownerRow);
+    await mountComponent({ attachTo: document.body });
+    const table = wrapper.getComponent({ name: 'MembersTable' });
+    expect(table.isVisible()).toBe(true);
+
+    // A 404 or an uncertain write resets the roster before the verification GET.
+    mockMembers.length = 0;
+    Object.assign(mockRoster, { loading: true, isInitialized: false });
+    await nextTick();
+    expect(table.isVisible()).toBe(false);
+
+    mockMembers.push(ownerRow);
+    Object.assign(mockRoster, { loading: false, isInitialized: true });
+    await nextTick();
+    expect(wrapper.getComponent({ name: 'MembersTable' }).vm).toBe(table.vm);
+    expect(table.isVisible()).toBe(true);
+  });
+
+  it('leaves member action feedback in the table instead of duplicating it in the page banner', async () => {
+    mockRouteParams.tab = 'members';
+    const member = { extid: 'member-1', role: 'admin', email: 'admin@example.com', is_current_user: false };
+    mockMembers.push(ownerRow, member);
+    await mountComponent();
+    const table = wrapper.getComponent({ name: 'MembersTable' });
+
+    table.vm.$emit('member-updated', { ...member, role: 'member' });
+    await nextTick();
+    expect(wrapper.text()).not.toContain('web.organizations.members.role_updated');
+    table.vm.$emit('member-removed', 'member-1');
+    await nextTick();
+    expect(wrapper.text()).not.toContain('web.organizations.members.member_removed');
+  });
+
   describe('unsaved organization name', () => {
     const canLeave = () => mockBeforeLeave.mock.calls[0]?.[0]() ?? true;
     const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));

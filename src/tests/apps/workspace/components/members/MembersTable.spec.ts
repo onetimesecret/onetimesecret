@@ -149,6 +149,58 @@ describe('MembersTable', () => {
     return wrapper;
   };
 
+  describe('member action feedback', () => {
+    const first = createMember({ extid: extid('mem_first'), email: 'first@example.com', role: 'admin' });
+    const second = createMember({ extid: extid('mem_second'), email: 'second@example.com', role: 'admin' });
+
+    it.each([
+      ['role', 'role_updated', 'role_update_error'],
+      ['remove', 'member_removed', 'member_remove_error'],
+    ])('replaces the first %s result when the next action fails or is retried', async (action, success, failure) => {
+      mountComponent({ compact: true, members: [first, second] });
+      const change = async (index: number) => {
+        const row = wrapper.findAll('tbody tr')[index];
+        if (action === 'role') await row.get('select').setValue('member');
+        else await row.get('button').trigger('click');
+        await flushPromises();
+      };
+      const request = action === 'role' ? mockUpdateMemberRole : mockRemoveMember;
+      mockReveal.mockResolvedValue({ isCanceled: false });
+      await change(0);
+      expect(wrapper.get('[role="status"]').text()).toContain(first.email);
+      expect(wrapper.text()).toContain(`web.organizations.members.${success}`);
+
+      if (action === 'remove') {
+        mockReveal.mockResolvedValueOnce({ isCanceled: true });
+        await change(1);
+      } else {
+        await wrapper.findAll('select')[1].setValue('admin');
+      }
+      expect(request).toHaveBeenCalledOnce();
+      expect(wrapper.get('[role="status"]').text()).toContain(first.email);
+
+      let rejectChange!: () => void;
+      request.mockReturnValueOnce(new Promise<undefined>((resolve) => {
+        rejectChange = () => resolve(undefined);
+      }));
+      await change(1);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(wrapper.text()).not.toContain(`web.organizations.members.${success}`);
+      rejectChange();
+      await flushPromises();
+      const alert = wrapper.get('[role="alert"]');
+      expect(alert.text()).toContain(second.email);
+      expect(alert.text()).toContain(`web.organizations.members.${failure}`);
+      expect(wrapper.find('[role="status"]').exists()).toBe(false);
+
+      await change(1);
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(wrapper.get('[role="status"]').text()).toContain(second.email);
+      await wrapper.get('[role="status"] + button').trigger('click');
+      expect(wrapper.find('[role="status"]').exists()).toBe(false);
+    });
+  });
+
   describe('Rendering member list', () => {
     it('renders all members in the table', () => {
       mountComponent();

@@ -118,10 +118,50 @@ describe('useMembersManager', () => {
 
       expect(await pending).toBeUndefined();
       expect(push).not.toHaveBeenCalled();
+      expect(mockShow).not.toHaveBeenCalled();
       expect(manager.error.value?.code).toBe(404);
       expect(manager.isLoading.value).toBe(false);
     }
   );
+
+  it('dismisses its notice on leaving Members', async () => {
+    mockCurrentOrganization.value = { current_user_role: 'owner' };
+    const target = member('member');
+    mockMembers.value = [target];
+    const scope = effectScope();
+    const manager = scope.run(useMembersManager)!;
+    const dismiss = vi.fn();
+    mockShow.mockReturnValueOnce(dismiss);
+
+    await manager.removeMember('first', target.extid);
+    expect(dismiss).not.toHaveBeenCalled();
+    scope.stop();
+    expect(dismiss).toHaveBeenCalledOnce();
+  });
+
+  it('dismisses the previous member notice when another change starts', async () => {
+    mockCurrentOrganization.value = { current_user_role: 'owner' };
+    const first = member('member');
+    const second = member('admin');
+    mockMembers.value = [first, second];
+    const manager = useMembersManager();
+    const dismissSuccess = vi.fn();
+    const dismissError = vi.fn();
+    mockShow.mockReturnValueOnce(dismissSuccess).mockReturnValueOnce(dismissError);
+    mockMembersStore.updateMemberRole.mockRejectedValueOnce(
+      wrapError('Request refused', 'human', 'error', null, 422)
+    );
+
+    await manager.removeMember('first', first.extid);
+    expect(dismissSuccess).not.toHaveBeenCalled();
+    const change = manager.updateMemberRole('first', second.extid, 'member');
+    expect(dismissSuccess).toHaveBeenCalledOnce();
+    await change;
+    expect(dismissError).not.toHaveBeenCalled();
+
+    await manager.removeMember('first', second.extid);
+    expect(dismissError).toHaveBeenCalledOnce();
+  });
 
   describe('removeMember', () => {
     it('refuses an admin removing another admin without calling the API', async () => {
