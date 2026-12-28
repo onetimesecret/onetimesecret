@@ -557,8 +557,8 @@
     "content_hash": "4335c9e9"
   },
   "web.help.regions.find_site": {
-    "text": "You may have been directed to a region automatically when you signed up. Check the subject of an earlier sign-in or password reset email for the site address.",
-    "content_hash": "05a121bb"
+    "text": "Our main website may have sent you to a region automatically before you signed up. Check the subject of an earlier sign-in or password reset email for the site address.",
+    "content_hash": "4923d9a4"
   },
   "web.help.regions.no_signup": {
     "text": "You don’t need to create another account. Sign in on the site you used before.",
