@@ -934,6 +934,22 @@
     "text": "Save configuration",
     "content_hash": "b2b158f2"
   },
+  "web.domains.signup.list_changed": {
+    "text": "The domain list changed elsewhere. Nothing was sent. Check the latest list and your edits before saving.",
+    "content_hash": "8229a71d"
+  },
+  "web.domains.signup.settings_changed": {
+    "text": "Signup settings changed elsewhere. Your draft is still shown. Load the saved settings to start editing again.",
+    "content_hash": "cbfb951a"
+  },
+  "web.domains.signup.load_saved_settings": {
+    "text": "Discard draft and load saved settings",
+    "content_hash": "6cd76bdc"
+  },
+  "web.domains.signup.check_failed": {
+    "text": "We couldn’t check the latest signup settings. Your edits are still here. Try updating again.",
+    "content_hash": "3fb95194"
+  },
   "web.domains.signup.update_success": {
     "text": "Signup validation updated successfully",
     "content_hash": "57a529ac"
