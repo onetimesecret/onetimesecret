@@ -70,7 +70,7 @@ module OrganizationAPI::Logic
 
         # Audit log for role changes
         OT.info "[AUDIT] action=role_change actor=#{cust.extid} target=#{@target_member.extid} " \
-                "old_role=#{@old_role} new_role=#{@new_role} colonel_override=#{cust.role?(:colonel)} " \
+                "old_role=#{@old_role} new_role=#{@new_role} colonel_override=#{has_system_role?('colonel')} " \
                 "org=#{@organization.extid} timestamp=#{Time.now.utc.iso8601}"
 
         notify_role_changed

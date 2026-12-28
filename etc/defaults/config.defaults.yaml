@@ -1118,6 +1118,11 @@ site:
     # (role=colonel at the router + verify_one_of_roles!(colonel:true) in each
     # logic class), which still enforce beneath it.
     #
+    # On every other route a request from outside the list is served, but the
+    # colonel role gives it nothing: the account has only what its own
+    # organization memberships give it. The same goes for a host that
+    # allowed_hosts refuses.
+    #
     # Empty/unset (default): NO-OP. Both surfaces stay reachable and the auth
     # layers are the sole gate — the correct posture for self-hosted
     # single-container installs, which cannot require a VPN. A list that IS set

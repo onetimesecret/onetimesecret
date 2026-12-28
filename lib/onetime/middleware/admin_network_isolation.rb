@@ -5,6 +5,7 @@
 require 'otto/utils'
 
 require_relative '../../middleware/detect_host'
+require_relative '../admin_reach'
 require_relative '../application/path_forms'
 require_relative '../application/request_logger'
 require_relative '../utils/admin_host_allowlist'
@@ -432,7 +433,7 @@ module Onetime
         end
 
         full_path = request_path(env)
-        return @app.call(env) unless admin_surface?(full_path)
+        return call_beside_admin(env) unless admin_surface?(full_path)
 
         # Each gate is consulted INDEPENDENTLY and only while active; either
         # denial produces the identical 404, so a host denial, a network
@@ -445,6 +446,43 @@ module Onetime
       end
 
       private
+
+      # Serve a route outside the admin surfaces.
+      #
+      # The organization and domain APIs let the colonel role act in any
+      # organization without a membership
+      # (AuthorizationPolicies#has_system_role?). Such a route is never refused
+      # here, but the gates are judged for it as well, and a request that an
+      # active gate would refuse is served with the system roles not in force
+      # (Onetime::AdminReach): the account keeps what its own memberships give
+      # it. Otherwise the allowlists would restrict the console and leave most
+      # of what the console can do reachable from anywhere.
+      #
+      # The verdict is taken here, not when a role is read, because
+      # StripForwardedHost and PublicHostRewrite change the headers it needs.
+      def call_beside_admin(env)
+        reason = admin_refusal(env)
+        return @app.call(env) unless reason
+
+        Onetime::AdminReach.without_system_roles(reason) { @app.call(env) }
+      end
+
+      # Why the admin surfaces would refuse this request, or nil when they
+      # would serve it. Not logged: every ordinary visitor of a tenant domain
+      # has a reason here. Runs for every request, so a failure must not become
+      # an error page; it takes the system roles out of force instead.
+      #
+      # @return [Symbol, nil]
+      def admin_refusal(env)
+        reason   = host_refusal(env) if host_gate_active?
+        reason ||= :network_not_allowed if network_gate_active? && !network_allowed?(env)
+        reason
+      rescue StandardError => ex
+        @logger.error 'Admin gates could not be judged; system roles are not in force for this request',
+          { error: "#{ex.class}: #{ex.message}" }
+
+        :undetermined
+      end
 
       # Record this request's route-requirement verdict for the Otto wrappers.
       #
@@ -545,36 +583,60 @@ module Onetime
 
         host = detected_host(env)
 
-        # Provenance BEFORE membership: a host we cannot attribute is denied
-        # even when it is on the allowlist — being on the allowlist is exactly
-        # what an attacker who can set a forwarded header would arrange.
-        unless host_provenance_trusted?(env, host)
-          @logger.warn 'Admin surface access denied: forwarded host from an untrusted peer',
-            {
-              host: host,
-              path: loggable_path(env, full_path),
-              method: env['REQUEST_METHOD'],
-              note: 'a forwarded host header changed the detected host (or RFC 7239 Forwarded named a ' \
-                    'different host than Host), but the peer is not a configured ' \
-                    'trusted proxy; or Apx-Incoming-Host, X-Original-Host or a multi-valued X-Forwarded-Host ' \
-                    'named a host other than the detected one, or one of those headers or Forwarded carried ' \
-                    "userinfo ('@'). Have the proxy send one X-Forwarded-Host and " \
-                    'remove the other headers, and set site.network.trusted_proxy with explicit proxy CIDRs ' \
-                    '— filter mode with none listed trusts every private peer — or ADMIN_ALLOWED_HOSTS=* to ' \
-                    'turn the gate off',
-            }
-
-          return true
+        case host_refusal(env, host)
+        when nil
+          false
+        when :untrusted_forwarded_host
+          warn_untrusted_host(env, full_path, host)
+        when :no_host
+          # THERE IS NO HOST TO JUDGE — same 404, its own line. Reporting this
+          # as an allowlist miss would tell the operator their host was
+          # rejected BY THE ALLOWLIST, when the allowlist was never consulted
+          # and `host` logged as nil. See #warn_unresolvable_host.
+          warn_unresolvable_host(env, full_path, host)
+        else
+          warn_unlisted_host(env, full_path, host)
         end
+      end
 
-        # THERE IS NO HOST TO JUDGE — same 404, its own line. Routing this into
-        # the membership WARN below would tell the operator their host was
-        # rejected BY THE ALLOWLIST, when the allowlist was never consulted and
-        # `host` logged as nil. See #warn_unresolvable_host.
-        return warn_unresolvable_host(env, full_path, host) if host.nil? || host.empty?
+      # Which rule of the host gate refuses this request, if any. The verdict
+      # alone, without a log line: #host_denied? reports it for an admin
+      # surface, #admin_refusal uses it for every other route.
+      #
+      # Provenance BEFORE membership: a host we cannot attribute is denied
+      # even when it is on the allowlist — being on the allowlist is exactly
+      # what an attacker who can set a forwarded header would arrange.
+      #
+      # @return [Symbol, nil]
+      def host_refusal(env, host = detected_host(env))
+        return :untrusted_forwarded_host unless host_provenance_trusted?(env, host)
+        return :no_host if host.nil? || host.empty?
 
-        return false if host_allowed?(host)
+        :host_not_allowed unless host_allowed?(host)
+      end
 
+      # @return [true] always; the caller returns it as the denial.
+      def warn_untrusted_host(env, full_path, host)
+        @logger.warn 'Admin surface access denied: forwarded host from an untrusted peer',
+          {
+            host: host,
+            path: loggable_path(env, full_path),
+            method: env['REQUEST_METHOD'],
+            note: 'a forwarded host header changed the detected host (or RFC 7239 Forwarded named a ' \
+                  'different host than Host), but the peer is not a configured ' \
+                  'trusted proxy; or Apx-Incoming-Host, X-Original-Host or a multi-valued X-Forwarded-Host ' \
+                  'named a host other than the detected one, or one of those headers or Forwarded carried ' \
+                  "userinfo ('@'). Have the proxy send one X-Forwarded-Host and " \
+                  'remove the other headers, and set site.network.trusted_proxy with explicit proxy CIDRs ' \
+                  '— filter mode with none listed trusts every private peer — or ADMIN_ALLOWED_HOSTS=* to ' \
+                  'turn the gate off',
+          }
+
+        true
+      end
+
+      # @return [true] always; the caller returns it as the denial.
+      def warn_unlisted_host(env, full_path, host)
         @logger.warn 'Admin surface access denied by host allowlist',
           {
             host: host,

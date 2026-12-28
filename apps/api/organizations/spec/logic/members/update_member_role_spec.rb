@@ -313,6 +313,17 @@ RSpec.describe OrganizationAPI::Logic::Members::UpdateMemberRole do
       logic.process
     end
 
+    # The audit line names an override only when the role was in force.
+    it 'records whether the colonel role was in force in the audit line' do
+      allow(owner).to receive(:role).and_return('colonel')
+
+      Onetime::AdminReach.without_system_roles(:network_not_allowed) { logic.process }
+      expect(OT).to have_received(:info).with(a_string_including('action=role_change', 'colonel_override=false'))
+
+      logic.process
+      expect(OT).to have_received(:info).with(a_string_including('action=role_change', 'colonel_override=true'))
+    end
+
     it 'updates membership timestamp' do
       expect(target_membership).to receive(:updated_at=)
       logic.process
