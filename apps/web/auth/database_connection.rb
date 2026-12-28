@@ -4,6 +4,7 @@
 
 require 'sequel'
 require_relative '../../../lib/onetime/utils/uri_redaction'
+require_relative 'sql_value_redaction'
 
 module Auth
   # Opens authdb connections. Depends on Sequel alone, so the standalone
@@ -56,6 +57,14 @@ module Auth
     # PostgreSQL URL is converted to a connection hash first (see
     # .parse_postgres_multihost_url).
     #
+    # ## Logging
+    #
+    # A connection with a logger never writes a statement's values to it, and
+    # its exceptions leave them out too: see Auth::SqlValueRedaction. One
+    # without a logger is `rake auth:migrate` and the standalone migration
+    # path, where the operator reads the error directly and needs the row that
+    # PostgreSQL names in it.
+    #
     # @param connection_opts [String, Hash] a database URL or a Sequel
     #   connection hash
     # @param logger [#info, nil] SQL logger, logged at trace level; nil for none
@@ -69,6 +78,8 @@ module Auth
       if sqlite
         options[:timeout]       = SQLITE_BUSY_TIMEOUT_MS
         options[:after_connect] = ->(conn) { conn.busy_handler_timeout = SQLITE_BUSY_TIMEOUT_MS if conn.respond_to?(:busy_handler_timeout=) }
+      elsif logger
+        options[:after_connect] = ->(conn) { SqlValueRedaction.terse_errors(conn) }
       end
 
       begin
@@ -83,6 +94,7 @@ module Auth
       end
 
       db.extension :date_arithmetic
+      SqlValueRedaction.apply(db) if logger
       db.transaction_mode = :immediate if sqlite
       db
     end
