@@ -353,16 +353,12 @@ async function persistDomainContext(
   chosenDomain = domain;
   const { customDomains, linkDomains } = getConfig();
   if (customDomains.includes(domain) || linkDomains.includes(domain)) {
-    sessionStorage.setItem('domainContext', domain);
+    writeTabDomain(domain);
     if (!skipBackendSync) await syncDomainContextToServer($api, domain);
   } else {
-    // Unreachable from setContext (availableDomains gates it), and no longer
-    // reachable from resetContext either now that the reset lands on the
-    // served host. What is left is the pre-init tail with no domain at all,
-    // where clearing is the only honest move: '' cannot be synced (the
-    // endpoint rejects a blank domain outright), so writing it would leave the
-    // two halves disagreeing rather than agreeing on "nothing".
-    sessionStorage.removeItem('domainContext');
+    // A newly served domain can appear in permissions before the bootstrap
+    // list includes it. Clear the old tab choice here and on an empty reset.
+    writeTabDomain(null);
   }
 }
 
@@ -414,6 +410,18 @@ async function resetDomainContext($api: AxiosInstance | undefined): Promise<void
   const domain = getPoolFallbackDomain() || (onCustomDomain ? displayDomain : '');
   currentDomain.value = domain;
   await persistDomainContext($api, domain, false);
+}
+
+function writeTabDomain(domain: string | null): void {
+  try {
+    if (domain === null) {
+      sessionStorage.removeItem('domainContext');
+    } else {
+      sessionStorage.setItem('domainContext', domain);
+    }
+  } catch {
+    // A full or blocked tab cache must not interrupt selection or server sync.
+  }
 }
 
 function readTabDomain(): string {
@@ -502,7 +510,7 @@ function selectBestDomain(available: string[]): string {
   const localContext = readTabDomain();
 
   if (serverDomainContext && available.includes(serverDomainContext)) {
-    sessionStorage.setItem('domainContext', serverDomainContext); // Sync sessionStorage
+    writeTabDomain(serverDomainContext);
     return serverDomainContext;
   } else if (localContext && available.includes(localContext)) {
     // Fall back to sessionStorage if valid
