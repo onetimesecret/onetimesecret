@@ -37,6 +37,7 @@
     refreshStatuses,
     guestStatusPending,
     guestSaveFailed,
+    guestDismissFailed,
     retryGuestSave,
     refreshInBackground,
     clear,
@@ -149,9 +150,13 @@
     backgroundRefresh.start();
   });
 
-  // Method to dismiss/clear all recent secrets
-  const dismissAllRecents = () => {
+  const saveNotice = ref<HTMLElement | null>(null);
+  const focusAfterDismiss = useRestoreFocus(() => saveButton.value ?? heading.value);
+  const dismissAllRecents = async () => {
+    saveAttempts.value = 0;
     clear();
+    await focusAfterDismiss();
+    if (guestDismissFailed.value) saveNotice.value?.scrollIntoView?.({ block: 'nearest' });
   };
 
   // Method to update memo for a record
@@ -243,7 +248,7 @@
       class="sr-only"
       role="status"
       data-testid="recent-count-status">
-      {{ countAnnouncement }}
+      {{ guestDismissFailed && !hasRecords ? '' : countAnnouncement }}
     </p>
 
     <div :id="tableId">
@@ -256,6 +261,7 @@
       <!-- A local write can fail while a status check also needs a retry. -->
       <div
         v-if="!isAuthenticated"
+        ref="saveNotice"
         :class="{
           'mb-3 space-y-3 rounded-lg border border-amber-500 p-4 text-center': guestSaveFailed,
         }">
@@ -264,9 +270,14 @@
           role="alert"
           class="text-sm text-gray-700 dark:text-gray-200">
           <span v-if="guestSaveFailed" :key="saveAttempts">
-            {{ saveAttempts
-              ? t('web.secrets.guest_save_failed_again')
-              : t('web.secrets.guest_save_failed') }}
+            <span v-if="guestDismissFailed" class="block">
+              {{ t('web.secrets.guest_dismiss_failed') }}
+            </span>
+            <span v-if="hasRecords" class="block">
+              {{ saveAttempts
+                ? t('web.secrets.guest_save_failed_again')
+                : t('web.secrets.guest_save_failed') }}
+            </span>
           </span>
         </p>
         <button
@@ -277,7 +288,7 @@
           class="btn-secondary"
           data-testid="receipt-save-retry"
           @click="retrySave">
-          {{ t('web.secrets.guest_save_retry') }}
+          {{ hasRecords ? t('web.secrets.guest_save_retry') : t('web.secrets.guest_dismiss_retry') }}
         </button>
       </div>
       <!-- Mount the live region before a background check can fail. -->
@@ -305,7 +316,7 @@
       </div>
       <!-- Keep guest rows mounted during an outage, including any open memo editor. -->
       <SecretLinksTable
-        v-if="!isAuthenticated || (!showLoading && !showRetry)"
+        v-if="isAuthenticated ? !showLoading && !showRetry : hasRecords || !guestDismissFailed"
         :records="records"
         :created-receipt-id="createdReceiptId"
         :aria-labelledby="'recent-secrets-heading'"
