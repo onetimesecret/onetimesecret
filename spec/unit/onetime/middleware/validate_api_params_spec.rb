@@ -46,6 +46,16 @@ RSpec.describe Onetime::Middleware::ValidateAPIParams, :aggregate_failures do
     expect_bad_request(env_for(body: '{"private-value":', type: 'application/json'), 'Invalid JSON request body')
   end
 
+  it 'rejects JSON that nests deeper than the limit, and rewinds the input' do
+    limit = Onetime::JsonRequestBody::MAX_NESTING
+    env   = env_for(body: ('[' * (limit + 1)) + (']' * (limit + 1)), type: 'application/json')
+    expect_bad_request(env, 'Invalid JSON request body')
+    expect(env['rack.input'].pos).to eq(0)
+
+    allowed = env_for(body: ('[' * limit) + (']' * limit), type: 'application/json')
+    expect(described_class.new(->(_env) { [200, {}, []] }).call(allowed).first).to eq(200)
+  end
+
   it 'rewinds malformed JSON input even when rejecting it' do
     env = env_for(body: '{', type: 'application/json')
     expect(middleware.call(env).first).to eq(400)
