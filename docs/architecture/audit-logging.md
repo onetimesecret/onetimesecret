@@ -163,13 +163,15 @@ the partition is over its cap it reads the oldest ids, HDELs them from every
 hash, ZREMRANGEBYRANK, and adds the number removed to the trim hash. All of
 it is one atomic step.
 
-**Read.** `secret_activity_events_page(offset:, limit:)` takes the newest
-`offset + limit` from each partition, merges them by score descending then
-id descending (the order ZREVRANGE returns ties in, so the rows taken from
-each partition are always the leading rows of the merge and pages never
-repeat or skip a tied row), slices the page, then hydrates with one HMGET
-per hash. `total` (from `secret_activity_event_count`) is the sum of the
-cardinalities, so a coalesced row counts once.
+**Read.** `secret_activity_page_with_total(offset:, limit:)` reads the newest
+`offset + limit` event IDs and scores from each partition and counts both
+partitions in one transaction. The sum of the two counts is the page's
+`total`. A coalesced row counts once. The model merges the results by score
+descending, then ID descending to match the tie order of ZREVRANGE. It
+slices the page and fetches the details with one HMGET per hash after the
+transaction. A row evicted before this lookup can be skipped. The API
+resolves actors without recounting the events. Callers that need only the
+rows can use `secret_activity_events_page(offset:, limit:)`.
 
 **Legacy trail.** Before v0.27.0 the trail was one sorted set of event JSON
 (`secret_activity_events`). The first write or read for an organization runs
