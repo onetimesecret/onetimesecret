@@ -379,7 +379,7 @@ module Auth
           provisioning_origin: RECOVERY_PROVISIONING_ORIGIN,
           verified: verified,
           verified_by: verified_by,
-          adopt_existing: @link_by_address,
+          adopt_existing: adopt_by_address?,
         ).call
 
         Auth::Logging.log_operation(
