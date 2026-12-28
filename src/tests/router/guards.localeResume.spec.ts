@@ -8,6 +8,7 @@ import { setupTestPinia } from '@/tests/setup';
 import { captureAppLogs } from '@/tests/utils/appLogs';
 import { handlePreloadError } from '@/utils/preloadError';
 import { flushPromises } from '@vue/test-utils';
+import { AxiosError } from 'axios';
 import type AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -64,6 +65,7 @@ function seedPending(overrides: Record<string, unknown> = {}) {
       id: 'pending-test',
       locale: 'nl',
       accountExtid: mockCustomer.extid,
+      accountLocale: 'en',
       createdAt: Date.now(),
       ...overrides,
     })
@@ -149,6 +151,150 @@ describe('resuming an interrupted language preference update', () => {
     await router.push('/other');
     expect(useLanguageStore().currentLocale).toBe('nl');
     expect(api.history.post).toHaveLength(1);
+  });
+
+  async function delayFirstSave() {
+    let finish!: () => void;
+    let fail!: () => void;
+    api.onPost('/api/account/update-locale').replyOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = () => resolve([200, {}]);
+          fail = () => reject(new AxiosError('Network Error', 'ERR_NETWORK'));
+        })
+    );
+    api.onPost('/api/account/update-locale').reply(200, {});
+    const saving = useLanguageStore().updateLanguage('nl');
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    return { saving, finish, fail };
+  }
+
+  async function reloadWith(locale: string) {
+    api = await boot();
+    useBootstrapStore().update({ cust: { ...mockCustomer, locale } });
+    api.onPost('/api/account/update-locale').reply(200, {});
+    await startAt('/dashboard');
+  }
+
+  it.each(['de', 'en', 'nl'])(
+    'does not resubmit a sent choice on reload when the account now shows %s',
+    async (locale) => {
+      await startAt('/dashboard');
+      const { saving, finish } = await delayFirstSave();
+      // The server applied nl. Another tab can even change it back to en
+      // before this tab reloads without receiving the response.
+      try {
+        await reloadWith(locale);
+        expect(api.history.post).toHaveLength(0);
+        expect(useLanguageStore().currentLocale).toBe(locale);
+        expect(sessionStorage.getItem(KEY)).toBeNull();
+      } finally {
+        finish();
+        await saving;
+      }
+    }
+  );
+
+  it.each([
+    ['nl', 'de', 1],
+    ['de', 'de', 0],
+    ['en', 'en', 0],
+  ] as const)(
+    'recovers only an unsent choice when the account now shows %s',
+    async (saved, shown, posts) => {
+      const store = useLanguageStore();
+      const { saving, finish } = await delayFirstSave();
+      const second = store.updateLanguage('de');
+      await vi.waitFor(() => expect(store.savingLocale).toBe('de'));
+      expect(api.history.post).toHaveLength(1);
+      try {
+        await reloadWith(saved);
+        expect(api.history.post).toHaveLength(posts);
+        expect(useLanguageStore().currentLocale).toBe(shown);
+      } finally {
+        finish();
+        await Promise.all([saving, second]);
+      }
+    }
+  );
+
+  it('leaves a queued choice for the new page if unload interrupts the previous request', async () => {
+    const store = useLanguageStore();
+    const { saving, fail } = await delayFirstSave();
+    const second = store.updateLanguage('de');
+    await vi.waitFor(() => expect(store.savingLocale).toBe('de'));
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    const rejected = expect(saving).rejects.toThrow('Network Error');
+    fail();
+    await rejected;
+    await second;
+    expect(api.history.post).toHaveLength(1);
+    expect(store.savingLocale).toBeNull();
+    expect(sessionStorage.getItem(KEY)).not.toBeNull();
+    await reloadWith('nl');
+    expect(api.history.post).toHaveLength(1);
+    expect(useBootstrapStore().cust?.locale).toBe('de');
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('offers retry if a navigation stops after the queued save was deferred', async () => {
+    const store = useLanguageStore();
+    const { saving, finish } = await delayFirstSave();
+    const second = store.updateLanguage('de');
+    await vi.waitFor(() => expect(store.savingLocale).toBe('de'));
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    finish();
+    await Promise.all([saving, second]);
+    expect(store.localeSaveFailure?.locale).toBe('de');
+    await store.retryLanguageSave();
+    expect(store.localeSaveFailure).toBeNull();
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    expect(useBootstrapStore().cust?.locale).toBe('de');
+  });
+
+  it('sends the next choice after a network failure if the page stays open', async () => {
+    const store = useLanguageStore();
+    const { saving, fail } = await delayFirstSave();
+    const second = store.updateLanguage('de');
+    await vi.waitFor(() => expect(store.savingLocale).toBe('de'));
+    const rejected = expect(saving).rejects.toThrow('Network Error');
+    fail();
+    await rejected;
+    await second;
+    expect(api.history.post.map((post) => JSON.parse(post.data).locale)).toEqual(['nl', 'de']);
+    expect(useBootstrapStore().cust?.locale).toBe('de');
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it.each([
+    ['/dashboard', 'de'],
+    ['/about', 'de'],
+    ['/dashboard?locale=nl', 'nl'],
+  ])('respects a change during a failed download at %s', async (path, shown) => {
+    control.failing = true;
+    await expect(useLanguageStore().updateLanguage('nl')).rejects.toThrow('chunk nl failed');
+    control.failing = false;
+    api = await boot();
+    useBootstrapStore().update({ cust: { ...mockCustomer, locale: 'de' } });
+    api.onPost('/api/account/update-locale').reply(200, {});
+    await startAt(path);
+    expect(api.history.post).toHaveLength(0);
+    expect(useBootstrapStore().cust?.locale).toBe('de');
+    expect(useLanguageStore().currentLocale).toBe(shown);
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('skips a resumed save if the account language changes as messages load', async () => {
+    seedPending();
+    const store = useLanguageStore();
+    api.onPost('/api/account/update-locale').reply(200, {});
+    const resuming = store.resumeLanguageUpdate();
+    expect(store.pendingLocale).toBe('nl');
+    useBootstrapStore().update({ cust: { ...mockCustomer, locale: 'de' } });
+    await resuming;
+    await flushPromises();
+    expect(api.history.post).toHaveLength(0);
+    expect(useBootstrapStore().cust?.locale).toBe('de');
   });
 
   it('records the operation before the chunk handler invokes reload', async () => {
@@ -243,11 +389,14 @@ describe('resuming an interrupted language preference update', () => {
     ['expired', { createdAt: Date.now() - 10 * 60_000 }],
     ['future', { createdAt: Date.now() + 10 * 60_000 }],
     ['unsupported', { locale: 'sw' }],
+    ['older account record without a previous language', { accountLocale: undefined }],
+    ['already saved choice', { locale: 'en' }],
     ['different account', { accountExtid: 'someone-else' }],
     ['anonymous operation on a signed-in account', { accountExtid: null }],
     ['malformed timestamp', { createdAt: 'yesterday' }],
   ])('discards an %s operation', async (_name, overrides) => {
     seedPending(overrides);
+    api.onPost('/api/account/update-locale').reply(200, {});
     await startAt('/dashboard');
     expect(useLanguageStore().currentLocale).toBe('en');
     expect(api.history.post).toHaveLength(0);
@@ -355,7 +504,7 @@ describe('resuming an interrupted language preference update', () => {
   it('keeps the unsaved locale and its retry across protected navigation when the account has none saved', async () => {
     captureAppLogs();
     useBootstrapStore().update({ cust: { ...mockCustomer, locale: '' } });
-    seedPending();
+    seedPending({ accountLocale: '' });
     api.onPost('/api/account/update-locale').networkError();
     const router = await startAt('/dashboard');
     const store = useLanguageStore();

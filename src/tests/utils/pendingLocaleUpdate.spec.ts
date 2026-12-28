@@ -11,6 +11,9 @@ const MAX_AGE_MS = 5 * 60_000;
 const SELECTION_KEY = 'locale-selection';
 const STORAGE_KEY = `${SELECTION_KEY}.pending-update`;
 
+const accountChoice = { locale: 'fr_CA', accountExtid: 'account-123' };
+const anonymousChoice = { locale: 'fr_CA', accountExtid: null };
+
 function record() {
   return { id: 'pending-id', locale: 'fr_CA', accountExtid: 'account-123', createdAt: NOW };
 }
@@ -38,7 +41,7 @@ describe('pending locale update', () => {
     (accountExtid) => {
       expect(sessionStorage).toBeInstanceOf(dom.window.Storage);
 
-      const token = storePendingLocaleUpdate(SELECTION_KEY, 'fr_CA', accountExtid);
+      const token = storePendingLocaleUpdate(SELECTION_KEY, { locale: 'fr_CA', accountExtid });
 
       expect(token).not.toBeNull();
       expect(sessionStorage.getItem(STORAGE_KEY)).toBe(token);
@@ -55,6 +58,15 @@ describe('pending locale update', () => {
       expect(takePendingLocaleUpdate(SELECTION_KEY)).toBeNull();
     }
   );
+
+  it.each(['en', '', null])('retains the previous account locale %j', (locale) => {
+    storePendingLocaleUpdate(SELECTION_KEY, {
+      locale: 'fr_CA',
+      accountExtid: 'account-123',
+      accountLocale: locale,
+    });
+    expect(takePendingLocaleUpdate(SELECTION_KEY)?.accountLocale).toBe(locale);
+  });
 
   it('returns null when there is no pending update', () => {
     expect(takePendingLocaleUpdate(SELECTION_KEY)).toBeNull();
@@ -114,6 +126,7 @@ describe('pending locale update', () => {
       ['boolean accountExtid', { accountExtid: false }],
       ['array accountExtid', { accountExtid: [] }],
       ['object accountExtid', { accountExtid: {} }],
+      ['invalid account locale', { accountLocale: 42 }],
       ['missing createdAt', { createdAt: undefined }],
       ['string createdAt', { createdAt: String(NOW) }],
       ['null createdAt', { createdAt: null }],
@@ -128,8 +141,8 @@ describe('pending locale update', () => {
 
   describe('ownership and storage keys', () => {
     it('does not let an older token clear a newer record, even for the same selection', () => {
-      const olderToken = storePendingLocaleUpdate(SELECTION_KEY, 'fr_CA', 'account-123');
-      const newerToken = storePendingLocaleUpdate(SELECTION_KEY, 'fr_CA', 'account-123');
+      const olderToken = storePendingLocaleUpdate(SELECTION_KEY, accountChoice);
+      const newerToken = storePendingLocaleUpdate(SELECTION_KEY, accountChoice);
 
       expect(olderToken).not.toBeNull();
       expect(newerToken).not.toBeNull();
@@ -142,7 +155,7 @@ describe('pending locale update', () => {
     });
 
     it('does not read or remove storage for a null ownership token', () => {
-      const token = storePendingLocaleUpdate(SELECTION_KEY, 'fr_CA', null);
+      const token = storePendingLocaleUpdate(SELECTION_KEY, anonymousChoice);
       const getItem = vi.spyOn(dom.window.Storage.prototype, 'getItem');
       const removeItem = vi.spyOn(dom.window.Storage.prototype, 'removeItem');
 
@@ -168,8 +181,11 @@ describe('pending locale update', () => {
     it('isolates custom selection keys and leaves the selection itself untouched', () => {
       const customKey = 'tenant.locale';
       sessionStorage.setItem(customKey, 'en');
-      const defaultToken = storePendingLocaleUpdate(SELECTION_KEY, 'de', null);
-      const customToken = storePendingLocaleUpdate(customKey, 'fr_CA', 'account-123');
+      const defaultToken = storePendingLocaleUpdate(SELECTION_KEY, {
+        locale: 'de',
+        accountExtid: null,
+      });
+      const customToken = storePendingLocaleUpdate(customKey, accountChoice);
 
       expect(defaultToken).not.toBeNull();
       expect(customToken).not.toBeNull();
@@ -180,7 +196,7 @@ describe('pending locale update', () => {
       expect(sessionStorage.getItem(`${customKey}.pending-update`)).toBeNull();
       expect(sessionStorage.getItem(STORAGE_KEY)).toBe(defaultToken);
 
-      storePendingLocaleUpdate(customKey, 'es', null);
+      storePendingLocaleUpdate(customKey, { locale: 'es', accountExtid: null });
       clearPendingLocaleUpdate(customKey);
       expect(sessionStorage.getItem(`${customKey}.pending-update`)).toBeNull();
       expect(sessionStorage.getItem(customKey)).toBe('en');
@@ -196,13 +212,15 @@ describe('pending locale update', () => {
         throw new DOMException('full', 'QuotaExceededError');
       });
 
-      expect(storePendingLocaleUpdate(SELECTION_KEY, 'de', null)).toBeNull();
+      expect(
+        storePendingLocaleUpdate(SELECTION_KEY, { locale: 'de', accountExtid: null })
+      ).toBeNull();
       expect(setItem).toHaveBeenCalledWith(STORAGE_KEY, expect.any(String));
       expect(sessionStorage.getItem(STORAGE_KEY)).toBe(existing);
     });
 
     it('returns null on take and safely skips conditional clear when getItem throws', () => {
-      const token = storePendingLocaleUpdate(SELECTION_KEY, 'fr_CA', null);
+      const token = storePendingLocaleUpdate(SELECTION_KEY, anonymousChoice);
       expect(token).not.toBeNull();
       const getItem = vi.spyOn(dom.window.Storage.prototype, 'getItem').mockImplementation(() => {
         throw new DOMException('denied', 'SecurityError');
@@ -254,7 +272,7 @@ describe('pending locale update', () => {
         vi.stubGlobal('crypto', crypto);
         const setItem = vi.spyOn(dom.window.Storage.prototype, 'setItem');
 
-        expect(storePendingLocaleUpdate(SELECTION_KEY, 'fr_CA', null)).toBeNull();
+        expect(storePendingLocaleUpdate(SELECTION_KEY, anonymousChoice)).toBeNull();
         expect(setItem).not.toHaveBeenCalled();
         expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
       }
