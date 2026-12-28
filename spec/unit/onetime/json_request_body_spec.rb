@@ -56,6 +56,15 @@ RSpec.describe Onetime::JsonRequestBody do
     end
   end
 
+  # Oj goes on after such a slash, and reads the text before it again each time.
+  it 'refuses a slash that starts no comment before Oj reads it' do
+    allow(Familia::JsonSerializer).to receive(:parse)
+    ['/', '/ ' * 50_000, "[#{'/ ' * 50_000}", '[1,/x', '{"a":1}/'].each do |body|
+      expect { described_class.parse(body) }.to raise_error(Familia::SerializerError, /starts no comment/)
+    end
+    expect(Familia::JsonSerializer).not_to have_received(:parse)
+  end
+
   it 'leaves an unterminated string or comment to Oj' do
     allow(Familia::JsonSerializer).to receive(:parse).and_return(:from_oj)
     ['"', '["\\', '/*', '/*' * 1_000, '\\"' * 1_001].each do |body|

@@ -24,15 +24,16 @@ module Onetime
     # (Rack::Utils.param_depth_limit).
     MAX_NESTING = 32
 
-    # What the depth check has to stop at. Brackets inside a string or a comment
-    # do not nest, and Oj accepts comments. These patterns end a string and a
-    # comment where Oj does: a check that skipped more text than Oj does would
-    # miss levels. Possessive, so an unterminated one costs one pass.
-    MARK          = %r{[\[\]\{\}"/]}n
-    STRING_REST   = /[^"\\]*+(?:\\.[^"\\]*+)*+"?/mn
-    LINE_COMMENT  = %r{/[^\n\r\f\0]*+}n
-    BLOCK_COMMENT = %r{\*(?:[^*]|\*(?!/))*+(?:\*/)?}mn
-    private_constant :MARK, :STRING_REST, :LINE_COMMENT, :BLOCK_COMMENT
+    # Where the check stops: a bracket, or the start of a string or comment.
+    # Brackets inside a string or comment do not nest, and Oj accepts comments.
+    # Both have to end where Oj ends them: a check that skipped more text than
+    # Oj does would miss levels. One character per pattern, because a repeated
+    # group makes the regexp engine keep a stack entry for each step.
+    MARK              = %r{[\[\]\{\}"/]}n
+    STRING_STOP       = /["\\]/n
+    LINE_COMMENT_END  = /[\n\r\f\0]/n
+    BLOCK_COMMENT_END = %r{\*/}n
+    private_constant :MARK, :STRING_STOP, :LINE_COMMENT_END, :BLOCK_COMMENT_END
 
     class << self
       # @param body [String, nil]
@@ -40,7 +41,7 @@ module Onetime
       # @raise [Familia::SerializerError] when the body is not JSON or nests
       #   too deep. The message never quotes the body.
       def parse(body)
-        raise Familia::SerializerError, "JSON nests deeper than #{MAX_NESTING} levels" if body && too_deep?(body)
+        check(body.b) if body
 
         Familia::JsonSerializer.parse(body)
       end
@@ -48,24 +49,41 @@ module Onetime
       private
 
       # Reads the text once, and no further than the first level too many.
-      def too_deep?(body)
-        bytes   = body.b
+      def check(bytes)
         scanner = StringScanner.new(bytes)
         depth   = 0
         while scanner.skip_until(MARK)
           case bytes.getbyte(scanner.pos - 1)
           when 0x5B, 0x7B # [ {
             depth += 1
-            return true if depth > MAX_NESTING
+            raise Familia::SerializerError, "JSON nests deeper than #{MAX_NESTING} levels" if depth > MAX_NESTING
           when 0x5D, 0x7D # ] }
             depth -= 1
           when 0x22 # "
-            scanner.skip(STRING_REST)
+            skip_string(scanner, bytes)
           else # /
-            scanner.skip(LINE_COMMENT) || scanner.skip(BLOCK_COMMENT)
+            skip_comment(scanner)
           end
         end
-        false
+      end
+
+      def skip_string(scanner, bytes)
+        while scanner.skip_until(STRING_STOP)
+          return if bytes.getbyte(scanner.pos - 1) == 0x22
+
+          scanner.getch # the escaped character
+        end
+        scanner.terminate
+      end
+
+      # Oj refuses a slash that starts no comment too, but reads on, and each
+      # such slash costs it another pass over the text before it.
+      def skip_comment(scanner)
+        case scanner.getch
+        when '/' then scanner.skip_until(LINE_COMMENT_END) || scanner.terminate
+        when '*' then scanner.skip_until(BLOCK_COMMENT_END) || scanner.terminate
+        else raise Familia::SerializerError, 'JSON has a slash outside a string that starts no comment'
+        end
       end
     end
   end
