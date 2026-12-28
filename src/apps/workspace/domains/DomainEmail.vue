@@ -44,6 +44,7 @@ const props = defineProps<{
 const {
   domain: customDomainRecord,
   isLoading: domainLoading,
+  isInitialized: domainReady,
   error: domainError,
   initialize: initializeDomain,
 } = useDomain(props.extid);
@@ -132,22 +133,15 @@ useUnsavedRouteGuard(hasUnsavedChanges);
 // Lifecycle
 // ---------------------------------------------------------------------------
 
-onMounted(async () => {
-  await initializeDomain();
+onMounted(initializeDomain);
 
-  // Initialize email config if entitlement is already available
-  if (hasEntitlement.value) {
-    await initializeEmailConfig(emailDefaults.value);
-  }
-});
-
-// Handle race condition: organizations may load after onMounted runs.
-// Watch for entitlement to become true and initialize if needed.
-watch(hasEntitlement, async (entitled) => {
-  if (entitled && !isInitialized.value) {
-    await initializeEmailConfig(emailDefaults.value);
-  }
-});
+// The directory and domain can arrive in either order. A second initial
+// read could replace the form after the user starts editing.
+watch(
+  () => domainReady.value && hasEntitlement.value,
+  () => initializeEmailConfig(emailDefaults.value),
+  { once: true }
+);
 </script>
 
 <template>

@@ -3,7 +3,7 @@
 // Focused tests for DomainSignup.vue's loading/entitlement skeleton guard.
 //
 // DomainSignup is a structural copy of DomainSso: useSignupConfig inits
-// isLoading = ref(true) and onMounted skips initializeSignupConfig() for
+// isLoading = ref(true) and skips initializeSignupConfig() for
 // unentitled users. The full-page skeleton guard must therefore be qualified by
 // the entitlement, or it spins forever for unentitled users instead of showing
 // the upgrade prompt. The regression test below locks that invariant in.
@@ -78,6 +78,7 @@ vi.mock('@/shared/composables/useDomain', () => ({
   useDomain: () => ({
     domain: mockDomain,
     isLoading: mockDomainLoading,
+    isInitialized: ref(!!mockDomain.value),
     error: mockDomainError,
     initialize: mockInitializeDomain,
   }),
@@ -283,8 +284,18 @@ describe('DomainSignup', () => {
       expect(skeleton.exists()).toBe(true);
     });
 
+    it('shows a domain error even when signup settings have not loaded', async () => {
+      mockDomainError.value = { message: 'Domain load failed' };
+      mockSignupLoading.value = true;
+      mockSignupInitialized.value = false;
+      wrapper = await mountComponent();
+
+      expect(wrapper.get('[data-testid="form-alerts"]').text()).toContain('Domain load failed');
+      expect(mockInitializeSignupConfig).not.toHaveBeenCalled();
+    });
+
     // Regression for the latent skeleton-guard trap. Unentitled users skip
-    // initializeSignupConfig() in onMounted, so the composable's isLoading stays
+    // initializeSignupConfig(), so the composable's isLoading stays
     // at its ref(true) init. The skeleton guard must be qualified by the
     // entitlement — domainLoading || (canCustomSignup && signupLoading). The
     // naive domainLoading || signupLoading form spins the skeleton forever and

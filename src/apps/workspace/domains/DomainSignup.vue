@@ -47,6 +47,7 @@ const props = defineProps<{
 const {
   domain: customDomainRecord,
   isLoading: domainLoading,
+  isInitialized: domainReady,
   error: domainError,
   initialize: initializeDomain,
 } = useDomain(props.extid);
@@ -114,20 +115,15 @@ useUnsavedRouteGuard(hasUnsavedChanges);
 // Lifecycle
 // ---------------------------------------------------------------------------
 
-onMounted(async () => {
-  await initializeDomain();
+onMounted(initializeDomain);
 
-  if (canCustomSignup.value) {
-    await initializeSignupConfig();
-  }
-});
-
-// Handle race condition: organizations may load after onMounted runs.
-watch(canCustomSignup, async (entitled) => {
-  if (entitled && !isInitialized.value) {
-    await initializeSignupConfig();
-  }
-});
+// The directory and domain can arrive in either order. A second initial
+// read could replace the form after the user starts editing.
+watch(
+  () => domainReady.value && canCustomSignup.value,
+  initializeSignupConfig,
+  { once: true }
+);
 </script>
 
 <template>
@@ -151,10 +147,9 @@ watch(canCustomSignup, async (entitled) => {
     <!-- Content -->
     <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
       <!-- Loading State -->
-      <!-- signupLoading defaults to true and only resolves once the config is
-           fetched; for unentitled users we skip that fetch, so it must not gate
-           the skeleton or it would spin forever instead of showing the guard. -->
-      <SettingsSkeleton v-if="domainLoading || (canCustomSignup && signupLoading)" />
+      <!-- signupLoading starts true even when a domain error or a missing
+           entitlement prevents the settings read. -->
+      <SettingsSkeleton v-if="domainLoading || (!domainError && canCustomSignup && signupLoading)" />
 
       <!-- Error State -->
       <div v-else-if="domainError || signupError" class="rounded-lg bg-white p-6 shadow dark:bg-gray-800">

@@ -2,10 +2,13 @@ import DomainHeader from '@/apps/workspace/components/dashboard/DomainHeader.vue
 import DomainBrand from '@/apps/workspace/domains/DomainBrand.vue';
 import DomainEmail from '@/apps/workspace/domains/DomainEmail.vue';
 import DomainSignup from '@/apps/workspace/domains/DomainSignup.vue';
+import { organizationSchema } from '@/schemas/shapes/organizations/organization';
 import { brandSettingsSchema } from '@/schemas/shapes/v3/custom-domain';
 import { SignupConfigService } from '@/services/signup-config.service';
 import { useBrandStore } from '@/shared/stores/brandStore';
 import { useDomainsStore } from '@/shared/stores/domainsStore';
+import { useOrganizationStore } from '@/shared/stores/organizationStore';
+import { createMockOrganization } from '@/tests/fixtures/billing.fixture';
 import { mockDefaultBranding } from '@/tests/fixtures/domainBranding.fixture';
 import { mockDomains } from '@/tests/fixtures/domains.fixture';
 import { useRealRouter } from '@/tests/utils/routerSetup';
@@ -20,14 +23,29 @@ useRealRouter();
 afterEach(() => vi.restoreAllMocks());
 
 describe('domain settings unsaved edits', () => {
-  async function mountSettings(section: string, page: Component) {
+  function deferred() {
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { promise, release };
+  }
+
+  async function mountSettings(
+    section: string,
+    page: Component,
+    options: { billingEnabled?: boolean; pendingDomain?: Promise<void> } = {}
+  ) {
     const domain = structuredClone(mockDomains['domain-2']);
     const orgid = 'org_example';
     const pinia = createTestingPinia({
-      initialState: { bootstrap: { billing_enabled: false }, domains: { records: [domain] } },
+      initialState: { bootstrap: { billing_enabled: options.billingEnabled ?? false }, domains: { records: [domain] } },
     });
     const domainsStore = useDomainsStore(pinia);
-    vi.mocked(domainsStore.getDomain).mockResolvedValue({ record: domain, shrimp: 'test' });
+    vi.mocked(domainsStore.getDomain).mockImplementation(async () => {
+      await options.pendingDomain;
+      return { record: domain, shrimp: 'test' };
+    });
     vi.mocked(domainsStore.fetchIcon).mockResolvedValue(null);
     vi.mocked(domainsStore.getEmailConfig).mockResolvedValue(null);
     const brandStore = useBrandStore(pinia);
@@ -56,8 +74,53 @@ describe('domain settings unsaved edits', () => {
     });
 
     await flushPromises();
-    return { wrapper, router, settingsPath, domainPath, brandStore, domain };
+    return {
+      wrapper, router, settingsPath, domainPath, brandStore, domain, orgid, domainsStore,
+      organizationStore: useOrganizationStore(pinia),
+    };
   }
+
+  it.each([
+    { section: 'signup', page: DomainSignup, field: '#signup-domain-enabled', value: 'true' },
+    { section: 'email', page: DomainEmail, field: '#email-reply-to', value: 'desk@example.com' },
+  ])('keeps the $section edit when entitlements arrive before the domain', async (test) => {
+    const { section, page, field, value } = test;
+    const domainLoad = deferred();
+    const { wrapper, organizationStore, domainsStore, orgid, domain } = await mountSettings(
+      section, page, { billingEnabled: true, pendingDomain: domainLoad.promise }
+    );
+    try {
+      // A read started before the domain arrives would return after the first edit.
+      const earlyRead = deferred();
+      const signup = { record: null, details: { global_enabled: true, effective_enabled: false } };
+      const getSignup = vi.mocked(SignupConfigService.getConfigForDomain);
+      const getEmail = vi.mocked(domainsStore.getEmailConfig);
+      getSignup.mockReturnValue(earlyRead.promise.then(() => signup));
+      getEmail.mockReturnValue(earlyRead.promise.then(() => null));
+      const org = createMockOrganization({
+        extid: orgid,
+        entitlements: ['custom_signup_validation', 'custom_mail_sender'],
+      });
+      organizationStore.organizations = [organizationSchema.parse(org)];
+      await flushPromises();
+
+      getSignup.mockResolvedValue(signup);
+      getEmail.mockResolvedValue(null);
+      domainLoad.release();
+      await flushPromises();
+      const input = () => wrapper.get<HTMLInputElement | HTMLSelectElement>(field);
+      await input().setValue(value);
+      earlyRead.release();
+      await flushPromises();
+
+      expect(input().element.value).toBe(value);
+      expect(wrapper.getComponent(DomainHeader).props('hasUnsavedChanges')).toBe(true);
+      const read = section === 'signup' ? getSignup : getEmail;
+      expect(read).toHaveBeenCalledExactlyOnceWith(domain.extid);
+    } finally {
+      wrapper.unmount();
+    }
+  });
 
   it.each([
     {
