@@ -10,6 +10,7 @@ module Auth::Config::Features
   require_relative 'features/email_auth'
   require_relative 'features/lockout'
   require_relative 'features/password_requirements'
+  require_relative 'features/otp_last_use'
   require_relative 'features/mfa'
   require_relative 'features/oauth'
   require_relative 'features/oauth_access_tokens'

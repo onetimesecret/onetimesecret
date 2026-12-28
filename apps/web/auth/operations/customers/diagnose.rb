@@ -901,8 +901,7 @@ module Auth
 
         # The columns are filled by the database (defaults, Rodauth's
         # CURRENT_TIMESTAMP writes); Auth::DatabaseConnection.timestamp reads
-        # them in the zone they were written in, which Time#to_f on the value
-        # as read gets wrong by the host's UTC offset on PostgreSQL.
+        # them in the zone they were written in and has the rules.
         def epoch(db, value)
           return nil if value.nil?
           return value.to_f unless value.respond_to?(:to_time)
