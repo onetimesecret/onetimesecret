@@ -17,14 +17,17 @@ The example runs offline. Use sample text only. Reloading resets the example.
 1. **Signed-in creator** — Start on the revealed secret. Choose **Reply to
    link creator**, use the sample reply and send it. Switch to **Receipt**.
    Visit the recipient view and come back. The reply should still be waiting.
-   Choose **Reveal reply once**, close it and revisit the receipt.
+   Choose **Reveal reply once**. Select **Receipt** again while the reply is
+   open. It should stay visible. Close it and revisit the receipt to confirm
+   you cannot open it again.
 2. **Anonymous creator** — Choose **Create link**, **Anonymous** and **One
    message**. Create the example link. Compare the link to share with the
    receipt to keep. Choose **View as recipient**, reveal the secret and
    send a reply. Switch to **Receipt** to retrieve it.
-3. **Alternatives** — Try **Quick answer** or leave replies **Off**. Close
-   the secret without replying, or simulate expiry before and after sending.
-   Example settings let you vary the two time limits.
+3. **Alternatives** — Choose **Create link** again. **Allow a reply** should
+   start at **Off** for each new link. Try **Quick answer** or leave replies
+   **Off**. Close the secret without replying, or simulate expiry before and
+   after sending. Example settings let you vary the two time limits.
 
 The view switcher plays both people in one browser. The links are examples.
 The controls simulate time passing. The mockup implements no account checks,
@@ -89,6 +92,11 @@ unverified.
 from the receipt. Account history could make the receipt easy to find.
 Optional notifications could announce a waiting reply without including
 its contents.
+
+Revealing a reply uses it up. To follow the
+read-only rule in [ADR-041](../../adr/adr-041-colonel-impersonation-session-overlay.md),
+an administrator impersonating the creator must not be able to reveal a
+reply. Allowing that would require a change to the decision.
 
 **Anonymous creator.** Let the creator return from another browser using
 one saved private receipt link. No account, email address or original browser
@@ -183,9 +191,8 @@ Likewise, the recipient would see **Reply sent** without a read indicator.
 - What limits a reply? Someone without an account would send free text to the
   creator. Decide on a rate limit, a length limit that the server enforces,
   and whether to show replies as plain text without clickable links.
-- In a workspace, who may open a reply: only the creator, or other members
-  too? May an administrator who is impersonating the creator open it, and so
-  use it up?
+- In a workspace, should only the creator be able to open a reply, or should
+  other workspace members also be able to open it?
 - How long should a receipt with replies enabled live? Today a receipt lives
   for [twice the lifetime of the secret](../../../lib/onetime/models/receipt.rb#L246-L252).
   The receipt of a five-minute secret would expire long before a 24-hour

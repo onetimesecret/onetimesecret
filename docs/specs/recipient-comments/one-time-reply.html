@@ -720,10 +720,12 @@
           if (!b || b.disabled) return;
           const action = b.dataset.do;
           if (b.dataset.view) {
+            if (b.dataset.view === view) return;
             view = b.dataset.view;
           } else if (action === 'create') {
             guest = nextGuest;
             mode = nextMode;
+            nextMode = 'off';
             phase = 'sealed';
             view = guest && mode !== 'off' ? 'receipt' : 'recipient';
             draft = answer = '';
