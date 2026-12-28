@@ -160,6 +160,31 @@ RSpec.shared_examples 'sessions with accounts off' do
     end
   end
 
+  it 'is a visitor, not a read-only session, if it was impersonating a customer', :aggregate_failures do
+    promote_to_colonel!
+    target = new_customer
+    csrf   = fetch_csrf_token
+    call_api(
+      'POST', "/api/colonel/users/#{target.extid}/impersonate",
+      body: { reason: 'spec' }, csrf: csrf, confirm: target.email
+    )
+    expect(last_response.status).to eq(200), last_response.body
+
+    # With accounts on, the overlay refuses the write.
+    call_api('POST', '/api/v3/guest/secret/conceal', body: payload, csrf: csrf)
+    expect(last_response.status).to eq(403), last_response.body
+    expect(json_response['error_code']).to eq('impersonation_read_only')
+
+    accounts_off do
+      call_api('POST', '/api/v3/guest/secret/conceal', body: payload, csrf: csrf)
+      expect(created_secret.owner_id.to_s).to eq('')
+    end
+
+    # The marker was kept with the rest of the session.
+    call_api('POST', '/api/v3/guest/secret/conceal', body: payload, csrf: csrf)
+    expect(last_response.status).to eq(403), last_response.body
+  end
+
   it 'creates and reads V3 secrets as a guest', :aggregate_failures do
     csrf = fetch_csrf_token
     call_api('POST', '/api/v3/guest/secret/conceal', body: payload, csrf: csrf)

@@ -6,6 +6,7 @@ require 'json'
 require 'rack/request'
 
 require_relative '../application/path_forms'
+require_relative '../session/customer_session_evaluator'
 require_relative '../session/impersonation'
 
 module Onetime
@@ -156,7 +157,7 @@ module Onetime
         Onetime::Session::Impersonation.clear_context
 
         session = env['rack.session']
-        marker  = Onetime::Session::Impersonation.active(session)
+        marker  = live_marker(session)
 
         if marker
           Onetime::Session::Impersonation.set_context(
@@ -183,6 +184,17 @@ module Onetime
       end
 
       private
+
+      # While accounts are off no session identifies anybody
+      # (CustomerSessionEvaluator.evaluate), so nobody is being impersonated
+      # and the browser is an ordinary visitor. The marker stays where it is,
+      # like the rest of the session: once accounts are back on it applies
+      # again, or ends as expired.
+      def live_marker(session)
+        return unless Onetime::Session::CustomerSessionEvaluator.accounts_enabled?
+
+        Onetime::Session::Impersonation.active(session)
+      end
 
       # The positive list. Anything this does not affirm is denied — including
       # a request whose path could not be normalized (forms is nil). The stop

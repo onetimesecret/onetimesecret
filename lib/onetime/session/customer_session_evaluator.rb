@@ -108,8 +108,6 @@ module Onetime
         verdict
       end
 
-      private
-
       # Strict, like the other readers of the master switch
       # (CustomDomain::SigninConfig.global_auth_enabled): anything but true,
       # a missing setting included, is off.

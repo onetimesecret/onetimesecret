@@ -378,6 +378,35 @@ RSpec.describe Onetime::Middleware::ImpersonationContext do
     end
   end
 
+  # Nobody is signed in while accounts are off, so nobody is impersonated.
+  describe 'while accounts are off' do
+    around do |example|
+      auth            = OT.conf.get('site.authentication')
+      original        = OT.conf.get('site.authentication.enabled')
+      auth['enabled'] = false
+      example.run
+    ensure
+      auth['enabled'] = original
+    end
+
+    it 'treats the browser as a visitor', :aggregate_failures do
+      status, = middleware.call(env_for('POST', '/api/v3', '/guest/secret/conceal'))
+
+      expect(status).to eq(200)
+      expect(observed).to eq(called: true, context: nil)
+    end
+
+    it 'keeps the marker, an expired one too, and audits nothing', :aggregate_failures do
+      [now, marker['expires_at'] + 1].each do |time|
+        allow(Familia).to receive(:now).and_return(time)
+
+        expect { middleware.call(env_for('GET', '', '/dashboard')) }
+          .not_to(change { impersonating_session.dup })
+      end
+      expect(Onetime::ColonelAuditEvent).not_to have_received(:record)
+    end
+  end
+
   # The frontend's error classifier (src/schemas/errors/classifier.ts
   # #extractUserMessage) toasts `details.error` verbatim, so `error` has to be
   # the sentence and the machine token has to live somewhere else.
