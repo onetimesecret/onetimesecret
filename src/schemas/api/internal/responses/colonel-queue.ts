@@ -59,8 +59,9 @@ export const colonelDlqListDetailsSchema = z.object({
 /**
  * One peeked dead-letter message (GetDlqMessages `details.messages[]`). All the
  * death-diagnosis fields are nullable because a raw message may lack an `x-death`
- * header. `payload_preview` is truncated to ~200 chars by the op (a sample for
- * triage — the CLI `queue dlq show` exposes the full payload).
+ * header. `payload_preview` is truncated to ~200 chars by the op, after it has
+ * replaced credentials (a sample for triage — the CLI `queue dlq show` exposes
+ * the full payload).
  */
 export const colonelDlqMessageSchema = z.object({
   delivery_tag: z.union([z.string(), z.number()]).nullable().optional(),
@@ -230,11 +231,12 @@ export const colonelDlqDeathInfoSchema = z.object({
 });
 
 /**
- * The full detail of one dead-lettered message (`Store.build_message_detail`
- * verbatim). Unlike the peek row, `payload` is the whole parsed body (JSON when
- * the content type says so, else the raw string) — it can carry a customer's
- * email address on `dlq.email.message`, which is why the server records an
- * access observation per inspect.
+ * The full detail of one dead-lettered message (`Store.build_message_detail`,
+ * with the credentials in `payload` replaced). Unlike the peek row, `payload` is
+ * the whole body: parsed for the email and session queues, and for the others
+ * when the content type says JSON, else the raw string. It can carry a
+ * customer's email address on `dlq.email.message`, which is why the server
+ * records an access observation per inspect.
  */
 export const colonelDlqMessageDetailSchema = z.object({
   delivery_tag: z.union([z.string(), z.number()]).nullable().optional(),

@@ -4,6 +4,7 @@
 
 require 'json'
 require 'onetime/jobs/queues/config'
+require 'onetime/operations/dlq/redaction'
 
 module Onetime
   module Operations
@@ -142,8 +143,9 @@ module Onetime
         # put the same message back at the head before the next pop, so the scan
         # would read the head again instead of moving on. While held, scanned
         # messages are invisible to other consumers and to `message_count`.
-        # Requeue may change order. The historic CLI projection caps
-        # `payload_preview` at 200 chars.
+        # Requeue may change order. `payload_preview` is the start of the payload
+        # with its credentials replaced ({Redaction}), for the CLI list and the
+        # colonel list alike.
         #
         # @param channel [Object]
         # @param dlq_name [String]
@@ -170,7 +172,7 @@ module Onetime
               death_count: death[:count],
               error: death[:error],
               content_type: properties.content_type,
-              payload_preview: payload.to_s[0..200],
+              payload_preview: Redaction.text(dlq_name, payload)[0..200],
             }
           end
 
@@ -320,7 +322,9 @@ module Onetime
 
         # Full single-message detail projection. The historic CLI
         # `build_message_detail`, with the delivery tag as its integer and the
-        # times in UTC (both are also served over HTTP now).
+        # times in UTC (both are also served over HTTP now). The payload is
+        # complete, credentials included: an adapter that serves it over HTTP
+        # passes it through {Redaction.payload}.
         #
         # @return [Hash]
         def build_message_detail(delivery_info, properties, payload)
