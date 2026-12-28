@@ -26,7 +26,7 @@ withDefaults(defineProps<Props>(), {
 })
 
 const authStore = useAuthStore();
-const { login, isLoading, error, lockoutStatus, clearErrors } = useAuth();
+const { login, isLoading, error, lockoutStatus, credentialsRejected, clearErrors } = useAuth();
 
 // Prefill email from query param (e.g., from invitation flow)
 const emailFromQuery = typeof route.query.email === 'string' ? route.query.email : '';

@@ -180,7 +180,7 @@ const rememberMeOffered = isRememberMeEnabled();
 const showPassword = ref(false);
 
 // Auth composables
-const { login, isLoading: isPasswordLoading, error: passwordError, lockoutStatus, clearErrors } = useAuth();
+const { login, isLoading: isPasswordLoading, error: passwordError, lockoutStatus, credentialsRejected, clearErrors } = useAuth();
 const { requestMagicLink, sent: magicLinkSent, isLoading: isMagicLinkLoading, error: magicLinkError, clearState: clearMagicLinkState } = useMagicLink();
 const {
   supported: webauthnSupported,

@@ -794,6 +794,7 @@ export function useAuth() {
     errorReason,
     fieldError,
     lockoutStatus,
+    credentialsRejected,
 
     // Actions
     login,
