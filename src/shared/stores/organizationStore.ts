@@ -284,7 +284,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
-  function refreshRecords(records: Organization[], list: PendingList) {
+  function refreshRecords(records: Organization[], list: PendingList, read: number) {
     const current = currentOrganization.value;
     for (const org of records) {
       const confirmed = list.records.get(org.objid);
@@ -292,6 +292,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       const sharing = list.sharing.get(org.objid);
       if (sharing) Object.assign(org, sharing);
 
+      rememberRefresh(org, read);
       if (current?.objid === org.objid) refreshSelection(current, org);
     }
   }
@@ -315,6 +316,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     loading.value = true;
 
     try {
+      const read = ++readSequence;
       const response = await $api.get('/api/organizations', {
         signal: controller.signal,
       });
@@ -323,7 +325,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       if (!result.ok) {
         throw new Error('Unable to load organizations. Please try again.');
       }
-      refreshRecords(result.data.records, list);
+      refreshRecords(result.data.records, list, read);
       organizations.value = result.data.records;
       defaultUnconfirmed.value = false;
       listRevision.value += 1;
@@ -350,6 +352,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     loading.value = true;
 
     try {
+      const read = ++readSequence;
       const response = await $api.get(`/api/organizations/${extid}`);
 
       const result = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
@@ -361,6 +364,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       const afterList = list === pendingList.value;
       confirmRecord(result.data.record, afterList ? 'detail' : 'earlierDetail');
       if (afterList) confirmSharing(result.data.record);
+      rememberRefresh(result.data.record, read);
       currentOrganization.value = result.data.record;
 
       // Update in organizations array if exists (use returned objid for matching)
@@ -433,8 +437,31 @@ export const useOrganizationStore = defineStore('organization', () => {
     kind: UpdateKind;
     done: Promise<void>;
     confirmed?: Partial<Organization>;
+    readsAtSend?: number;
+    refreshedPlan?: PlanFields & Pick<Organization, 'updated'>;
   }
   const pendingUpdates = new Set<PendingUpdate>();
+  let readSequence = 0;
+
+  // A rename or billing reply includes a snapshot of unrelated sharing settings.
+  // Carry forward only reads started after the PUT went out, even for queued saves.
+  function rememberRefresh(org: Organization, read: number) {
+    for (const update of pendingUpdates) {
+      if (update.extid !== org.extid) continue;
+      if (update.readsAtSend === undefined || read <= update.readsAtSend) continue;
+      // A partial list can update the plan ID without repeating its lifetime.
+      update.refreshedPlan = {
+        updated: org.updated,
+        planid: org.planid,
+        limits: org.limits?.secret_lifetime === undefined
+          ? update.refreshedPlan?.limits
+          : org.limits,
+      };
+      if (update.kind !== 'sharing' && org.sharing_policy) {
+        update.confirmed = { ...update.confirmed, ...sharingFields(org) };
+      }
+    }
+  }
 
   function confirmedFields(kind: UpdateKind, record: Organization): Partial<Organization> {
     switch (kind) {
@@ -447,6 +474,14 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
+  function mergeUpdate(request: PendingUpdate, record: Organization): Organization {
+    const updated = { ...record, ...request.confirmed };
+    // Plan timestamps can tie within a second. Prefer the later read on a tie.
+    const plan = request.refreshedPlan;
+    if (plan && plan.updated >= record.updated) Object.assign(updated, planFields(plan, updated));
+    return updated;
+  }
+
   function applyUpdate(request: PendingUpdate, record: Organization): Organization {
     if (!pendingUpdates.has(request)) return record; // Store reset while awaiting the response.
     for (const other of pendingUpdates) {
@@ -454,7 +489,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       other.confirmed = { ...other.confirmed, ...confirmedFields(request.kind, record) };
     }
 
-    const updated = { ...record, ...request.confirmed };
+    const updated = mergeUpdate(request, record);
     confirmRecord(updated, request.kind);
     // A rename or billing reply cannot establish a sharing override on its
     // own. Once a detail or sharing save has done so, keep that override in
@@ -498,6 +533,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     const config = request.kind === 'billing'
       ? undefined
       : { timeout: ORGANIZATION_UPDATE_TIMEOUT_MS };
+    request.readsAtSend = readSequence;
     const response = await $api.put(path, payload, config);
     const result = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
     if (!result.ok || result.data.record.extid !== request.extid) {
