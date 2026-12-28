@@ -123,6 +123,13 @@ RSpec.describe 'ProcessWebhookEvent: customer.subscription.created', :integratio
         allow(Onetime::Organization).to receive(:find_federated_by_email_hash)
           .with(federated_org.email_hash)
           .and_return([federated_org])
+
+        # Another region's price: not in this region's catalog, but its
+        # product can be read from the shared Stripe account.
+        allow(Billing::Plan).to receive(:find_by_stripe_price_id).with('price_test').and_return(nil)
+        allow(Stripe::Product).to receive(:retrieve)
+          .with('prod_test')
+          .and_return(build_stripe_product(id: 'prod_test', metadata: { 'plan_id' => 'identity_plus_v1' }))
       end
 
       it 'returns :federated_only' do
@@ -135,7 +142,7 @@ RSpec.describe 'ProcessWebhookEvent: customer.subscription.created', :integratio
         expect(federated_org.subscription_status).to eq('active')
       end
 
-      it 'applies the plan from subscription metadata' do
+      it 'applies the plan of the purchased product' do
         operation.call
         federated_org.refresh!
         expect(federated_org.planid).to eq('identity_plus_v1')

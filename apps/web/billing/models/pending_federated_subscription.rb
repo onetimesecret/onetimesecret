@@ -154,11 +154,14 @@ module Billing
     # @param subscription [Stripe::Subscription] Subscription object
     # @param region [String] Region identifier from Stripe metadata
     # @param source_stripe_event_id [String, nil] Stripe webhook event ID
+    # @param price_plan_id [String, nil] Plan of the subscription's current
+    #   price (Billing::FederatedPlanResolver). It wins over the subscription
+    #   metadata, which a plan change made in Stripe does not update.
     # @return [PendingFederatedSubscription]
-    def self.store_from_webhook(email_hash:, subscription:, region: nil, source_stripe_event_id: nil)
+    def self.store_from_webhook(email_hash:, subscription:, region: nil, source_stripe_event_id: nil, price_plan_id: nil)
       pending                         = new(email_hash)  # Sets identifier (email_hash) automatically
       pending.subscription_status     = subscription.status
-      pending.planid                  = extract_plan_id(subscription)
+      pending.planid                  = price_plan_id || extract_plan_id(subscription)
       pending.subscription_period_end = subscription.items.data.first&.current_period_end
       pending.region                  = region
       pending.received_at             = Time.now.to_i.to_s
@@ -329,15 +332,14 @@ module Billing
       super
     end
 
-    # Extract plan ID from subscription
+    # Extract plan ID from subscription, when its price named no plan
     #
-    # Metadata-first: pending records exist precisely for CROSS-REGION
-    # subscriptions, whose price IDs are not in the local catalog by design.
-    # The canonical family plan_id stamped into subscription metadata at
-    # checkout is the authoritative source — the same rule as the federated
-    # path in ApplySubscriptionToOrg#apply_plan_id. Catalog lookup is only a
-    # fallback for subscriptions without plan_id metadata (legacy Payment
-    # Links), where a local price match is still possible.
+    # The webhook path resolves the plan of the current price first
+    # (Billing::FederatedPlanResolver) and passes it to .store_from_webhook.
+    # This is the fallback: the canonical family plan_id written into the
+    # subscription metadata at checkout, the same rule as the federated path
+    # in ApplySubscriptionToOrg#apply_plan_id, then a catalog lookup for
+    # subscriptions without plan_id metadata (legacy Payment Links).
     #
     # @param subscription [Stripe::Subscription]
     # @return [String, nil]

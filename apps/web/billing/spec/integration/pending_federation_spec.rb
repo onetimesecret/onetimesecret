@@ -115,10 +115,14 @@ RSpec.describe 'PendingFederation: Webhook Storage', :integration, :process_webh
       expect(pending.subscription_status).to eq('active')
     end
 
-    it 'stores the plan id from subscription metadata (cross-region price not in local catalog)' do
-      # The fixture's price ('price_test') is deliberately absent from the
-      # local catalog, mirroring a cross-region webhook. The plan must come
-      # from subscription metadata, or the later claim applies no benefit.
+    it 'stores the plan id from subscription metadata when the cross-region price names none' do
+      # The price is absent from the local catalog, as in a cross-region
+      # webhook, and its product has no plan_id. The plan must come from
+      # subscription metadata, or the later claim applies no benefit.
+      allow(Billing::Plan).to receive(:find_by_stripe_price_id).with('price_test').and_return(nil)
+      allow(Stripe::Product).to receive(:retrieve)
+        .with('prod_test').and_return(build_stripe_product(id: 'prod_test'))
+
       operation.call
       pending = track_pending(Billing::PendingFederatedSubscription.find_by_email_hash(email_hash))
       expect(pending.planid).to eq('identity_plus_v1')

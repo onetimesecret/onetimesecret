@@ -4,6 +4,7 @@
 
 require 'onetime/utils/email_hash'
 require_relative '../../metadata'
+require_relative '../../lib/federated_plan_resolver'
 require_relative '../../models/pending_federated_subscription'
 require_relative '../apply_subscription_to_org'
 require_relative 'federation_support'
@@ -109,8 +110,14 @@ module Billing
           # Delegate field-setting to shared operation (federated path:
           # status + plan + complimentary, but NOT stripe IDs).
           # save: false because we set additional fields below before saving.
+          # The override is the plan of the current price, resolved before the
+          # lock was taken. nil leaves the plan to the subscription metadata.
           Billing::Operations::ApplySubscriptionToOrg.call(
-            org, subscription, owner: false, save: false
+            org,
+            subscription,
+            owner: false,
+            save: false,
+            planid_override: @federation_plan_id,
           )
 
           # Mark as federated if first time
@@ -280,12 +287,15 @@ module Billing
         # handlers: find owner, update owner, then find and update federated orgs.
         #
         # @param subscription [Stripe::Subscription] Stripe subscription object
+        # @param resolve_plan [Boolean] Look up the plan of the subscription's
+        #   current price for the federated path. Handlers that only remove
+        #   access pass false, so that a failed lookup cannot delay them.
         # @yield [org, is_owner] Block called for each matching org
         # @yieldparam org [Onetime::Organization] Matching organization
         # @yieldparam is_owner [Boolean] True if this is the owner org
         # @return [Symbol] :success, :owner_only, :federated_only, or :not_found
         #
-        def process_with_federation(subscription, &)
+        def process_with_federation(subscription, resolve_plan: true, &)
           stripe_customer_id = subscription.customer
           stripe_customer    = retrieve_stripe_customer(stripe_customer_id)
           return :stripe_error unless stripe_customer
@@ -309,6 +319,13 @@ module Billing
           @federation_stripe_customer = stripe_customer
           @federation_email_hash      = email_hash
           @queued_federation_notes    = []
+
+          # Resolved after the owner path, which must not depend on it, and
+          # before the lock, because it can call the Stripe API. Without an
+          # email_hash there is no federated org or pending record to write.
+          @federation_plan_id = if resolve_plan && !email_hash.to_s.empty?
+                                  Billing::FederatedPlanResolver.resolve_from_price(subscription)
+                                end
 
           outcome = with_federation_lock(email_hash) do
             process_federated_orgs(subscription, stripe_customer, email_hash, owner_org, found_any, &)
@@ -411,6 +428,7 @@ module Billing
             subscription: subscription,
             region: region,
             source_stripe_event_id: @event&.id,
+            price_plan_id: @federation_plan_id,
           )
         end
       end
