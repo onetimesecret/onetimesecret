@@ -1,9 +1,6 @@
 // src/tests/apps/workspace/components/domains/DomainIncomingConfigForm.spec.ts
 //
-// Tests for the rewritten DomainIncomingConfigForm component. Single
-// editable recipients list (no pending vs configured split), no replace
-// warning, no serverState prop. The composable owns plaintext recipients;
-// the form renders them and emits user intent back.
+// The form displays the confirmed recipients and emits edits to its parent.
 
 import { mount, type VueWrapper, flushPromises, DOMWrapper } from '@vue/test-utils';
 import { describe, it, expect, vi } from 'vitest';
@@ -625,6 +622,86 @@ describe('DomainIncomingConfigForm when a higher level already requires a passph
   it('ignores the organization level when no organization is given', () => {
     const wrapper = mountInherited({ organization: true });
     expect(wrapper.get<HTMLInputElement>(checkbox).element.disabled).toBe(false);
+  });
+});
+
+describe('Incoming recipient changes awaiting confirmation', () => {
+  const warning = 'web.domains.incoming.recipients_unconfirmed';
+  const confirmed = '[data-testid="incoming-confirmed-recipients"]';
+  const heading = '[data-testid="incoming-recipients-list-heading"]';
+
+  it.each([
+    ['first addition', emptyFormState, singleRecipientFormState],
+    ['last removal', singleRecipientFormState, emptyFormState],
+    ['partial removal', multipleRecipientsFormState, singleRecipientFormState],
+  ] as const)('keeps a rejected %s distinct after a successful toggle', async (_, saved, draft) => {
+    const wrapper = mountForm({
+      formState: { ...draft, enabled: false },
+      savedFormState: { ...saved, enabled: false },
+      error: 'Edit refused',
+      hasUnsavedChanges: true,
+    });
+    expect(wrapper.get('[role="alert"]').text()).toContain(warning);
+
+    // The switch returned the unchanged recipient list and cleared the API error.
+    await wrapper.setProps({
+      error: undefined,
+      formState: { ...draft, enabled: true },
+      savedFormState: { ...saved, enabled: true },
+    });
+    expect(wrapper.get('[role="alert"]').text()).toContain(warning);
+    expect(wrapper.get('#incoming-enabled').attributes('aria-describedby')).toContain(
+      wrapper.get('[role="alert"]').attributes('id')
+    );
+    expect(wrapper.get(confirmed).get('h4').text()).toContain(`(${saved.recipients.length})`);
+    expect(wrapper.get(confirmed).findAll('li').map((li) => li.text())).toEqual(
+      saved.recipients.map(({ email }) => expect.stringContaining(email))
+    );
+    expect(wrapper.get(heading).text()).toContain('web.domains.incoming.proposed_recipients');
+    expect(wrapper.get(heading).text()).toContain(`(${draft.recipients.length})`);
+    expect(wrapper.text()).not.toContain('web.domains.incoming.empty_state');
+    expect(wrapper.text()).not.toContain('web.domains.incoming.recipients_list_heading');
+    expect(wrapper.find('[data-testid="incoming-recipients-usage"]').exists()).toBe(false);
+
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('save')).toHaveLength(1);
+    await wrapper.setProps({ savedFormState: { ...draft, enabled: true }, hasUnsavedChanges: false });
+    expect(wrapper.text()).not.toContain(warning);
+    expect(wrapper.find(confirmed).exists()).toBe(false);
+  });
+
+  it('distinguishes equal counts and clears the warning on discard', async () => {
+    const [first, second] = multipleRecipientsFormState.recipients;
+    const draft = { ...singleRecipientFormState, recipients: [second], memo_label: 'Draft' };
+    const wrapper = mountForm({
+      formState: draft, savedFormState: singleRecipientFormState, hasUnsavedChanges: true,
+    });
+    expect(wrapper.get(confirmed).text()).toContain(first.email);
+    expect(wrapper.get(confirmed).text()).not.toContain(second.email);
+    await findButtonByText(wrapper, 'discard_changes').trigger('click');
+    expect(wrapper.emitted('discard')).toHaveLength(1);
+    await wrapper.setProps({ formState: singleRecipientFormState, hasUnsavedChanges: false });
+    expect(wrapper.text()).not.toContain(warning);
+    expect(wrapper.get('#incoming-enabled').attributes('aria-describedby')).toBe('incoming-enabled-hint');
+  });
+
+  it('keeps a confirmed list when only the memo has changed', () => {
+    const wrapper = mountForm({
+      formState: { ...singleRecipientFormState, memo_label: 'Draft' },
+      savedFormState: { ...singleRecipientFormState, recipients: [{ ...singleRecipientFormState.recipients[0] }] },
+      hasUnsavedChanges: true,
+    });
+    expect(wrapper.text()).not.toContain(warning);
+    expect(wrapper.get(heading).text()).toContain('web.domains.incoming.recipients_list_heading');
+  });
+
+  it('does not announce a failed save while a recipient edit is still in flight', () => {
+    const wrapper = mountForm({
+      savedFormState: emptyFormState, formState: singleRecipientFormState,
+      hasUnsavedChanges: true, isSaving: true,
+    });
+    expect(wrapper.text()).not.toContain(warning);
+    expect(wrapper.text()).not.toContain('web.domains.incoming.recipients_list_heading');
   });
 });
 

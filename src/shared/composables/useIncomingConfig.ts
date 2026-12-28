@@ -87,7 +87,7 @@ function cloneFormState(state: IncomingConfigFormState): IncomingConfigFormState
 }
 
 /** Order-sensitive recipient equality. Order may matter for display. */
-function recipientsEqual(
+export function recipientsEqual(
   a: DomainIncomingRecipient[],
   b: DomainIncomingRecipient[],
 ): boolean {
