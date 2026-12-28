@@ -15,13 +15,14 @@
  */
 
 import { createApi } from '@/api';
-import type { PutDomainIncomingConfigRequest } from '@/schemas/api/domains/requests/incoming-config';
+import type { DeleteDomainIncomingConfigRequest, PutDomainIncomingConfigRequest } from '@/schemas/api/domains/requests/incoming-config';
 import {
   getDomainIncomingConfigResponseSchema,
   putDomainIncomingConfigResponseSchema,
 } from '@/schemas/api/domains/responses/incoming-config';
 import type { CustomDomainIncomingConfig } from '@/schemas/shapes/domains/incoming-config';
 import { gracefulParse, strictParse } from '@/utils/schemaValidation';
+import { isAxiosError } from 'axios';
 
 const $api = createApi();
 // Reopening Incoming waits for an outstanding write. Bound that wait if the reply stalls.
@@ -89,14 +90,24 @@ export const IncomingConfigService = {
   /**
    * Delete the incoming configuration for a domain.
    *
-   * Removes the IncomingConfig record entirely. The next GET will
-   * return an empty/unconfigured state.
-   *
-   * @param domainExtId - Domain external ID
+   * A conflict requires review, never a retry with a newer revision.
    */
-  async deleteConfigForDomain(domainExtId: string): Promise<void> {
-    await $api.delete(`/api/domains/${domainExtId}/incoming-config`, {
-      timeout: WRITE_TIMEOUT_MS,
-    });
+  async deleteConfigForDomain(
+    domainExtId: string,
+    revision: string,
+  ): Promise<'deleted' | 'changed'> {
+    try {
+      await $api.delete(`/api/domains/${domainExtId}/incoming-config`, {
+        data: { revision } satisfies DeleteDomainIncomingConfigRequest,
+        timeout: WRITE_TIMEOUT_MS,
+      });
+      return 'deleted';
+    } catch (err) {
+      if (isAxiosError(err) && err.response?.status === 422 &&
+          err.response.data?.error_type === 'conflict') {
+        return 'changed';
+      }
+      throw err;
+    }
   },
 };

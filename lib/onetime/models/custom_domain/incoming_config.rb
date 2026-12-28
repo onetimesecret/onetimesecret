@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'digest/sha2'
+require 'securerandom'
 require_relative '../../security/input_sanitizers'
 require_relative '../features/boolean_encoding'
 require_relative '../features/guarded_config_writes'
@@ -72,6 +73,10 @@ class Onetime::CustomDomain::IncomingConfig < Familia::Horreum
   # Email addresses are stored as-is; hashing happens at retrieval time
   field :recipients_json
   field :settings_json
+
+  # Distinguish a replacement even if all fields and second-resolution
+  # timestamps match. Older records keep nil until they are replaced.
+  field :generation
 
   # Timestamps (Unix epoch integers)
   field :created
@@ -399,7 +404,7 @@ class Onetime::CustomDomain::IncomingConfig < Familia::Horreum
       exists_message = 'Incoming config already exists for this domain'
       refuse_existing_config!(domain_id, exists_message)
 
-      config = new(domain_id: domain_id)
+      config = new(domain_id: domain_id, generation: SecureRandom.uuid)
 
       config.enabled    = attrs[:enabled].to_s if attrs.key?(:enabled)
       config.recipients = attrs[:recipients] if attrs.key?(:recipients)

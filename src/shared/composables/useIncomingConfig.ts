@@ -162,6 +162,9 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
   /** Snapshot of form state at last save/load. Used for unsaved-changes detection. */
   const savedFormState = ref<IncomingConfigFormState | null>(null);
 
+  let savedRevision: string | undefined;
+  const needsReload = ref(false);
+
   /** Maximum recipients allowed (from server response or default). */
   const maxRecipients = ref<number>(DEFAULT_MAX_RECIPIENTS);
 
@@ -222,6 +225,14 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
   // Actions
   // ---------------------------------------------------------------------------
 
+  function resetForm(record?: CustomDomainIncomingConfig) {
+    savedRevision = record?.revision;
+    needsReload.value = false;
+    if (record) maxRecipients.value = record.max_recipients;
+    formState.value = toFormState(record);
+    savedFormState.value = cloneFormState(formState.value);
+  }
+
   /**
    * Load the current incoming config for this domain.
    *
@@ -239,9 +250,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
       if (scope?.active === false) return;
       const { record } = await IncomingConfigService.getConfigForDomain(extid);
 
-      maxRecipients.value = record.max_recipients;
-      formState.value = toFormState(record);
-      savedFormState.value = cloneFormState(formState.value);
+      resetForm(record);
       isInitialized.value = true;
     });
 
@@ -251,7 +260,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     { immediate }: { immediate?: ImmediateAction } = {}
   ): Promise<boolean> => {
     const saved = savedFormState.value;
-    if (!saved || isSaving.value || isDeleting.value) return false;
+    if (!saved || needsReload.value || isSaving.value || isDeleting.value) return false;
     isSaving.value = true;
     error.value = null;
 
@@ -271,6 +280,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
         return false;
       }
 
+      savedRevision = result.record.revision;
       maxRecipients.value = result.record.max_recipients;
       savedFormState.value = toFormState(result.record);
       formState.value = { ...cloneFormState(savedFormState.value), ...draft };
@@ -292,23 +302,25 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
    * Resets form state to the unconfigured default (disabled, no recipients).
    */
   const deleteConfig = async (): Promise<boolean> => {
-    if (!savedFormState.value || isSaving.value || isDeleting.value) return false;
+    if (!isConfigured.value || needsReload.value || isSaving.value || isDeleting.value) {
+      return false;
+    }
+    const revision = savedRevision;
     isDeleting.value = true;
     error.value = null;
 
     try {
-      const result = await writeConfig(async (extid) => {
-        await IncomingConfigService.deleteConfigForDomain(extid);
-        return true;
-      });
-
-      if (result) {
-        formState.value = toFormState();
-        savedFormState.value = cloneFormState(formState.value);
-        notifications.show(t('web.domains.incoming.delete_success'), 'success', 'top');
-        return true;
+      // Missing revision (e.g. an older server) also requires a fresh read.
+      const result = revision
+        ? await writeConfig((extid) => IncomingConfigService.deleteConfigForDomain(extid, revision))
+        : 'changed';
+      if (result !== 'deleted') {
+        needsReload.value = result === 'changed';
+        return false;
       }
-      return false;
+      resetForm();
+      notifications.show(t('web.domains.incoming.delete_success'), 'success', 'top');
+      return true;
     } finally {
       isDeleting.value = false;
     }
@@ -378,6 +390,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     error,
     formState,
     savedFormState,
+    needsReload,
 
     // Computed
     isConfigured,

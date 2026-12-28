@@ -450,6 +450,17 @@ describe('DomainIncomingConfigForm (single-list, plaintext)', () => {
       expect(wrapper.text()).toContain('web.domains.incoming.remove_all_confirmation');
     });
 
+    it('closes the old confirmation when another save replaces the snapshot', async () => {
+      const wrapper = mountForm({
+        formState: singleRecipientFormState,
+        savedFormState: singleRecipientFormState,
+      });
+      await wrapper.findAll('button').find(b => b.text().includes('delete_all_recipients'))!.trigger('click');
+      await wrapper.setProps({ savedFormState: multipleRecipientsFormState });
+      expect(wrapper.text()).not.toContain('web.COMMON.yes_delete');
+      expect(wrapper.emitted('delete')).toBeUndefined();
+    });
+
     it('emits delete when confirmation is accepted', async () => {
       const wrapper = mountForm({
         formState: singleRecipientFormState,
