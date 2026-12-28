@@ -1,3 +1,5 @@
+<!-- src/apps/session/components/SignInRegionPicker.vue -->
+
 <script setup lang="ts">
   import AuthRegionLinks from '@/shared/components/ui/AuthRegionLinks.vue';
   import { useAuthRegions } from '@/shared/composables/useAuthRegions';
@@ -15,7 +17,7 @@
     :data-testid="afterError ? 'signin-region-hint' : 'signin-region-picker'">
     <template v-if="!afterError">
       <p class="font-medium">
-        {{ t('web.login.signing_in_region', { region: regions.current.display_name }) }}
+        {{ t('web.login.current_region', { region: regions.current.display_name }) }}
       </p>
       <p>{{ t('web.login.separate_accounts') }}</p>
     </template>

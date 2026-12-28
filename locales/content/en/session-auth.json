@@ -63,9 +63,9 @@
     "text": "Passkey",
     "content_hash": "904c9aa9"
   },
-  "web.login.signing_in_region": {
-    "text": "Signing in to {region}",
-    "content_hash": "b3daa449"
+  "web.login.current_region": {
+    "text": "Current region: {region}",
+    "content_hash": "955d5267"
   },
   "web.login.separate_accounts": {
     "text": "Each region has separate accounts.",

@@ -117,6 +117,9 @@ export function useAuth() {
   const errorReason = ref<string | null>(null);
   const fieldError = ref<[string, string] | null>(null);
   const lockoutStatus = ref<LockoutStatus | null>(null);
+  // The server refused the login or password itself. False for every other
+  // failure: an outage, a rate limit, a locked, unverified or suspended account.
+  const credentialsRejected = ref(false);
 
   /**
    * Clears error state
@@ -126,6 +129,7 @@ export function useAuth() {
     errorReason.value = null;
     fieldError.value = null;
     lockoutStatus.value = null;
+    credentialsRejected.value = false;
   }
 
   // Configure useAsyncHandler for auth-specific needs
@@ -142,6 +146,8 @@ export function useAuth() {
 
       // Set new error state
       error.value = err.message;
+
+      credentialsRejected.value = err.details?.code === 'invalid_credentials';
 
       // Reason named in the Rodauth response body
       if (typeof err.details?.reason === 'string') {

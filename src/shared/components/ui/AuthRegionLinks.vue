@@ -1,3 +1,5 @@
+<!-- src/shared/components/ui/AuthRegionLinks.vue -->
+
 <script setup lang="ts">
   import type { JurisdictionWithDisplayName } from '@/shared/stores/jurisdictionStore';
 

@@ -1,3 +1,5 @@
+// e2e/support/auth-regions.ts
+
 import type { Page } from '@playwright/test';
 
 // Exercise the regional UI even when the test deployment has regions disabled.
