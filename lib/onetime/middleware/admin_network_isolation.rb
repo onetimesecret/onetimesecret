@@ -449,8 +449,8 @@ module Onetime
 
       # Serve a route outside the admin surfaces.
       #
-      # The organization, domain and receipt APIs let the colonel role act in
-      # any organization without a membership
+      # The organization and domain APIs let the colonel role act in any
+      # organization without a membership
       # (AuthorizationPolicies#has_system_role?). Such a route is never refused
       # here, but the gates are judged for it as well, and a request that an
       # active gate would refuse is served with the system roles not in force

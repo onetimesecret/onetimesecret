@@ -67,7 +67,7 @@ RSpec.describe Onetime::AdminReach do
       described_class.without_system_roles(:network_not_allowed) { 2.times { policy.has_system_role?(:colonel) } }
 
       expect(OT).to have_received(:info).once.with(
-        a_string_including('role not in force'), { actor: cust.extid, role: 'colonel', reason: :network_not_allowed }
+        a_string_including('role not in force'), actor: cust.extid, role: 'colonel', reason: :network_not_allowed
       )
     end
 

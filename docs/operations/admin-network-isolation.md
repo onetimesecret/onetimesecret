@@ -83,8 +83,8 @@ changes the auth behavior beneath it on the two surfaces.
 
 ### The colonel role on other routes
 
-The colonel role also works outside the two surfaces. The organization, domain
-and receipt APIs let a colonel act in any organization without being a member.
+The colonel role also works outside the two surfaces. The organization and
+domain APIs let a colonel act in any organization without being a member.
 Those routes serve customers, so they answer on every host and network, but the
 colonel role is in force there only for a request that both active gates would
 admit to `/colonel`.
@@ -95,6 +95,11 @@ organizations it is a member of, with its role there, and gets the ordinary
 refusal for every other one. Nobody is signed out. This applies to sessions and
 to API tokens. When it takes the role out of force the app logs
 `[system_role] role not in force`, with the account's public id and the reason.
+
+An impersonation is colonel authority too. Its first request from a refused host
+or network ends it, and the stop event in the audit trail says
+`ended_by: admin_refused`. An entitlement preview is not applied to such a
+request, and applies again on the next one that is admitted.
 
 With both gates inactive nothing changes. `bin/ots` and background jobs are not
 affected.

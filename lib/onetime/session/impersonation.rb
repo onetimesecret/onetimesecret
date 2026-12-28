@@ -5,6 +5,7 @@
 require 'securerandom'
 require 'familia'
 
+require_relative '../admin_reach'
 require_relative '../session'
 require_relative '../models/colonel_audit_event'
 
@@ -55,6 +56,8 @@ module Onetime
     ENDED_BY_TARGET_MISSING    = 'target_missing'
     ENDED_BY_TARGET_SUSPENDED  = 'target_suspended'
     ENDED_BY_TARGET_PRIVILEGED = 'target_privileged'
+    # The session was used from a host or network that the admin pages refuse.
+    ENDED_BY_ADMIN_REFUSED     = 'admin_refused'
 
     # Begin an impersonation on this session.
     #
@@ -93,6 +96,10 @@ module Onetime
     # of them having to know the expiry rule. The clear makes it idempotent:
     # the second caller in the same request sees nil and audits nothing.
     #
+    # A marker used on a request where the system roles are not in force
+    # (Onetime::AdminReach) ends the same way. The overlay is colonel
+    # authority over another account, so it reaches no further than the role.
+    #
     # @param session [#[], nil] Rack session
     # @return [Hash, nil] marker with string keys, or nil
     def active(session)
@@ -101,6 +108,11 @@ module Onetime
 
       if expired?(marker)
         stop!(session, ended_by: ENDED_BY_EXPIRED)
+        return nil
+      end
+
+      unless Onetime::AdminReach.system_roles_in_force?
+        stop!(session, ended_by: ENDED_BY_ADMIN_REFUSED)
         return nil
       end
 
@@ -260,10 +272,10 @@ module Onetime
       nil
     end
 
-    # The overlay is only ever granted to a still mailbox-verified colonel (the
-    # same predicate has_system_role? applies). Re-checked on EVERY request, so
-    # a demotion or an unverify takes the overlay away on the next click rather
-    # than at the 30-minute mark.
+    # The overlay is only ever granted to a still mailbox-verified colonel, the
+    # account checks of has_system_role? ({.active} applies its host and network
+    # check). Re-checked on EVERY request, so a demotion or an unverify takes the
+    # overlay away on the next click rather than at the 30-minute mark.
     def operator?(principal)
       return false unless principal
       return false unless principal.role?('colonel')

@@ -123,6 +123,15 @@ RSpec.describe Onetime::Middleware::EntitlementPreviewContext do
       expect(session).to eq(colonel_session(**preview_keys))
     end
 
+    it 'applies no preview, and keeps the keys, where the system roles are not in force' do
+      session = colonel_session(**preview_keys)
+
+      Onetime::AdminReach.without_system_roles(:network_not_allowed) { middleware.call(env_with_session(session)) }
+
+      expect(observed[:context]).to be_nil
+      expect(session).to eq(colonel_session(**preview_keys))
+    end
+
     it 'does not load the account when the session has no preview keys' do
       middleware.call(env_with_session(colonel_session))
 

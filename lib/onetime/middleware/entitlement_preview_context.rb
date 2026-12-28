@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require_relative '../admin_reach'
 require_relative '../entitlement_preview'
 
 module Onetime
@@ -73,7 +74,12 @@ module Onetime
       # (keys and override sets), as a demotion ends an impersonation. A load
       # that raises says nothing about the role: the preview is not applied
       # to this request, the keys stay, and the request is served.
+      #
+      # On a request where the system roles are not in force
+      # (Onetime::AdminReach) the preview is not applied and the keys stay.
       def colonel_session?(session)
+        return false unless Onetime::AdminReach.system_roles_in_force?
+
         extid     = session['external_id'].to_s
         principal = extid.empty? ? nil : Onetime::Customer.find_by_extid(extid)
         return true if principal&.role?('colonel') && principal.mailbox_verified?

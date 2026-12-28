@@ -57,9 +57,12 @@ module Core
           # assigned. The server grants system roles only with mailbox proof
           # (AuthorizationPolicies#has_system_role?, #4735), so an account whose
           # role is 'colonel' but whose address lacks that proof gets 403 from
-          # every colonel endpoint. The frontend reads this instead of
-          # cust.role so it does not offer an Admin area that cannot load.
-          output['colonel_authority'] = cust.role?(:colonel) && cust.mailbox_verified?
+          # every colonel endpoint, as does a request from a host or network
+          # that the admin pages refuse (Onetime::AdminReach). The frontend
+          # reads this instead of cust.role so it does not offer an Admin area
+          # that cannot load.
+          output['colonel_authority'] = cust.role?(:colonel) && cust.mailbox_verified? &&
+                                        Onetime::AdminReach.system_roles_in_force?
 
           # Add entitlement preview state for colonels. The planid comes from
           # the request-scoped context (ADR-020) — the same source the

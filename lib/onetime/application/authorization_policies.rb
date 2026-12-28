@@ -95,7 +95,9 @@ module Onetime
         unless @system_role_refusal_logged
           @system_role_refusal_logged = true
           OT.info '[system_role] role not in force: the admin pages refuse this host or network',
-            { actor: cust.extid, role: cust.role, reason: reason }
+            actor: cust.extid,
+            role: cust.role,
+            reason: reason
         end
 
         false
