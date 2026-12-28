@@ -209,6 +209,12 @@ DELETE FROM account_webauthn_keys WHERE account_id = <account_id>;
 DELETE FROM account_identities WHERE account_id = <account_id>;
 DELETE FROM account_otp_keys WHERE id = <account_id>;
 DELETE FROM account_recovery_codes WHERE id = <account_id>;
+-- Emailed links that were not used yet, and sessions
+DELETE FROM account_email_auth_keys WHERE id = <account_id>;
+DELETE FROM account_password_reset_keys WHERE id = <account_id>;
+DELETE FROM account_active_session_keys WHERE account_id = <account_id>;
+-- Only where the install is an identity provider for other applications
+DELETE FROM oauth_grants WHERE account_id = <account_id>;
 ```
 
 When everything that is left belongs to the owner of the customer record, link

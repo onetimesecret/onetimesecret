@@ -131,6 +131,7 @@ RSpec.describe 'Sign-in to an account whose customer record is gone', type: :int
 
       expect(attempt_login(email, password).status).to eq(200)
       expect(checks).to eq(2)
+      expect(signed_in_as).to eq(newcomer.extid)
       expect(account.get(:external_id)).to eq(newcomer.extid)
     end
 
