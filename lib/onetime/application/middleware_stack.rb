@@ -23,6 +23,7 @@ require_relative '../middleware/api_cache_policy'
 require_relative '../middleware/validate_multipart'
 require_relative '../middleware/entitlement_preview_context'
 require_relative '../middleware/impersonation_context'
+require_relative '../middleware/json_number_range'
 require_relative '../middleware/membership_snapshot_context'
 require_relative '../middleware/session_skip'
 require_relative '../middleware/saml_callback_transport'
@@ -675,6 +676,11 @@ module Onetime
           builder.use Onetime::Middleware::SamlCallbackTransport::Boundary
           builder.use Onetime::Middleware::ValidateMultipart
           builder.use Rack::Parser, parsers: @parsers
+
+          # Refuse a JSON number that no parameter can use, before the locale
+          # middleware and the applications convert it. Directly below
+          # Rack::Parser: it reads the values that one parsed.
+          builder.use Onetime::Middleware::JsonNumberRange
 
           # Request store for the customer's organization memberships
           # (Onetime::MembershipSnapshot): the auth-phase organization load,

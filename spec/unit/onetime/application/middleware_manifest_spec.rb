@@ -121,6 +121,9 @@ RSpec.describe 'Middleware manifest (characterization)' do
       'Onetime::Middleware::SamlCallbackTransport::Boundary',
       'Onetime::Middleware::ValidateMultipart',
       'Rack::Parser',
+      # JsonNumberRange reads what Rack::Parser parsed, and must stay above
+      # every reader of parameters.
+      'Onetime::Middleware::JsonNumberRange',
       'Onetime::Middleware::MembershipSnapshotContext',
       # CookieTossing must stay directly above Onetime::Session::RackStore: a refused
       # request loads no session and its 403 sets no session cookie.
