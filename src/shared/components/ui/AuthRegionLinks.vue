@@ -13,7 +13,8 @@
       <a
         :href="`https://${region.domain}${destination}`"
         rel="noreferrer"
-        class="font-medium text-brand-600 underline underline-offset-2 hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300">
+        class="font-medium text-brand-600 underline underline-offset-2
+          hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300">
         {{ region.display_name }}
       </a>
     </li>

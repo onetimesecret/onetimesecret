@@ -417,8 +417,8 @@
     "content_hash": "456d421c"
   },
   "web.auth.password_reset_request.description": {
-    "text": "Enter your email address below and we'll send you a link to reset your password",
-    "content_hash": "31c5f80f"
+    "text": "Enter your email address to request a password reset link.",
+    "content_hash": "27d4231a"
   },
   "web.auth.password_reset_request.button": {
     "text": "Send Reset Link",
@@ -547,6 +547,50 @@
   "web.auth.account.close_account": {
     "text": "Close Account",
     "content_hash": "e1513814"
+  },
+  "web.help.regions.title": {
+    "text": "Are you on the right site?",
+    "content_hash": "a17921b8"
+  },
+  "web.help.regions.explanation": {
+    "text": "Current region: {region}. Each region has separate accounts, even if you use the same email address. You can only sign in or get a reset email or magic link from a site where you have an account.",
+    "content_hash": "4335c9e9"
+  },
+  "web.help.regions.find_site": {
+    "text": "You may have been directed to a region automatically when you signed up. Check the subject of an earlier sign-in or password reset email for the site address.",
+    "content_hash": "05a121bb"
+  },
+  "web.help.regions.no_signup": {
+    "text": "You don’t need to create another account. Sign in on the site you used before.",
+    "content_hash": "43e10217"
+  },
+  "web.help.regions.missing_email": {
+    "text": "No email? Your account may be in another region.",
+    "content_hash": "62d73733"
+  },
+  "web.help.regions.sign_in": {
+    "text": "Sign in to another region",
+    "content_hash": "39c8fda5"
+  },
+  "web.help.regions.reset": {
+    "text": "Request a reset in another region",
+    "content_hash": "e7ec86cf"
+  },
+  "web.help.regions.reset_confirmation": {
+    "text": "If you have an account in this region ({region}), you’ll receive a password reset link.",
+    "content_hash": "599c0519"
+  },
+  "web.help.regions.magic_confirmation": {
+    "text": "If you have an account in this region ({region}), you’ll receive a sign-in link at {email}.",
+    "content_hash": "7d244b3c"
+  },
+  "web.help.reset_confirmation": {
+    "text": "If you have an account on this site, you’ll receive a password reset link.",
+    "content_hash": "67dc9977"
+  },
+  "web.help.magic_confirmation": {
+    "text": "If you have an account on this site, you’ll receive a sign-in link at {email}.",
+    "content_hash": "4916c616"
   },
   "web.help.title": {
     "text": "Help & Support",

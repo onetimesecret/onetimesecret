@@ -15,6 +15,10 @@ import { ref } from 'vue';
 
 import PasswordlessFirstSignIn from '@/apps/session/components/PasswordlessFirstSignIn.vue';
 
+vi.mock('@/shared/composables/useAuthRegions', () => ({
+  useAuthRegions: () => ref(null),
+}));
+
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key }),
 }));

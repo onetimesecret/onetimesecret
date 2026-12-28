@@ -1,6 +1,8 @@
 <!-- src/apps/session/views/PasswordResetRequest.vue -->
 
 <script setup lang="ts">
+import RecoveryRegionHelp from '@/shared/components/ui/RecoveryRegionHelp.vue';
+import { useAuthRegions } from '@/shared/composables/useAuthRegions';
 import AuthView from '@/apps/session/components/AuthView.vue';
 import { useAuth } from '@/shared/composables/useAuth';
 import { nextTick, ref } from 'vue';
@@ -20,16 +22,17 @@ const { requestPasswordReset, isLoading, error, clearErrors } = useAuth();
 
 const email = ref('');
 const emailInput = ref<HTMLInputElement | null>(null);
-const successMessage = ref('');
+const regions = useAuthRegions();
+const requested = ref(false);
 
 const handleSubmit = async () => {
   const submittedFrom = document.activeElement;
   clearErrors();
-  successMessage.value = '';
+  requested.value = false;
 
   const success = await requestPasswordReset(email.value);
   if (success) {
-    successMessage.value = t('web.auth.passwordReset.emailSent');
+    requested.value = true;
     email.value = ''; // Clear the form
   } else {
     await nextTick(); // Wait for the email field to be enabled again.
@@ -55,14 +58,21 @@ const handleSubmit = async () => {
 
       <!-- Success message -->
       <div
-        v-if="successMessage"
+        v-if="requested"
         class="mb-4 rounded-md bg-green-50 p-4 dark:bg-green-900/20"
         role="alert"
         data-testid="password-reset-success">
         <p class="text-sm text-green-800 dark:text-green-200">
-          {{ successMessage }}
+          {{ regions
+            ? t('web.help.regions.reset_confirmation', { region: regions.current.display_name })
+            : t('web.help.reset_confirmation') }}
         </p>
       </div>
+
+      <RecoveryRegionHelp
+        v-if="requested"
+        class="mb-6 text-sm text-gray-700 dark:text-gray-300"
+        destination="/forgot" />
 
       <!-- Error message -->
       <div

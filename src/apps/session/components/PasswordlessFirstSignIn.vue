@@ -3,6 +3,8 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import { TabGroup, TabList, Tab, TabPanels, TabPanel } from '@headlessui/vue';
+import RecoveryRegionHelp from '@/shared/components/ui/RecoveryRegionHelp.vue';
+import { useAuthRegions } from '@/shared/composables/useAuthRegions';
 import LockoutAlert from '@/apps/session/components/LockoutAlert.vue';
 import { focusSignInError } from '@/apps/session/logic/focusSignInError';
 import OIcon from '@/shared/components/icons/OIcon.vue';
@@ -180,6 +182,7 @@ const showPassword = ref(false);
 
 // Auth composables
 const { login, isLoading: isPasswordLoading, error: passwordError, lockoutStatus, clearErrors } = useAuth();
+const regions = useAuthRegions();
 const { requestMagicLink, sent: magicLinkSent, isLoading: isMagicLinkLoading, error: magicLinkError, clearState: clearMagicLinkState } = useMagicLink();
 const {
   supported: webauthnSupported,
@@ -293,13 +296,18 @@ data-testid="magic-link-sent">
         {{ t('web.auth.magicLink.checkEmail') }}
       </h3>
       <p class="mt-2 text-sm text-green-800 dark:text-green-200">
-        {{ t('web.auth.magicLink.sentTo', { email }) }}
+        {{ regions
+          ? t('web.help.regions.magic_confirmation', { region: regions.current.display_name, email })
+          : t('web.help.magic_confirmation', { email }) }}
       </p>
       <p class="mt-3 text-xs text-green-700 dark:text-green-300">
         {{ t('web.auth.magicLink.linkExpiresIn') }}
       </p>
     </div>
 
+    <RecoveryRegionHelp
+      class="text-sm text-gray-700 dark:text-gray-300"
+      destination="/signin" />
     <button
       type="button"
       @click="handleTryAgain"

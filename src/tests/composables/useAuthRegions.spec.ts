@@ -15,9 +15,12 @@ function region(identifier: string) {
 
 function setup(custom = false) {
   const current = region('US');
+  let regions!: ReturnType<typeof useAuthRegions>;
   const wrapper = mount({
-    setup: () => ({ regions: useAuthRegions() }),
-    template: '<div />',
+    setup() {
+      regions = useAuthRegions();
+      return () => null;
+    },
   }, {
     global: {
       plugins: [
@@ -36,13 +39,13 @@ function setup(custom = false) {
       ],
     },
   });
-  return { wrapper, store: useJurisdictionStore() };
+  return { wrapper, regions, store: useJurisdictionStore() };
 }
 
 describe('regional account navigation', () => {
   it('puts EU first on US, preserving configured order elsewhere', () => {
-    const { wrapper, store } = setup();
-    const names = () => wrapper.vm.regions?.others.map((r) => r.identifier);
+    const { wrapper, regions, store } = setup();
+    const names = () => regions.value?.others.map((r) => r.identifier);
     expect(names()).toEqual(['EU', 'CA']);
     store.currentJurisdiction = region('CA');
     expect(names()).toEqual(['US', 'EU']);
@@ -50,21 +53,21 @@ describe('regional account navigation', () => {
   });
 
   it('hides options on a custom domain', () => {
-    const { wrapper } = setup(true);
-    expect(wrapper.vm.regions).toBeNull();
+    const { wrapper, regions } = setup(true);
+    expect(regions.value).toBeNull();
     wrapper.unmount();
   });
 
   it('requires enabled regions, a current site and an alternative', () => {
-    const { wrapper, store } = setup();
+    const { wrapper, regions, store } = setup();
     store.enabled = false;
-    expect(wrapper.vm.regions).toBeNull();
+    expect(regions.value).toBeNull();
     store.enabled = true;
     store.currentJurisdiction = null;
-    expect(wrapper.vm.regions).toBeNull();
+    expect(regions.value).toBeNull();
     store.currentJurisdiction = region('US');
     store.jurisdictions = [region('US')];
-    expect(wrapper.vm.regions).toBeNull();
+    expect(regions.value).toBeNull();
     wrapper.unmount();
   });
 });

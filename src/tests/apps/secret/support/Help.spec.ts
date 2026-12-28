@@ -4,6 +4,7 @@
 // page (CONTACT_URL, carried as the footer Contact link) and is hidden when
 // no contact page is configured.
 
+import { useJurisdictionStore } from '@/shared/stores/jurisdictionStore';
 import Help from '@/apps/secret/support/Help.vue';
 import { createTestingPinia } from '@pinia/testing';
 import { mount, VueWrapper } from '@vue/test-utils';
@@ -61,6 +62,28 @@ describe('Help', () => {
   it('always renders the sign-in troubleshooting card', () => {
     mountHelp();
     expect(wrapper.find('[aria-labelledby="signin-help"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="recovery-region-help"]').exists()).toBe(false);
+  });
+
+  it('puts regional sign-in before delivery advice and leaves the reset link available', async () => {
+    mountHelp();
+    const store = useJurisdictionStore();
+    const sites = ['US', 'EU'].map((identifier) => ({
+      identifier,
+      display_name_i18n_key: identifier,
+      domain: identifier.toLowerCase() + '.example.com',
+    }));
+    store.enabled = true;
+    store.currentJurisdiction = sites[0];
+    store.jurisdictions = sites;
+    await wrapper.vm.$nextTick();
+
+    const firstHeading = wrapper.get('h3');
+    expect(firstHeading.text()).toBe('web.help.regions.title');
+    expect(wrapper.get('[data-testid="recovery-region-help"] a').attributes('href')).toBe(
+      'https://eu.example.com/signin'
+    );
+    expect(wrapper.find('a[href="/forgot"]').exists()).toBe(true);
   });
 
   it('links an absolute Contact URL as an external link', () => {
