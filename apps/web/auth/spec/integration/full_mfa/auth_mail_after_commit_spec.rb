@@ -3,17 +3,19 @@
 # frozen_string_literal: true
 
 # =============================================================================
-# TEST TYPE: Integration: the auth emails go out with no transaction open
-#            (full mode + AUTH_VERIFY_ACCOUNT_ENABLED and AUTH_EMAIL_AUTH_ENABLED)
+# TEST TYPE: Integration: the auth emails go out with no transaction open and
+#            no database connection in use (full mode, verify_account
+#            and email_auth on)
 # =============================================================================
 #
-# Without a job queue the request itself talks to the mail server. On SQLite an
-# open transaction holds the write lock of the whole auth database, so an email
-# sent inside one makes every sign-in wait for that mail server
+# Without a job queue the request itself talks to the mail server. An open
+# SQLite transaction keeps every other sign-in from writing meanwhile, and a
+# connection that is not back in the pool is missing for the next request
 # (Auth::Config::Email::Delivery, Auth::Config::Features::VerificationKey).
 #
-# Each example runs the real publisher with jobs off and looks at the
-# connection at the moment the mail layer is called.
+# Each example runs the real publisher with jobs off. At the moment the mail
+# layer is called, another thread queries the auth database. The suite's pool
+# has one connection, so that works only if this request has given it back.
 #
 # WHY THIS LANE: verify_account and email_auth are on in full-mfa only.
 #
@@ -32,7 +34,8 @@ RSpec.describe 'Auth emails and the auth database transaction',
 
   let(:password) { 'AfterCommit-1234!xyz' }
 
-  # One entry per email: whether a transaction was open, and the message.
+  # One entry per email: the message, whether a transaction was open, and
+  # whether another request could use the auth database.
   let(:deliveries) { [] }
 
   before(:all) do
@@ -48,10 +51,25 @@ RSpec.describe 'Auth emails and the auth database transaction',
     # The other notices go out on a thread of their own.
     allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_return(true)
     allow(Onetime::Mail).to receive(:deliver_raw) do |message, **|
-      deliveries << { in_transaction: auth_db.in_transaction?, message: message }
+      record_delivery(message)
       true
     end
   end
+
+  def record_delivery(message)
+    deliveries << { message: message, in_transaction: auth_db.in_transaction?, database_free: database_free? }
+  end
+
+  # rubocop:disable ThreadSafety/NewThread -- stands for another request
+  def database_free?
+    Thread.new do
+      auth_db[:accounts].count
+      true
+    rescue Sequel::PoolTimeout
+      false
+    end.value
+  end
+  # rubocop:enable ThreadSafety/NewThread
 
   def address(prefix)
     "#{prefix}-#{SecureRandom.hex(8)}@example.com"
@@ -63,10 +81,11 @@ RSpec.describe 'Auth emails and the auth database transaction',
     last_response
   end
 
-  def expect_one_email_outside_a_transaction(email)
+  def expect_one_email_with_the_database_free(email)
     expect(deliveries.size).to eq(1)
     expect(Array(deliveries.first[:message][:to])).to eq([email])
     expect(deliveries.first[:in_transaction]).to be(false)
+    expect(deliveries.first[:database_free]).to be(true)
   end
 
   def verification_key_row(account_id)
@@ -89,7 +108,7 @@ RSpec.describe 'Auth emails and the auth database transaction',
 
     expect(post_auth('reset-password-request', login: email).status).to eq(200)
 
-    expect_one_email_outside_a_transaction(email)
+    expect_one_email_with_the_database_free(email)
     expect(auth_db[:account_password_reset_keys].where(id: id).count).to eq(1)
   end
 
@@ -99,7 +118,7 @@ RSpec.describe 'Auth emails and the auth database transaction',
 
     expect(post_auth('unlock-account-request', login: email).status).to eq(200)
 
-    expect_one_email_outside_a_transaction(email)
+    expect_one_email_with_the_database_free(email)
   end
 
   it 'sends a sign-in link after the commit' do
@@ -108,7 +127,7 @@ RSpec.describe 'Auth emails and the auth database transaction',
 
     expect(post_auth('email-login-request', login: email).status).to eq(200)
 
-    expect_one_email_outside_a_transaction(email)
+    expect_one_email_with_the_database_free(email)
   end
 
   it 'sends the link of a sign-up after the commit' do
@@ -116,7 +135,7 @@ RSpec.describe 'Auth emails and the auth database transaction',
 
     expect(post_auth('create-account', login: email, password: password).status).to eq(200)
 
-    expect_one_email_outside_a_transaction(email)
+    expect_one_email_with_the_database_free(email)
   end
 
   it 'sends no link when the request is rolled back' do
@@ -139,13 +158,13 @@ RSpec.describe 'Auth emails and the auth database transaction',
       during  = nil
       allow(Onetime::Mail).to receive(:deliver_raw) do |message, **|
         during = verification_key_row(account[:id])
-        deliveries << { in_transaction: auth_db.in_transaction?, message: message }
+        record_delivery(message)
         true
       end
 
       expect(post_auth('verify-account-resend', login: email).status).to eq(200)
 
-      expect_one_email_outside_a_transaction(email)
+      expect_one_email_with_the_database_free(email)
       expect(during).to eq(before)
       after = verification_key_row(account[:id])
       expect(after[:key]).not_to eq(before[:key])
@@ -168,6 +187,43 @@ RSpec.describe 'Auth emails and the auth database transaction',
 
       expect(deliveries.size).to eq(1)
       expect(verification_key_row(account[:id])[:key]).to eq(replaced)
+    end
+
+    it 'does not bring back the key of an account that was verified while the email went out' do
+      email   = address('verified')
+      account = unverified_account(email)
+      allow(Onetime::Mail).to receive(:deliver_raw) do |message, **|
+        auth_db[:account_verification_keys].where(id: account[:id]).delete
+        deliveries << { message: message }
+        true
+      end
+
+      expect(post_auth('verify-account-resend', login: email).status).to eq(200)
+
+      expect(deliveries.size).to eq(1)
+      expect(verification_key_row(account[:id])).to be_nil
+    end
+
+    it 'answers as usual, keeps the earlier link and reports it when the new key cannot be stored' do
+      email   = address('not-stored')
+      account = unverified_account(email)
+      before  = verification_key_row(account[:id])
+      auth_db.run(<<~SQL)
+        CREATE TRIGGER refuse_resent_key BEFORE UPDATE ON account_verification_keys
+        BEGIN SELECT RAISE(ABORT, 'refused'); END
+      SQL
+      allow(Auth::Logging).to receive(:log_error).and_call_original
+
+      answered = post_auth('verify-account-resend', login: email)
+
+      expect(answered.status).to eq(200)
+      expect(JSON.parse(answered.body)).to eq(JSON.parse(post_auth('verify-account-resend', login: address('nobody')).body))
+      expect(deliveries.size).to eq(1)
+      expect(verification_key_row(account[:id])).to eq(before)
+      expect(Auth::Logging).to have_received(:log_error)
+        .with(:verify_account_resend_key_not_stored, exception: a_kind_of(Sequel::Error), account_id: account[:id])
+    ensure
+      auth_db.run('DROP TRIGGER IF EXISTS refuse_resent_key')
     end
 
     it 'still records the time when the address already got its email for the window' do

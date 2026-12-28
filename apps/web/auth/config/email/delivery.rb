@@ -5,8 +5,62 @@
 require_relative '../../../../../lib/onetime/jobs/publisher'
 
 module Auth::Config::Email
+  # Hands an auth email over only when the request has given its auth database
+  # connection back.
+  #
+  # Rodauth sends most emails inside the transaction that writes their key. With
+  # no job queue the request itself then talks to the mail server, which can
+  # take seconds to answer:
+  #
+  # - A SQLite transaction keeps the write lock of the whole auth database from
+  #   its start (Auth::DatabaseConnection), so one slow email stops every
+  #   sign-in.
+  # - Sequel runs an after_commit hook before the connection goes back to the
+  #   pool, and the pool is small on SQLite and PostgreSQL alike. An email sent
+  #   from the hook needs only a few slow requests at once to stop them.
+  #
+  # So the hook only puts the email in the outbox, and #transaction empties the
+  # outbox once the outermost transaction is over. A transaction that is rolled
+  # back sends nothing.
   module Delivery
+    # Included in the Rodauth auth class by .configure, so `super` in
+    # #transaction is Rodauth's own method.
+    module Outbox
+      # The outbox belongs to the outermost call. `ensure`, because a response
+      # inside the block leaves it by `throw :halt`, which commits.
+      def transaction(*, &)
+        return super if @auth_email_outbox
+
+        outbox = @auth_email_outbox = []
+        begin
+          super
+        ensure
+          @auth_email_outbox = nil
+          outbox.each(&:call)
+        end
+      end
+
+      private
+
+      # Calls the block after the open transaction, or now if there is none.
+      #
+      # With no outbox at commit time the transaction was opened on `db`
+      # directly, outside #transaction. No email is sent in one today; it would
+      # go out from the hook.
+      def after_auth_transaction(&deliver)
+        return db.after_commit(savepoint: true) { put_in_outbox(deliver) } if db.in_transaction?
+
+        put_in_outbox(deliver)
+      end
+
+      def put_in_outbox(deliver)
+        @auth_email_outbox ? @auth_email_outbox << deliver : deliver.call
+      end
+    end
+
     def self.configure(auth)
+      auth.auth_class_eval { include Outbox }
+
       # Configure email delivery using unified mailer
       auth.send_email do |email|
         Onetime.auth_logger.debug 'send_email hook called',
@@ -37,15 +91,7 @@ module Auth::Config::Email
         # hear that a synchronous delivery failed (VerificationKey).
         fallback = @resending_verify_account_email ? :sync_raise : :sync
 
-        # Rodauth calls this inside the transaction that writes the key. With
-        # no job queue the email goes out right here, and a mail server can
-        # take seconds to answer. A SQLite transaction holds the write lock of
-        # the whole auth database from its start (Auth::DatabaseConnection), so
-        # every sign-in would wait for that mail server; on PostgreSQL the
-        # connection and its row locks are held. So the email waits for the
-        # commit, and a request that is rolled back sends none. Outside a
-        # transaction the block runs at once.
-        db.after_commit(savepoint: true) do
+        after_auth_transaction do
           Onetime::Jobs::Publisher.enqueue_email_raw(message, fallback: fallback)
         end
       end

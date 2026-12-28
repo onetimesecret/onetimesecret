@@ -47,9 +47,9 @@ module Auth::Config::Features
     # is handed over, so a resend that sends nothing, or whose email cannot be
     # handed over, leaves the link of the last email working.
     #
-    # No transaction is open while the email goes out: without a job queue that
-    # is a conversation with a mail server, and on SQLite an open transaction
-    # keeps every other sign-in from writing (Auth::Config::Email::Delivery).
+    # No transaction is open while the email goes out, and no connection is in
+    # use: without a job queue that is a conversation with a mail server
+    # (Auth::Config::Email::Delivery).
     #
     # Nothing is sent for an account past its unverified deadline: the key
     # would be refused. The route answers as after a send, and the internal
@@ -71,7 +71,7 @@ module Auth::Config::Features
     rescue Onetime::Mail::DeliveryError => ex
       report_resend_delivery_failure(ex)
       # The account API handles internal request errors itself. Give the
-      # public route its usual response after rolling back the key change.
+      # public route its usual response. The new key was not stored.
       raise unless current_route == :verify_account_resend
 
       true
@@ -199,6 +199,10 @@ module Auth::Config::Features
     # replaced or removed meanwhile (the account was verified or closed, or its
     # password changed) was taken back on purpose, and the link just mailed must
     # not undo that.
+    #
+    # The email is out by now, so a database that refuses the write changes the
+    # answer to nobody: the link just mailed does not work, the earlier one does,
+    # and the operator is told.
     def store_resent_verify_account_key
       values = { verify_account_email_last_sent_column => Sequel::CURRENT_TIMESTAMP }
       if @verify_account_key_renewed
@@ -206,6 +210,8 @@ module Auth::Config::Features
         values[:requested_at]             = Sequel::CURRENT_TIMESTAMP
       end
       verify_account_ds.where(verify_account_key_column => @stored_verify_account_key).update(values)
+    rescue Sequel::Error => ex
+      Auth::Logging.log_error(:verify_account_resend_key_not_stored, exception: ex, account_id: account_id)
     end
   end
 end
