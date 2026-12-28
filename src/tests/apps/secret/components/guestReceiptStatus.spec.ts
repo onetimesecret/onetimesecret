@@ -32,56 +32,57 @@ function addReceipt(id: string) {
 }
 
 enableAutoUnmount(afterEach);
-describe('guest receipt status checks', () => {
-  let setup: Awaited<ReturnType<typeof setupTestPinia>>;
-  let mock: AxiosMockAdapter;
+let setup: Awaited<ReturnType<typeof setupTestPinia>>;
+let mock: AxiosMockAdapter;
 
-  beforeEach(async () => {
-    captureAppLogs();
-    vi.stubGlobal(
-      'IntersectionObserver',
-      class {
-        observe() {}
-        disconnect() {}
-      }
-    );
-    sessionStorage.clear();
-    setup = await setupTestPinia({ autoInit: false });
-    mock = setup.axiosMock as AxiosMockAdapter;
-    useBootstrapStore().authStatus = 'anonymous';
-    addReceipt('a');
+beforeEach(async () => {
+  captureAppLogs();
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  );
+  sessionStorage.clear();
+  setup = await setupTestPinia({ autoInit: false });
+  mock = setup.axiosMock as AxiosMockAdapter;
+  useBootstrapStore().authStatus = 'anonymous';
+  addReceipt('a');
+});
+
+afterEach(() => {
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function delayFailedCheck() {
+  let fail!: () => void;
+  const response = new Promise<[number, object]>((resolve) => {
+    fail = () => resolve([503, {}]);
   });
+  mock.onPost(endpoint).replyOnce(() => response);
+  return fail;
+}
 
-  afterEach(() => {
-    sessionStorage.clear();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
+async function showTable() {
+  const en = JSON.parse(readFileSync('generated/locales/en.json', 'utf8'));
+  const wrapper = mount(RecentSecretsTable, {
+    attachTo: document.body,
+    global: {
+      plugins: [setup.pinia, createRealI18n({ en })],
+      provide: { api: setup.api },
+      stubs: { OIcon: true, RouterLink: true },
+    },
   });
+  await flushPromises();
+  await vi.dynamicImportSettled();
+  wrapper.get('h2').element.scrollIntoView = vi.fn();
+  return wrapper;
+}
 
-  function delayFailedCheck() {
-    let fail!: () => void;
-    const response = new Promise<[number, object]>((resolve) => {
-      fail = () => resolve([503, {}]);
-    });
-    mock.onPost(endpoint).replyOnce(() => response);
-    return fail;
-  }
-
-  async function showTable() {
-    const en = JSON.parse(readFileSync('generated/locales/en.json', 'utf8'));
-    const wrapper = mount(RecentSecretsTable, {
-      attachTo: document.body,
-      global: {
-        plugins: [setup.pinia, createRealI18n({ en })],
-        provide: { api: setup.api },
-        stubs: { OIcon: true, RouterLink: true },
-      },
-    });
-    await flushPromises();
-    await vi.dynamicImportSettled();
-    return wrapper;
-  }
-
+describe('guest receipt storage', () => {
   it('keeps the earlier receipt number and checks its status when storage recovers', async () => {
     useLocalReceiptStore().updateMemo('a', 'earlier');
     await flushPromises();
@@ -117,6 +118,116 @@ describe('guest receipt status checks', () => {
     expect(mock.history.post).toHaveLength(1);
   });
 
+  function blockDismissal() {
+    const storage = Object.getPrototypeOf(sessionStorage) as Storage;
+    const remove = storage.removeItem;
+    return vi.spyOn(storage, 'removeItem').mockImplementation(function (this: Storage, key) {
+      if (key === 'onetimeReceiptCache') throw new DOMException('unavailable', 'SecurityError');
+      remove.call(this, key);
+    });
+  }
+
+  it('warns when dismissed receipts can return and keeps focus on retry until removed', async () => {
+    mock.onPost(endpoint).reply(200, revealed);
+    const store = useLocalReceiptStore();
+    store.updateMemo('a', 'first memo');
+    addReceipt('b');
+    store.updateMemo('b', 'second memo');
+    const table = await showTable();
+    const key = 'onetimeReceiptCache';
+    const original = sessionStorage.getItem(key);
+    expect(original).toContain('second memo');
+    const blocked = blockDismissal();
+    const warning = table.get('[role="alert"]');
+    const scroll = vi.fn();
+    warning.element.parentElement!.scrollIntoView = scroll;
+    const dismiss = table.get<HTMLButtonElement>('button[aria-label="Dismiss"]');
+    dismiss.element.focus();
+    await dismiss.trigger('click');
+    await flushPromises();
+
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(warning.text()).toContain('reload');
+    expect(table.text()).not.toContain('No recent secrets');
+    expect(table.get('[data-testid="recent-count-status"]').text()).toBe('');
+    expect(table.findAll('li')).toHaveLength(0);
+    const button = table.get('[data-testid="receipt-save-retry"]');
+    expect(button.text()).toBe('Retry dismissal');
+    expect(button.attributes('aria-describedby')).toBe(warning.attributes('id'));
+    expect(document.activeElement).toBe(button.element);
+    const firstWarning = warning.get('span').element;
+    await button.trigger('click');
+    expect(warning.get('span').element).not.toBe(firstWarning);
+    expect(document.activeElement).toBe(button.element);
+    expect(sessionStorage.getItem(key)).toBe(original);
+
+    blocked.mockRestore();
+    await button.trigger('click');
+    await flushPromises();
+    expect(sessionStorage.getItem(key)).toBeNull();
+    expect(warning.text()).toBe('');
+    expect(table.text()).toContain('No recent secrets');
+    expect(document.activeElement).toBe(table.get('h2').element);
+    expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('retries with only the new receipts if a save also fails after dismissal', async () => {
+    mock.onPost(endpoint).reply(200, revealed);
+    const table = await showTable();
+    const blocked = blockDismissal();
+    await table.get('button[aria-label="Dismiss"]').trigger('click');
+    const storage = Object.getPrototypeOf(sessionStorage) as Storage;
+    const writes = vi.spyOn(storage, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError');
+    });
+    addReceipt('b');
+    await flushPromises();
+    const warning = table.get('[role="alert"]');
+    expect(warning.text()).toMatch(/dismiss/i);
+    expect(warning.text()).toContain('save');
+    const button = table.get('[data-testid="receipt-save-retry"]');
+    expect(button.text()).toBe('Retry saving receipts');
+    writes.mockRestore();
+    blocked.mockRestore();
+    await button.trigger('click');
+    expect(warning.text()).toBe('');
+    expect(JSON.parse(sessionStorage.getItem('onetimeReceiptCache') ?? '[]')).toMatchObject([
+      { id: 'b' },
+    ]);
+    expect(table.findAll('li')).toHaveLength(1);
+  });
+
+  it('skips the warning when the list watcher successfully retries the removal', async () => {
+    mock.onPost(endpoint).reply(200, revealed);
+    const table = await showTable();
+    const storage = Object.getPrototypeOf(sessionStorage) as Storage;
+    vi.spyOn(storage, 'removeItem').mockImplementationOnce(() => {
+      throw new DOMException('unavailable', 'SecurityError');
+    });
+    const dismiss = table.get<HTMLButtonElement>('button[aria-label="Dismiss"]');
+    dismiss.element.focus();
+    await dismiss.trigger('click');
+    await flushPromises();
+    expect(sessionStorage.getItem('onetimeReceiptCache')).toBeNull();
+    expect(table.get('[role="alert"]').text()).toBe('');
+    expect(document.activeElement).toBe(table.get('h2').element);
+  });
+
+  it('drops the guest retry on sign-in even if removal is still blocked', async () => {
+    mock.onPost(endpoint).reply(200, revealed);
+    const table = await showTable();
+    blockDismissal();
+    await table.get('button[aria-label="Dismiss"]').trigger('click');
+    const store = useLocalReceiptStore();
+    expect(store.dismissFailed).toBe(true);
+    useBootstrapStore().authStatus = 'authenticated';
+    await flushPromises();
+    expect(store.dismissFailed).toBe(false);
+    useBootstrapStore().authStatus = 'anonymous';
+    await flushPromises();
+    expect(table.find('[data-testid="receipt-save-retry"]').exists()).toBe(false);
+  });
+
   it('retries a guest save independently of a failed status check', async () => {
     mock.onPost(endpoint).reply(503);
     const table = await showTable();
@@ -147,7 +258,6 @@ describe('guest receipt status checks', () => {
     expect(table.findAll('li')).toHaveLength(2);
     expect(table.text()).toContain('updated');
     expect(sessionStorage.getItem(key)).toBe(original);
-    table.get('h2').element.scrollIntoView = vi.fn();
     (button.element as HTMLButtonElement).focus();
     await button.trigger('click');
     expect(document.activeElement).toBe(table.get(save).element);
@@ -165,7 +275,9 @@ describe('guest receipt status checks', () => {
     expect(saved).toMatchObject([{ id: 'b' }, { id: 'a', memo: 'updated' }]);
     expect(saved[0]).not.toHaveProperty('secretExtid');
   });
+});
 
+describe('guest receipt status checks', () => {
   it('flags an outdated row on return and retries without losing it or changing a new link', async () => {
     mock.onPost(endpoint).replyOnce(200, {
       records: [{ identifier: 'receipt-a', shortid: 'a', secret_shortid: 'a' }],

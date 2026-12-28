@@ -112,6 +112,7 @@ export interface UseRecentSecretsReturn {
   guestStatusPending: Ref<boolean>;
   /** Saving guest changes in this tab is independent of checking link status. */
   guestSaveFailed: ComputedRef<boolean>;
+  guestDismissFailed: Ref<boolean>;
   retryGuestSave: () => void;
   /** Refresh the current receipt list or guest statuses. */
   refreshStatuses: (options?: { silent?: boolean }) => Promise<void>;
@@ -265,8 +266,9 @@ function useGuestReceiptClock(receipts: Ref<LocalReceipt[]>) {
  */
 function useLocalRecentSecrets() {
   const store = useLocalReceiptStore();
-  const { localReceipts, workspaceMode, hasReceipts, statusCheckPending, saveFailed } =
-    storeToRefs(store);
+  const {
+    localReceipts, workspaceMode, hasReceipts, statusCheckPending, saveFailed, dismissFailed,
+  } = storeToRefs(store);
 
   const now = useGuestReceiptClock(localReceipts);
   const records = computed<RecentSecretRecord[]>(() =>
@@ -293,7 +295,7 @@ function useLocalRecentSecrets() {
   };
 
   const clear = () => {
-    store.clearReceipts();
+    store.clearReceipts({ dismiss: true });
   };
 
   const toggleWorkspaceMode = () => {
@@ -315,6 +317,7 @@ function useLocalRecentSecrets() {
     fetch,
     statusCheckPending,
     saveFailed,
+    dismissFailed,
     retrySave: store.retrySave,
     refreshStatuses,
     clear,
@@ -589,7 +592,10 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
     fetchOnWorkspaceEntry,
     refreshStatuses,
     guestStatusPending: local.statusCheckPending,
-    guestSaveFailed: computed(() => !isAuthenticated.value && local.saveFailed.value),
+    guestSaveFailed: computed(
+      () => !isAuthenticated.value && (local.saveFailed.value || local.dismissFailed.value)
+    ),
+    guestDismissFailed: local.dismissFailed,
     retryGuestSave: local.retrySave,
     refreshInBackground,
     clear,

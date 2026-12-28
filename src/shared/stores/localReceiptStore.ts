@@ -27,6 +27,7 @@ export type LocalReceiptStore = {
   uncheckedIds: Set<string>;
   statusCheckPending: boolean;
   saveFailed: boolean;
+  dismissFailed: boolean;
   storageReadPending: boolean;
   workspaceMode: boolean;
   preferredTtl: number | null;
@@ -45,7 +46,7 @@ export type LocalReceiptStore = {
   markAsRevealed: (secretExtid: string) => void;
   markReceiptBurned: (receiptExtid: string) => void;
   refreshReceiptStatuses: () => Promise<boolean>;
-  clearReceipts: () => void;
+  clearReceipts: (options?: { dismiss?: boolean }) => void;
   setWorkspaceMode: (enabled: boolean) => void;
   toggleWorkspaceMode: () => void;
   setPreferredTtl: (ttl: number) => void;
@@ -282,6 +283,14 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
 
   // Retry the current list, including edits and expirations since the failed write.
   const saveFailed = ref(false);
+  // A failed removal can outlast an empty list, even if saving a new row also fails.
+  const dismissFailed = ref(false);
+
+  function clearSaveErrors() {
+    saveFailed.value = false;
+    dismissFailed.value = false;
+  }
+
   function saveReceipts() {
     if (storageReadPending.value) {
       const saved = loadFromStorage();
@@ -302,7 +311,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
 
     try {
       writeStoredReceipts(toStoredReceipts(localReceipts.value));
-      saveFailed.value = false;
+      clearSaveErrors();
     } catch (error) {
       saveFailed.value = hasReceipts.value;
       loggingService.error(new Error(`Failed to save local receipts to storage: ${error}`));
@@ -310,7 +319,8 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
   }
 
   function retrySave() {
-    if (saveFailed.value && !authStore.isFullyAuthenticated) saveReceipts();
+    if (authStore.isFullyAuthenticated) return;
+    if (saveFailed.value || dismissFailed.value) saveReceipts();
   }
 
   watch(localReceipts, saveReceipts, { deep: true });
@@ -541,16 +551,19 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
   /**
    * Clears all local receipts from the store and sessionStorage.
    */
-  function clearReceipts() {
+  function clearReceipts({ dismiss = false }: { dismiss?: boolean } = {}) {
     storageReadPending.value = false;
     latestCheck++;
     uncheckedIds.value = new Set();
     statusCheckPending.value = false;
-    saveFailed.value = false;
+    clearSaveErrors();
     localReceipts.value = [];
     try {
       sessionStorage.removeItem(STORAGE_KEY);
     } catch (error) {
+      // Only a user dismissal needs a retry. The list watcher also tries once
+      // and clears the warning on success, as does any later replacement.
+      dismissFailed.value = dismiss;
       loggingService.error(new Error(`Failed to clear local receipts from storage: ${error}`));
     }
   }
@@ -611,6 +624,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
     uncheckedIds,
     statusCheckPending,
     saveFailed,
+    dismissFailed,
     storageReadPending,
     workspaceMode,
     preferredTtl,
