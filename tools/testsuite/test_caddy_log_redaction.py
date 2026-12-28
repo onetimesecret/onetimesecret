@@ -245,6 +245,16 @@ class CaddyLogRedactionTest(unittest.TestCase):
                             f"/ordinary?bad=%ZZ&unknown={marker}",
                             f"/api/v3/secret?SAMLResponse={marker}",
                             "/favicon.ico",
+                            # An identifier in the path, in each spelling that
+                            # reaches the same page.
+                            f"/secret/{marker}",
+                            f"/api/v3/receipt/{marker}/burn",
+                            f"/api/colonel/secrets/{marker}",
+                            f"/SECRET/{marker}",
+                            f"/%73ecret/{marker}",
+                            f"/api/v3/r%65ceipt/{marker}",
+                            f"/secret%2F{marker}",
+                            f"/secret%5C{marker}?a={marker}",
                         ]
                         for path in paths:
                             self.assertEqual(request(path), (303, location))
@@ -316,6 +326,24 @@ class CaddyLogRedactionTest(unittest.TestCase):
                     self.assertNotIn("?", record["request"]["uri"])
                     self.assertNotIn("Referer", record["request"]["headers"])
                     self.assertNotIn("Location", record.get("resp_headers", {}))
+                self.assertEqual(
+                    [record["request"]["uri"] for record in access][: len(paths)],
+                    [
+                        "/auth/sso/saml/callback",
+                        "/auth/sso/renamed/callback",
+                        "/ordinary",
+                        "/api/v3/secret",
+                        "/favicon.ico",
+                        "/secret",
+                        "/api/v3/receipt",
+                        "/api/colonel/secrets",
+                        "/SECRET",
+                        "/",
+                        "/api/v3/r",
+                        "/secret",
+                        "/secret",
+                    ],
+                )
                 roundtrips = [
                     record
                     for record in records

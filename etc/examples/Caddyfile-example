@@ -28,7 +28,7 @@
 			# Match onetime-log-redaction below; global options cannot import
 			# a snippet declared later in the Caddyfile.
 			fields {
-				request>uri regexp "(/(?:secret|receipt|private|metadata|incoming|l|forgot|reset-password|invite|i|invitations|link-sso|sso-link-confirm|confirm))/[^?]*|[?].*" "$1"
+				request>uri regexp "(?i)(/(?:secret|secrets|receipt|private|metadata|incoming|l|forgot|reset-password|invite|i|invitations|link-sso|sso-link-confirm|confirm))/[^?]*|[%\\?].*" "$1"
 				request>headers>Referer delete
 				resp_headers>Location delete
 				headers>Location delete
@@ -101,9 +101,10 @@
 # /api/organizations/<org>/invitations/<token>, ...): the logged URI keeps the
 # route name and loses everything after it, so the identifier never reaches
 # the access log or a log shipper. Keep the list in step with
-# Onetime::Application::RequestLogger::CAPABILITY_ROUTES. Caddy matches the
-# raw request URI, so a percent-encoded route name (/%73ecret/...) is not cut
-# here; the application's own request log decodes before it classifies.
+# Onetime::Application::RequestLogger::CAPABILITY_ROUTES. Letter case does not
+# matter. Caddy matches the raw request URI and cannot decode it, so a path is
+# also cut at its first percent sign or backslash, whatever the route: the
+# route name can be spelled with either (/%73ecret/<id>, /secret%2F<id>).
 # Filters affect log encoding only, not forwarded requests or client redirects.
 # These filters cover only the configured Caddy log fields. They do not configure
 # upstream ingress, custom request-body capture, APM agents or hosted Sentry.
@@ -112,7 +113,7 @@
 # does not update an existing deployment's ingress or monitoring configuration.
 (onetime-log-redaction) {
 	fields {
-		request>uri regexp "(/(?:secret|receipt|private|metadata|incoming|l|forgot|reset-password|invite|i|invitations|link-sso|sso-link-confirm|confirm))/[^?]*|[?].*" "$1"
+		request>uri regexp "(?i)(/(?:secret|secrets|receipt|private|metadata|incoming|l|forgot|reset-password|invite|i|invitations|link-sso|sso-link-confirm|confirm))/[^?]*|[%\\?].*" "$1"
 		request>headers>Referer delete
 		resp_headers>Location delete
 		# reverse_proxy debug records response headers under this field.
