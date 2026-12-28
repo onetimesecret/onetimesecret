@@ -99,6 +99,30 @@ module Auth
         nil
       end
 
+      # The customer record at the address of an account that names another
+      # record, one that is gone; otherwise nil.
+      #
+      # An external_id that is present is authoritative. When its record is
+      # gone, that customer was removed while the row stayed (an account closed
+      # while the install ran in simple mode), and a record that has the
+      # address now was made after it, possibly by somebody else. Whoever can
+      # still sign in to the row must not get that record. An operator who has
+      # looked at the row links it
+      # (`bin/ots customers sync-auth-accounts --link-account ID --run`).
+      #
+      # A record that the row names, but the external_id index does not find,
+      # is the account's own.
+      #
+      # @param account [Hash] the accounts row
+      # @return [Onetime::Customer, nil]
+      def self.other_customer_at_address(account)
+        extid = account[:external_id].to_s
+        return if extid.empty? || Onetime::Customer.find_by_extid(extid)
+
+        customer = customer_at_address(account[:email])
+        customer unless customer.nil? || customer.extid == extid
+      end
+
       # Executes the session sync operation with idempotency protection
       # @return [Onetime::Customer] The customer associated with this session
       def call
