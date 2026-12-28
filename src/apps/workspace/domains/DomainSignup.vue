@@ -81,6 +81,7 @@ const {
   isLoading: signupLoading,
   isInitialized,
   isSaving,
+  saveNotice,
   isDeleting,
   error: signupError,
   signupConfig,
@@ -138,10 +139,30 @@ watch(
         external-path="/signup"
         back-visible
         :save-visible="canCustomSignup && isInitialized"
-        :save-disabled="!formCanSave"
+        :save-disabled="!formCanSave || saveNotice === 'conflict'"
         :save-loading="isSaving"
         @back="handleBack"
         @save="saveConfig" />
+      <div
+        v-if="saveNotice && canCustomSignup && !domainError"
+        role="alert"
+        class="border-b border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+        <template v-if="saveNotice === 'conflict'">
+          {{ t('web.domains.signup.settings_changed') }}
+          <button
+            type="button"
+            class="font-semibold underline"
+            @click="discardChanges">
+            {{ t('web.domains.signup.load_saved_settings') }}
+          </button>
+        </template>
+        <template v-else-if="saveNotice === 'review'">
+          {{ t('web.domains.signup.list_changed') }}
+        </template>
+        <template v-else>
+          {{ t('web.domains.signup.check_failed') }}
+        </template>
+      </div>
     </div>
 
     <!-- Content -->
@@ -217,22 +238,24 @@ watch(
             :global-enabled="globalEnabled"
             :workspace-default="isWorkspaceDefault" />
 
-          <DomainSignupConfigForm
-            :domain-ext-id="props.extid"
-            :base-domain="customDomainRecord?.base_domain ?? null"
-            :base-domain-signup-enabled="baseDomainSignupEnabled"
-            :can-base-domain-signup="canBaseDomainSignup"
-            v-model:form-state="formState"
-            :signup-config="signupConfig"
-            :is-loading="signupLoading"
-            :is-saving="isSaving"
-            :is-deleting="isDeleting"
-            :has-unsaved-changes="hasUnsavedChanges"
-            :is-configured="isConfigured"
-            @save="saveConfig"
-            @delete="deleteConfig"
-            @discard="discardChanges"
-            @can-save="formCanSave = $event" />
+          <fieldset :disabled="isSaving || isDeleting || saveNotice === 'conflict'" class="min-w-0">
+            <DomainSignupConfigForm
+              :domain-ext-id="props.extid"
+              :base-domain="customDomainRecord?.base_domain ?? null"
+              :base-domain-signup-enabled="baseDomainSignupEnabled"
+              :can-base-domain-signup="canBaseDomainSignup"
+              v-model:form-state="formState"
+              :signup-config="signupConfig"
+              :is-loading="signupLoading"
+              :is-saving="isSaving"
+              :is-deleting="isDeleting"
+              :has-unsaved-changes="hasUnsavedChanges"
+              :is-configured="isConfigured"
+              @save="saveConfig"
+              @delete="deleteConfig"
+              @discard="discardChanges"
+              @can-save="formCanSave = $event" />
+          </fieldset>
         </div>
       </div>
     </div>

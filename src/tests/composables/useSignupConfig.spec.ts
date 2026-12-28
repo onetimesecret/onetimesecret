@@ -16,6 +16,7 @@
 import { useSignupConfig } from '@/shared/composables/useSignupConfig';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { effectScope } from 'vue';
 
 import type { CustomDomainSignupConfig } from '@/schemas/shapes/domains/signup-config';
 
@@ -84,7 +85,7 @@ vi.mock('@/shared/composables/useAsyncHandler', () => ({
 // -----------------------------------------------------------------------------
 
 const mockSignupConfigData: CustomDomainSignupConfig = {
-  domain_id: 'domain-123',
+  domain_id: 'dm-ext-123',
   validation_strategy: 'domain_allowlist',
   allowed_signup_domains: ['acme.com', 'partner.com'],
   allow_base_domain: false,
@@ -199,6 +200,121 @@ describe('useSignupConfig', () => {
   // ---------------------------------------------------------------------------
   // saveConfig
   // ---------------------------------------------------------------------------
+
+  describe('checking the saved settings before a replacement', () => {
+    const openEditor = async () => {
+      mockGetConfigForDomain.mockResolvedValue({ record: mockSignupConfigData });
+      const editor = useSignupConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.allowed_signup_domains = ['acme.com', 'partner.com', 'local.example'];
+      return editor;
+    };
+
+    const latest = {
+      ...mockSignupConfigData,
+      allowed_signup_domains: ['acme.com', 'partner.com', 'other.example'],
+    };
+
+    it('keeps both additions for review even with the same timestamp, then saves on a second Update', async () => {
+      const editor = await openEditor();
+      mockGetConfigForDomain.mockResolvedValue({ record: latest });
+
+      await editor.saveConfig();
+
+      expect(mockPutConfigForDomain).not.toHaveBeenCalled();
+      expect(mockNotificationsShow).not.toHaveBeenCalled();
+      expect(editor.saveNotice.value).toBe('review');
+      expect(editor.signupConfig.value).toEqual(latest);
+      const proposed = [...latest.allowed_signup_domains, 'local.example'];
+      expect(editor.formState.value.allowed_signup_domains).toEqual(proposed);
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+
+      mockPutConfigForDomain.mockResolvedValue({ record: { ...latest, allowed_signup_domains: proposed } });
+      await editor.saveConfig();
+      expect(mockPutConfigForDomain).toHaveBeenCalledOnce();
+      expect(mockPutConfigForDomain).toHaveBeenCalledWith(
+        'dm-ext-123', expect.objectContaining({ allowed_signup_domains: proposed })
+      );
+      expect(editor.saveNotice.value).toBeNull();
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+    });
+
+    it('respects removals in either tab and discards back to the newly saved list', async () => {
+      const editor = await openEditor();
+      editor.formState.value.allowed_signup_domains = ['partner.com', 'local.example'];
+      const saved = ['acme.com', 'other.example'];
+      mockGetConfigForDomain.mockResolvedValue({ record: { ...latest, allowed_signup_domains: saved } });
+      await editor.saveConfig();
+      expect(mockPutConfigForDomain).not.toHaveBeenCalled();
+      expect(editor.formState.value.allowed_signup_domains).toEqual(['other.example', 'local.example']);
+      editor.discardChanges();
+      expect(editor.formState.value.allowed_signup_domains).toEqual(saved);
+      expect(editor.saveNotice.value).toBeNull();
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+    });
+
+    it('checks again after a conflict and avoids duplicating an addition already saved elsewhere', async () => {
+      const editor = await openEditor();
+      mockGetConfigForDomain.mockResolvedValueOnce({ record: latest });
+      await editor.saveConfig();
+      const domains = [...latest.allowed_signup_domains, 'local.example', 'another.example'];
+      mockGetConfigForDomain.mockResolvedValue({ record: { ...latest, allowed_signup_domains: domains } });
+      await editor.saveConfig();
+      expect(mockPutConfigForDomain).not.toHaveBeenCalled();
+      expect(editor.formState.value.allowed_signup_domains).toEqual(domains);
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+    });
+
+    it.each([null, mockPassthroughConfig, { ...latest, signup_enabled: false }])(
+      'does not apply a stale draft across a reset or other settings change %#', async (record) => {
+        const editor = await openEditor();
+        mockGetConfigForDomain.mockResolvedValue({ record, details: mockUnconfiguredDetails });
+        await editor.saveConfig();
+        await editor.saveConfig();
+        expect(mockPutConfigForDomain).not.toHaveBeenCalled();
+        expect(editor.saveNotice.value).toBe('conflict');
+        expect(editor.formState.value.allowed_signup_domains).toContain('local.example');
+        editor.discardChanges();
+        expect(editor.formState.value.allowed_signup_domains).toEqual(record?.allowed_signup_domains ?? []);
+        expect(editor.saveNotice.value).toBeNull();
+      }
+    );
+
+    it('keeps the draft after an unreadable, unavailable or unrelated response', async () => {
+      const editor = await openEditor();
+      mockGetConfigForDomain.mockResolvedValueOnce({ record: null, details: null })
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce({ record: { ...latest, domain_id: 'dm-other' } });
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await editor.saveConfig();
+        expect(mockPutConfigForDomain).not.toHaveBeenCalled();
+        expect(editor.saveNotice.value).toBe('unavailable');
+        expect(editor.error.value).toBeNull();
+        expect(editor.formState.value.allowed_signup_domains).toContain('local.example');
+      }
+      await editor.saveConfig();
+      expect(mockPutConfigForDomain).toHaveBeenCalledOnce();
+    });
+
+    it('does not start a write after the owner leaves during the check', async () => {
+      const scope = effectScope();
+      const editor = await scope.run(openEditor)!;
+      const saving = editor.saveConfig();
+      scope.stop();
+      await saving;
+      expect(mockPutConfigForDomain).not.toHaveBeenCalled();
+    });
+
+    it('treats a reordered list as unchanged and ignores a second submit during the check', async () => {
+      const editor = await openEditor();
+      mockGetConfigForDomain.mockResolvedValue({
+        record: { ...mockSignupConfigData, allowed_signup_domains: ['partner.com', 'acme.com'] },
+      });
+      await Promise.all([editor.saveConfig(), editor.saveConfig()]);
+      expect(mockGetConfigForDomain).toHaveBeenCalledTimes(2);
+      expect(mockPutConfigForDomain).toHaveBeenCalledOnce();
+    });
+  });
 
   describe('saveConfig', () => {
     it('sends strategy, signup_enabled, autoverify and allowlist in PUT payload (domain_allowlist)', async () => {
@@ -320,6 +436,7 @@ describe('useSignupConfig', () => {
       const savePromise = composable.saveConfig();
       expect(composable.isSaving.value).toBe(true);
 
+      await vi.waitFor(() => expect(mockPutConfigForDomain).toHaveBeenCalledOnce());
       resolveSave!({ record: mockSignupConfigData });
       await savePromise;
 
@@ -383,7 +500,9 @@ describe('useSignupConfig', () => {
     });
 
     it('calls SignupConfigService.deleteConfigForDomain with correct extid and notifies', async () => {
-      mockGetConfigForDomain.mockResolvedValue({ record: mockSignupConfigData });
+      mockGetConfigForDomain.mockResolvedValue({
+        record: { ...mockSignupConfigData, domain_id: 'dm-ext-456' },
+      });
       const composable = useSignupConfig('dm-ext-456');
       await composable.initialize();
 
