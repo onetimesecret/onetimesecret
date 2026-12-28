@@ -61,9 +61,11 @@ export const useBrandStore = defineStore('brand', () => {
       primary_color: updates.primary_color?.toLowerCase(),
     };
 
-    const request = $api.put(`/api/domains/${domainId}/brand`, {
-      brand: formattedUpdates,
-    });
+    // Queue per domain so an older write cannot finish after a newer one.
+    // A rejected save still reports to its caller and releases the next edit.
+    const previous = pendingUpdates.get(domainId);
+    const send = () => $api.put(`/api/domains/${domainId}/brand`, { brand: formattedUpdates });
+    const request = previous ? previous.then(send, send) : send();
     pendingUpdates.set(domainId, request);
     const response = await request.finally(() => {
       if (pendingUpdates.get(domainId) === request) pendingUpdates.delete(domainId);

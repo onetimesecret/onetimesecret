@@ -38,7 +38,10 @@ export function useBranding(domainId?: string) {
   const notifications = useNotificationsStore();
   const { t } = useI18n();
   const redirectToNotFound = useDomainNotFoundRedirect();
-  const isLoading = ref(false);
+  // A favicon refresh can finish before a settings save (or inside removeFavicon).
+  // Keep the editor busy until every wrapped operation has finished.
+  const pendingOperations = ref(0);
+  const isLoading = computed(() => pendingOperations.value > 0);
   const isInitialized = ref(false);
   const error = ref<ApplicationError | null>(null);
 
@@ -90,7 +93,9 @@ export function useBranding(domainId?: string) {
 
   const defaultAsyncHandlerOptions: AsyncHandlerOptions = {
     notify: (message, severity) => notifications.show(message, severity, 'top'),
-    setLoading: (loading) => (isLoading.value = loading),
+    setLoading: (loading) => {
+      pendingOperations.value += loading ? 1 : -1;
+    },
     onError: (err) => {
       // 404 → domain not found, redirect to NotFound page
       if (err.code === 404) return redirectToNotFound();
