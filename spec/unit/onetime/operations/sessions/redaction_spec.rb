@@ -34,7 +34,7 @@ RSpec.describe Onetime::Operations::Sessions::Redaction do
       .not_to include(earlier)
   end
 
-  # The tokens Rodauth parks in the session when an emailed link is opened.
+  # Tokens Rodauth can keep in the session. The routes here fill only some.
   %w[
     csrf email_auth_key reset_password_key verify_account_key
     verify_login_change_key unlock_account_key webauthn_hmac
@@ -49,6 +49,11 @@ RSpec.describe Onetime::Operations::Sessions::Redaction do
     data = keys.to_h { |key| [key, { 'state' => 'livetoken0123456789' }] }
 
     expect(shown(data).values).to all(eq(marker))
+  end
+
+  it 'hides the remembered SSO sign-ins, which have the state as a key name' do
+    expect(shown('omniauth.sign_ins' => { 'livetoken0123456789' => { 'origin' => '/' } }))
+      .to eq('omniauth.sign_ins' => marker)
   end
 
   it 'hides return paths, which can contain an invitation or secret token' do
@@ -88,7 +93,7 @@ RSpec.describe Onetime::Operations::Sessions::Redaction do
     )
   end
 
-  it 'hides a listed field that holds something nested, and a nested entry that is not a hash' do
+  it 'hides a listed field that contains something nested, and a nested entry that is not a hash' do
     expect(shown('email' => { 'token' => 'x' }, 'authenticated_by' => [['x']], 'impersonation' => 'x'))
       .to eq('email' => marker, 'authenticated_by' => marker, 'impersonation' => marker)
   end

@@ -58,7 +58,7 @@ RSpec.describe ColonelAPI::Logic::Colonel::GetSessionDetail do
       'entitlement_preview_grants_key' => "session:#{session_id}:entitlement_preview_grants",
       'entitlement_preview_revokes_key' => "session:#{session_id}:entitlement_preview_revokes",
       'entitlement_preview_planid' => 'identity_plus_v1',
-      # The token of a sign-in link that was opened in this browser.
+      # Rodauth's place for the token of a sign-in link. No route here fills it.
       'email_auth_key' => 'live-sign-in-token',
     }
   end

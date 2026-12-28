@@ -8,11 +8,12 @@ module Onetime
       # Takes credentials out of a session payload before it is shown to anyone
       # but the operator at the shell.
       #
-      # A session holds more than identity. Some entries name Redis keys that
+      # A session contains more than identity. Some entries name Redis keys that
       # contain the session id, which is the value of the session cookie. Others
-      # are the token of a sign-in, reset or unlock link that was opened in this
-      # browser, the state of an SSO round trip, or a path to return to that can
-      # contain a token itself.
+      # are the state of an SSO round trip, or a path to return to that can
+      # contain a token itself. Rodauth can also keep the token of an emailed
+      # link in the session. The JSON-only routes here never let it, and the
+      # value is hidden in case one ever does.
       #
       # The fields to show are listed and the value of every other one is
       # replaced. A field that new code or a library adds stays hidden until it
@@ -26,7 +27,9 @@ module Onetime
         MARKER = '[redacted]'
 
         # Single values, or lists of them. Paths, tokens, digests and the name
-        # of any key are left out on purpose.
+        # of any key are left out on purpose. The exception is
+        # `active_session_id`, which the typed read-out shows as well: a request
+        # needs the session cookie, and this value cannot stand in for it.
         FIELDS = %w[
           authenticated authenticated_at authenticated_by auth_method
           account_id external_id account_external_id email role locale

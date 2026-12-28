@@ -148,7 +148,8 @@ module ColonelAPI
             details: {
               # The session payload for the raw inspector, which prints it as it
               # is. Every key is there; a value that is not listed as safe to
-              # show is replaced. `bin/ots session inspect` prints the values.
+              # show is replaced. `bin/ots session inspect` prints the values,
+              # long ones shortened.
               data: Onetime::Operations::Sessions::Redaction.payload(data),
               # True when the bounded scan hit its cap during resolution: a 404
               # from this endpoint then means "not among the keys sampled", not
