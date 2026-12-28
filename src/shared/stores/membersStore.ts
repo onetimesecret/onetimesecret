@@ -21,7 +21,7 @@ import { updateMemberRolePayloadSchema } from '@/types/organization';
 import { gracefulParse } from '@/utils/schemaValidation';
 import { isAxiosError, isCancel } from 'axios';
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, shallowReactive } from 'vue';
 
 function memberChangeOutcomeUnknown(error: unknown): boolean {
   if (!isAxiosError(error) || isCancel(error) || readCoordinatorDisposition(error)) return false;
@@ -37,11 +37,17 @@ export const useMembersStore = defineStore('members', () => {
   const members = ref<OrganizationMember[]>([]);
   const currentOrgExtid = ref<string | null>(null);
   const _initialized = ref(false);
-  const loading = ref(false);
+  const reading = ref(false);
+  const pendingChanges = shallowReactive(new Set<{ orgExtid: string }>());
   const loadFailed = ref(false);
   let abortController: AbortController | null = null;
 
   // Getters
+  // A verification read finishes before the change has checked its result.
+  // Keep this workspace busy until that check can use the returned rows.
+  const loading = computed(() =>
+    reading.value || [...pendingChanges].some(change => change.orgExtid === currentOrgExtid.value)
+  );
   const memberCount = computed(() => members.value.length);
 
   const isInitialized = computed(() => _initialized.value);
@@ -70,7 +76,7 @@ export const useMembersStore = defineStore('members', () => {
     if (abortController) {
       abortController.abort();
       abortController = null;
-      loading.value = false;
+      reading.value = false;
     }
   }
 
@@ -83,7 +89,7 @@ export const useMembersStore = defineStore('members', () => {
     abortController = new AbortController();
     const { signal } = abortController;
     currentOrgExtid.value = orgExtid;
-    loading.value = true;
+    reading.value = true;
 
     try {
       const response = await $api.get(`/api/organizations/${orgExtid}/members`, { signal });
@@ -109,7 +115,7 @@ export const useMembersStore = defineStore('members', () => {
     } finally {
       if (!signal.aborted) {
         abortController = null;
-        loading.value = false;
+        reading.value = false;
       }
     }
   }
@@ -128,7 +134,8 @@ export const useMembersStore = defineStore('members', () => {
     change: (roster: OrganizationMember[]) => Promise<T>
   ): Promise<T> {
     const roster = members.value;
-    loading.value = true;
+    const pending = { orgExtid };
+    pendingChanges.add(pending);
 
     try {
       return await change(roster);
@@ -140,7 +147,7 @@ export const useMembersStore = defineStore('members', () => {
       }
       throw error;
     } finally {
-      if (members.value === roster) loading.value = false;
+      pendingChanges.delete(pending);
     }
   }
 
@@ -257,7 +264,7 @@ export const useMembersStore = defineStore('members', () => {
     currentOrgExtid.value = null;
     loadFailed.value = false;
     _initialized.value = false;
-    loading.value = false;
+    reading.value = false;
   }
 
   return {
@@ -265,10 +272,10 @@ export const useMembersStore = defineStore('members', () => {
     members,
     currentOrgExtid,
     loadFailed,
-    loading,
     _initialized,
 
     // Getters
+    loading,
     memberCount,
     isInitialized,
     getMemberById,

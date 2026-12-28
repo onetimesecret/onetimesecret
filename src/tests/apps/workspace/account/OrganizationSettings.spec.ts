@@ -146,6 +146,7 @@ vi.mock('@/schemas/errors', () => ({
   classifyError: (err: unknown) => ({
     message: err instanceof Error ? err.message : 'Unknown error',
     code: (err as { response?: { status?: number } })?.response?.status,
+    details: (err as { response?: { data?: Record<string, unknown> } })?.response?.data,
   }),
 }));
 
@@ -290,6 +291,7 @@ describe('OrganizationSettings', () => {
     mockUpdateOrganization.mockResolvedValue(mockOrganization);
     mockDeleteOrganization.mockResolvedValue(undefined);
     mockMembers.length = 0;
+    mockRoster.fetchMembers.mockReset();
     Object.assign(mockRoster, { loading: false, isInitialized: true, loadFailed: false });
     mockFetchInvitations.mockResolvedValue([]);
     mockGetPermissions.mockResolvedValue({ data: { organizations: [permissionRecord(true)] } });
@@ -499,8 +501,11 @@ describe('OrganizationSettings', () => {
     });
 
     it('lets an admin open a pending roster and retry a failed read', async () => {
-      Object.assign(mockRoster, { loading: true, isInitialized: false });
+      mockRoster.fetchMembers.mockImplementationOnce(async () => {
+        Object.assign(mockRoster, { loading: true, isInitialized: false });
+      });
       await mountComponent({ attachTo: document.body });
+      expect(mockRoster.fetchMembers).not.toHaveBeenCalled();
       await wrapper.get('[data-testid="org-view-members"]').trigger('click');
       expect(mockRoster.fetchMembers).toHaveBeenCalledTimes(1);
       expect(wrapper.find('#org-panel-members').exists()).toBe(true);
@@ -670,6 +675,66 @@ describe('OrganizationSettings', () => {
       organization: { extid, display_name }, membership, permissions,
     } };
   };
+
+  describe('accepted invitations', () => {
+    const joined = { ...ownerRow, extid: 'member-2', email: pending.email, role: 'member' };
+    const expectJoined = () => {
+      expect(panel().find('[data-testid="org-invitation-row"]').exists()).toBe(false);
+      expect(panel().getComponent({ name: 'MembersTable' }).props('members')).toEqual([ownerRow, joined]);
+    };
+
+    beforeEach(async () => {
+      mockRouteParams.tab = 'members';
+      mockMembers.push(ownerRow);
+      mockFetchInvitations.mockResolvedValueOnce([pending]);
+      await mountComponent();
+      expect(panel().get('[data-testid="org-invitation-row"]').text()).toContain(pending.email);
+      mockRoster.fetchMembers.mockImplementationOnce(async () => {
+        mockMembers.push(joined);
+      });
+    });
+
+    it('shows the new member when returning from Settings without reloading the workspace', async () => {
+      await switchToSettingsTab(wrapper);
+      mockGetPermissions.mockResolvedValueOnce(singlePermission(true));
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
+
+      expectJoined();
+      expect(mockFetchOrganization).toHaveBeenCalledOnce();
+      expect(mockRoster.fetchMembers).toHaveBeenNthCalledWith(2, mockOrganization.extid);
+    });
+
+    it('waits for a pending member change before refreshing the roster on return', async () => {
+      mockRoster.loading = true;
+      await switchToSettingsTab(wrapper);
+      mockGetPermissions.mockResolvedValueOnce(singlePermission(true));
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
+      expect(mockRoster.fetchMembers).toHaveBeenCalledOnce();
+
+      mockRoster.loading = false;
+      await flushPromises();
+      expectJoined();
+      expect(mockRoster.fetchMembers).toHaveBeenCalledTimes(2);
+    });
+
+    it('refreshes both lists after an existing-member error without resending or clearing the form', async () => {
+      mockCreateInvitation.mockRejectedValueOnce(Object.assign(new Error('Already joined'), {
+        response: { status: 422, data: { error_key: 'api.organizations.invitations.errors.user_already_member' } },
+      }));
+      await panel().findAll('button').find(button => button.text() === invite)!.trigger('click');
+      const email = panel().get<HTMLInputElement>('#invite-email');
+      await email.setValue(pending.email);
+      await panel().get('form').trigger('submit');
+      await flushPromises();
+
+      expectJoined();
+      expect(mockCreateInvitation).toHaveBeenCalledOnce();
+      expect(panel().text()).toContain('Already joined');
+      expect(email.element.value).toBe(pending.email);
+    });
+  });
 
   describe('switching tabs during an invitation', () => {
     const open = () => panel().findAll('button').find(button => button.text() === invite)!.trigger('click');
