@@ -148,6 +148,11 @@ describe('BillingOverview', () => {
     return component;
   };
 
+  const route = (id: string) => ({ fullPath: `/billing/${id}/overview`, meta: {} });
+  const canSwitch = () =>
+    beforeUpdate.mock.calls.every(([guard]) => guard(route('on2def456'), route('on1abc123')) !== false);
+  const canLeave = () => beforeLeave.mock.calls.every(([guard]) => guard() !== false);
+
   describe('Loading State', () => {
     it('renders loading state initially', async () => {
       storeState.organizations = [mockOrganization];
@@ -171,10 +176,6 @@ describe('BillingOverview', () => {
     const form = '[data-testid="billing-email-field"] form';
 
     describe('leaving the editor', () => {
-      const route = (id: string) => ({ fullPath: `/billing/${id}/overview`, meta: {} });
-      const canSwitch = () =>
-        beforeUpdate.mock.calls[0]?.[0](route('on2def456'), route('on1abc123')) ?? true;
-      const canLeave = () => beforeLeave.mock.calls[0]?.[0]() ?? true;
       const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 
       afterEach(() => vi.restoreAllMocks());
@@ -669,6 +670,64 @@ describe('BillingOverview', () => {
 
       expect(mockCreatePortalSession).toHaveBeenCalledWith('on1abc123');
       expect(window.location.href).toBe(portalUrl);
+    });
+
+    it.each(['leave', 'switch', 'unmount'] as const)(
+      'ignores a delayed portal redirect after %s',
+      async (navigation) => {
+        const portalUrl = 'https://billing.stripe.com/p/session/test_123';
+        let finish!: () => void;
+        mockCreatePortalSession.mockReturnValueOnce(new Promise(resolve => {
+          finish = () => resolve({ portal_url: portalUrl });
+        }));
+        mockGetOverview.mockResolvedValueOnce(portalOverview);
+        wrapper = await mountComponent({ organizations: [ownerOrganization] });
+        const button = wrapper.get('[data-testid="billing-portal-btn"]');
+        await button.trigger('click');
+        expect(mockCreatePortalSession).toHaveBeenCalledTimes(1);
+
+        if (navigation === 'unmount') {
+          wrapper.unmount();
+        } else {
+          // A slow destination leaves Overview mounted while the request finishes.
+          expect(navigation === 'switch' ? canSwitch() : canLeave()).toBe(true);
+          expect(button.attributes('disabled')).toBeDefined();
+        }
+        finish();
+        await flushPromises();
+        expect(window.location.href).toBe('');
+
+        if (navigation !== 'unmount') {
+          // A later guard can cancel the navigation. An explicit retry still works.
+          mockCreatePortalSession.mockResolvedValueOnce({ portal_url: portalUrl });
+          await button.trigger('click');
+          await flushPromises();
+          expect(window.location.href).toBe(portalUrl);
+        }
+      }
+    );
+
+    it('ignores a late portal error when an unsaved email keeps the owner on Overview', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      let fail!: () => void;
+      mockCreatePortalSession.mockReturnValueOnce(new Promise((_, reject) => {
+        fail = () => reject(new Error('Previous request failed'));
+      }));
+      mockGetOverview.mockResolvedValueOnce(portalOverview);
+      wrapper = await mountComponent({ organizations: [ownerOrganization] });
+      const button = wrapper.get('[data-testid="billing-portal-btn"]');
+      await button.trigger('click');
+      await wrapper.get('[data-testid="billing-email-edit-btn"]').trigger('click');
+      const input = wrapper.get<HTMLInputElement>('#billing-email');
+      await input.setValue('draft@example.com');
+      expect(canSwitch()).toBe(false);
+      confirm.mockRestore();
+
+      fail();
+      await flushPromises();
+      expect(wrapper.text()).not.toContain('Previous request failed');
+      expect(input.element.value).toBe('draft@example.com');
+      expect(button.attributes('disabled')).toBeUndefined();
     });
 
     it('keeps a failed billing edit visible when portal navigation is canceled', async () => {
