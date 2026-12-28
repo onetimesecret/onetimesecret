@@ -433,7 +433,7 @@ module Onetime
         end
 
         full_path = request_path(env)
-        return @app.call(env) unless admin_surface?(full_path)
+        return call_beside_admin(env) unless admin_surface?(full_path)
 
         # Each gate is consulted INDEPENDENTLY and only while active; either
         # denial produces the identical 404, so a host denial, a network
@@ -446,6 +446,43 @@ module Onetime
       end
 
       private
+
+      # Serve a route outside the admin surfaces.
+      #
+      # The organization, domain and receipt APIs let the colonel role act in
+      # any organization without a membership
+      # (AuthorizationPolicies#has_system_role?). Such a route is never refused
+      # here, but the gates are judged for it as well, and a request that an
+      # active gate would refuse is served with the system roles not in force
+      # (Onetime::AdminReach): the account keeps what its own memberships give
+      # it. Otherwise the allowlists would restrict the console and leave most
+      # of what the console can do reachable from anywhere.
+      #
+      # The verdict is taken here, not when a role is read, because
+      # StripForwardedHost and PublicHostRewrite change the headers it needs.
+      def call_beside_admin(env)
+        reason = admin_refusal(env)
+        return @app.call(env) unless reason
+
+        Onetime::AdminReach.without_system_roles(reason) { @app.call(env) }
+      end
+
+      # Why the admin surfaces would refuse this request, or nil when they
+      # would serve it. Not logged: every ordinary visitor of a tenant domain
+      # has a reason here. Runs for every request, so a failure must not become
+      # an error page; it takes the system roles out of force instead.
+      #
+      # @return [Symbol, nil]
+      def admin_refusal(env)
+        reason   = host_refusal(env) if host_gate_active?
+        reason ||= :network_not_allowed if network_gate_active? && !network_allowed?(env)
+        reason
+      rescue StandardError => ex
+        @logger.error 'Admin gates could not be judged; system roles are not in force for this request',
+          { error: "#{ex.class}: #{ex.message}" }
+
+        :undetermined
+      end
 
       # Record this request's route-requirement verdict for the Otto wrappers.
       #
