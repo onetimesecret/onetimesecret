@@ -26,17 +26,28 @@ module Auth::Config::Email
                          email.body.to_s
                        end
 
-        # Resends replace a live key inside a transaction. Propagate a
-        # synchronous delivery failure so that replacement rolls back.
-        Onetime::Jobs::Publisher.enqueue_email_raw(
-          {
-            to: email.to,
-            from: email.from,
-            subject: email.subject,
-            body: body_content,
-          },
-          fallback: @resending_verify_account_email ? :sync_raise : :sync,
-        )
+        message = {
+          to: email.to,
+          from: email.from,
+          subject: email.subject,
+          body: body_content,
+        }
+
+        # A resend writes its new key only after this returns, so it has to
+        # hear that a synchronous delivery failed (VerificationKey).
+        fallback = @resending_verify_account_email ? :sync_raise : :sync
+
+        # Rodauth calls this inside the transaction that writes the key. With
+        # no job queue the email goes out right here, and a mail server can
+        # take seconds to answer. A SQLite transaction holds the write lock of
+        # the whole auth database from its start (Auth::DatabaseConnection), so
+        # every sign-in would wait for that mail server; on PostgreSQL the
+        # connection and its row locks are held. So the email waits for the
+        # commit, and a request that is rolled back sends none. Outside a
+        # transaction the block runs at once.
+        db.after_commit(savepoint: true) do
+          Onetime::Jobs::Publisher.enqueue_email_raw(message, fallback: fallback)
+        end
       end
     end
   end

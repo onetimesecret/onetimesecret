@@ -42,11 +42,14 @@ module Auth::Config::Features
       !verify_account_ds(id).where(Sequel[:requested_at] <= issued_before).empty?
     end
 
-    # Resend: mails a new key instead of the stored one. The key is replaced by
-    # renew_verify_account_key at the moment the email is sent, so a resend
-    # that sends nothing leaves the link of the last email working. One
-    # transaction, so an email that cannot be handed over keeps the old key as
-    # well (deliver_verification_email).
+    # Resend: mails a new key instead of the stored one. The new key is made
+    # when the email is (deliver_verification_email) and stored once the email
+    # is handed over, so a resend that sends nothing, or whose email cannot be
+    # handed over, leaves the link of the last email working.
+    #
+    # No transaction is open while the email goes out: without a job queue that
+    # is a conversation with a mail server, and on SQLite an open transaction
+    # keeps every other sign-in from writing (Auth::Config::Email::Delivery).
     #
     # Nothing is sent for an account past its unverified deadline: the key
     # would be refused. The route answers as after a send, and the internal
@@ -64,7 +67,7 @@ module Auth::Config::Features
       end
 
       @resending_verify_account_email = true
-      transaction(savepoint: true) { super }
+      super.tap { |sent| store_resent_verify_account_key if sent }
     rescue Onetime::Mail::DeliveryError => ex
       report_resend_delivery_failure(ex)
       # The account API handles internal request errors itself. Give the
@@ -84,10 +87,9 @@ module Auth::Config::Features
     # mails no link to an account that does not exist, and does not use up the
     # address's email for the window.
     #
-    # A resend sends it inside its own transaction, so that an email that
-    # cannot be handed over leaves the old key in place. For a suppressed
-    # address the old key stays as well: delivery skips the email, and a new
-    # link would reach nobody (review finding G26-V5-3).
+    # A resend mails a new key, which verify_account_email_resend stores after
+    # this returns. For a suppressed address the old key stays: delivery skips
+    # the email, and a new link would reach nobody (review finding G26-V5-3).
     def deliver_verification_email
       unless @resending_verify_account_email
         db.after_commit { yield if verification_email_window_claimed? }
@@ -98,6 +100,15 @@ module Auth::Config::Features
 
       renew_verify_account_key unless recipient_suppressed?
       yield
+    end
+
+    # Rodauth reads the stored key and then calls this, both before the email. A
+    # resend keeps the value that Rodauth read and writes the time together with
+    # the new key, after the email (store_resent_verify_account_key).
+    def set_verify_account_email_last_sent
+      return super unless @resending_verify_account_email
+
+      @stored_verify_account_key = verify_account_key_value
     end
 
     private
@@ -175,16 +186,26 @@ module Auth::Config::Features
       suppressed == true
     end
 
-    # Replaces the stored key, once per request.
+    # Makes the key that the email carries, once per request.
     def renew_verify_account_key
       return if @verify_account_key_renewed
 
       @verify_account_key_renewed = true
       generate_verify_account_key_value
-      verify_account_ds.update(
-        verify_account_key_column => verify_account_key_value,
-        requested_at: Sequel::CURRENT_TIMESTAMP,
-      )
+    end
+
+    # Writes what a resend did: the time, and the new key if one was mailed.
+    # Only over the key that was read before the email went out. A key that was
+    # replaced or removed meanwhile (the account was verified or closed, or its
+    # password changed) was taken back on purpose, and the link just mailed must
+    # not undo that.
+    def store_resent_verify_account_key
+      values = { verify_account_email_last_sent_column => Sequel::CURRENT_TIMESTAMP }
+      if @verify_account_key_renewed
+        values[verify_account_key_column] = verify_account_key_value
+        values[:requested_at]             = Sequel::CURRENT_TIMESTAMP
+      end
+      verify_account_ds.where(verify_account_key_column => @stored_verify_account_key).update(values)
     end
   end
 end
