@@ -27,6 +27,10 @@ module Onetime
     # are ArgumentError subclasses carrying the offending input so a caller
     # can report it against its field.
     #
+    # Parsing is the expensive step, so input size is bounded before it: a
+    # list longer than {MAX_SUBMITTED} and an entry longer than
+    # {MAX_ENTRY_LENGTH} are refused unparsed.
+    #
     # ## Verdict
     #
     # {permitted?} is judged exclusively through the `env['otto.ip_match']`
@@ -41,6 +45,16 @@ module Onetime
       # (GitHub, Okta, Atlassian); 100 keeps per-request parsing trivially
       # cheap and can be raised later without a data migration.
       MAX_ENTRIES = 100
+
+      # Cap on entries as submitted, before parsing and de-duplication.
+      # {MAX_ENTRIES} counts distinct ranges, which are only known once every
+      # entry is parsed. This leaves room for a pasted list with repeats.
+      MAX_SUBMITTED = 1_000
+
+      # Longest entry that is parsed. The longest text IPAddr accepts is 93
+      # characters: a bracketed IPv6 address with an embedded IPv4 address,
+      # and a netmask written the same way instead of a prefix length.
+      MAX_ENTRY_LENGTH = 100
 
       # Every address, both families. Used as a resolvability probe: the
       # otto.ip_match closure answers false for a request with no resolvable
@@ -59,7 +73,9 @@ module Onetime
         end
       end
 
-      # More distinct ranges than {MAX_ENTRIES}.
+      # More distinct ranges than {MAX_ENTRIES}, or more entries than
+      # {MAX_SUBMITTED}. `max` is the limit on distinct ranges in both cases:
+      # it is the one an operator has to meet.
       class TooManyEntries < ArgumentError
         attr_reader :count, :max
 
@@ -80,6 +96,9 @@ module Onetime
       def canonical(entry)
         raw = entry.to_s.strip
         raise InvalidEntry.new(raw, 'blank') if raw.empty?
+        # The error repeats the entry to the caller, so it is shortened too.
+        raise InvalidEntry.new("#{raw[0, MAX_ENTRY_LENGTH]}...", 'too long') if raw.length > MAX_ENTRY_LENGTH
+
         # IPAddr accepts an IPv6 zone id ("fe80::1%eth0"), which names an
         # interface on the parsing host and has no meaning in a network rule.
         raise InvalidEntry.new(raw, 'zone id not allowed') if raw.include?('%')
@@ -97,7 +116,10 @@ module Onetime
       # @return [Array<String>]
       # @raise [InvalidEntry, TooManyEntries]
       def normalize(entries)
-        normalized = Array(entries).map { canonical(it) }.uniq
+        submitted = Array(entries)
+        raise TooManyEntries.new(submitted.length) if submitted.length > MAX_SUBMITTED
+
+        normalized = submitted.map { canonical(it) }.uniq
         raise TooManyEntries.new(normalized.length) if normalized.length > MAX_ENTRIES
 
         normalized
