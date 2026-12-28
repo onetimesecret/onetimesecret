@@ -23,8 +23,14 @@ module Auth
   #   ..."), which .terse_errors turns off.
   # - The primary line of the driver's message, in the few cases that quote a
   #   value (see .summary). This covers Sequel's own log line. The exception
-  #   keeps that line: PostgreSQL's class 22 (`invalid input syntax for type
-  #   bigint: "..."`) is about a value for a column that is not text.
+  #   keeps the primary line: in PostgreSQL's class 22 (`invalid input syntax
+  #   for type bigint: "..."`) that is a value for a column that is not text,
+  #   and in SQLite's `unrecognized token` one with a NUL byte.
+  #
+  # Limit: sql_log_normalizer reads the statements that Sequel builds. Raw SQL
+  # with an apostrophe in a comment or an identifier, or with a `$$` or `E''`
+  # string, can keep its values. Bind the values of raw SQL, or leave such
+  # quoting out.
   #
   # The error class, the constraint, table and column names and the shape of
   # the statement all stay.
@@ -63,12 +69,13 @@ module Auth
     # @param exception [Exception]
     # @return [String]
     def self.summary(exception)
-      sqlstate = sqlstate(exception)
-      return "SQLSTATE #{sqlstate}" if sqlstate&.start_with?(DATA_EXCEPTION)
+      code = sqlstate(exception)
+      return "SQLSTATE #{code}" if code&.start_with?(DATA_EXCEPTION)
 
-      # Database identifiers come in double quotes or none. An apostrophe
-      # starts a literal, as in SQLite's `unrecognized token: "'..."`.
-      exception.message.to_s.scrub.strip.lines.first.to_s.chomp.sub(/'.*/, '?')
+      # A quoted token that starts with an apostrophe is a literal, as in
+      # SQLite's `unrecognized token: "'..."`. Any other is a name.
+      line = exception.message.to_s.scrub.strip.lines.first.to_s.chomp.sub(/"'.*/, '"?"')
+      code ? "SQLSTATE #{code} #{line}" : line
     end
 
     def self.sqlstate(exception)

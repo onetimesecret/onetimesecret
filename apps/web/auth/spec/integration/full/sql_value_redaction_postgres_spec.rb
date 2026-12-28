@@ -54,7 +54,7 @@ RSpec.describe 'Auth::SqlValueRedaction on PostgreSQL', :full_auth_mode, :postgr
     expect(error).to be_a(Sequel::UniqueConstraintViolation)
     expect(error.message).to include('redaction_codes_key')
     expect([error.message, error.cause.message].join).not_to include(code)
-    expect(log.string).to include('ERROR').and include('redaction_codes_key').and include('VALUES (?, ?, ?)')
+    expect(log.string).to include('ERROR').and include('SQLSTATE 23505').and include('redaction_codes_key').and include('VALUES (?, ?, ?)')
     expect(log.string).not_to include(code)
   end
 

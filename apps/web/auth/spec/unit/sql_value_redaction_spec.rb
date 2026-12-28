@@ -97,6 +97,12 @@ RSpec.describe Auth::SqlValueRedaction do
     expect(log.string).not_to include(code)
   end
 
+  it 'keeps an apostrophe in a message that quotes no value' do
+    error = RuntimeError.new("PQsocket() can't get socket descriptor")
+
+    expect(described_class.summary(error)).to eq(error.message)
+  end
+
   it 'gives the statement its values' do
     db[:account_recovery_codes].insert(id: 77, code: code)
 
