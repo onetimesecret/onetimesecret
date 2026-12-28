@@ -51,9 +51,10 @@ module Onetime
       # entry is parsed. This leaves room for a pasted list with repeats.
       MAX_SUBMITTED = 1_000
 
-      # Longest entry that is parsed. The longest text IPAddr accepts is 93
-      # characters: a bracketed IPv6 address with an embedded IPv4 address,
-      # and a netmask written the same way instead of a prefix length.
+      # Longest entry that is parsed. An address with one netmask needs at
+      # most 93 characters: a bracketed IPv6 address with an embedded IPv4
+      # address, and a netmask written the same way instead of a prefix
+      # length. IPAddr also accepts a chain of netmasks of any length.
       MAX_ENTRY_LENGTH = 100
 
       # Every address, both families. Used as a resolvability probe: the
