@@ -2,10 +2,11 @@ Security
 --------
 
 - A request in a language the app ships only in regional variants, such as
-  ``fr`` for ``fr_FR`` and ``fr_CA``, now gets one of those variants. Before,
-  the page showed the default language, and a request that had to send a mail
-  failed with an error and sent none. In simple mode, the answer to a password
-  reset request or a sign-up could therefore show whether an address has an
-  account. Concerns installs with ``I18N_ENABLED=true`` and Catalan, Danish,
-  French, Greek, Italian, Māori, Portuguese, Slovenian or Swedish among their
-  locales. (!5420)
+  French, now always gets one of those variants from the server. Before, the
+  server could use a language code that has no translations, and a request
+  that needed a translated message or mail ended with an error. In simple mode
+  a sign-up did. So did a password reset request without background jobs, but
+  only for an address that has an account. The app's own forms send a full
+  language code and were not affected. Concerns installs with
+  ``I18N_ENABLED=true`` and Catalan, Danish, French, Greek, Italian, Māori,
+  Portuguese, Slovenian or Swedish among their locales. (!5420)

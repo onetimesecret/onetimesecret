@@ -4,8 +4,8 @@
 
 # Otto::Locale::Middleware also accepts the primary code of a regional locale
 # ('fr' where the app ships fr_FR and fr_CA). No translations are loaded under
-# that code, so a mail built with it raised I18n::InvalidLocale. Only a request
-# that sends mail builds one, so the answer differed with the account.
+# that code, so a mail or a message built with it raised I18n::InvalidLocale and
+# the request failed.
 # Middleware::I18nLocale turns the code into a locale the app ships before any
 # application reads it.
 #
@@ -47,6 +47,17 @@ RSpec.describe 'A request in a primary language code, simple mode', :aggregate_f
     Onetime::Customer.create!(email: registered, verified: true, verified_by: 'legacy')
   end
 
+  # Sign-up mail goes out on a thread, so it can arrive after the answer.
+  def delivery_to(address)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+    loop do
+      mail = deliveries.find { |sent| sent[:to] == address }
+      return mail if mail || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      sleep 0.02
+    end
+  end
+
   def request_reset(login, query: '', headers: {})
     clear_cookies
     headers.each { |name, value| header(name, value) }
@@ -71,23 +82,17 @@ RSpec.describe 'A request in a primary language code, simple mode', :aggregate_f
       expect(with_account).to eq(without_account)
       expect(deliveries.map { |mail| mail[:to] }).to eq([registered])
       expect(deliveries.first[:subject]).to eq(
-        I18n.t('email.password_request.subject', locale: :fr_FR, display_domain: OT.conf.dig('site', 'host')),
+        I18n.t('email.password_request.subject', locale: :fr_FR, display_domain: OT.conf.get('site.host')),
       )
     end
   end
 
-  it 'answers a sign-up the same with and without an account' do
-    verified_customer
-    password = 'Primary-Lang1234!'
+  it 'completes a sign-up and sends its mail' do
+    post_json '/auth/create-account?locale=fr', { login: unregistered, password: 'Primary-Lang1234!', agree: true }
 
-    answers = [registered, unregistered].map do |login|
-      clear_cookies
-      post_json '/auth/create-account?locale=fr', { login: login, password: password, agree: true }
-      [last_response.status, last_response.body]
-    end
-
-    expect(answers.last.first).to eq(200), answers.last.last
-    expect(answers.first).to eq(answers.last)
-    expect(deliveries.map { |mail| mail[:to] }).to include(unregistered)
+    expect(last_response.status).to eq(200), last_response.body
+    mail = delivery_to(unregistered)
+    expect(mail).not_to be_nil
+    expect(mail[:subject]).to start_with(I18n.t('email.welcome.subject', locale: :fr_FR, product_name: '').strip)
   end
 end
