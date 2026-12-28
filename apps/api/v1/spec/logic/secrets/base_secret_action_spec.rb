@@ -356,6 +356,16 @@ RSpec.describe 'V1 BaseSecretAction process_share_domain' do
     end
   end
 
+  context 'a share_domain longer than a DNS name' do
+    it 'leaves @share_domain nil without reading the name with PublicSuffix' do
+      subject = build_v1_ingest_subject(payload_share_domain: "#{'a.' * 5_000}example.com", anonymous: true)
+      expect(PublicSuffix).not_to receive(:valid?)
+
+      subject.send(:process_share_domain)
+      expect(subject.share_domain).to be_nil
+    end
+  end
+
   context 'an empty share_domain in the payload' do
     subject { build_v1_ingest_subject(payload_share_domain: '') }
 

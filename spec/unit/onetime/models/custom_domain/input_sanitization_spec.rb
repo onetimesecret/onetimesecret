@@ -56,6 +56,35 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
       expect(described_class.valid?("#{'ü' * 57}.com")).to be true
     end
 
+    # PublicSuffix takes time that grows with the square of the number of
+    # labels, and a name can be as long as the request that carries it.
+    context 'with a name longer than 253 characters' do
+      let(:too_long) { "#{'a.' * 5_000}example.com" }
+
+      it 'answers before PublicSuffix reads the name' do
+        %i[valid? parse domain].each { |name| expect(PublicSuffix).not_to receive(name) }
+
+        expect(described_class.valid?(too_long)).to be false
+        expect(described_class.base_domain(too_long)).to be_nil
+        expect(described_class.default_domain?(too_long)).to be false
+        expect { described_class.display_domain(too_long) }
+          .to raise_error(Onetime::Problem, 'Domain too long (max: 253)')
+      end
+
+      it 'counts the name as an overlap with the site domain, as any name it cannot read' do
+        expect(described_class.overlaps_canonical_domain?(too_long)).to be true
+      end
+    end
+
+    it 'accepts a name of exactly 253 characters, with space around it and a trailing dot' do
+      name = "#{'a.' * 121}example.com"
+
+      expect(name.length).to eq(253)
+      expect(described_class.valid?(name)).to be true
+      expect(described_class.valid?(" #{name}. ")).to be true
+      expect(described_class.valid?("a#{name}")).to be false
+    end
+
     it 'accepts decomposed Unicode' do
       expect(described_class.valid?("bu\u0308cher.com")).to be true
     end

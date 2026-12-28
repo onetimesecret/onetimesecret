@@ -31,6 +31,34 @@ RSpec.describe Onetime::DomainValidation::AsciiHostname do
     expect(described_class.call('münchen.de'.b)).to eq('xn--mnchen-3ya.de')
   end
 
+  # Punycode takes time that grows with the square of a label's length.
+  describe 'a Unicode name that is too long' do
+    {
+      'the name' => (['ü' * 50] * 6).join('.'),
+      'a label' => "#{'ü' * 64}.example",
+      'a label that ends at an ideographic full stop' => "#{'ü' * 64}\u3002example",
+    }.each do |description, hostname|
+      it "is refused before it is encoded when #{description} is too long" do
+        expect(SimpleIDN).not_to receive(:to_ascii)
+
+        expect { described_class.call(hostname) }
+          .to raise_error(described_class::ConversionError, /does not fit the DNS name limits/)
+        expect(described_class.comparison_key(hostname)).to be_nil
+      end
+    end
+
+    it 'is not repeated in the message when it is longer than a DNS name' do
+      expect { described_class.call('ü' * 5_000) }
+        .to raise_error(described_class::ConversionError, 'a name of 5000 characters does not fit the DNS name limits')
+    end
+
+    it 'does not count surrounding space or the trailing dot' do
+      name = "ü#{(['a' * 50] * 4).join('.')}"
+
+      expect(described_class.call("#{' ' * 300}#{name}. ")).to start_with('xn--')
+    end
+  end
+
   describe '.comparison_key' do
     it 'lower-cases an ASCII name and changes nothing else' do
       expect(described_class.comparison_key('Example.COM')).to eq('example.com')

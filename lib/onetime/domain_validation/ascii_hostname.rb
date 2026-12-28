@@ -22,9 +22,17 @@ module Onetime
     # The mapping is NFC + downcase + punycode (SimpleIDN). That covers what
     # registries accept in practice; it is not the full UTS #46 table.
     #
+    # The time that punycode takes grows with the square of the length of a
+    # label, so the length of the name and of each label is checked before a
+    # name is encoded, in characters, and again in bytes on the result.
+    #
     module AsciiHostname
       MAX_LABEL_BYTES = 63
       MAX_NAME_BYTES  = 253
+
+      # What SimpleIDN splits a name at: the full stop and the three characters
+      # that the UTS #46 mapping turns into one.
+      LABEL_SEPARATORS = /[.\u3002\uFF0E\uFF61]/
 
       # An ArgumentError, the class the resolvers already document for a
       # hostname they cannot look up.
@@ -38,6 +46,7 @@ module Onetime
           host = utf8(hostname.to_s).strip.chomp('.')
           raise ConversionError, 'hostname is blank' if host.empty?
 
+          ensure_name_length!(host)
           ascii = host.ascii_only? ? host.downcase : to_a_labels(host)
           ensure_encodable!(ascii, host)
           ascii
@@ -66,6 +75,7 @@ module Onetime
           host = utf8(hostname.to_s)
           return host.downcase if host.ascii_only?
 
+          ensure_name_length!(host)
           labels = host.unicode_normalize(:nfc).downcase.split('.', -1).map do |label|
             label.ascii_only? ? label : exact_a_label(label)
           end
@@ -108,16 +118,32 @@ module Onetime
           raise ConversionError, "#{host.inspect} is not valid #{host.encoding}"
         end
 
+        # Names no host in the message: it can be as long as the request.
+        def ensure_name_length!(host)
+          return if host.length <= MAX_NAME_BYTES
+
+          raise ConversionError, "a name of #{host.length} characters does not fit the DNS name limits"
+        end
+
         def to_a_labels(host)
-          SimpleIDN.to_ascii(host.unicode_normalize(:nfc).downcase)
+          name = host.unicode_normalize(:nfc).downcase
+          if name.split(LABEL_SEPARATORS).any? { |label| label.length > MAX_LABEL_BYTES }
+            raise ConversionError, "#{host.inspect} does not fit the DNS name limits"
+          end
+
+          SimpleIDN.to_ascii(name)
+        rescue ConversionError
+          raise
         rescue StandardError => ex
           raise ConversionError, "#{host.inspect} has no A-label form (#{ex.class}: #{ex.message})"
         end
 
         # The A-label of one NFC, lower-case Unicode label, or nil when the
         # UTS #46 mapping changed it on the way (it does not decode back to
-        # the label as given).
+        # the label as given), or when it is too long to have one.
         def exact_a_label(label)
+          return nil if label.length > MAX_LABEL_BYTES
+
           ascii = SimpleIDN.to_ascii(label)
           ascii if SimpleIDN.to_unicode(ascii) == label
         rescue StandardError
