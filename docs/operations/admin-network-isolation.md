@@ -96,9 +96,10 @@ refusal for every other one. Nobody is signed out. This applies to sessions and
 to API tokens. When it takes the role out of force the app logs
 `[system_role] role not in force`, with the account's public id and the reason.
 
-An impersonation is colonel authority too. Its first request from a refused host
-or network ends it, and the stop event in the audit trail says
-`ended_by: admin_refused`. An entitlement preview is not applied to such a
+An impersonation is colonel authority too. A request from a refused host or
+network ends it, and the stop event in the audit trail says
+`ended_by: admin_refused`. That request is still read-only; the ones after it are
+the colonel's own. An entitlement preview is not applied to such a
 request, and applies again on the next one that is admitted.
 
 With both gates inactive nothing changes. `bin/ots` and background jobs are not

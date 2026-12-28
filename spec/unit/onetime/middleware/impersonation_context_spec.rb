@@ -378,6 +378,35 @@ RSpec.describe Onetime::Middleware::ImpersonationContext do
     end
   end
 
+  # The admin pages refuse the host or network, so the overlay ends. This one
+  # request came from a page that shows the customer and stays read-only.
+  describe 'where the system roles are not in force' do
+    around { |example| Onetime::AdminReach.without_system_roles(:network_not_allowed) { example.run } }
+
+    it 'ends the impersonation and still refuses a write', :aggregate_failures do
+      status, _headers, body = middleware.call(env_for('POST', '/api/account', '/apitoken'))
+
+      expect(status).to eq(403)
+      expect(JSON.parse(body.first)['error_code']).to eq(described_class::ERROR_CODE)
+      expect(impersonating_session).not_to have_key(Onetime::Session::Impersonation::SESSION_KEY)
+      expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
+        hash_including(verb: 'customer.impersonate.stop', detail: hash_including(ended_by: 'admin_refused')),
+      )
+    end
+
+    it 'serves a read without the overlay, and the stop endpoint', :aggregate_failures do
+      expect(middleware.call(env_for('GET', '', '/dashboard')).first).to eq(200)
+      expect(observed[:context]).to be_nil
+      expect(middleware.call(env_for('POST', '/api/account', '/impersonation/stop')).first).to eq(200)
+    end
+
+    it 'guards nothing once the impersonation is over' do
+      middleware.call(env_for('GET', '', '/dashboard'))
+
+      expect(middleware.call(env_for('POST', '/api/account', '/apitoken')).first).to eq(200)
+    end
+  end
+
   # Nobody is signed in while accounts are off, so nobody is impersonated.
   describe 'while accounts are off' do
     around do |example|

@@ -169,6 +169,23 @@ RSpec.describe 'Colonel role on the customer APIs', type: :integration do
       expect(api(:get, org_path(other_org), session: as_owner)).to eq(403)
       expect(stops.call.map { |event| event.dig('detail', 'ended_by') }).to eq(['admin_refused'])
     end
+
+    # The page it was sent from shows the customer, so a write must not reach
+    # the colonel's own account.
+    it 'refuses a write on the request that ends an impersonation' do
+      api_key  = colonel.regenerate_apitoken
+      now      = Familia.now.to_i
+      as_owner = {
+        Onetime::Session::Impersonation::SESSION_KEY => {
+          'id' => 'imp_write', 'target_extid' => owner.extid, 'target_email' => owner.email,
+          'reason' => 'ticket', 'started_at' => now, 'expires_at' => now + 600
+        },
+      }
+
+      expect(api(:post, '/api/account/apitoken', session: as_owner)).to eq(403)
+      expect(json_body['error_code']).to eq('impersonation_read_only')
+      expect(Onetime::Customer.load(colonel.objid).apitoken?(api_key)).to be(true)
+    end
   end
 
   context 'with allowed_hosts set' do

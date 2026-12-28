@@ -157,6 +157,8 @@ module Onetime
         Onetime::Session::Impersonation.clear_context
 
         session = env['rack.session']
+        # Asked first: #live_marker ends the impersonation and clears it.
+        ending  = ends_as_refused?(session)
         marker  = live_marker(session)
 
         if marker
@@ -168,7 +170,12 @@ module Onetime
           # One target load for the whole request: every identity call site
           # downstream reads this memo (see TARGET_ENV_KEY).
           Onetime::Session::Impersonation.preload_target(env, marker)
+        end
 
+        # The request that ends an impersonation because of where it comes from
+        # is guarded too. It was sent from a page that shows the customer, and
+        # without the guard its write would change the operator's own account.
+        if marker || ending
           # Normalized ONCE per request: the forms are the input to the
           # verdict, and the most normalized one to the denial's content
           # negotiation; re-deriving them would double the work and double
@@ -184,6 +191,11 @@ module Onetime
       end
 
       private
+
+      def ends_as_refused?(session)
+        Onetime::Session::CustomerSessionEvaluator.accounts_enabled? &&
+          Onetime::Session::Impersonation.ends_as_refused?(session)
+      end
 
       # While accounts are off no session identifies anybody
       # (CustomerSessionEvaluator.evaluate), so nobody is being impersonated

@@ -119,6 +119,19 @@ module Onetime
       marker
     end
 
+    # Whether {.active} would end a running impersonation because the request
+    # comes from a host or network that the admin pages refuse. Changes
+    # nothing; ask it before {.active}.
+    #
+    # @param session [#[], nil] Rack session
+    # @return [Boolean]
+    def ends_as_refused?(session)
+      return false if Onetime::AdminReach.system_roles_in_force?
+
+      marker = read(session)
+      !marker.nil? && !expired?(marker)
+    end
+
     # End the impersonation on this session and record ONE stop event.
     #
     # Idempotent and audit-once: with no marker present nothing is written and
