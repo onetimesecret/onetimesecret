@@ -332,6 +332,7 @@ describe('membersStore', () => {
       const result = await store.updateMemberRole(orgExtid, memberId, { role: newRole });
 
       expect(result.role).toBe('member');
+      expect(axiosMock.history.get).toHaveLength(0);
       const storedMember = store.getMemberById(memberId);
       expect(storedMember?.role).toBe('member');
     });
@@ -363,6 +364,100 @@ describe('membersStore', () => {
 
       // @ts-expect-error - Testing invalid role
       await expect(store.updateMemberRole(orgExtid, memberId, { role: 'superuser' })).rejects.toThrow();
+    });
+  });
+
+  describe('uncertain role change', () => {
+    const url = '/api/organizations/first/members';
+    const target = mockMembers[1];
+    const updated = { ...target, role: 'member' as const };
+    const saved = { records: [updated], count: 1 };
+    const changeRole = () => store.updateMemberRole('first', target.extid, { role: 'member' });
+
+    beforeEach(async () => {
+      axiosMock.onGet(url).replyOnce(200, { records: mockMembers, count: mockMembers.length });
+      await store.fetchMembers('first');
+    });
+
+    it.each(['lost reply', 'timeout', '408', '503', 'invalid reply', 'wrong member', 'wrong role', 'wrong workspace'])(
+      'checks the requested role after a %s without repeating the change',
+      async (failure) => {
+        const patch = axiosMock.onPatch();
+        if (failure === 'lost reply') patch.networkError();
+        if (failure === 'timeout') patch.timeout();
+        if (failure === '408' || failure === '503') patch.reply(Number(failure));
+        if (failure === 'invalid reply') {
+          captureConsole('error');
+          patch.reply(200, {});
+        }
+        if (failure === 'wrong member') patch.reply(200, { record: mockMembers[2] });
+        if (failure === 'wrong role') patch.reply(200, { record: target });
+        if (failure === 'wrong workspace') patch.reply(200, { record: updated, organization_id: 'second' });
+        axiosMock.onGet(url).reply(200, saved);
+
+        await expect(changeRole()).resolves.toEqual(updated);
+
+        expect(store.members).toEqual([updated]);
+        expect(store.loading).toBe(false);
+        expect(axiosMock.history.get).toHaveLength(2);
+        expect(axiosMock.history.patch).toHaveLength(1);
+      }
+    );
+
+    it.each([
+      { state: 'unchanged', records: [target, mockMembers[2]] },
+      { state: 'missing', records: [mockMembers[2]] },
+    ])(
+      'does not report success when the target is $state',
+      async ({ records }) => {
+        axiosMock.onPatch().networkError();
+        axiosMock.onGet(url).reply(200, { records, count: records.length });
+
+        await expect(changeRole()).rejects.toThrow('Network Error');
+
+        expect(store.members).toEqual(records);
+        expect(store.loadFailed).toBe(false);
+        expect(axiosMock.history.patch).toHaveLength(1);
+      }
+    );
+
+    it.each([403, 422])('does not reinterpret a %i refusal as an uncertain change', async (status) => {
+      axiosMock.onPatch().reply(status);
+
+      await expect(changeRole()).rejects.toMatchObject({ response: { status } });
+
+      expect(store.members).toEqual(mockMembers);
+      expect(axiosMock.history.get).toHaveLength(1);
+      expect(axiosMock.history.patch).toHaveLength(1);
+    });
+
+    it('leaves a read-only retry if the roster check fails', async () => {
+      axiosMock.onPatch().networkError();
+      axiosMock.onGet(url).replyOnce(503);
+      axiosMock.onGet(url).reply(200, saved);
+
+      await expect(changeRole()).rejects.toThrow('Network Error');
+      expect(store.loadFailed).toBe(true);
+      expect(store.members).toEqual([]);
+      expect(store.loading).toBe(false);
+
+      await store.fetchMembers('first');
+      expect(store.members).toEqual([updated]);
+      expect(axiosMock.history.patch).toHaveLength(1);
+    });
+
+    it('does not confirm from another workspace with the same member and role', async () => {
+      axiosMock.onPatch().networkError();
+      axiosMock.onGet(url).replyOnce(async () => {
+        await store.fetchMembers('second');
+        return [200, saved];
+      });
+      axiosMock.onGet('/api/organizations/second/members').reply(200, saved);
+
+      await expect(changeRole()).rejects.toThrow('Network Error');
+      expect(store.currentOrgExtid).toBe('second');
+      expect(store.members).toEqual([updated]);
+      expect(axiosMock.history.patch).toHaveLength(1);
     });
   });
 

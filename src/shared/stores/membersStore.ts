@@ -23,7 +23,7 @@ import { isAxiosError, isCancel } from 'axios';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 
-function removalOutcomeUnknown(error: unknown): boolean {
+function memberChangeOutcomeUnknown(error: unknown): boolean {
   if (!isAxiosError(error) || isCancel(error) || readCoordinatorDisposition(error)) return false;
   const status = error.response?.status;
   return status === undefined || status === 408 || status >= 500;
@@ -176,14 +176,38 @@ export const useMembersStore = defineStore('members', () => {
         throw new Error('Invalid member role update data.');
       }
 
-      const response = await $api.patch(
-        `/api/organizations/${orgExtid}/members/${memberExtid}/role`,
-        payloadResult.data
-      );
+      const { role } = payloadResult.data;
+
+      // Only the list returned by this check can confirm the role. Another
+      // workspace or a newer request may have replaced it during the read.
+      const verifyRoleChange = async (error: unknown) => {
+        const refreshed = await refreshCurrentRoster(orgExtid);
+        if (refreshed === members.value) {
+          const member = refreshed.find((row) => row.extid === memberExtid);
+          if (member?.role === role) return member;
+        }
+        throw error;
+      };
+
+      let response;
+      try {
+        response = await $api.patch(
+          `/api/organizations/${orgExtid}/members/${memberExtid}/role`,
+          payloadResult.data
+        );
+      } catch (error) {
+        if (!memberChangeOutcomeUnknown(error)) throw error;
+        return verifyRoleChange(error);
+      }
 
       const memberResult = gracefulParse(memberResponseSchema, response.data, 'MemberResponse');
-      if (!memberResult.ok) {
-        throw new Error('Unable to update member role. Please try again.');
+      if (
+        !memberResult.ok ||
+        memberResult.data.record.extid !== memberExtid ||
+        memberResult.data.record.role !== role ||
+        (response.data.organization_id !== undefined && response.data.organization_id !== orgExtid)
+      ) {
+        return verifyRoleChange(new Error('Unable to confirm member role.'));
       }
 
       await applyMemberChange(orgExtid, roster, memberExtid, memberResult.data.record);
@@ -211,7 +235,7 @@ export const useMembersStore = defineStore('members', () => {
       try {
         response = await $api.delete(`/api/organizations/${orgExtid}/members/${memberExtid}`);
       } catch (error) {
-        if (!removalOutcomeUnknown(error)) throw error;
+        if (!memberChangeOutcomeUnknown(error)) throw error;
         return verifyRemoval(orgExtid, memberExtid, error);
       }
 
