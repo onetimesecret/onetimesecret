@@ -4,11 +4,8 @@
 /**
  * Domain Incoming Secrets Configuration Form
  *
- * Single editable recipients list. The composable owns plaintext
- * recipients (admin view); this component renders/edits them and emits
- * changes back. No dual-state, no "pending vs configured" split, no
- * replace-warning confirm dialog — saving simply writes the current
- * formState back to the server.
+ * The composable owns the editable list and the last server snapshot.
+ * Show both when an immediate recipient edit is still unconfirmed.
  */
 import { useI18n } from 'vue-i18n';
 import { computed, ref, watch } from 'vue';
@@ -17,7 +14,7 @@ import OIcon from '@/shared/components/icons/OIcon.vue';
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
 import { incomingMemoLength } from '@/shared/utils/incomingMemo';
 import { MEMO_LABEL_LIMIT, MEMO_PROMPT_LIMIT } from '@/schemas/shapes/domains/incoming-config';
-import { hasIncomingSettings, type IncomingConfigFormState } from '@/shared/composables/useIncomingConfig';
+import { hasIncomingSettings, recipientsEqual, type IncomingConfigFormState } from '@/shared/composables/useIncomingConfig';
 import { useInheritedPassphraseRequirement } from '@/shared/composables/useInheritedPassphraseRequirement';
 
 const emailSchema = z.string().email();
@@ -101,6 +98,12 @@ defineExpose({ hasRecipientDraft });
 const isEnabled = computed(() => props.formState.enabled);
 
 const recipientCount = computed(() => props.formState.recipients.length);
+
+// A successful switch clears the previous error without saving recipient edits.
+const recipientsDiffer = computed(() =>
+  !!props.savedFormState && !recipientsEqual(props.formState.recipients, props.savedFormState.recipients)
+);
+const showRecipientWarning = computed(() => recipientsDiffer.value && !props.isSaving);
 
 const canAddMore = computed(() => recipientCount.value < props.maxRecipients);
 
@@ -308,7 +311,7 @@ function updateMaxTtl(event: Event): void {
         role="switch"
         :disabled="isSaving || isDeleting"
         :aria-checked="isEnabled"
-        aria-describedby="incoming-enabled-hint"
+        :aria-describedby="showRecipientWarning ? 'incoming-enabled-hint incoming-recipient-warning' : 'incoming-enabled-hint'"
         @click="handleToggleEnabled"
         :class="[
           'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800',
@@ -360,19 +363,50 @@ function updateMaxTtl(event: Event): void {
         </p>
       </div>
 
-      <!-- Recipients List (single source of truth) -->
       <div
-        v-if="hasAnyRecipients"
+        v-if="showRecipientWarning && savedFormState"
+        data-testid="incoming-confirmed-recipients"
+        class="space-y-2 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900
+               dark:bg-amber-900/20 dark:text-amber-200">
+        <p id="incoming-recipient-warning" role="alert">
+          {{ t('web.domains.incoming.recipients_unconfirmed', {
+            save: t('web.domains.incoming.save_changes'),
+            discard: t('web.domains.incoming.discard_changes'),
+          }) }}
+        </p>
+        <h4 class="font-medium">
+          {{ t('web.domains.incoming.last_confirmed_recipients') }}
+          <span>({{ savedFormState.recipients.length }})</span>
+        </h4>
+        <ul v-if="savedFormState.recipients.length" class="space-y-1">
+          <li
+            v-for="recipient in savedFormState.recipients"
+            :key="recipient.email"
+            class="wrap-break-word">
+            <span class="font-medium">{{ recipient.name }}</span>
+            {{ recipient.email }}
+          </li>
+        </ul>
+      </div>
+
+      <!-- Only the proposed list is editable. Keep its indices for Remove. -->
+      <div
+        v-if="hasAnyRecipients || recipientsDiffer"
         class="space-y-2">
         <h4
           class="text-sm font-medium text-gray-700 dark:text-gray-300"
           data-testid="incoming-recipients-list-heading">
-          {{ t('web.domains.incoming.recipients_list_heading') }}
+          {{ recipientsDiffer
+            ? t('web.domains.incoming.proposed_recipients')
+            : t('web.domains.incoming.recipients_list_heading') }}
           <span class="ml-1 text-gray-500 dark:text-gray-400">
             ({{ recipientCount }})
           </span>
         </h4>
-        <ul class="divide-y divide-gray-200 rounded-md border border-gray-200 dark:divide-gray-700 dark:border-gray-700">
+        <ul
+          v-if="hasAnyRecipients"
+          class="divide-y divide-gray-200 rounded-md border border-gray-200
+                 dark:divide-gray-700 dark:border-gray-700">
           <li
             v-for="(recipient, index) in formState.recipients"
             :key="`recipient-${index}-${recipient.email}`"
@@ -415,7 +449,7 @@ function updateMaxTtl(event: Event): void {
 
       <!-- Empty State -->
       <div
-        v-if="!hasAnyRecipients && !isLoading"
+        v-if="!hasAnyRecipients && !recipientsDiffer && !isLoading"
         class="rounded-lg border border-gray-200 bg-gray-50 py-10 text-center dark:border-gray-700 dark:bg-gray-800/40">
         <OIcon
           collection="heroicons"
@@ -506,7 +540,7 @@ function updateMaxTtl(event: Event): void {
 
       <!-- Recipient Count -->
       <p
-        v-if="hasAnyRecipients"
+        v-if="hasAnyRecipients && !recipientsDiffer"
         class="mt-4 text-sm text-gray-500 dark:text-gray-400"
         data-testid="incoming-recipients-usage">
         {{ t('web.domains.incoming.recipients_usage', { count: recipientCount, max: maxRecipients }) }}

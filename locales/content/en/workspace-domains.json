@@ -1331,6 +1331,18 @@
     "text": "Configured",
     "content_hash": "84aebc69"
   },
+  "web.domains.incoming.recipients_unconfirmed": {
+    "text": "We couldn’t confirm the recipient changes. Switching Incoming on or off doesn’t save the list. Choose {save} to retry all edits or {discard} to reset the form.",
+    "content_hash": "821d2919"
+  },
+  "web.domains.incoming.last_confirmed_recipients": {
+    "text": "Last confirmed recipients",
+    "content_hash": "262a2d62"
+  },
+  "web.domains.incoming.proposed_recipients": {
+    "text": "Proposed recipients",
+    "content_hash": "167fbbf2"
+  },
   "web.domains.incoming.recipients_usage": {
     "text": "{count} / {max} recipients",
     "content_hash": "2d925fc0"
