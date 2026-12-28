@@ -1,3 +1,5 @@
+// src/tests/composables/useAuthRegions.spec.ts
+
 import { useAuthRegions } from '@/shared/composables/useAuthRegions';
 import { useJurisdictionStore } from '@/shared/stores/jurisdictionStore';
 import { createTestingPinia } from '@pinia/testing';

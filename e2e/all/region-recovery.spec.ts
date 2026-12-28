@@ -1,3 +1,5 @@
+// e2e/all/region-recovery.spec.ts
+
 import { expect, test } from '@playwright/test';
 import { configureAuthRegions } from '../support/auth-regions';
 

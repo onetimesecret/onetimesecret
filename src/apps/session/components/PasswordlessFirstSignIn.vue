@@ -182,7 +182,6 @@ const showPassword = ref(false);
 
 // Auth composables
 const { login, isLoading: isPasswordLoading, error: passwordError, lockoutStatus, clearErrors } = useAuth();
-const regions = useAuthRegions();
 const { requestMagicLink, sent: magicLinkSent, isLoading: isMagicLinkLoading, error: magicLinkError, clearState: clearMagicLinkState } = useMagicLink();
 const {
   supported: webauthnSupported,
@@ -191,6 +190,7 @@ const {
   authenticateWebAuthn,
   clearError: clearWebAuthnError
 } = useWebAuthn();
+const regions = useAuthRegions();
 
 // Combined loading state
 const isLoading = computed(() =>

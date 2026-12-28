@@ -1,3 +1,5 @@
+// src/shared/composables/useAuthRegions.ts
+
 import { useProductIdentity } from '@/shared/stores/identityStore';
 import { useJurisdictionDisplayNames, useJurisdictionStore } from '@/shared/stores/jurisdictionStore';
 import { computed } from 'vue';

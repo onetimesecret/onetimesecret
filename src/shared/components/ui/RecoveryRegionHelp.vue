@@ -1,3 +1,5 @@
+<!-- src/shared/components/ui/RecoveryRegionHelp.vue -->
+
 <script setup lang="ts">
   import AuthRegionLinks from '@/shared/components/ui/AuthRegionLinks.vue';
   import { useAuthRegions } from '@/shared/composables/useAuthRegions';
