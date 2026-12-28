@@ -571,6 +571,11 @@ posture for a self-hosted single-container install that cannot require a VPN. Do
 not put public CIDRs in the allowlist — the app-layer auth remains the gate for
 anyone already on the trusted network.
 
+**On every other route** the two factors decide whether the colonel role counts.
+A request that they would refuse is served, but as an ordinary customer: it
+reaches the organizations the account is a member of and no others. See
+[The colonel role on other routes](admin-network-isolation.md#the-colonel-role-on-other-routes).
+
 **With both unset — the shipped default — the colonel surfaces are reachable
 from any network on any hostname the anchor fallback admits**, and the controls
 in section 2 are the only ones enforcing. That is deliberate, and it is a

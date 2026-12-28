@@ -79,7 +79,29 @@ the existing `HealthAccessControl` middleware.
 
 Isolation is a **config posture, not a code fork**: the exact same app-layer
 enforcement runs in every posture. Flipping either allowlist on or off never
-changes the auth behavior beneath it.
+changes the auth behavior beneath it on the two surfaces.
+
+### The colonel role on other routes
+
+The colonel role also works outside the two surfaces. The organization, domain
+and receipt APIs let a colonel act in any organization without being a member.
+Those routes serve customers, so they answer on every host and network, but the
+colonel role is in force there only for a request that both active gates would
+admit to `/colonel`.
+
+On any other request (a tenant custom domain, an IP outside
+`ADMIN_ALLOWED_CIDRS`) the account is an ordinary customer: it can use the
+organizations it is a member of, with its role there, and gets the ordinary
+refusal for every other one. Nobody is signed out. This applies to sessions and
+to API tokens. When it takes the role out of force the app logs
+`[system_role] role not in force`, with the account's public id and the reason.
+
+With both gates inactive nothing changes. `bin/ots` and background jobs are not
+affected.
+
+To check it, request `GET /api/organizations/<extid>` for an organization the
+colonel is not a member of: `200` from an allowed host and IP, `403` from any
+other.
 
 ### Route-level network requirements
 
