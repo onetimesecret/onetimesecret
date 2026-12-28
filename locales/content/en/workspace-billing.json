@@ -897,6 +897,18 @@
     "context": "Success message after undoing a scheduled cancellation",
     "content_hash": "523bf7bf"
   },
+  "web.billing.cancel.reactivate_unconfirmed": {
+    "text": "We couldn't confirm whether cancellation is still scheduled. Reload to check your subscription.",
+    "content_hash": "cd74ecff"
+  },
+  "web.billing.cancel.no_longer_scheduled": {
+    "text": "Your subscription is no longer scheduled for cancellation.",
+    "content_hash": "938afa42"
+  },
+  "web.billing.cancel.no_active_subscription": {
+    "text": "This workspace no longer has an active subscription.",
+    "content_hash": "7901e47a"
+  },
   "web.billing.cancel.reactivate_error": {
     "text": "Failed to reactivate subscription. Please try again or contact support.",
     "context": "Error message when subscription reactivation fails",

@@ -117,6 +117,7 @@ const targetPlan = ref<BillingPlan | null>(null);
 
 // Reactivation state
 const isReactivating = ref(false);
+const reactivationUnconfirmed = ref(false);
 
 // Cancel subscription modal state
 const showCancelModal = ref(false);
@@ -416,6 +417,28 @@ const handlePlanChangeClose = () => {
   targetPlan.value = null;
 };
 
+// An active subscription can still be scheduled to end. After a lost reply,
+// keep Reload available until the cancellation state is clear.
+const hasCancellationStatus = (status: SubscriptionStatusResponse) => {
+  if (!status.has_active_subscription) return true;
+  // The workspace flag can lag behind the provider's subscription status.
+  if (status.subscription_status !== 'active' && status.subscription_status !== 'trialing') return false;
+  return status.cancel_at_period_end === true ||
+    (status.cancel_at_period_end === false && status.cancel_at == null);
+};
+
+const showReactivationResult = (status: SubscriptionStatusResponse) => {
+  if (!reactivationUnconfirmed.value) return;
+  reactivationUnconfirmed.value = false;
+  if (!status.has_active_subscription) {
+    error.value = t('web.billing.cancel.no_active_subscription');
+  } else if (status.cancel_at_period_end) {
+    error.value = t('web.billing.cancel.reactivate_error');
+  } else {
+    successMessage.value = t('web.billing.cancel.no_longer_scheduled');
+  }
+};
+
 // Only an explicit inactive status permits checkout. Publish the workspace
 // and status together so a failed refresh cannot leave stale actions available.
 const refreshBillingData = async () => {
@@ -428,11 +451,14 @@ const refreshBillingData = async () => {
   try {
     const org = await organizationStore.fetchOrganization(extid);
     const status = await BillingService.getSubscriptionStatus(extid);
-    billingLoadFailed.value = typeof status?.has_active_subscription !== 'boolean';
+    billingLoadFailed.value = typeof status?.has_active_subscription !== 'boolean' ||
+      (reactivationUnconfirmed.value && !hasCancellationStatus(status));
     if (billingLoadFailed.value) return;
 
     selectedOrg.value = org;
     subscriptionStatus.value = status;
+
+    showReactivationResult(status);
   } catch {
     billingLoadFailed.value = true;
   } finally {
@@ -467,22 +493,36 @@ const handleCancelSuccess = async () => {
   await refreshBillingData();
 };
 
-// Reactivation handler
+const requestReactivation = async (extid: string) => {
+  try {
+    const reply = await BillingService.reactivateSubscription(extid);
+    return reply?.success === true ? 'confirmed' : 'unconfirmed';
+  } catch (cause) {
+    const { code, message } = classifyError(cause);
+    if (code === 403) {
+      // Preserve the owner requirement instead of suggesting a retry.
+      error.value = message;
+      return 'denied';
+    }
+    return 'unconfirmed';
+  }
+};
 const handleReactivateSubscription = async () => {
-  if (!selectedOrg.value?.extid || isReactivating.value) return;
+  const extid = selectedOrg.value?.extid;
+  if (!extid || isReactivating.value) return;
 
   isReactivating.value = true;
   error.value = '';
   successMessage.value = '';
 
   try {
-    await BillingService.reactivateSubscription(selectedOrg.value.extid);
-    successMessage.value = t('web.billing.cancel.reactivate_success');
+    // A failed response can follow a completed change. Check the current
+    // subscription before offering another attempt.
+    const result = await requestReactivation(extid);
+    if (result === 'denied' || orgExtid.value !== extid) return;
+    reactivationUnconfirmed.value = result === 'unconfirmed';
+    if (!reactivationUnconfirmed.value) successMessage.value = t('web.billing.cancel.reactivate_success');
     await refreshBillingData();
-  } catch (err) {
-    const classified = classifyError(err);
-    error.value = classified.message || t('web.billing.cancel.reactivate_error');
-    console.error('[PlanSelector] Error reactivating subscription:', err);
   } finally {
     isReactivating.value = false;
   }
@@ -724,7 +764,9 @@ aria-live="polite">
           id="plans-billing-error"
           role="alert"
           class="font-medium">
-          {{ t('web.billing.overview.load_error') }}
+          {{ reactivationUnconfirmed
+            ? t('web.billing.cancel.reactivate_unconfirmed')
+            : t('web.billing.overview.load_error') }}
         </p>
         <button
           type="button"
