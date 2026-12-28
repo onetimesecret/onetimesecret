@@ -1776,6 +1776,18 @@
               </form>
             </div>
 
+            <!-- A verification read clears the rows while the action is pending.
+                 Keep its table instance until the result arrives for this workspace. -->
+            <MembersTable
+              v-if="canUseOrgSettings && membersMatch && !membersStore.loadFailed"
+              v-show="membersReady && membersStore.members.length > 0"
+              :key="orgId"
+              :members="membersStore.members"
+              :org-extid="orgId"
+              :is-loading="membersStore.loading"
+              :assignable-roles="assignableRoles"
+              compact />
+
             <div
               v-if="canUseOrgSettings && membersMatch && membersStore.loadFailed"
               class="space-y-3 p-6 text-center">
@@ -1794,17 +1806,8 @@
               </button>
             </div>
 
-            <div v-else-if="canUseOrgSettings && membersReady && membersStore.members.length > 0">
-              <MembersTable
-                :members="membersStore.members"
-                :org-extid="orgId"
-                :is-loading="membersStore.loading"
-                :assignable-roles="assignableRoles"
-                compact />
-            </div>
-
             <div
-              v-else-if="canUseOrgSettings && membersReady"
+              v-else-if="canUseOrgSettings && membersReady && membersStore.members.length === 0"
               class="py-8 text-center">
               <OIcon
                 collection="heroicons"
@@ -1816,7 +1819,7 @@
               </p>
             </div>
 
-            <TableSkeleton v-else-if="canUseOrgSettings" />
+            <TableSkeleton v-else-if="canUseOrgSettings && !membersReady" />
 
             <div
               v-if="canManageInvitations && invitations.length > 0"

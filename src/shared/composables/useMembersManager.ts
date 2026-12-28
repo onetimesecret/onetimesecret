@@ -19,7 +19,7 @@ import type {
 } from '@/types/organization';
 import type { NotificationSeverity } from '@/types/ui/notifications';
 import { storeToRefs } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 /**
@@ -61,7 +61,11 @@ export function useMembersManager() {
 
   // Dismiss only this table's previous notice, even if another notice replaced it.
   let dismissNotice: (() => void) | undefined;
+  const scope = getCurrentScope();
+  if (scope) onScopeDispose(() => dismissNotice?.());
+
   const notify = (message: string, severity: NotificationSeverity) => {
+    if (scope && !scope.active) return;
     dismissNotice = notifications.show(message, severity, 'top');
   };
 

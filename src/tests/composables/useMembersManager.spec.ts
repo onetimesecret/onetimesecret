@@ -118,10 +118,26 @@ describe('useMembersManager', () => {
 
       expect(await pending).toBeUndefined();
       expect(push).not.toHaveBeenCalled();
+      expect(mockShow).not.toHaveBeenCalled();
       expect(manager.error.value?.code).toBe(404);
       expect(manager.isLoading.value).toBe(false);
     }
   );
+
+  it('dismisses its notice on leaving Members', async () => {
+    mockCurrentOrganization.value = { current_user_role: 'owner' };
+    const target = member('member');
+    mockMembers.value = [target];
+    const scope = effectScope();
+    const manager = scope.run(useMembersManager)!;
+    const dismiss = vi.fn();
+    mockShow.mockReturnValueOnce(dismiss);
+
+    await manager.removeMember('first', target.extid);
+    expect(dismiss).not.toHaveBeenCalled();
+    scope.stop();
+    expect(dismiss).toHaveBeenCalledOnce();
+  });
 
   it('dismisses the previous member notice when another change starts', async () => {
     mockCurrentOrganization.value = { current_user_role: 'owner' };
