@@ -60,6 +60,8 @@ module Auth::Config::Features
       # behavior, unchanged here).
       # rubocop:disable Lint/NestedMethodDefinition -- auth_class_eval evaluates in Auth class context
       auth.auth_class_eval do
+        include Auth::Config::Features::OtpLastUse
+
         # Can this account be challenged for a password? True when a Rodauth
         # argon2 hash exists (has_password?) or when a legacy password is
         # still resident in Redis awaiting migration. Used by BOTH

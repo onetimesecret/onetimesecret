@@ -16,9 +16,8 @@ module Auth
     # Sequel's own default for its `:timeout` option.
     SQLITE_BUSY_TIMEOUT_MS = 5_000
 
-    # Runs on each new PostgreSQL connection. See "PostgreSQL: UTC on both
-    # sides" at .open.
-    POSTGRES_CONNECT_SQLS = ["SET TIME ZONE 'UTC'"].freeze
+    # The names PostgreSQL gives a session that is in UTC all year.
+    UTC_ZONE_NAMES = %r{\A(?:Etc/)?(?:UTC|UCT|GMT|GMT[+-]?0|Zulu|Universal|Greenwich)\z}i
 
     # Open an authdb connection. The one place connection options live, so
     # the app, migration, probe and rake connections cannot drift.
@@ -61,17 +60,9 @@ module Auth
     # PostgreSQL URL is converted to a connection hash first (see
     # .parse_postgres_multihost_url).
     #
-    # ## PostgreSQL: UTC on both sides
+    # ## PostgreSQL: the zone of the timestamp columns
     #
-    # The timestamp columns have no zone. PostgreSQL fills them with the wall
-    # clock of the session's zone, which comes from the server's settings, the
-    # role, the database or PGTZ, and Sequel reads and writes them in the
-    # host's zone unless the database has one. Where the two differ, Rodauth's
-    # comparisons with Ruby's clock are off by the difference: the pause
-    # between two reset, unlock or sign-in mails, and the end of a lockout. So
-    # each session is set to UTC, and Sequel is told that the columns are UTC.
-    # Setting one without the other would create the difference on a host
-    # whose server shares its zone.
+    # See .read_in_server_zone.
     #
     # ## Logging
     #
@@ -88,9 +79,8 @@ module Auth
     def self.open(connection_opts, logger: nil)
       connection_opts = parse_postgres_multihost_url(connection_opts) if multihost_postgres_url?(connection_opts)
 
-      sqlite   = connection_opts.is_a?(String) && connection_opts.start_with?('sqlite')
-      postgres = postgres?(connection_opts)
-      options  = logger ? { logger: logger, sql_log_level: :trace } : {} # SQL at trace level for safety
+      sqlite  = connection_opts.is_a?(String) && connection_opts.start_with?('sqlite')
+      options = logger ? { logger: logger, sql_log_level: :trace } : {} # SQL at trace level for safety
 
       if sqlite
         options[:timeout]       = SQLITE_BUSY_TIMEOUT_MS
@@ -98,7 +88,6 @@ module Auth
       elsif logger
         options[:after_connect] = ->(conn) { SqlValueRedaction.terse_errors(conn) }
       end
-      options[:connect_sqls] = POSTGRES_CONNECT_SQLS if postgres
 
       begin
         db = Sequel.connect(connection_opts, **options)
@@ -114,17 +103,52 @@ module Auth
       db.extension :date_arithmetic
       SqlValueRedaction.apply(db) if logger
       db.transaction_mode = :immediate if sqlite
-      db.timezone         = :utc if postgres
+      read_in_server_zone(db, logger) if db.database_type == :postgres
       db
     end
+
+    # The timestamp columns have no zone. PostgreSQL fills them with the wall
+    # clock of its session's zone, and Sequel reads and writes them in the
+    # host's zone unless the database object has one. Where the two differ,
+    # Rodauth's comparisons with Ruby's clock are off by the difference: the
+    # pause between two reset, unlock or sign-in mails, and the end of a
+    # lockout.
+    #
+    # A server in UTC, which is the deployment convention, is read as UTC,
+    # whatever the host's zone is.
+    #
+    # A server in another zone is left alone. Its rows are right where the
+    # host has that zone too, and moving the session to UTC would shift every
+    # stored time by the offset: on one side of UTC, keys and sessions would
+    # last longer than they were issued for. Sequel cannot be given a zone
+    # with daylight saving time without errors for the hours it skips and
+    # repeats. So a difference is logged for the operator to end.
+    #
+    # @param db [Sequel::Database] a PostgreSQL connection
+    # @param logger [#warn, nil]
+    def self.read_in_server_zone(db, logger)
+      zone = db.get(Sequel.function(:current_setting, 'TimeZone')).to_s
+      return db.timezone = :utc if zone.match?(UTC_ZONE_NAMES)
+
+      ahead = db.get(Sequel.lit('EXTRACT(TIMEZONE FROM CURRENT_TIMESTAMP)')).to_i - Time.now.utc_offset
+      return if ahead.zero? || logger.nil?
+
+      logger.warn(
+        "[authdb] The database server's time zone (#{zone}) is not the time zone of this host: they are " \
+        "#{ahead.abs / 60} minutes apart. The pauses between account emails and the end of a lockout are off by that " \
+        "much. Start the application with TZ=#{zone}",
+      )
+    end
+    private_class_method :read_in_server_zone
 
     # ## Reading timestamp columns
     #
     # The authdb's timestamp columns are naive (timestamp without time zone
     # on PostgreSQL, text on SQLite).
     #
-    # On PostgreSQL, .open sets UTC for the session and for Sequel, so every
-    # writer writes UTC and a value comes back as the UTC Time it is.
+    # On PostgreSQL every writer uses the session's zone, UTC under the
+    # deployment convention. .open tells Sequel so when the server says UTC,
+    # and a value then comes back as the UTC Time it is.
     #
     # On SQLite, .open does not pin Sequel's database timezone, so Sequel
     # returns a stored wall clock labelled with the host's zone. Time#to_i on
@@ -173,17 +197,6 @@ module Auth
       return value.to_time if db.database_type == :sqlite && !db.current_timestamp_utc
 
       utc_timestamp(value)
-    end
-
-    # Whether the options name PostgreSQL. Known before the connection opens,
-    # because Sequel.connect already opens the first one.
-    #
-    # @param connection_opts [String, Hash]
-    # @return [Boolean]
-    def self.postgres?(connection_opts)
-      return connection_opts.match?(/\Apostgres(?:ql)?:/) if connection_opts.is_a?(String)
-
-      (connection_opts[:adapter] || connection_opts['adapter']).to_s.match?(/\Apostgres(?:ql)?\z/)
     end
 
     # A connection URL with its userinfo and query string replaced by "***",

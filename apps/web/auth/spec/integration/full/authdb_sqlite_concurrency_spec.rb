@@ -125,7 +125,7 @@ RSpec.describe 'Auth::Database.connect on a file-backed SQLite authdb', type: :i
     }
     allow(Sequel).to receive(:connect).and_call_original
     allow(Sequel).to receive(:connect).with(target, any_args)
-      .and_return(instance_double(Sequel::Database, extension: nil, 'timezone=': nil))
+      .and_return(instance_double(Sequel::Database, extension: nil, database_type: :postgres, get: 'UTC', 'timezone=': nil))
 
     Auth::Database.connect(url)
     Auth::DatabaseConnection.open(url)
@@ -141,7 +141,7 @@ RSpec.describe 'Auth::Database.connect on a file-backed SQLite authdb', type: :i
     options = nil
     allow(Sequel).to receive(:connect).with(target, anything) do |_, given|
       options = given
-      instance_double(Sequel::Database, extension: nil, 'timezone=': nil)
+      instance_double(Sequel::Database, extension: nil, database_type: :postgres, get: 'UTC', 'timezone=': nil)
     end
 
     Auth::Database.connect(target)
