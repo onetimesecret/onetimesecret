@@ -427,7 +427,7 @@ password_method['enabled']
   display_name: 'ACME Corp SSO',
   client_id: 'test-client-id-12345',
   client_secret: 'test-client-secret-67890',
-  tenant_id: 'test-tenant-id-abcde',
+  tenant_id: '12345678-1234-1234-1234-123456789abc',
   enabled: true
 )
 # Re-request with SSO now configured

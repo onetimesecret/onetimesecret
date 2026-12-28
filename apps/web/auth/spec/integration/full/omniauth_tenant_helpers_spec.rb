@@ -137,7 +137,9 @@ RSpec.describe Auth::Config::Hooks::OmniAuthTenant do
         }
 
         strategies = Onetime::CustomDomain::SsoConfig::PROVIDER_TYPES.map do |provider_type|
-          config = Onetime::CustomDomain::SsoConfig.new(domain_id: 'dom_tripwire', provider_type: provider_type)
+          config = Onetime::CustomDomain::SsoConfig.new(
+            domain_id: 'dom_tripwire', provider_type: provider_type, tenant_id: SecureRandom.uuid
+          )
           allow(config).to receive_messages(custom_domain: double(extid: 'cd_tripwire'), saml_trio: trio)
           config.to_omniauth_options[:strategy]
         end

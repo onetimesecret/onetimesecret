@@ -634,9 +634,9 @@ RSpec.describe 'Tenant issuer backfill operation (#3840 Phase 1)', type: :integr
     end
 
     it 'entra_id derives the login.microsoftonline.com issuer from tenant_id' do
-      tenant = build_tenant(provider_type: 'entra_id', issuer: nil, tenant_id: 'contoso-uuid')
+      tenant = build_tenant(provider_type: 'entra_id', issuer: nil, tenant_id: 'c0a7050c-1234-4321-8765-0123456789ab')
       op = new_operation(tenant)
-      expect(op.issuer).to eq('https://login.microsoftonline.com/contoso-uuid/v2.0')
+      expect(op.issuer).to eq('https://login.microsoftonline.com/c0a7050c-1234-4321-8765-0123456789ab/v2.0')
       expect(op.provider).to eq('entra')
     end
 

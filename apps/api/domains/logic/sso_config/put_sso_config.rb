@@ -30,7 +30,7 @@ module DomainsAPI
       #   (public-client/PKCE flows may omit it — see
       #   validate_client_credentials); not used by saml. A PUT that omits it
       #   clears any previously stored secret, per full-replacement semantics.
-      # - tenant_id: Required for entra_id provider, empty/null for others
+      # - tenant_id: Required for entra_id provider (a UUID), empty/null for others
       # - issuer: Required for oidc provider, empty/null for others
       # - idp_sso_service_url, idp_entity_id, idp_cert: Required for saml
       #   (#4450; see SamlFields), cleared for others. idp_cert_fingerprint
@@ -216,9 +216,7 @@ module DomainsAPI
 
             validate_token_endpoint_auth_method!(@token_endpoint_auth_method)
           when 'entra_id'
-            if @tenant_id.to_s.empty?
-              raise_form_error('Tenant ID is required for Entra ID provider', field: :tenant_id, error_type: :missing)
-            end
+            validate_entra_tenant_id!(@tenant_id)
           when 'saml'
             validate_saml_fields!
             # An unchanged metadata URL on the record being replaced is not

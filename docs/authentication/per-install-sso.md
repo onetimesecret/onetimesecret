@@ -1011,7 +1011,7 @@ OmniAuth failure → omniauth_on_failure hook (logs to stderr + Auth::Logging)
 | `sso_issuer_mismatch` | `web.login.errors.sso_issuer_mismatch` | `OIDC_ISSUER` differs from the discovery document's `issuer` (see [Issuer mismatch](#issuer-mismatch)) |
 | `sso_cancelled` | `web.login.errors.sso_cancelled` | The user declined at the IdP |
 | `sso_not_configured` | `web.login.errors.sso_not_configured` | Custom domain with no tenant SSO configuration at all |
-| `sso_config_unusable` | `web.login.errors.sso_config_unusable` | Tenant SSO exists but cannot produce usable options: expired or not-yet-valid certificate, or a field that no longer decrypts |
+| `sso_config_unusable` | `web.login.errors.sso_config_unusable` | Tenant SSO exists but cannot produce usable options: expired or not-yet-valid certificate, a field that no longer decrypts, or an Entra tenant ID that is not a UUID |
 | `sso_domain_unverified` | `web.login.errors.sso_domain_unverified` | Tenant SSO is set up and permitted, but the custom domain's ownership is not verified yet; refused on every SSO route on that domain, with no platform fallback, until verification completes |
 
 SAML refusals made by `RequestBoundSAML` land on `sso_failed` with the reason

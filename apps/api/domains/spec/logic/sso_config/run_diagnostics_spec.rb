@@ -806,10 +806,15 @@ RSpec.describe DomainsAPI::Logic::SsoConfig::RunDiagnostics do
     end
 
     context 'when the stored entra_id tenant_id is not a UUID' do
-      # SsoConfig#validation_errors only requires tenant_id to be non-empty;
-      # a non-UUID value would otherwise reach discovery as a raw path segment
+      # A non-UUID value would otherwise reach discovery as a raw path segment
       # while the credential probe refuses it, so the two checks would disagree.
       let(:tenant_id) { 'contoso.onmicrosoft.com' }
+      # The model's own answer for this record, not a copy of its message.
+      let(:validation_errors) do
+        Onetime::CustomDomain::SsoConfig.new(
+          domain_id: 'cd_diag', provider_type: 'entra_id', tenant_id: tenant_id,
+        ).validation_errors.grep(/tenant_id/)
+      end
 
       it 'fails with a tenant_id error and skips discovery and credential without touching the network' do
         probe_stub = stub_request(:post, %r{\Ahttps://login\.microsoftonline\.com/})

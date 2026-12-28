@@ -123,6 +123,21 @@ module DomainsAPI
           url
         end
 
+        # The Entra tenant ID rule for a test and for every save, so "test
+        # passes" and "save accepts" agree.
+        #
+        # @param value [String, nil] the tenant ID the config will use
+        # @raise [Onetime::FormError] when blank or not a UUID
+        def validate_entra_tenant_id!(value)
+          if value.to_s.empty?
+            raise_form_error('Tenant ID is required for Entra ID provider', field: :tenant_id, error_type: :missing)
+          end
+
+          return if Onetime::SsoProvider::Entra.tenant_id?(value)
+
+          raise_form_error('Tenant ID must be a valid UUID', field: :tenant_id, error_type: :invalid)
+        end
+
         # token_endpoint_auth_method as it will be stored (#4764): stripped,
         # '' when blank. Exact-case: the accepted names are the RFC spellings.
         #

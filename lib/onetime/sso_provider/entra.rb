@@ -26,12 +26,20 @@ module Onetime
   module SsoProvider
     module Entra
       # The shape of an Entra tenant ID (directory ID). Every tenanted Entra
-      # URL this application builds (discovery in TestConnection, the token
-      # request in EntraCredentialProbe) interpolates the tenant ID into a
-      # path under login.microsoftonline.com, so it is matched against this
-      # before any URL exists. Named tenants ('common', 'organizations') are
-      # not accepted for custom-domain SSO.
+      # URL (discovery in TestConnection, the token request in
+      # EntraCredentialProbe, and the authorize and token URLs the sign-in
+      # strategy builds) has the tenant ID in a path under
+      # login.microsoftonline.com, so a custom domain's value is matched
+      # against this when it is saved and again before any URL exists. Named
+      # tenants ('common', 'organizations') are not accepted for
+      # custom-domain SSO.
       TENANT_ID_FORMAT = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
+
+      # @param value [String, nil]
+      # @return [Boolean] whether value is a tenant ID in TENANT_ID_FORMAT
+      def self.tenant_id?(value)
+        TENANT_ID_FORMAT.match?(value.to_s)
+      end
 
       DEFINITION = {
         key: :entra,
