@@ -3,6 +3,7 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import { RouterLink } from 'vue-router';
+  import RecoveryRegionHelp from '@/shared/components/ui/RecoveryRegionHelp.vue';
   import { useContactUrl } from '@/shared/composables/useFooterConfig';
 
   const { t } = useI18n();
@@ -31,6 +32,7 @@
               {{ t('web.help.signin_troubleshooting') }}
             </h2>
             <div class="space-y-4 text-gray-600 dark:text-gray-400">
+              <RecoveryRegionHelp destination="/signin" expanded />
               <div>
                 <h3 class="mb-2 font-medium text-gray-800 dark:text-gray-200">
                   {{ t('web.help.magic_link_not_arriving') }}
