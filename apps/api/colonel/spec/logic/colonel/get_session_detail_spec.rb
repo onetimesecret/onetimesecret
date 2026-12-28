@@ -11,7 +11,7 @@ require 'colonel/logic'
 #
 #   - the route param is an opaque handle, resolved to a sid SERVER-SIDE;
 #   - neither the sid nor its Redis key (`session:<sid>`) appears anywhere in
-#     the response, and neither does the live `csrf` token in the raw payload;
+#     the response, and neither does a live token in the raw payload;
 #   - an unknown OR malformed handle answers the same 404, so a scanner learns
 #     nothing from the shape of its guess;
 #   - the bounded-scan truncation is disclosed rather than hidden behind a 404;
@@ -53,6 +53,13 @@ RSpec.describe ColonelAPI::Logic::Colonel::GetSessionDetail do
       'authenticated_by' => ['password'],
       'active_session_id' => 'as_1',
       'csrf' => 'live-csrf-token',
+      # What a plan preview leaves in the session: Redis key names that contain
+      # the session id.
+      'entitlement_preview_grants_key' => "session:#{session_id}:entitlement_preview_grants",
+      'entitlement_preview_revokes_key' => "session:#{session_id}:entitlement_preview_revokes",
+      'entitlement_preview_planid' => 'identity_plus_v1',
+      # The token of a sign-in link that was opened in this browser.
+      'email_auth_key' => 'live-sign-in-token',
     }
   end
 
@@ -169,10 +176,16 @@ RSpec.describe ColonelAPI::Logic::Colonel::GetSessionDetail do
       expect(response.to_s).not_to include(session_id)
     end
 
-    it 'strips the live csrf token out of the raw payload the drawer renders' do
-      expect(payload).to have_key('csrf') # the session really carries one
-      expect(response[:details][:data]).not_to have_key('csrf')
+    it 'keeps live tokens out of the raw payload the drawer renders' do
+      expect(payload).to include('csrf', 'email_auth_key') # the session really has them
+      expect(response.to_s).not_to include('live-csrf-token')
+      expect(response.to_s).not_to include('live-sign-in-token')
       expect(response[:details][:data]['email']).to eq('alice@example.com')
+    end
+
+    it 'still shows which entries the session has, and the plan being previewed' do
+      expect(response[:details][:data].keys).to eq(payload.keys)
+      expect(response[:details][:data]['entitlement_preview_planid']).to eq('identity_plus_v1')
     end
 
     it 'still surfaces the typed read-out fields' do
