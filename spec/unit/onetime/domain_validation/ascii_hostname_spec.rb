@@ -33,18 +33,23 @@ RSpec.describe Onetime::DomainValidation::AsciiHostname do
 
   # Punycode takes time that grows with the square of a label's length.
   describe 'a Unicode name that is too long' do
-    {
-      'the name' => (['ü' * 50] * 6).join('.'),
-      'a label' => "#{'ü' * 64}.example",
-      'a label that ends at an ideographic full stop' => "#{'ü' * 64}\u3002example",
-    }.each do |description, hostname|
-      it "is refused before it is encoded when #{description} is too long" do
-        expect(SimpleIDN).not_to receive(:to_ascii)
+    it 'is refused before it is encoded' do
+      hostname = (['ü' * 50] * 6).join('.')
+      expect(SimpleIDN).not_to receive(:to_ascii)
 
-        expect { described_class.call(hostname) }
-          .to raise_error(described_class::ConversionError, /does not fit the DNS name limits/)
-        expect(described_class.comparison_key(hostname)).to be_nil
-      end
+      expect { described_class.call(hostname) }
+        .to raise_error(described_class::ConversionError, /does not fit the DNS name limits/)
+      expect(described_class.comparison_key(hostname)).to be_nil
+    end
+
+    it 'has no comparison key, without being encoded, when only a label is too long' do
+      expect(SimpleIDN).not_to receive(:to_ascii)
+
+      expect(described_class.comparison_key("#{'ü' * 64}.example")).to be_nil
+    end
+
+    it 'is converted when a label is too long only by characters that the mapping drops' do
+      expect(described_class.call("exa#{"\u00AD" * 70}mple.com")).to eq('example.com')
     end
 
     it 'is not repeated in the message when it is longer than a DNS name' do

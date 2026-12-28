@@ -23,16 +23,14 @@ module Onetime
     # registries accept in practice; it is not the full UTS #46 table.
     #
     # The time that punycode takes grows with the square of the length of a
-    # label, so the length of the name and of each label is checked before a
-    # name is encoded, in characters, and again in bytes on the result.
+    # label, so the length of the name is checked before it is encoded, in
+    # characters, and the name and its labels again in bytes on the result. The
+    # labels are not checked first: the mapping drops some characters (a soft
+    # hyphen), so a label can be longer as typed than on the wire.
     #
     module AsciiHostname
       MAX_LABEL_BYTES = 63
       MAX_NAME_BYTES  = 253
-
-      # What SimpleIDN splits a name at: the full stop and the three characters
-      # that the UTS #46 mapping turns into one.
-      LABEL_SEPARATORS = /[.\u3002\uFF0E\uFF61]/
 
       # An ArgumentError, the class the resolvers already document for a
       # hostname they cannot look up.
@@ -126,14 +124,7 @@ module Onetime
         end
 
         def to_a_labels(host)
-          name = host.unicode_normalize(:nfc).downcase
-          if name.split(LABEL_SEPARATORS).any? { |label| label.length > MAX_LABEL_BYTES }
-            raise ConversionError, "#{host.inspect} does not fit the DNS name limits"
-          end
-
-          SimpleIDN.to_ascii(name)
-        rescue ConversionError
-          raise
+          SimpleIDN.to_ascii(host.unicode_normalize(:nfc).downcase)
         rescue StandardError => ex
           raise ConversionError, "#{host.inspect} has no A-label form (#{ex.class}: #{ex.message})"
         end

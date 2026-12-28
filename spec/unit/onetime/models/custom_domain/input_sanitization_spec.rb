@@ -76,6 +76,12 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
       end
     end
 
+    it 'sees the site domain in a name with a long run of characters that the mapping drops' do
+      allow(described_class).to receive_messages(canonical_hosts: ['example.com'], anchor_hosts: ['example.com'])
+
+      expect(described_class.overlaps_canonical_domain?("exa#{"\u00AD" * 70}mple.com")).to be true
+    end
+
     it 'accepts a name of exactly 253 characters, with space around it and a trailing dot' do
       name = "#{'a.' * 121}example.com"
 
