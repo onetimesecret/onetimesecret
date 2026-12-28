@@ -85,9 +85,9 @@ module Onetime
           end
 
           if ApiDisabled.active?
-            mappings[ApiDisabled::LOCATION] = ApiDisabled.new
-            Onetime.app_logger.warn '[registry] API disabled (API_ENABLED=false): requests to /api/* answer 404 and ' \
-                                    'the web UI cannot create or reveal secrets'
+            ApiDisabled::LOCATIONS.each { |location| mappings[location] = ApiDisabled.new }
+            Onetime.app_logger.info '[registry] API disabled (API_ENABLED=false): /api/v1 and /api/v2 answer 404, ' \
+                                    'API keys and bearer tokens are refused. The web UI is not affected'
           end
 
           MountBoundaryGuard.new(Rack::URLMap.new(mappings), mappings.keys)

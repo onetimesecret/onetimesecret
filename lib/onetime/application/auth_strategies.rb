@@ -15,7 +15,7 @@
 #     session_auth_strategy.rb        - Authenticated sessions (auth=sessionauth)
 #     basic_auth_strategy.rb          - HTTP Basic Auth (auth=basicauth)
 #     paseto_auth_strategy.rb         - PASETO v4.public bearer tokens (auth=pasetoauth, #2427)
-#     disabled_auth_strategy.rb       - Refusing stand-in while accounts are off (#4971)
+#     disabled_auth_strategy.rb       - Refusing stand-in while accounts (#4971) or the API are off
 #     dev_basic_auth_strategy.rb      - Development-only Basic Auth (auth=devbasicauth)
 #     dev_session_auth_strategy.rb    - Development-only Session Auth (auth=devsessionauth)
 #
@@ -24,6 +24,7 @@
 #
 # All dependent modules and references: `rg -t ruby -t markdown authstrategies`
 
+require_relative 'api_disabled'
 require_relative 'organization_loader'
 require_relative 'auth_strategies/helpers'
 require_relative 'auth_strategies/admin_session_lifetime'
@@ -74,8 +75,18 @@ module Onetime
       #
       # Also auto-registers devbasicauth when development.devbasicauth config is true.
       #
+      # With API_ENABLED=false it registers the refusing stand-in instead, so
+      # no API key authenticates on the routes that stay for the web UI. The
+      # name has to resolve: Otto answers 401 for a whole chain, a valid
+      # session included, when one name in it is not registered.
+      #
       # @param otto [Otto] Otto router instance
+      # @see Onetime::Application::ApiDisabled
       def register_basic_auth(otto)
+        if ApiDisabled.active?
+          return register_disabled_auth(otto, 'basicauth', reason: DisabledAuthStrategy::API_FAILURE_REASON)
+        end
+
         otto.add_auth_strategy('basicauth', BasicAuthStrategy.new)
 
         # Auto-register dev strategy when enabled in config
@@ -100,7 +111,7 @@ module Onetime
       end
 
       # Registers a refusing stand-in for each account strategy an app's
-      # routes name, for a boot with accounts off (#4971)
+      # routes name, for a boot with accounts off (#4971) or the API off
       #
       # Use it in an app that mixes account strategies with `noauth` in one
       # chain: Otto answers 401 for the whole chain when one name in it is
@@ -109,9 +120,10 @@ module Onetime
       #
       # @param otto [Otto] Otto router instance
       # @param names [Array<String>] the strategy names the routes declare
+      # @param reason [String] what the refusal tells the client
       # @see DisabledAuthStrategy
-      def register_disabled_auth(otto, *names)
-        names.each { |name| otto.add_auth_strategy(name, DisabledAuthStrategy.new) }
+      def register_disabled_auth(otto, *names, reason: DisabledAuthStrategy::FAILURE_REASON)
+        names.each { |name| otto.add_auth_strategy(name, DisabledAuthStrategy.new(reason: reason)) }
       end
 
       # Check if development basic auth is enabled

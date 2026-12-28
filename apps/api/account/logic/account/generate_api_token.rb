@@ -31,6 +31,10 @@ module AccountAPI::Logic
         end
 
         verify_authenticated!
+
+        # A key that opens nothing is not worth issuing, and the rotation would
+        # replace the one that works again once the API is back on.
+        raise Onetime::ApiAccessDisabled if Onetime::Application::ApiDisabled.active?
       end
 
       def process

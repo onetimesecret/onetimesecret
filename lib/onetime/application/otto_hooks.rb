@@ -178,6 +178,13 @@ module Onetime
           with_error_correlation(error.to_h, req, error)
         end
 
+        # Issuing an API credential while API_ENABLED=false: an operator
+        # setting too.
+        router.register_error_handler(Onetime::ApiAccessDisabled, status: 403, log_level: :info) do |error, req|
+          Onetime::Application::ErrorResolver.resolve!(error, req)
+          with_error_correlation(error.to_h, req, error)
+        end
+
         # Unauthorized errors return 401. Onetime::Unauthorized is a marker
         # class (no #to_h); messages are caller-supplied and verified
         # non-sensitive across call sites ('Invalid credentials',

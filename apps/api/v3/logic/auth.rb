@@ -44,6 +44,8 @@ module V3
         def raise_concerns
           verify_authenticated!
 
+          raise Onetime::ApiAccessDisabled if Onetime::Application::ApiDisabled.active?
+
           raise Onetime::BearerTokensDisabled unless Onetime.auth_config.paseto_enabled?
 
           unless ISSUING_AUTH_METHODS.include?(strategy_result.auth_method.to_s)

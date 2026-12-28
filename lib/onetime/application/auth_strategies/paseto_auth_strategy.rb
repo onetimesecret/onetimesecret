@@ -141,7 +141,7 @@ module Onetime
         protected
 
         def enabled?
-          Onetime.auth_config.paseto_enabled?
+          Onetime.auth_config.paseto_enabled? && !ApiDisabled.active?
         end
 
         # @param token [String] the bearer token as presented
