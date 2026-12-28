@@ -199,9 +199,9 @@ module Auth::Config::Hooks
               domain_id: domain_id,
             ) do
               hooks        = Auth::Config::Hooks::OmniAuth
-              # The provider can send another address than the account has.
-              # What it says about that one is no doubt about this one.
-              current_hold = if via_omniauth && OT::Utils.same_mailbox?(customer.email, omniauth_email)
+              # Whatever address the provider sends with it, or none: a value
+              # that cannot be compared must not remove the doubt.
+              current_hold = if via_omniauth
                                hooks.email_verification_hold(
                                  info: omniauth_info,
                                  extra: omniauth_extra,

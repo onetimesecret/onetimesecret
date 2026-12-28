@@ -884,10 +884,11 @@ one that created the account, and nobody has proven the address since. The
 person then joins as any other SSO member does, with the `member` role and the
 domain scope (or organization scope with `grant_org_scope`), and the
 invitation stays pending. A member cannot accept it. An organization owner
-can change the member's role, which leaves the scope as it is. For the role
-and the scope of the invitation, the owner removes the member, an operator
-verifies the address (`bin/ots customers verify`), and the person signs in
-again while the invitation is pending.
+can change the member's role, which leaves the scope as it is, and then
+revokes the invitation. For the role and the scope of the invitation, the
+owner instead removes the member, an operator verifies the address
+(`bin/ots customers verify`), and the person signs in again while the
+invitation is pending.
 The domain-scoped case in the Acme example arises from SSO joins, not from
 invitations.
 

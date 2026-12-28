@@ -193,18 +193,19 @@ RSpec.describe 'Tenant SSO and an invitation for an unverified address', :oauth_
       expect_invitation_left(invitation)
     end
 
-    it 'uses the invitation when the provider reports another address as unverified' do
-      open_account_and_leave(email_verified: true)
-      invitation = invite
-      sign_in(address: "other-#{email}", email_verified: false)
-      expect_invitation_used(invitation)
-    end
-
-    it 'leaves the invitation when the address is sent in another case and as unverified' do
-      open_account_and_leave
-      invitation = invite
-      sign_in(address: email.upcase, email_verified: false)
-      expect_invitation_left(invitation)
+    # The account is found by its identity, so any of these can come with it.
+    {
+      'the address in another case' => ->(address) { address.upcase },
+      'the address in a list' => ->(address) { [address] },
+      'another address' => ->(address) { "other-#{address}" },
+      'no address' => ->(_) {},
+    }.each do |label, sent|
+      it "leaves the invitation when the provider sends #{label} and reports it as unverified" do
+        open_account_and_leave(email_verified: true)
+        invitation = invite
+        sign_in(address: sent.call(email), email_verified: false)
+        expect_invitation_left(invitation)
+      end
     end
 
     it 'leaves the invitation when another address is sent and this one was unverified at first' do

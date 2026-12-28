@@ -1747,14 +1747,14 @@ module Auth::Config::Hooks
     # does not say either way is not a hold, as in email_verification_hold.
     #
     # Unlike unproven_address_hold this also counts what the provider says now,
-    # and does not depend on the status of the accounts row. The invitation is
+    # also when it sends another address than the account has, and does not
+    # depend on the status of the accounts row. The invitation is
     # found by the customer's address, so a proof on the row counts only when
     # the row has the same one.
     #
     # @param account [Hash] the accounts row
     # @param customer [Onetime::Customer] its customer record
-    # @param current_hold [String, nil] email_verification_hold of this sign-in,
-    #   when the provider sent the customer's address
+    # @param current_hold [String, nil] email_verification_hold of this sign-in
     # @return [String, nil]
     def self.invited_address_hold(account, customer, current_hold: nil)
       hold = current_hold || recorded_verification_hold(account, customer)
