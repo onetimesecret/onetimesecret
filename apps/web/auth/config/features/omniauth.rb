@@ -395,12 +395,13 @@ module Auth::Config::Features
       ISSUER_SENTINEL
     end
 
-    # Platform path == no validated tenant domain in session. The tenant hook
-    # (hooks/omniauth_tenant.rb) sets session[:validated_omniauth_domain_id] in
+    # Platform path == no validated tenant domain for this callback. The tenant
+    # hook (hooks/omniauth_tenant.rb) stamps the domain id in
     # before_omniauth_callback_route, which the gem runs BEFORE
-    # retrieve_omniauth_identity — so this signal is reliable at lookup time.
+    # retrieve_omniauth_identity. The session copy is consumed during the
+    # callback, so pass omniauth_identity_scope_domain_id, which is not.
     #
-    # @param validated_domain_id [Object] session[:validated_omniauth_domain_id]
+    # @param validated_domain_id [Object] omniauth_identity_scope_domain_id
     # @return [Boolean] true when this is a platform (non-tenant) callback
     def self.platform_path?(validated_domain_id)
       validated_domain_id.nil? || validated_domain_id.to_s.empty?
@@ -618,20 +619,24 @@ module Auth::Config::Features
           raw['iss'] || raw[:iss]
         end
 
-        # Platform (non-tenant) callback gate. The tenant hook
-        # (hooks/omniauth_tenant.rb) sets session[:validated_omniauth_domain_id]
-        # in before_omniauth_callback_route; rodauth-omniauth-0.6.2 runs that
-        # hook (features/omniauth.rb:53 handle_omniauth_callback) BEFORE
-        # retrieve_omniauth_identity (:62), so the signal is reliable here.
+        # Platform (non-tenant) callback gate, for the whole callback.
         #
-        # VERSION-PINNED INVARIANT: this ordering (before_omniauth_callback_route
-        # runs before retrieve_omniauth_identity) is what makes the security gate
-        # sound. It holds in rodauth-omniauth >= 0.6.2; RE-VERIFY it whenever the
-        # gem is upgraded — if a later version reorders the callback, tenant
-        # callbacks could reach the '' legacy fallback and re-open the item-5
-        # takeover.
+        # The gem looks the identity up more than once. omniauth_identity
+        # (rodauth-omniauth-0.6.2 features/omniauth.rb) memoizes a row and not
+        # a miss, so a callback that creates an account runs
+        # retrieve_omniauth_identity again after after_omniauth_create_account.
+        # That hook consumes session[:validated_omniauth_domain_id], so the
+        # session key alone reads as "platform" at the second lookup. Read the
+        # copy that nothing consumes (omniauth_identity_scope_domain_id).
+        #
+        # VERSION-PINNED INVARIANT: before_omniauth_callback_route, where the
+        # tenant hook (hooks/omniauth_tenant.rb) stamps the domain id, runs
+        # before the first retrieve_omniauth_identity. It holds in
+        # rodauth-omniauth >= 0.6.2; RE-VERIFY it whenever the gem is upgraded
+        # — if a later version reorders the callback, tenant callbacks could
+        # reach the '' legacy fallback and re-open the item-5 takeover.
         def omniauth_platform_path?
-          Auth::Config::Features::OmniAuth.platform_path?(session[:validated_omniauth_domain_id])
+          Auth::Config::Features::OmniAuth.platform_path?(omniauth_identity_scope_domain_id)
         end
       end
       # rubocop:enable Lint/NestedMethodDefinition
