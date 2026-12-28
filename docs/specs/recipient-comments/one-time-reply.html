@@ -543,7 +543,7 @@
               '<h3 class="link-name">Keep this receipt private</h3><div class="key"><code>example.invalid/receipt/demo#private</code>' +
               button('copy', 'Copy', '', 'copy') +
               '</div>' +
-              '<div class="private"><h3>Save your receipt</h3><p>Anyone with the complete link can read a reply. If you lose it, we can’t recover your reply.</p></div>' +
+              '<div class="private"><h3>Save your receipt</h3><p>Anyone with this link can open or burn a secret that is still unopened, and the first person to open a reply uses it up. If you lose the link, we can’t recover your reply.</p></div>' +
               actions(button('visit', 'View as recipient', 'main'))
           );
         }
@@ -670,7 +670,7 @@
         function access() {
           content.querySelector('#ots-help').textContent = tips[nextMode];
           const who = nextGuest
-            ? 'Save the private receipt link. Anyone with it can read the reply once.'
+            ? 'Save the private receipt link. The first person to open a reply with it uses it up.'
             : 'Only you can open it, once, from your receipt while signed in.';
           content.querySelector('#ots-access').textContent =
             nextMode === 'off' ? '' : who + ' Unread replies expire after ' + settings.duration + '.';

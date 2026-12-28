@@ -50,6 +50,13 @@ recipient needs no account. Only a successful reveal starts the opportunity
 to reply. A preview, failed reveal, burn or unused link that expires would
 never start it.
 
+Only the successful reveal response would return a single-use reply
+credential, and sending a reply would require it. The secret identifier would
+never be enough. Everyone who received the link knows it, so in a forwarded
+thread anyone could use up the one reply, and the receipt would present it as
+coming from the person who revealed the secret. The page would keep the
+credential in memory only, never in a URL or browser storage.
+
 | Option | Recipient experience | When it helps |
 | --- | --- | --- |
 | One message | Write a short reply. The mockup allows 280 characters. | Ask a follow-up question or explain what went wrong. |
@@ -72,7 +79,9 @@ Name the destination before sending. Someone may have forwarded the link.
 The person who shared it most recently may be different from the creator.
 For an anonymous creator, tell the recipient that anyone with the private
 receipt link could open the reply. On the receipt, describe the author as
-the person who revealed the secret. Their identity is unverified.
+the person who revealed the secret. The reply credential ties the reply to
+that reveal. It says nothing about who the person is, so their identity is
+unverified.
 
 ## One receipt page, two ways to retrieve a reply
 
@@ -88,12 +97,21 @@ session would be needed. Show two clearly separated actions at creation.
 | Link | Instruction | Proposed use |
 | --- | --- | --- |
 | Secret link | **Share this link** | Reveal the original secret and optionally send one reply. |
-| Private receipt link | **Keep this receipt private** | Check status and explicitly open one reply. |
+| Private receipt link | **Keep this receipt private** | Check status, share or burn a secret that is still unopened, and explicitly open one reply. |
 
 Place this proposed warning beside the private receipt link.
 
-> **Keep your receipt private.** Anyone with this link can read a reply.
-> If you lose it, we cannot recover your reply.
+> **Keep your receipt private.** Anyone with this link can open or burn a
+> secret that is still unopened, and the first person to open a reply uses it
+> up. If you lose the link, we cannot recover your reply.
+
+The warning about an unopened secret applies to receipts today, with or
+without replies. At `79d7acdc62`, [the receipt response](../../../apps/api/v2/logic/secrets/show_receipt.rb#L335)
+includes the link to share until the reveal, and the [guest routes](../../../apps/api/v3/routes.txt#L51-L52)
+let an anonymous caller read the receipt and burn the secret. If the secret
+has a passphrase, opening or burning it still requires that. Receipts for
+[Incoming Secrets](../../../lib/onetime/models/receipt.rb#L97-L100) leave the
+link out.
 
 ### Should the existing receipt identifier be enough?
 
@@ -119,7 +137,7 @@ decision before implementation.
 | Object | Proposed lifetime |
 | --- | --- |
 | Original secret | The creator's chosen expiry, ending earlier on reveal or burn. |
-| Opportunity to reply | Up to 10 minutes after reveal. Sending uses it up. Leaving the page loses the opportunity. |
+| Opportunity to reply | Up to 10 minutes after reveal. Sending uses up the reply credential. Leaving the page loses it. |
 | Unread reply | Up to 24 hours from sending, ending earlier on explicit reveal. |
 | Receipt | Available through the reply window and any unread reply's lifetime. |
 
@@ -132,7 +150,7 @@ available should never require retaining the original message.
 
 | Original secret | Reply status | Available action |
 | --- | --- | --- |
-| Unopened | Awaiting reveal | Burn the original secret |
+| Unopened | Awaiting reveal | Copy the link to share or burn the original secret |
 | Revealed | No reply yet | Check again |
 | Revealed | Reply window closed | None |
 | Revealed | One reply waiting | Reveal reply once |
@@ -159,3 +177,16 @@ Likewise, the recipient would see **Reply sent** without a read indicator.
   opened or expires? Which status details should a plain receipt expose?
 - Can people reliably distinguish the two links and predict who can read
   their message? Test that with a forwarded link before settling the copy.
+- Should the reply-reading credential travel in the URL fragment, as the
+  mockup shows? A browser leaves the fragment out of the request. In the path
+  or query, the credential could reach access logs and error reports.
+- What limits a reply? Someone without an account would send free text to the
+  creator. Decide on a rate limit, a length limit that the server enforces,
+  and whether to show replies as plain text without clickable links.
+- In a workspace, who may open a reply: only the creator, or other members
+  too? May an administrator who is impersonating the creator open it, and so
+  use it up?
+- How long should a receipt with replies enabled live? Today a receipt lives
+  for [twice the lifetime of the secret](../../../lib/onetime/models/receipt.rb#L246-L252).
+  The receipt of a five-minute secret would expire long before a 24-hour
+  reply does.
