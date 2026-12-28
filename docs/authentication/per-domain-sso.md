@@ -877,12 +877,25 @@ Memberships created by an organization owner's invitation carry no
 passes `can_access_domain?` for every custom domain the organization owns. An
 SSO join that finds a pending invitation for the same email activates that
 invitation and inherits its organization scope rather than the domain scope.
+It leaves the invitation alone when the IdP reported the address as
+unverified (`email_verified: false`, Entra `xms_edov: false`, no GitLab
+`confirmed_at`, or a claim that could not be read), at this sign-in or at the
+one that created the account, and nobody has proven the address since. The
+person then joins as any other SSO member does, with the `member` role and the
+domain scope (or organization scope with `grant_org_scope`), and the
+invitation stays pending. A member cannot accept it. An organization owner
+can change the member's role, which leaves the scope as it is, and then
+revokes the invitation. For the role and the scope of the invitation, the
+owner instead removes the member, an operator verifies the address
+(`bin/ots customers verify`), and the person signs in again while the
+invitation is pending.
 The domain-scoped case in the Acme example arises from SSO joins, not from
 invitations.
 
 Because the IdP a domain's configuration names creates accounts for every
 email domain the organization has proven, activates pending invitations
-(organization-scoped ones included) and, with `grant_org_scope`, admits new
+for addresses it does not report as unverified (organization-scoped ones
+included) and, with `grant_org_scope`, admits new
 members organization-wide, changing that configuration needs an
 organization-scoped membership: `PUT`, `PATCH` and `DELETE
 /api/domains/:extid/sso` refuse a domain-scoped member with 403

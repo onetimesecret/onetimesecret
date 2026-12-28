@@ -156,7 +156,23 @@ Onetime::OrganizationMembership.load(@staged_objid)
 @declined_result.active?
 #=> true
 
+## use_invitation: false adds with the given role instead of the invitation's
+@held_customer = Onetime::Customer.create!(email: generate_unique_test_email("ensure_held"))
+@held_invitation = Onetime::OrganizationMembership.create_invitation!(
+  organization: @org,
+  email: @held_customer.email,
+  role: 'admin',
+  inviter: @owner
+)
+@held_result = Onetime::OrganizationMembership.ensure_membership(@org, @held_customer, role: 'member', use_invitation: false)
+[@held_result.active?, @held_result.role]
+#=> [true, 'member']
+
+## use_invitation: false leaves the invitation pending
+Onetime::OrganizationMembership.find_by_token(@held_invitation.token)&.objid == @held_invitation.objid
+#=> true
+
 # Cleanup
-[@org, @owner, @direct_customer, @admin_customer, @invited_customer, @role_customer, @expired_customer, @declined_customer].each do |obj|
+[@org, @owner, @direct_customer, @admin_customer, @invited_customer, @role_customer, @expired_customer, @declined_customer, @held_customer].each do |obj|
   obj.destroy! if obj&.respond_to?(:destroy!) && obj.exists?
 end

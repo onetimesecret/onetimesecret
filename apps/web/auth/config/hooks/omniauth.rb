@@ -1447,15 +1447,23 @@ module Auth::Config::Hooks
             external_id: customer.extid,
             domain_id: domain_id,
           ) do
-            # The join uses up a pending invitation for the address.
-            organization = Onetime::CustomDomain.find_by_identifier(domain_id)&.primary_organization
-            undo_creation.keep_invitation(
-              Onetime::OrganizationMembership.find_pending_by_email(organization, customer.email),
+            address_hold = Auth::Config::Hooks::OmniAuth.invited_address_hold(
+              account, customer, current_hold: verification_hold
             )
+
+            # The join uses up a pending invitation for the address, unless
+            # the address is in doubt.
+            unless address_hold
+              organization = Onetime::CustomDomain.find_by_identifier(domain_id)&.primary_organization
+              undo_creation.keep_invitation(
+                Onetime::OrganizationMembership.find_pending_by_email(organization, customer.email),
+              )
+            end
 
             Auth::Operations::JoinDomainOrganization.new(
               customer: customer,
               domain_id: domain_id,
+              address_hold: address_hold,
             ).call
           end
 
@@ -1725,6 +1733,33 @@ module Auth::Config::Hooks
       return if hold.nil? || account[:email_verified_at]
       return if customer&.mailbox_verified? &&
                 OT::Utils.same_mailbox?(customer.email, account.fetch(:email, customer.email))
+
+      hold
+    end
+
+    # Why a pending invitation for the customer's address is not theirs to use
+    # at an SSO sign-in, or nil when it is.
+    #
+    # An invitation is for whoever reads the mailbox it was sent to. A provider
+    # that says it did not verify the address, at this sign-in or at the one
+    # that created the account, leaves open who that is, until the address is
+    # proven (a link that was mailed there, or an operator). A provider that
+    # does not say either way is not a hold, as in email_verification_hold.
+    #
+    # Unlike unproven_address_hold this also counts what the provider says now,
+    # also when it sends another address than the account has, and does not
+    # depend on the status of the accounts row. The invitation is
+    # found by the customer's address, so a proof on the row counts only when
+    # the row has the same one.
+    #
+    # @param account [Hash] the accounts row
+    # @param customer [Onetime::Customer] its customer record
+    # @param current_hold [String, nil] email_verification_hold of this sign-in
+    # @return [String, nil]
+    def self.invited_address_hold(account, customer, current_hold: nil)
+      hold = current_hold || recorded_verification_hold(account, customer)
+      return if hold.nil? || customer.mailbox_verified?
+      return if account[:email_verified_at] && OT::Utils.same_mailbox?(customer.email, account[:email].to_s)
 
       hold
     end

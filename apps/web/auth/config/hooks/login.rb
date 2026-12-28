@@ -198,9 +198,20 @@ module Auth::Config::Hooks
               account_id: account_id,
               domain_id: domain_id,
             ) do
+              hooks        = Auth::Config::Hooks::OmniAuth
+              # Whatever address the provider sends with it, or none: a value
+              # that cannot be compared must not remove the doubt.
+              current_hold = if via_omniauth
+                               hooks.email_verification_hold(
+                                 info: omniauth_info,
+                                 extra: omniauth_extra,
+                                 strategy: omniauth_strategy,
+                               )
+                             end
               Auth::Operations::JoinDomainOrganization.new(
                 customer: customer,
                 domain_id: domain_id,
+                address_hold: hooks.invited_address_hold(account, customer, current_hold: current_hold),
               ).call
             end
           end

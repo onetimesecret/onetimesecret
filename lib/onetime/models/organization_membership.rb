@@ -813,11 +813,16 @@ module Onetime
       #   on the resulting membership (e.g. 'sso' for JoinDomainOrganization).
       #   Applied to both the activate-pending path and direct-add path so the
       #   caller's intent is preserved regardless of prior invitation state.
+      # @param use_invitation [Boolean] false when nobody has shown that the
+      #   customer's address is theirs. An invitation is for whoever reads that
+      #   mailbox, so it is then neither activated nor cleaned up, and the
+      #   customer is added with the given role and scope.
       # @return [OrganizationMembership] the active membership (composite-keyed)
-      def ensure_membership(organization, customer, role: 'member', domain_scope_id: nil, provisioning_source: nil)
+      def ensure_membership(organization, customer, role: 'member', domain_scope_id: nil, provisioning_source: nil,
+                            use_invitation: true)
         return find_by_org_customer(organization.objid, customer.objid) if organization.member?(customer)
 
-        pending = find_pending_by_email(organization, customer.email)
+        pending = find_pending_by_email(organization, customer.email) if use_invitation
 
         if pending&.pending? && !pending.expired?
           begin
