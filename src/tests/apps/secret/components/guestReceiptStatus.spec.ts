@@ -82,8 +82,8 @@ async function showTable() {
   return wrapper;
 }
 
-describe('guest receipt storage', () => {
-  it('keeps the earlier receipt number and checks its status when storage recovers', async () => {
+describe('guest receipt read recovery', () => {
+  async function reopenWithBlockedReads() {
     useLocalReceiptStore().updateMemo('a', 'earlier');
     await flushPromises();
     const storage = Object.getPrototypeOf(sessionStorage) as Storage;
@@ -95,6 +95,55 @@ describe('guest receipt storage', () => {
     setup = await setupTestPinia({ autoInit: false });
     useBootstrapStore().authStatus = 'anonymous';
     mock = setup.axiosMock as AxiosMockAdapter;
+    return blocked;
+  }
+
+  it('offers a read retry instead of an empty list before and after dismissing a new receipt', async () => {
+    const blocked = await reopenWithBlockedReads();
+    mock.onPost(endpoint).reply(200, revealed);
+    const table = await showTable();
+    const warning = table.get('[role="alert"]');
+    const retrySave = '[data-testid="receipt-save-retry"]';
+    expect(table.text()).not.toContain('No recent secrets');
+    expect(warning.text()).toContain('earlier receipts');
+    expect(table.get(retrySave).text()).toBe('Retry loading receipts');
+
+    addReceipt('b');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    expect(warning.text()).toContain('earlier receipts');
+    expect(warning.text()).toContain('only the receipts shown');
+    expect(warning.text()).toContain('reload');
+    expect(table.get(retrySave).text()).toBe('Retry saving receipts');
+    const dismiss = table.get<HTMLButtonElement>('button[aria-label="Dismiss"]');
+    expect(dismiss.attributes('aria-describedby')).toBe(warning.attributes('id'));
+    dismiss.element.focus();
+    await dismiss.trigger('click');
+    await flushPromises();
+    expect(table.findAll('li')).toHaveLength(0);
+    expect(table.text()).not.toContain('No recent secrets');
+    expect(table.get('[data-testid="recent-count-status"]').text()).toBe('');
+    const button = table.get(retrySave);
+    expect(button.text()).toBe('Retry loading receipts');
+    expect(button.attributes('aria-describedby')).toBe(warning.attributes('id'));
+    expect(document.activeElement).toBe(button.element);
+    await button.trigger('click');
+    expect(document.activeElement).toBe(button.element);
+    expect(mock.history.post).toHaveLength(0);
+
+    blocked.mockRestore();
+    await button.trigger('click');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    expect(warning.text()).toBe('');
+    expect(table.get('li').text()).toContain('earlier');
+    expect(table.get('li').text()).toContain('REVEALED');
+    expect(document.activeElement).toBe(table.get('h2').element);
+    expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('keeps the earlier receipt number and checks its status when storage recovers', async () => {
+    const blocked = await reopenWithBlockedReads();
     mock.onPost(endpoint).reply(200, {
       records: [...revealed.records, { identifier: 'receipt-b', shortid: 'b', secret_shortid: 'b' }],
       count: 2,
@@ -118,6 +167,68 @@ describe('guest receipt storage', () => {
     expect(mock.history.post).toHaveLength(1);
   });
 
+  it('keeps recovered receipts through the second click of a double-click', async () => {
+    const blocked = await reopenWithBlockedReads();
+    mock.onPost(endpoint).reply(200, revealed);
+    const table = await showTable();
+    addReceipt('b');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    blocked.mockRestore();
+
+    const clickDismiss = (detail: number) =>
+      table
+        .get('button[aria-label="Dismiss"]')
+        .element.dispatchEvent(new MouseEvent('click', { detail }));
+    clickDismiss(1);
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    expect(table.get('li').text()).toContain('earlier');
+    clickDismiss(2);
+    await flushPromises();
+    expect(table.findAll('li')).toHaveLength(1);
+    expect(sessionStorage.getItem('onetimeReceiptCache')).toContain('earlier');
+
+    // A separate activation can still dismiss the recovered list.
+    clickDismiss(1);
+    await flushPromises();
+    expect(sessionStorage.getItem('onetimeReceiptCache')).toBeNull();
+  });
+
+  it('returns focus to the heading when a status reply recovers the list under Dismiss', async () => {
+    const blocked = await reopenWithBlockedReads();
+    const table = await showTable();
+    const preview = {
+      identifier: 'receipt-b',
+      shortid: 'b',
+      secret_shortid: 'b',
+      is_previewed: true,
+    };
+    addReceipt('b');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+
+    let finish!: () => void;
+    const response = new Promise<[number, object]>((resolve) => {
+      finish = () => resolve([200, { records: [preview], count: 1 }]);
+    });
+    mock.onPost(endpoint).replyOnce(() => response);
+    mock.onPost(endpoint).reply(200, { records: [preview, ...revealed.records], count: 2 });
+    const check = useLocalReceiptStore().refreshReceiptStatuses();
+    const dismiss = table.get<HTMLButtonElement>('button[aria-label="Dismiss"]');
+    dismiss.element.focus();
+    expect(document.activeElement).toBe(dismiss.element);
+    blocked.mockRestore();
+    finish();
+    await check;
+    await flushPromises();
+
+    expect(table.findAll('li')).toHaveLength(2);
+    expect(table.get('h2').element.matches(':focus')).toBe(true);
+  });
+});
+
+describe('guest receipt storage', () => {
   function blockDismissal() {
     const storage = Object.getPrototypeOf(sessionStorage) as Storage;
     const remove = storage.removeItem;
