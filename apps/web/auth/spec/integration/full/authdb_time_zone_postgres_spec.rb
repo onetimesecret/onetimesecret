@@ -119,7 +119,13 @@ RSpec.describe 'Time zone of an authdb connection on PostgreSQL', :full_auth_mod
     it 'logs a difference from the zone of the process', :aggregate_failures do
       with_zones(process: 'UTC', server: 'Asia/Tokyo') { db.test_connection }
 
-      expect(log.string).to include('WARN').and include('540 minutes apart').and include('TZ=Asia/Tokyo')
+      expect(log.string).to include('WARN').and include('(Asia/Tokyo)').and include('540 minutes apart in January and 540 in July')
+    end
+
+    it 'logs a difference that only half of the year has' do
+      with_zones(process: 'UTC', server: 'Europe/London') { db.test_connection }
+
+      expect(log.string).to include('0 minutes apart in January and 60 in July')
     end
 
     it 'does not take a zone with summer time for UTC' do
@@ -148,8 +154,6 @@ RSpec.describe 'Time zone of an authdb connection on PostgreSQL', :full_auth_mod
 
     after { otp_keys.delete }
 
-    around { |example| with_zones(process: 'Asia/Tokyo', server: 'UTC') { example.run } }
-
     def store_as_before(time)
       old = Sequel.connect(url)
       old[:account_otp_keys].insert(id: account_id, key: ROTP::Base32.random, last_use: time)
@@ -157,28 +161,60 @@ RSpec.describe 'Time zone of an authdb connection on PostgreSQL', :full_auth_mod
       old&.disconnect
     end
 
-    it 'does not refuse a new code', :aggregate_failures do
-      used = Time.at((Time.now - 300).to_i)
-      store_as_before(used)
+    # The start of the current 30-second time step, which is what a code that
+    # was used just now leaves in last_use.
+    let(:this_step) { Time.at(Time.now.to_i / 30 * 30) }
 
-      expect(rodauth.otp_valid_code?(rodauth.send(:otp).now)).to be(true)
-      expect(otp_keys.get(:last_use)).to eq(used)
-      expect(rodauth.otp_update_last_use).to be(true)
+    %w[Asia/Tokyo America/Vancouver UTC].each do |zone|
+      context "with a process in #{zone} and a UTC server" do
+        around { |example| with_zones(process: zone, server: 'UTC') { example.run } }
+
+        it 'accepts a new code', :aggregate_failures do
+          store_as_before(this_step - 300)
+
+          expect(rodauth.otp_valid_code?(rodauth.send(:otp).now)).to be(true)
+          expect(rodauth.otp_update_last_use).to be(true)
+        end
+
+        it 'refuses the code that was used, and accepts the next one', :aggregate_failures do
+          store_as_before(this_step)
+
+          expect(rodauth.otp_valid_code?(rodauth.send(:otp).at(this_step))).to be(false)
+          expect(otp_keys.get(:last_use)).to eq(this_step)
+          expect(rodauth.otp_valid_code?(rodauth.send(:otp).at(this_step + 30))).to be(true)
+        end
+
+        it 'does not change a time of last use that this version stored' do
+          otp_keys.insert(id: account_id, key: ROTP::Base32.random, last_use: this_step - 300)
+
+          expect { rodauth.otp_valid_code?('000000') }.not_to(change { otp_keys.get(:last_use) })
+        end
+      end
     end
 
-    it 'still refuses the code that was used' do
-      used = Time.at(Time.now.to_i / 30 * 30)
-      store_as_before(used)
+    context 'with a process in Asia/Tokyo and a UTC server' do
+      around { |example| with_zones(process: 'Asia/Tokyo', server: 'UTC') { example.run } }
 
-      expect(rodauth.otp_valid_code?(rodauth.send(:otp).at(used))).to be(false)
+      # Another host's clock (one minute), or a clock that was wrong (20 hours).
+      [60, 20 * 3600].each do |seconds|
+        it "leaves a time that is #{seconds} seconds ahead for another reason alone" do
+          ahead = this_step + 30 + seconds
+          otp_keys.insert(id: account_id, key: ROTP::Base32.random, last_use: ahead)
+          rodauth.otp_valid_code?(rodauth.send(:otp).now)
+
+          expect(otp_keys.get(:last_use)).to eq(ahead)
+        end
+      end
     end
 
-    it 'leaves a time that is ahead for another reason alone' do
-      ahead = Time.at(Time.now.to_i + (20 * 3600))
-      otp_keys.insert(id: account_id, key: ROTP::Base32.random, last_use: ahead)
+    it 'leaves a time that is ahead alone on a server that is not in UTC' do
+      with_zones(process: 'Asia/Tokyo', server: 'Asia/Tokyo') do
+        ahead = this_step + (9 * 3600)
+        otp_keys.insert(id: account_id, key: ROTP::Base32.random, last_use: ahead)
+        rodauth.otp_valid_code?(rodauth.send(:otp).now)
 
-      expect(rodauth.otp_valid_code?(rodauth.send(:otp).now)).to be(false)
-      expect(otp_keys.get(:last_use)).to eq(ahead)
+        expect(otp_keys.get(:last_use)).to eq(ahead)
+      end
     end
   end
 end

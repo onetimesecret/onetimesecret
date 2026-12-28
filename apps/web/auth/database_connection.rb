@@ -120,9 +120,10 @@ module Auth
     # A server in another zone is left alone. Its rows are right where the
     # host has that zone too, and moving the session to UTC would shift every
     # stored time by the offset: on one side of UTC, keys and sessions would
-    # last longer than they were issued for. Sequel cannot be given a zone
-    # with daylight saving time without errors for the hours it skips and
-    # repeats. So a difference is logged for the operator to end.
+    # last longer than they were issued for. Sequel can be given a named zone,
+    # but raises for a stored time in the hour that daylight saving time
+    # skips. So a difference, now or in the other half of the year, is logged
+    # for the operator to end.
     #
     # @param db [Sequel::Database] a PostgreSQL connection
     # @param logger [#warn, nil]
@@ -130,13 +131,20 @@ module Auth
       zone = db.get(Sequel.function(:current_setting, 'TimeZone')).to_s
       return db.timezone = :utc if zone.match?(UTC_ZONE_NAMES)
 
-      ahead = db.get(Sequel.lit('EXTRACT(TIMEZONE FROM CURRENT_TIMESTAMP)')).to_i - Time.now.utc_offset
-      return if ahead.zero? || logger.nil?
+      return if logger.nil?
+
+      year  = Time.now.year
+      apart = [1, 7].map do |month|
+        server = db.get(Sequel.lit('EXTRACT(TIMEZONE FROM make_timestamptz(?, ?, 1, 12, 0, 0))', year, month)).to_i
+        (server - Time.local(year, month, 1, 12).utc_offset).abs / 60
+      end
+      return if apart.all?(&:zero?)
 
       logger.warn(
         "[authdb] The database server's time zone (#{zone}) is not the time zone of this host: they are " \
-        "#{ahead.abs / 60} minutes apart. The pauses between account emails and the end of a lockout are off by that " \
-        "much. Start the application with TZ=#{zone}",
+        "#{apart.first} minutes apart in January and #{apart.last} in July. The pauses between account emails and " \
+        "the end of a lockout are off by that much. Give this host the server's time zone. Before that, stop the " \
+        'application and run "UPDATE account_otp_keys SET last_use = LOCALTIMESTAMP" on the auth database',
       )
     end
     private_class_method :read_in_server_zone
