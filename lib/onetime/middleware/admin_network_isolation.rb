@@ -5,6 +5,7 @@
 require 'otto/utils'
 
 require_relative '../../middleware/detect_host'
+require_relative '../admin_reach'
 require_relative '../application/path_forms'
 require_relative '../application/request_logger'
 require_relative '../utils/admin_host_allowlist'
