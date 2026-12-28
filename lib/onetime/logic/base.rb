@@ -8,6 +8,7 @@ require 'timeout'
 require 'onetime/jobs/publisher'
 require 'onetime/mail'
 require 'onetime/refinements/stripe_refinements'
+require 'onetime/logic/colonel_step_up'
 require 'onetime/logic/organization_context'
 require 'onetime/security/input_sanitizers'
 require 'onetime/security/verification_email_window'
@@ -35,6 +36,7 @@ module Onetime
       include Onetime::Logic::OrganizationContext
       include Onetime::Security::InputSanitizers
       include Onetime::Application::AuthorizationPolicies
+      include Onetime::Logic::ColonelStepUp
 
       attr_reader :context,
         :sess,

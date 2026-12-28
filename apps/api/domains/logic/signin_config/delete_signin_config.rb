@@ -30,6 +30,7 @@ module DomainsAPI
           raise_form_error('Domain ID required', field: :domain_id, error_type: :missing) if @domain_id.to_s.empty?
 
           authorize_domain_signin_config!(@domain_id)
+          require_operator_step_up!(@organization, 'manage_org')
 
           existing_config = Onetime::CustomDomain::SigninConfig.find_by_domain_id(@custom_domain.identifier)
           unless existing_config

@@ -21,7 +21,7 @@ module ColonelAPI
     TIER1 = %w[
       DeleteSecret ChangeUserEmail SetUserRole PurgeUser
       TransferDomain DeleteDomainConfig RemoveCustomDomain
-      TransferOrganizationOwnership SetMembershipRole RemoveMembership
+      TransferOrganizationOwnership AddMembership SetMembershipRole RemoveMembership
       DeleteOrganization
       DeleteSession RevokeAllCustomerSessions RevokeCustomerSession
       PurgeDlq
@@ -31,7 +31,7 @@ module ColonelAPI
     TIER2 = %w[
       UnverifyUser SuspendUser
       RepairDomain OverrideDomainVerification SetDomainValidationStrategy UpsertDomainConfig
-      ManageEntitlementOverride AddMembership ManageMembershipEntitlementOverride
+      ManageEntitlementOverride ManageMembershipEntitlementOverride
       ReplayDlq ResetRateLimit
       ReplayDlqMessage RunChore
       ImpersonateUser

@@ -1,6 +1,7 @@
 <!-- src/apps/admin/components/organizations/AddMemberModal.vue -->
 
 <script setup lang="ts">
+  import ElevationPrompt from '@/apps/admin/components/ElevationPrompt.vue';
   import RevealEmail from '@/apps/admin/components/RevealEmail.vue';
   import { AdminModal } from '@/apps/admin/components/kit';
   import {
@@ -8,6 +9,7 @@
     type AddMembershipRequest,
     type MembershipRole,
   } from '@/apps/admin/components/organizations/membershipSchemas';
+  import { useElevationPromptHost } from '@/apps/admin/composables/useElevationPromptHost';
   import { usePaginatedFetch } from '@/apps/admin/composables/usePaginatedFetch';
   import { useRefocusAfterBusy } from '@/apps/admin/composables/useRefocusAfterBusy';
   import { useResourceFetch } from '@/apps/admin/composables/useResourceFetch';
@@ -85,6 +87,10 @@
   }>();
 
   const { t } = useI18n();
+
+  // A step-up window can lapse while this form is open: the prompt then has to
+  // open inside this dialog, and must not dismiss it.
+  const { hostsPrompt, promptOpen } = useElevationPromptHost(() => props.open);
 
   // ---- Step 1: find the account -------------------------------------------
 
@@ -252,13 +258,15 @@
     :open="open"
     :title="t('web.admin.organizations.addMember.title')"
     :subtitle="orgExtid"
-    :dismissable="!loading"
+    :dismissable="!loading && !promptOpen"
     width-class="max-w-2xl"
     testid="add-member-modal"
     @update:open="emit('update:open', $event)">
     <p class="text-sm text-gray-600 dark:text-gray-400">
       {{ t('web.admin.organizations.addMember.description', { org: orgName }) }}
     </p>
+
+    <ElevationPrompt :active="hostsPrompt" />
 
     <!-- Step 1: find the account ------------------------------------------- -->
     <form

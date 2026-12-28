@@ -4,7 +4,7 @@ require_relative File.join(Onetime::HOME, 'spec', 'spec_helper')
 require 'organizations/logic'
 
 RSpec.describe 'Invitation management by id' do
-  let(:customer) { double('Customer', extid: 'ur-owner', objid: 'customer-owner') }
+  let(:customer) { double('Customer', extid: 'ur-owner', objid: 'customer-owner', anonymous?: false, mailbox_verified?: false) }
   let(:organization) { double('Organization', objid: 'org-123') }
   let(:invitation) do
     double('Invitation', objid: 'inv-123', organization_objid: 'org-123',

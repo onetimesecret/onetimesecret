@@ -49,7 +49,8 @@ RSpec.describe OrganizationAPI::Logic::Organizations::DeleteOrganization do
   end
 
   let(:membership) do
-    instance_double(Onetime::OrganizationMembership, active?: true, has_capability?: true, domain_scoped?: false)
+    instance_double(Onetime::OrganizationMembership, active?: true, has_capability?: true, domain_scoped?: false,
+                                                    role: 'owner')
   end
 
   let(:strategy_result) do

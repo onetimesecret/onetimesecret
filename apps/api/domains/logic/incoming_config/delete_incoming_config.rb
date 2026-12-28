@@ -57,6 +57,7 @@ module DomainsAPI
 
           # Load domain and organization, verify ownership and entitlement
           authorize_domain_incoming!(@domain_id)
+          require_operator_step_up!(@organization, 'manage_org')
 
           # Load incoming config
           @incoming_config = Onetime::CustomDomain::IncomingConfig.find_by_domain_id(@custom_domain.identifier)

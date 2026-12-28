@@ -18,7 +18,7 @@ RSpec.describe 'Colonel membership owner grants' do
   end
 
   def strategy_result(token)
-    double('StrategyResult', session: {}, user: colonel,
+    double('StrategyResult', session: elevated_session('ur_colonel'), user: colonel,
       auth_method: 'sessionauth', metadata: { confirm_token: token })
   end
 

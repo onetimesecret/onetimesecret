@@ -50,6 +50,8 @@ module DomainsAPI::Logic
         if membership && !membership.can_access_domain?(@custom_domain)
           raise_not_found 'Domain not found'
         end
+
+        require_operator_step_up!(domain_org, entitlement: 'custom_domains')
       end
 
       def process

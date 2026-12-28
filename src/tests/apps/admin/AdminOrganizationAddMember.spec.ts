@@ -70,7 +70,13 @@ vi.mock('@headlessui/vue', () => ({
 }));
 
 import AdminOrganizationDetail from '@/apps/admin/views/AdminOrganizationDetail.vue';
+import {
+  __resetColonelElevationState,
+  useColonelElevation,
+} from '@/apps/admin/composables/useColonelElevation';
 import { createTestI18n } from '@tests/setup';
+
+import { startElevated } from './support/elevation';
 
 const i18n = createTestI18n();
 
@@ -259,10 +265,12 @@ describe('AdminOrganizationDetail — add an existing account to the organizatio
     setActivePinia(pinia);
     vi.clearAllMocks();
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    startElevated();
   });
   afterEach(() => {
     vi.useRealTimers();
     wrapper?.unmount();
+    __resetColonelElevationState();
   });
 
   const mountView = () =>
@@ -396,6 +404,63 @@ describe('AdminOrganizationDetail — add an existing account to the organizatio
     expect(wrapper.find('[data-testid="add-member-selected"]').exists()).toBe(false);
     const orgGets = mockApi.get.mock.calls.filter(([url]) => url === ORG_URL);
     expect(orgGets).toHaveLength(2);
+  });
+
+  it('asks for step-up before the form opens', async () => {
+    __resetColonelElevationState({ statusRead: true });
+    routeGets();
+    wrapper = mountView();
+    await flushPromises();
+
+    await wrapper.find('[data-testid="org-add-member-button"]').trigger('click');
+    await flushPromises();
+    expect(useColonelElevation().promptOpen.value).toBe(true);
+    expect(wrapper.find('[data-testid="add-member-search"]').exists()).toBe(false);
+
+    useColonelElevation().resolvePrompt(true);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="add-member-search"]').exists()).toBe(true);
+  });
+
+  it('opens nothing when the step-up prompt is dismissed', async () => {
+    __resetColonelElevationState({ statusRead: true });
+    routeGets();
+    wrapper = mountView();
+    await flushPromises();
+
+    await wrapper.find('[data-testid="org-add-member-button"]').trigger('click');
+    await flushPromises();
+    useColonelElevation().resolvePrompt(false);
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="add-member-search"]').exists()).toBe(false);
+    expect(mockApi.post).not.toHaveBeenCalled();
+  });
+
+  it('prompts inside the form and retries once when the window lapsed', async () => {
+    routeGets();
+    mockApi.post
+      .mockRejectedValueOnce(
+        httpError(403, { error: 'Step-up required', error_code: 'elevation_required' })
+      )
+      .mockResolvedValueOnce({ data: addAck('success') });
+    wrapper = mountView();
+    await flushPromises();
+    await search(wrapper, 'newperson@acme.test');
+    await wrapper.find(`[data-testid="add-member-select-${CANDIDATE_EXTID}"]`).trigger('click');
+    await flushPromises();
+    await wrapper.find('[data-testid="add-member-submit"]').trigger('click');
+    await flushPromises();
+
+    expect(useColonelElevation().promptOpen.value).toBe(true);
+    const prompts = wrapper.findAllComponents({ name: 'ElevationPrompt' });
+    expect(prompts.filter((prompt) => prompt.props('active'))).toHaveLength(1);
+    expect(mockApi.post).toHaveBeenCalledTimes(1);
+
+    useColonelElevation().resolvePrompt(true);
+    await flushPromises();
+    expect(mockApi.post).toHaveBeenCalledTimes(2);
+    expect(showMock.mock.calls[0][1]).toBe('success');
   });
 
   it('offers only the roles the backend accepts', async () => {

@@ -56,6 +56,8 @@ module OrganizationAPI::Logic
 
         # Validate role
         validate_role_change!
+
+        require_operator_step_up!(@organization, 'manage_org')
       end
 
       def process

@@ -118,7 +118,7 @@ install that has not configured admin isolation at all.
 | Token | Routes carrying it | Where isolation is **fully configured** | Everywhere else |
 |---|---|---|---|
 | `network=admin` | 1 — `GET /api/colonel/system/proxy-headers` | enforced | **404, always** |
-| `network=admin_if_configured` | 15 — the tier-1 destructive verbs (#4332) | enforced | falls through; the surface-wide gates and the app-layer controls apply |
+| `network=admin_if_configured` | 17 — the tier-1 destructive verbs (#4332) | enforced | falls through; the surface-wide gates and the app-layer controls apply |
 
 "Fully configured" means all of:
 
@@ -146,7 +146,7 @@ requirement. Note that neither the anchor fallback nor `*` counts as the host
 half — the first is not a choice you made, the second turns the gate off.
 
 **Why the destructive routes do not use the strict token.** `network=admin` has
-no fall-through and no opt-out. Annotating the fifteen destructive colonel
+no fall-through and no opt-out. Annotating the seventeen destructive colonel
 verbs with it would return `404` — to an authenticated colonel, from localhost,
 with no diagnosis beyond a server WARN — on every install in postures A–D, which
 is every install that has not deliberately configured both allowlists. That is a
@@ -163,7 +163,7 @@ one-variable hard enforcement option for operators who want it; and (iii) it is
 a machine-readable, testable statement of which routes are destructive, checked
 in CI against `apps/api/colonel/destructive_actions.rb`.
 
-**Which routes carry it.** Exactly the fifteen tier-1 verbs — the irreversible,
+**Which routes carry it.** Exactly the seventeen tier-1 verbs — the irreversible,
 credential-revoking or privilege-granting ones:
 
 | Method | Path (under `/api/colonel`) |
@@ -179,16 +179,18 @@ credential-revoking or privilege-granting ones:
 | `DELETE` | `/domains/:extid/configs/:kind` |
 | `DELETE` | `/domains/:extid` |
 | `POST` | `/organizations/:org_id/transfer-ownership` |
+| `POST` | `/organizations/:org_id/members` |
 | `POST` | `/organizations/:org_id/members/:member_id/role` |
 | `DELETE` | `/organizations/:org_id/members/:member_id` |
 | `DELETE` | `/organizations/:org_id` |
 | `POST` | `/queues/dlq/:queue/purge` |
+| `POST` | `/queues/dlq/:queue/messages/:message_id/discard` |
 
-**Which routes deliberately do not.** The twelve tier-2 routes — unverify,
+**Which routes deliberately do not.** The tier-2 routes — unverify,
 suspend, domain repair/override, domain-config upsert, the entitlement-override
-verbs, membership add, DLQ replay, rate-limit reset — are reversible. A network
+verbs, DLQ replay, rate-limit reset — are reversible. A network
 requirement is the one control in this area that fails as a **silent 404**, so it
-covers the irreversible set only; widening it trades a real bricking risk for
+covers the tier-1 set only; widening it trades a real bricking risk for
 little. The tier-2 verbs still require server-side confirmation, and the tier-1
 verbs still require confirmation *and* step-up re-authentication regardless of
 posture (see
@@ -351,8 +353,8 @@ What is left holding the door in that posture:
 - `role=colonel` at the Otto router, on `/colonel` and every `/api/colonel` route;
 - `verify_one_of_roles!(colonel: true)` (plus `cust.mailbox_verified?`) for the
   `/colonel` page and in every colonel logic class;
-- and, since epic #4323: server-side confirmation on 25 verbs, a step-up (sudo)
-  window on the 15 destructive ones, four rate-limit buckets on
+- and, since epic #4323: server-side confirmation on 33 routes, a step-up (sudo)
+  window on the 17 destructive ones, four rate-limit buckets on
   `/api/colonel/*`, and a shorter idle/absolute session bound on the admin API.
   See [colonel-admin-guide.md](colonel-admin-guide.md).
 
@@ -360,7 +362,7 @@ That is a deliberate default, not an oversight: a single-container self-hosted
 install cannot require a VPN, and a fail-closed network default would 404
 `/colonel` on every one of them. But it is **a posture to change deliberately,
 not a hardened baseline**. If operators reach your console over a VPN, an office
-range or a bastion, set both allowlists — that is also what promotes the fifteen
+range or a bastion, set both allowlists — that is also what promotes the seventeen
 destructive routes from an advisory network requirement to an enforced one (see
 [Route-level network requirements](#route-level-network-requirements)).
 
@@ -700,7 +702,7 @@ app-layer auth layers fully in force underneath.
   carries **no** advisory line. In every other posture that route is a 404 and
   the advisory line names the posture — that route is the cheapest probe for
   which mode you are in.
-- The fifteen destructive routes behave the same in every posture *except* that
+- The seventeen destructive routes behave the same in every posture *except* that
   in posture E they are additionally subject to the two allowlists. They are
   never taken away by the annotation alone.
 
