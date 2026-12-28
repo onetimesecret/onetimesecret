@@ -168,6 +168,7 @@ test('long Incoming addresses and their Remove buttons fit a phone screen', asyn
   await page.setViewportSize({ width: 375, height: 812 });
   const { writes } = await openIncoming(page);
   const email = page.getByLabel('Email Address');
+  const toggle = page.locator('#incoming-enabled');
   const addresses = ['com', 'org'].map(
     (suffix) => `operationsnorthernregionsupport@division.example.${suffix}`
   );
@@ -176,14 +177,15 @@ test('long Incoming addresses and their Remove buttons fit a phone screen', asyn
     await email.fill(address);
     await email.press('Enter');
     await expect(email).toHaveValue('');
-    await expect(email).toBeEnabled();
+    // The input clears immediately. The switch stays disabled until the save finishes.
+    await expect(toggle).toBeEnabled();
   }
 
   await expect(page.getByRole('button', { name: /^Remove\b/ })).toHaveCount(2);
   await page.evaluate(() => document.fonts.ready);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 
-  await page.locator('#incoming-enabled').focus();
+  await toggle.focus();
   for (const address of addresses) {
     const text = page.getByText(address, { exact: true });
     await expect(text).toBeVisible();
@@ -199,11 +201,12 @@ test('long Incoming addresses and their Remove buttons fit a phone screen', asyn
   }
 
   await page.keyboard.press('Enter');
+  await expect.poll(() => writes.length).toBe(3);
+  await expect(toggle).toBeEnabled();
   await expect(page.getByText(addresses[1], { exact: true })).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: `Remove ${addresses[0]}`, exact: true })
   ).toBeVisible();
-  await expect.poll(() => writes.length).toBe(3);
 });
 
 test('an invalid incoming lifetime cannot save a previous edit or clear the limit', async ({
