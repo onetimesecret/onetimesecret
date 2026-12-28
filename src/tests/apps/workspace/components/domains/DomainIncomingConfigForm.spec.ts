@@ -232,9 +232,7 @@ describe('DomainIncomingConfigForm (single-list, plaintext)', () => {
     it('emits removeRecipient(index) when the per-row Remove is clicked', async () => {
       const wrapper = mountForm({ formState: multipleRecipientsFormState });
 
-      const removeButtons = wrapper
-        .findAll('button')
-        .filter((b) => b.attributes('aria-label') === 'web.domains.incoming.remove_recipient');
+      const removeButtons = wrapper.findAll('li button');
       expect(removeButtons).toHaveLength(3);
 
       await removeButtons[1].trigger('click');
