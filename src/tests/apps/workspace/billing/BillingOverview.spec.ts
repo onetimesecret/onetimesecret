@@ -358,7 +358,7 @@ describe('BillingOverview', () => {
       expect(wrapper.find(retry).exists()).toBe(false);
       expect(wrapper.text()).not.toContain('Overview unavailable');
       expect(wrapper.text()).toContain('saved@example.com');
-      expect(wrapper.find('[data-testid="next-billing-date"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="billing-period-end"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="billing-portal-card"]').exists()).toBe(true);
       expect(document.activeElement?.textContent).toContain('web.billing.overview.current_plan');
     });
@@ -462,9 +462,47 @@ describe('BillingOverview', () => {
   });
 
   describe('Action Buttons', () => {
-    it('shows "Change Plan" button for subscribers', async () => {
+    it('links subscribers to the workspace plans page to check or undo cancellation', async () => {
       wrapper = await mountComponent();
+      const link = wrapper.getComponent(routerLinkStub);
+      expect(link.text()).toContain('web.billing.overview.manage_subscription');
+      expect(link.props('to')).toEqual({ name: 'Billing Plans', params: { extid: 'on1abc123' } });
+    });
+
+    it('still offers management if an active subscription has no recorded period end', async () => {
+      mockGetOverview.mockResolvedValueOnce(createMockOverviewResponse({
+        subscription: { ...defaultOverviewResponse.subscription!, period_end: null },
+      }));
+      wrapper = await mountComponent();
+
+      expect(wrapper.text()).toContain('web.billing.overview.manage_subscription');
+      expect(wrapper.find('[data-testid="billing-period-end"]').exists()).toBe(false);
+    });
+
+    it.each(['canceled', 'past_due'] as const)('shows %s even with a paid plan and future date', async (status) => {
+      mockGetOverview.mockResolvedValueOnce(createMockOverviewResponse({
+        subscription: {
+          ...defaultOverviewResponse.subscription!,
+          status,
+          active: false,
+          canceled: status === 'canceled',
+          past_due: status === 'past_due',
+        },
+      }));
+      wrapper = await mountComponent();
+
+      expect(wrapper.text()).toContain(`web.billing.subscription.${status}`);
+      expect(wrapper.text()).not.toContain('web.billing.subscription.active');
       expect(wrapper.text()).toContain('web.billing.overview.change_plan');
+      expect(wrapper.find('[data-testid="billing-period-end"]').exists()).toBe(false);
+    });
+
+    it('keeps management for legacy plans without inferring an active subscription', async () => {
+      mockGetOverview.mockResolvedValueOnce(createMockOverviewResponse({ subscription: null }));
+      wrapper = await mountComponent({ organizations: [{ ...mockOrganization, planid: 'identity' }] });
+
+      expect(wrapper.text()).not.toContain('web.billing.subscription.active');
+      expect(wrapper.text()).toContain('web.billing.overview.manage_subscription');
     });
 
     it('shows "Upgrade Plan" button for free users', async () => {
@@ -482,17 +520,55 @@ describe('BillingOverview', () => {
     });
   });
 
-  describe('Next Billing Date', () => {
-    it('displays next billing date when subscription has period_end', async () => {
+  describe('Current billing period', () => {
+    it('does not promise a charge when a subscription could be scheduled to end', async () => {
+      // Overview sends active=true and canceled=false even during a scheduled cancellation.
+      const end = Math.floor(Date.now() / 1000) + 6 * 86400;
+      mockGetOverview.mockResolvedValueOnce(createMockOverviewResponse({
+        subscription: { ...defaultOverviewResponse.subscription!, period_end: String(end) },
+      }));
       wrapper = await mountComponent();
-      const billingDateEl = wrapper.find('[data-testid="next-billing-date"]');
-      expect(billingDateEl.exists()).toBe(true);
-      expect(billingDateEl.text()).toContain('web.billing.overview.next_billing_date');
 
-      const expectedDate = new Date(Number(defaultOverviewResponse.subscription!.period_end) * 1000);
-      // Default date_format is 'locale', so output varies by environment.
-      // Verify the formatted date contains the expected year.
-      expect(billingDateEl.text()).toContain(String(expectedDate.getFullYear()));
+      expect(wrapper.text()).toContain('web.billing.subscription.active');
+      expect(wrapper.text()).not.toContain('web.billing.overview.next_billing_date');
+      const period = wrapper.get('[data-testid="billing-period-end"]');
+      expect(period.text()).toContain('web.billing.currency_migration.current_period_ends');
+      expect(period.text()).toContain(new Date(end * 1000).toLocaleDateString());
+      expect(period.text()).toContain('6 web.UNITS.ttl_remaining.time.day');
+    });
+
+    it('updates the remaining days and drops an expired period without reloading', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      try {
+        const end = Math.floor(Date.now() / 1000) + 86400 + 10;
+        mockGetOverview.mockResolvedValueOnce(createMockOverviewResponse({
+          subscription: { ...defaultOverviewResponse.subscription!, period_end: String(end) },
+        }));
+        wrapper = await mountComponent();
+        const period = '[data-testid="billing-period-end"]';
+        expect(wrapper.get(period).text()).toContain('2 web.UNITS.ttl_remaining.time.day');
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(wrapper.get(period).text()).toContain('1 web.UNITS.ttl_remaining.time.day');
+
+        vi.setSystemTime(end * 1000);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(wrapper.find(period).exists()).toBe(false);
+        expect(mockGetOverview).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not count down a period that already ended', async () => {
+      const end = Math.floor(Date.now() / 1000) - 3 * 86400;
+      mockGetOverview.mockResolvedValueOnce(createMockOverviewResponse({
+        subscription: { ...defaultOverviewResponse.subscription!, period_end: String(end) },
+      }));
+      wrapper = await mountComponent();
+
+      expect(wrapper.text()).not.toContain('web.UNITS.ttl_remaining.time.day');
+      expect(wrapper.find('[data-testid="billing-period-end"]').exists()).toBe(false);
     });
 
     // `period_end` is epoch SECONDS as a decimal string, or null. Each case is
@@ -504,7 +580,7 @@ describe('BillingOverview', () => {
       ['an empty string', ''],
       ["'0', an unset field that survived as a zero epoch", '0'],
       ['a non-numeric string', 'not-a-timestamp'],
-    ])('does not display next billing date when period_end is %s', async (_label, periodEnd) => {
+    ])('does not display a period end when period_end is %s', async (_label, periodEnd) => {
       const noDateResponse = createMockOverviewResponse({
         organization: { id: 'org_123', external_id: 'on1abc123', display_name: 'Test Org', billing_email: null },
         subscription: {
@@ -518,15 +594,15 @@ describe('BillingOverview', () => {
       });
       mockGetOverview.mockResolvedValueOnce(noDateResponse);
       wrapper = await mountComponent();
-      const billingDateEl = wrapper.find('[data-testid="next-billing-date"]');
-      expect(billingDateEl.exists()).toBe(false);
+      const periodEndEl = wrapper.find('[data-testid="billing-period-end"]');
+      expect(periodEndEl.exists()).toBe(false);
     });
 
-    it('does not display next billing date for free users', async () => {
+    it('does not display a period end for free users', async () => {
       mockGetOverview.mockResolvedValueOnce(mockOverviewResponses.free);
       wrapper = await mountComponent({ organizations: [mockFreeOrganization] });
-      const billingDateEl = wrapper.find('[data-testid="next-billing-date"]');
-      expect(billingDateEl.exists()).toBe(false);
+      const periodEndEl = wrapper.find('[data-testid="billing-period-end"]');
+      expect(periodEndEl.exists()).toBe(false);
     });
   });
 
