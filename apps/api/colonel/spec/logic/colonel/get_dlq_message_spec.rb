@@ -116,6 +116,39 @@ RSpec.describe ColonelAPI::Logic::Colonel::GetDlqMessage do
     expect(data.to_s).not_to include('abc123secretkey')
   end
 
+  it 'replaces the token of a templated email and keeps who it is for' do
+    invitation = {
+      'template' => 'organization_invitation', 'domain_id' => nil,
+      'data' => { 'invited_email' => 'someone@example.com', 'invite_token' => 'live-invite-token' },
+    }
+    allow(show).to receive(:call).and_return(
+      Onetime::Operations::Dlq::Show::Result.new(
+        found: true, empty: false, message: detail.merge(payload: invitation), scanned: 1, truncated: false,
+      ),
+    )
+
+    data = processed
+
+    expect(data[:details][:message][:payload]).to eq(
+      'template' => 'organization_invitation', 'domain_id' => nil,
+      'data' => { 'invited_email' => 'someone@example.com', 'invite_token' => '[redacted]' },
+    )
+    expect(data.to_s).not_to include('live-invite-token')
+  end
+
+  it 'replaces the session id of a revocation sweep' do
+    sweep = { 'custid' => 'ur_someone', 'except_session_id' => 'live-session-id', 'requested_at' => '2026-12-28T00:00:00Z' }
+    allow(show).to receive(:call).and_return(
+      Onetime::Operations::Dlq::Show::Result.new(
+        found: true, empty: false, message: detail.merge(payload: sweep), scanned: 1, truncated: false,
+      ),
+    )
+
+    data = processed(logic_for(colonel, 'queue' => 'session.revoke'))
+
+    expect(data[:details][:message][:payload]).to eq(sweep.merge('except_session_id' => '[redacted]'))
+  end
+
   it 'records ONE access observation on a hit, never the payload' do
     processed
 
