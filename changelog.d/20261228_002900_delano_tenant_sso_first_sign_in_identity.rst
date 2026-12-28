@@ -7,7 +7,9 @@ Security
   and belongs to another account, if that row had the same provider name and
   user id. Later sign-ins of that person then opened the other account.
   Concerns installs in full mode with SSO on custom domains and with rows
-  that still have no issuer; ``bin/ots sso`` prints how many there are. Rows
-  that got an issuer this way before the upgrade are not changed. Sign-ins
-  through the install's own provider still add the issuer to such a row.
-  (!5417)
+  from before v0.26.2 that still have no issuer. ``bin/ots sso`` prints how
+  many rows have no issuer; its count includes GitHub and Google rows, which
+  never have one. The upgrade does not change a row that got an issuer this
+  way before: sign-ins with it keep opening the other account until an
+  operator corrects or removes the row. Sign-ins through the install's own
+  provider still add the issuer to an old row. (!5417)
