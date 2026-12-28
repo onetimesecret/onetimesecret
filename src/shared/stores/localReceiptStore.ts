@@ -27,6 +27,7 @@ export type LocalReceiptStore = {
   uncheckedIds: Set<string>;
   statusCheckPending: boolean;
   saveFailed: boolean;
+  storageReadPending: boolean;
   workspaceMode: boolean;
   preferredTtl: number | null;
   preferredDisplayType: SecretDisplayType | null;
@@ -88,6 +89,14 @@ function assignReceiptNumbers(receipts: StoredLocalReceipt[]): void {
     receipt.receiptNumber = last;
     used.add(last);
   }
+}
+
+function prependReceipt(receipts: LocalReceipt[], receipt: LocalReceipt): LocalReceipt[] {
+  const previous = receipts.find((r) => r.id === receipt.id);
+  const filtered = receipts.filter((r) => r.id !== receipt.id);
+  const rows = [{ ...receipt, receiptNumber: previous?.receiptNumber }, ...filtered];
+  assignReceiptNumbers(rows);
+  return rows.slice(0, MAX_STORED_RECEIPTS);
 }
 
 /** Whether the receipt's secret is still within its TTL. */
@@ -163,19 +172,20 @@ function parseStoredReceipts(raw: string): StoredLocalReceipt[] | null {
 
 /**
  * Loads local receipts from sessionStorage with schema validation.
+ * A failed read returns null so a save cannot overwrite an unseen list.
  * Gracefully handles corrupted, tampered, or version-mismatched data: a cache
  * that does not parse is removed, not left in place.
  * Entries written by older versions carry a secret identifier; parsing drops
  * it, and storage is rewritten at once so it does not linger until the next
  * change.
  */
-function loadFromStorage(): LocalReceipt[] {
+function loadFromStorage(): LocalReceipt[] | null {
   let stored: string | null;
   try {
     stored = sessionStorage.getItem(STORAGE_KEY);
   } catch (error) {
     loggingService.error(new Error(`Failed to load local receipts from storage: ${error}`));
-    return [];
+    return null;
   }
   if (!stored) return [];
 
@@ -255,7 +265,9 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
 
   // State
   const _initialized = ref(false);
-  const localReceipts = ref<LocalReceipt[]>(loadFromStorage());
+  const initialReceipts = loadFromStorage();
+  const storageReadPending = ref(initialReceipts === null);
+  const localReceipts = ref<LocalReceipt[]>(initialReceipts ?? []);
   // Transient status checks use local row IDs and stay out of sessionStorage.
   const uncheckedIds = shallowRef(new Set<string>());
   const statusCheckPending = ref(false);
@@ -271,6 +283,23 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
   // Retry the current list, including edits and expirations since the failed write.
   const saveFailed = ref(false);
   function saveReceipts() {
+    if (storageReadPending.value) {
+      const saved = loadFromStorage();
+      if (saved === null) {
+        saveFailed.value = hasReceipts.value;
+        return;
+      }
+      storageReadPending.value = false;
+      if (saved.length) {
+        // Replay oldest first, reserving the numbers of previously saved rows.
+        // Replacing the list schedules this watcher again for the combined write.
+        localReceipts.value = localReceipts.value.reduceRight(prependReceipt, saved);
+        // The table's check on arrival missed the recovered rows.
+        void refreshReceiptStatuses();
+        return;
+      }
+    }
+
     try {
       writeStoredReceipts(toStoredReceipts(localReceipts.value));
       saveFailed.value = false;
@@ -363,11 +392,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
    */
   function addReceipt(receipt: LocalReceipt) {
     if (authStore.isFullyAuthenticated) return;
-    const previous = localReceipts.value.find((r) => r.id === receipt.id);
-    const filtered = localReceipts.value.filter((r) => r.id !== receipt.id);
-    const rows = [{ ...receipt, receiptNumber: previous?.receiptNumber }, ...filtered];
-    assignReceiptNumbers(rows);
-    localReceipts.value = rows.slice(0, MAX_STORED_RECEIPTS);
+    localReceipts.value = prependReceipt(localReceipts.value, receipt);
   }
 
   /**
@@ -517,6 +542,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
    * Clears all local receipts from the store and sessionStorage.
    */
   function clearReceipts() {
+    storageReadPending.value = false;
     latestCheck++;
     uncheckedIds.value = new Set();
     statusCheckPending.value = false;
@@ -585,6 +611,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
     uncheckedIds,
     statusCheckPending,
     saveFailed,
+    storageReadPending,
     workspaceMode,
     preferredTtl,
     preferredDisplayType,
