@@ -37,6 +37,7 @@ const { t } = useI18n();
 
   const isOpen = ref(false);
   const dropdownRef = ref<HTMLElement | null>(null);
+  const buttonRef = ref<HTMLButtonElement | null>(null);
   const listboxRef = ref<HTMLElement | null>(null);
   const activeIndex = ref(0);
 
@@ -87,6 +88,8 @@ const { t } = useI18n();
       case 'Escape':
         event.preventDefault();
         closeDropdown();
+        // Move focus before the leaving option can receive another key press.
+        buttonRef.value?.focus();
         break;
       case 'ArrowDown':
         event.preventDefault();
@@ -137,6 +140,7 @@ const { t } = useI18n();
     ref="dropdownRef"
     class="relative inline-flex">
     <button
+      ref="buttonRef"
       @click="toggleDropdown"
       @keydown="handleKeyDown"
       class="group inline-flex items-center space-x-2 rounded-full
