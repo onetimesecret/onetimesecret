@@ -47,7 +47,10 @@ module Auth::Config::Email
       # With no outbox at commit time the transaction was opened on `db`
       # directly, outside #transaction. No email is sent in one today; it would
       # go out from the hook.
-      def after_auth_transaction(&deliver)
+      #
+      # This is no Rodauth hook, so its name does not start with `after_`:
+      # hook_ownership_spec.rb counts every such method as a wrapper of a hook.
+      def once_transaction_is_over(&deliver)
         return db.after_commit(savepoint: true) { put_in_outbox(deliver) } if db.in_transaction?
 
         put_in_outbox(deliver)
@@ -91,7 +94,7 @@ module Auth::Config::Email
         # hear that a synchronous delivery failed (VerificationKey).
         fallback = @resending_verify_account_email ? :sync_raise : :sync
 
-        after_auth_transaction do
+        once_transaction_is_over do
           Onetime::Jobs::Publisher.enqueue_email_raw(message, fallback: fallback)
         end
       end
