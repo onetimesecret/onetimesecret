@@ -62,6 +62,17 @@ async function openForm(
   };
 }
 
+it('labels the sole recipient when the configured display name is blank', async () => {
+  const { wrapper, submit } = await openForm(
+    IncomingForm,
+    { recipients: [{ digest: 'abc', display_name: '   ' }] },
+    'canonical'
+  );
+
+  expect(wrapper.get('dd#incoming-recipient').text()).toBe('incoming.unnamed_recipient');
+  expect(submit.element.disabled).toBe(false);
+});
+
 it('does not send the previous incoming draft on an immediate submit after input', async () => {
   const { wrapper, api } = await openForm(IncomingForm, { secret_max_length: 8 });
   const textarea = wrapper.get<HTMLTextAreaElement>('textarea').element;

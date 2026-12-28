@@ -214,7 +214,7 @@
           <dd
             id="incoming-recipient"
             class="wrap-anywhere text-base text-gray-900 dark:text-white">
-            <bdi>{{ soleRecipient.display_name }}</bdi>
+            <bdi>{{ soleRecipient.display_name.trim() || t('incoming.unnamed_recipient') }}</bdi>
           </dd>
         </dl>
         <button
