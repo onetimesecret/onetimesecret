@@ -2363,6 +2363,74 @@ describe('useDomainContext', () => {
       expect(mockApiPost).not.toHaveBeenCalled();
     });
 
+    it('uses the saved custom domain even when the tab cannot cache it', async () => {
+      const custom = 'custom.example.com';
+      const older = 'older.example.com';
+      setupBootstrapStore({ domain_context: custom, custom_domains: [older, custom] });
+      mockSessionStorage.setItem('domainContext', older);
+      setMockDomains('org-ext-test-123', [older, custom]);
+      const write = vi.spyOn(mockSessionStorage, 'setItem').mockImplementation(() => {
+        throw new DOMException('Storage full', 'QuotaExceededError');
+      });
+      try {
+        const { useDomainContext } = await importWithMockApi();
+        const { currentContext, initialized } = useDomainContext();
+        await initialized;
+
+        expect(currentContext.value.domain).toBe(custom);
+        expect(mockSessionStorage.getItem('domainContext')).toBe(older);
+        expect(mockApiPost).not.toHaveBeenCalled();
+      } finally {
+        write.mockRestore();
+      }
+    });
+
+    it('still saves a new link domain to the server when tab storage is full', async () => {
+      const custom = 'custom.example.com';
+      setupBootstrapStore({ domain_context: 'onetimesecret.com', custom_domains: [custom] });
+      setMockDomains('org-ext-test-123', [custom]);
+      const { useDomainContext } = await importWithMockApi();
+      const { currentContext, initialized, setContext } = useDomainContext();
+      await initialized;
+
+      const write = vi.spyOn(mockSessionStorage, 'setItem').mockImplementation(() => {
+        throw new DOMException('Storage full', 'QuotaExceededError');
+      });
+      try {
+        await setContext(custom);
+        expect(currentContext.value.domain).toBe(custom);
+        expect(mockApiPost).toHaveBeenCalledWith(
+          '/api/account/update-domain-context',
+          { domain: custom },
+          { timeout: 10_000 }
+        );
+      } finally {
+        write.mockRestore();
+      }
+    });
+
+    it('can select a domain added since page load when tab storage cannot be cleared', async () => {
+      const custom = 'new.example.com';
+      setupBootstrapStore({ custom_domains: [] });
+      setMockDomains('org-ext-test-123', []);
+      const { useDomainContext } = await importWithMockApi();
+      const picker = useDomainContext();
+      await picker.initialized;
+
+      setMockDomains('org-ext-test-123', [custom]);
+      await picker.refreshDomains();
+      const clear = vi.spyOn(mockSessionStorage, 'removeItem').mockImplementation(() => {
+        throw new DOMException('Storage blocked', 'SecurityError');
+      });
+      try {
+        await picker.setContext(custom, true);
+        expect(picker.currentContext.value.domain).toBe(custom);
+        expect(mockApiPost).not.toHaveBeenCalled();
+      } finally {
+        clear.mockRestore();
+      }
+    });
+
     it('still loads workspace domains when the tab preference cannot be read', async () => {
       setupBootstrapStore({});
       setMockDomains('org-ext-test-123', ['custom.example.com']);
