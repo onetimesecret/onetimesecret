@@ -6,6 +6,7 @@ import re
 import socket
 from datetime import datetime, timezone
 from typing import Literal
+from urllib.parse import unquote
 
 from .diagnostics import _diag, _kv
 
@@ -40,14 +41,41 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 # Onetime::Application::RequestLogger::CAPABILITY_ROUTES and the Caddy
 # example's onetime-log-redaction snippet.
 _CAPABILITY_ROUTES = (
-    "secret|receipt|private|metadata|incoming|l|forgot|reset-password"
+    "secret|secrets|receipt|private|metadata|incoming|l|forgot|reset-password"
     "|invite|i|invitations|link-sso|sso-link-confirm|confirm"
 )
 _CAPABILITY_PATH_RE = re.compile(
-    r"(/(?:" + _CAPABILITY_ROUTES + r"))/[^\s\"'?#,)\]}]+",
+    r"(/(?:" + _CAPABILITY_ROUTES + r"))/(?!\[REDACTED\])[^\s\"'?#,)\]}]+",
     re.IGNORECASE,
 )
+_CAPABILITY_ROUTE_RE = re.compile(
+    r"/(?:" + _CAPABILITY_ROUTES + r")/", re.IGNORECASE
+)
+# A path-like run inside a text: starts at a slash, stops where
+# _CAPABILITY_PATH_RE stops.
+_PATH_RUN_RE = re.compile(r"/[^\s\"'?#,)\]}]+")
 _REDACTED = "[REDACTED]"
+
+
+def _redact_encoded_route(match: re.Match) -> str:
+    """Cut a path at its first percent sign if it hides a capability route.
+
+    ``/%73ecret/<id>`` and ``/secret%2F<id>`` reach the same page as
+    ``/secret/<id>``. The path is decoded only to classify it: decoded text
+    could hold a quote and break a serialized record.
+    """
+    run = match.group(0)
+    prefix, percent, _ = run.partition("%")
+    if not percent or _CAPABILITY_ROUTE_RE.search(prefix):
+        return run
+    decoded = run
+    for _ in range(3):
+        # Bytes that are not UTF-8 are dropped, as the app's router does.
+        decoded = unquote(decoded, errors="ignore")
+    decoded = decoded.replace("\0", "").replace("\\", "/")
+    if _CAPABILITY_ROUTE_RE.search(decoded):
+        return prefix + _REDACTED
+    return run
 
 
 def redact_capability_paths(text: str) -> str:
@@ -60,6 +88,8 @@ def redact_capability_paths(text: str) -> str:
     """
     if "/" not in text:
         return text
+    if "%" in text:
+        text = _PATH_RUN_RE.sub(_redact_encoded_route, text)
     return _CAPABILITY_PATH_RE.sub(lambda m: f"{m.group(1)}/{_REDACTED}", text)
 
 

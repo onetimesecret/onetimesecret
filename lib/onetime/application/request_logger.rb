@@ -17,8 +17,9 @@ module Onetime
       }.freeze
 
       # Route segments followed by a capability (secret or receipt identifier).
-      # `incoming` is the SPA success page, /incoming/<receipt>.
-      SECRET_CAPABILITY_ROUTES = %w[secret receipt private metadata l incoming].freeze
+      # `incoming` is the SPA success page, /incoming/<receipt>, and `secrets`
+      # the admin API, /api/colonel/secrets/<secret>.
+      SECRET_CAPABILITY_ROUTES = %w[secret secrets receipt private metadata l incoming].freeze
 
       # Route segments followed by a single-use account token: password reset
       # keys (/forgot/:key, /auth/reset-password/:key), invitation tokens
@@ -40,7 +41,10 @@ module Onetime
 
       # Capability URLs are credentials. Classify the combined mount/path
       # after decoding so encoded route names and separators cannot bypass
-      # redaction. Keep only known action suffixes after the capability.
+      # redaction. Letter case, NUL bytes and backslashes are ignored too: the
+      # browser app matches routes in any case, and the middleware drops the
+      # first and reads the second as a slash before a request is routed.
+      # Keep only known action suffixes after the capability.
       # Class-level so every request log line (see OttoHooks' completion
       # trace) applies the same classification.
       def self.redacted_path(request)
@@ -60,8 +64,8 @@ module Onetime
 
           decoded = next_path
         end
-        segments = decoded.split('/', -1)
-        index    = segments.index { |segment| CAPABILITY_ROUTES.include?(segment) }
+        segments = decoded.delete("\0").tr('\\', '/').split('/', -1)
+        index    = segments.index { |segment| CAPABILITY_ROUTES.include?(segment.downcase) }
         return original unless index && segments.length > index + 1
 
         return original if static_capability_action?(segments, index, request_method)
