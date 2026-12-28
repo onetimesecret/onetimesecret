@@ -392,7 +392,7 @@ describe('BillingOverview', () => {
 
       // Component loads data for org specified in URL params (on1abc123)
       expect(mockGetOverview).toHaveBeenCalledWith('on1abc123');
-      expect(mockFetchOrganization).toHaveBeenCalledWith('on1abc123');
+      expect(mockFetchOrganization).toHaveBeenCalledWith('on1abc123', expect.any(Function));
     });
 
     it('displays organization name from URL param', async () => {
