@@ -124,7 +124,7 @@ gem 'omniauth-gitlab',
   git: 'https://gitlab.com/onetimesecret/upstream-forks/omniauth-gitlab.git',
   ref: 'f9c4d0b1f25027a7ab6906937a252e5cf9761945'
 gem 'omniauth-google-oauth2', '~> 1.2'
-gem 'omniauth_openid_connect', '~> 0.8'
+gem 'omniauth_openid_connect', '~> 0.8', '>= 0.8.2'
 # jwt is transitive (oauth2, omniauth-entra-id, omniauth-google-oauth2,
 # safety_net_attestation) and every consumer allows < 4.0. The floor is
 # declared here so a provider gem that still pins jwt ~> 2 (omniauth-auth0
