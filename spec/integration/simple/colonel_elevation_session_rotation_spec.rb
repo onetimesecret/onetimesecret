@@ -83,4 +83,27 @@ RSpec.describe 'Simple-mode colonel step-up starts a new session id (#4466)', ty
 
     expect(elevation_status_for(old_sid).status).to eq(401)
   end
+
+  # The window is stored for the session, so the customer APIs read the same one.
+  it 'opens the window for the organization API as well', :aggregate_failures do
+    account = ->(name) { Onetime::Customer.create!(email: "#{name}-#{SecureRandom.hex(8)}@example.com") }
+    member  = account.call('member')
+    org     = Onetime::Organization.create!('Another workspace', account.call('owner'))
+    Onetime::OrganizationMembership.ensure_membership(org, member, role: 'member')
+    remove  = lambda do
+      header 'X-CSRF-Token', last_response.headers['X-CSRF-Token']
+      delete "/api/organizations/#{org.extid}/members/#{member.extid}", {}, { 'HTTP_ACCEPT' => 'application/json' }
+      last_response
+    end
+
+    sign_in!
+    expect(remove.call.status).to eq(403)
+    expect(JSON.parse(last_response.body)['error_code']).to eq('elevation_required')
+
+    post_json '/api/colonel/elevation', { factor: 'password', password: password }
+    expect(last_response.status).to eq(200), last_response.body
+
+    expect(remove.call.status).to eq(200), last_response.body
+    expect(org.member?(member)).to be(false)
+  end
 end

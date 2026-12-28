@@ -311,11 +311,12 @@ DELETE /api/colonel/elevation   → ends the window early
 
 **It applies on the organization and domain APIs too.** There the colonel role
 stands in for a membership, so a colonel can act in any organization. Changing or
-removing a member, inviting one, deleting an organization, removing a domain and
+removing a member, inviting one or resending the invitation, deleting an organization, removing a domain and
 deleting a domain config need a live window when it is the colonel role that
 permits them, and answer the same 403 without one. Open the window in the Admin
-area first; the customer pages have no prompt. A colonel whose own membership
-permits the action is not asked. An API token has no session, so it can delete
+area first; the customer pages have no prompt. A colonel whose own role in
+the organization permits the action is not asked; a per-member override grant
+does not count. An API token has no session, so it can delete
 another organization's domain config only with step-up turned off. These routes
 do not ask for `X-OTS-Confirm`.
 

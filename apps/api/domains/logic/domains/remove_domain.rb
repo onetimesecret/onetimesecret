@@ -51,7 +51,7 @@ module DomainsAPI::Logic
           raise_not_found 'Domain not found'
         end
 
-        require_operator_step_up!(domain_org) { |own| own.can?('custom_domains') }
+        require_operator_step_up!(domain_org, entitlement: 'custom_domains')
       end
 
       def process

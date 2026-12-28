@@ -51,7 +51,7 @@ module Onetime
     #
     #   `network=admin_if_configured` (#4332) — enforced only where the operator
     #      actually configured admin isolation, advisory otherwise. This is what
-    #      the 15 tier-1 destructive colonel routes carry: annotating them with
+    #      the 17 tier-1 destructive colonel routes carry: annotating them with
     #      the strict token would 404 every destructive verb on a stock
     #      self-hosted install, where neither allowlist is set.
     #
@@ -1274,7 +1274,7 @@ module Onetime
       end
 
       # The one line that tells an operator whether the `network=admin_if_configured`
-      # annotation on the 15 destructive colonel routes is doing anything (#4332).
+      # annotation on the 17 destructive colonel routes is doing anything (#4332).
       #
       # Level is the whole point. A stock self-hosted install configured neither
       # allowlist and is not misconfigured — nagging it at WARN would train

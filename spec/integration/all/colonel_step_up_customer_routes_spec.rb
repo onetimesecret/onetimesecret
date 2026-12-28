@@ -153,6 +153,18 @@ RSpec.describe 'Colonel step-up on the customer APIs', type: :integration do
       expect(pending.call).not_to be_nil
     end
 
+    it 'resends an invitation only with a live window' do
+      invitation = Onetime::OrganizationMembership.create_invitation!(
+        organization: org, email: "new-#{SecureRandom.hex(4)}@example.com", role: 'member', inviter: owner,
+      )
+      path       = "#{org_path}/invitations/#{invitation.objid}/resend"
+
+      api(:post, path)
+      expect_step_up_refusal
+
+      expect(api(:post, path, session: window)).to eq(200)
+    end
+
     it 'deletes an organization only with a live window' do
       Onetime::Organization.create!('Second workspace', owner)
 
@@ -254,6 +266,32 @@ RSpec.describe 'Colonel step-up on the customer APIs', type: :integration do
     end
   end
 
+  describe 'with per-member overrides' do
+    it 'does not count a granted capability as authority of its own' do
+      add_member(org, colonel, 'member').grant_capability('manage_org')
+
+      api(:delete, org_path)
+      expect_step_up_refusal
+      expect(Onetime::Organization.find_by_extid(org.extid)).not_to be_nil
+    end
+
+    it 'does not count a granted entitlement as authority of its own' do
+      add_member(org, colonel, 'member').grant_entitlement('custom_domains')
+
+      api(:post, "/api/domains/#{domain.extid}/remove")
+      expect_step_up_refusal
+      expect(Onetime::CustomDomain.find_by_extid(domain.extid)).not_to be_nil
+    end
+
+    it 'asks when a capability of the role was revoked' do
+      add_member(org, member, 'member')
+      add_member(org, colonel, 'owner').revoke_capability('manage_org')
+
+      api(:patch, "#{org_path}/members/#{member.extid}/role", params: { 'role' => 'admin' })
+      expect_step_up_refusal
+    end
+  end
+
   it 'does not ask a customer who owns the organization' do
     add_member(org, member, 'member')
 
@@ -267,8 +305,7 @@ RSpec.describe 'Colonel step-up on the customer APIs', type: :integration do
     expect(json_body['error_code']).not_to eq('elevation_required')
   end
 
-  # The console's own add grants any role up to owner. Without the window a
-  # colonel could join first and then act as an ordinary owner.
+  # The console's own add grants any role up to owner, as a role change does.
   it 'adds a member in the console only with a live window' do
     path    = "/api/colonel/organizations/#{org.extid}/members"
     params  = { 'customer' => colonel.extid, 'role' => 'owner' }

@@ -6,7 +6,7 @@ Security
   member, inviting one, deleting an organization, removing a domain and deleting
   a domain config. The colonel role permits these in any organization, and those
   routes did not ask. Open the step-up window in the Admin area first. A colonel
-  whose own membership permits the action is not asked, and customers see no
+  whose own role there permits the action is not asked, and customers see no
   change. A colonel's API token can no longer delete another organization's
   domain config. (!5460)
 - Adding a member to an organization in the Admin area now asks for step-up, as

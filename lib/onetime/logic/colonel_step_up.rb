@@ -82,27 +82,49 @@ module Onetime
       #
       # Call it after the route's own authorization, so a caller without access
       # still gets that refusal. A colonel whose own active membership permits
-      # the action is an ordinary member of that organization and is not asked.
+      # the action through its role is an ordinary member of that organization
+      # and is not asked. A per-member grant does not count: a colonel can give
+      # one to any member, without step-up. A revoke does.
       #
       # A request without a session (an API key) has no window and is refused.
       #
       # @param organization [Onetime::Organization] the organization acted on
       # @param capabilities [Array<String>] what a member needs for the action
+      # @param entitlement [String, nil] the entitlement a member needs for it
       # @yieldparam membership [Onetime::OrganizationMembership] the caller's
-      #   own active membership, where the rule is not a set of capabilities
+      #   own active membership, where the rule is about the role itself
       # @raise [Onetime::ElevationRequired] 403
-      def require_operator_step_up!(organization, *capabilities)
-        raise ArgumentError, 'Name the capabilities or give a block' if capabilities.empty? && !block_given?
+      def require_operator_step_up!(organization, *capabilities, entitlement: nil)
+        if capabilities.empty? && entitlement.nil? && !block_given?
+          raise ArgumentError, 'Name the capabilities, the entitlement or give a block'
+        end
         return unless has_system_role?('colonel')
 
         membership = membership_in(organization)
         if membership&.active? &&
-           capabilities.all? { |capability| membership.has_capability?(capability) } &&
+           capabilities.all? { |capability| role_gives_capability?(membership, capability) } &&
+           (entitlement.nil? || role_gives_entitlement?(membership, entitlement)) &&
            (!block_given? || yield(membership))
           return
         end
 
         require_elevation!(remedy: 'Confirm your password in the Admin area')
+      end
+
+      private
+
+      def role_gives_capability?(membership, capability)
+        defaults = Onetime::OrganizationMembership::ROLE_CAPABILITIES[membership.role]
+        !!defaults&.include?(capability) && membership.has_capability?(capability)
+      end
+
+      # Reads the revokes as well: under an entitlement preview can? answers
+      # for the previewed plan and leaves them out.
+      def role_gives_entitlement?(membership, entitlement)
+        defaults = Onetime::OrganizationMembership::ROLE_ENTITLEMENTS[membership.role]
+        !!defaults&.include?(entitlement) &&
+          membership.can?(entitlement) &&
+          !membership.entitlements_revokes.member?(entitlement)
       end
     end
   end

@@ -62,6 +62,9 @@ module OrganizationAPI::Logic
           )
         end
 
+        # A resend makes a lapsed invitation usable again.
+        require_operator_step_up!(@organization, 'manage_members')
+
         # A resend is another invitation email; it shares the creation budget.
         enforce_invitation_create_rate_limit!(cust.extid)
       end
