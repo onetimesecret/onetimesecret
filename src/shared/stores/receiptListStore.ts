@@ -35,6 +35,8 @@ export type MemoSave = {
   failed: boolean;
   /** Last memo confirmed by a write since this draft was submitted. */
   confirmed?: string;
+  /** Present while an unsent draft needs a decision, even across row remounts. */
+  dismissReview?: () => void;
 };
 
 /**
@@ -103,6 +105,13 @@ function confirmedMemo(record: unknown, id: string, submitted: string) {
     throw new Error('Missing or inconsistent receipt memo confirmation');
   }
   return result.data;
+}
+
+function matchesSubmittedMemo(current: string | undefined, sent: string, confirmed: ReceiptMemo) {
+  // The API collapses ASCII whitespace. Require both the normalized
+  // submission and the reply to agree before attributing a refresh to us.
+  return current === sent ||
+    (current === confirmed.memo && current === sent.replace(/[ \t\r\n\f\v]+/g, ' '));
 }
 
 function receiptListRequestConfig(options: FetchListOptions): AxiosRequestConfig {
@@ -357,15 +366,49 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     return edit?.failed ? edit.text : undefined;
   }
 
+  function cachedMemo(id: string) {
+    const row = records.value?.find((item) => item.identifier === id || item.key === id);
+    return row ? row.memo ?? '' : undefined;
+  }
+
   function updateMemo(id: string, memo: string) {
     const pendingLists = pendingListUpdates;
-    const save = () => saveMemo(id, memo, pendingLists);
+    const baseline = cachedMemo(id);
+    const edit = shallowReactive<MemoSave>({ text: memo, failed: false });
+    memoSaves.set(id, edit);
+    const dismissReview = () => {
+      if (memoSaves.get(id) === edit) memoSaves.delete(id);
+    };
+    const save = async () => {
+      if (pendingLists !== pendingListUpdates) return;
+
+      // Earlier writes in this queue can advance the baseline (including a
+      // normalized memo or a clear). A refresh needs the sender's review.
+      const expected = memoSaves.get(id)?.confirmed ?? baseline;
+      const current = cachedMemo(id);
+      // If the refresh matches this draft, still send it in order. The
+      // preceding write may have reached the server after that snapshot.
+      if (baseline !== undefined && current !== expected && current !== memo) {
+        edit.dismissReview = dismissReview;
+        return;
+      }
+
+      const { data } = await $api.patch(`/api/v3/receipt/${id}`, { memo });
+      if (pendingLists !== pendingListUpdates) return data;
+      const updated = confirmedMemo(data?.record, id, memo);
+
+      // An independent edit may have arrived while this reply was in flight.
+      // Only propagate the reply if the list is unchanged or saw our write.
+      const refreshed = cachedMemo(id);
+      if (refreshed === current || matchesSubmittedMemo(refreshed, memo, updated)) {
+        applySavedMemo(id, updated);
+      }
+      return data;
+    };
     const previous = memoSaveTails.get(id);
     const next = previous ? previous.then(save, save) : save();
 
     memoSaveTails.set(id, next);
-    const edit = shallowReactive<MemoSave>({ text: memo, failed: false });
-    memoSaves.set(id, edit);
     // Only the last save for a receipt settles its state: newer text has
     // already replaced an earlier save, whether that one fails or not.
     const settle = (failed: boolean) => {
@@ -377,7 +420,9 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     };
     return next.then(
       (data) => {
-        settle(false);
+        // Reopen an unsent draft through the usual retry path, without
+        // reporting a network failure. The editor compares it to the new memo.
+        settle(!!edit.dismissReview);
         return data;
       },
       (error: unknown) => {
@@ -387,20 +432,13 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     );
   }
 
-  async function saveMemo(id: string, memo: string, pendingLists: typeof pendingListUpdates) {
-    if (pendingLists !== pendingListUpdates) return;
-
-    const { data } = await $api.patch(`/api/v3/receipt/${id}`, { memo });
-    if (pendingLists !== pendingListUpdates) return data;
-    const updatedRecord = confirmedMemo(data?.record, id, memo);
-    // Earlier saves can finish while a newer draft is queued. Only a write
-    // confirmation advances its baseline, never an independent list read.
+  function applySavedMemo(id: string, updatedRecord: ReceiptMemoUpdate) {
     const latest = memoSaves.get(id);
     if (latest) latest.confirmed = updatedRecord.memo ?? '';
 
     // Carry the acknowledged memo into list reads that were already pending.
     const savedMemo = { memo: updatedRecord.memo };
-    for (const { memos: savedMemos } of pendingLists) {
+    for (const { memos: savedMemos } of pendingListUpdates) {
       savedMemos.set(`id:${id}`, savedMemo);
       savedMemos.set(`key:${id}`, savedMemo);
     }
@@ -408,7 +446,6 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     updateCachedMemo(records.value, updatedRecord);
     updateCachedMemo(details.value?.pending_receipts, updatedRecord);
     updateCachedMemo(details.value?.revealed_receipts, updatedRecord);
-    return data;
   }
 
   /**
