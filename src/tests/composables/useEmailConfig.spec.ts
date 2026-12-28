@@ -15,6 +15,7 @@ import {
   NO_REPLY_LOCAL_PART,
   useEmailConfig as useEmailConfigInSetup,
 } from '@/shared/composables/useEmailConfig';
+import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { createPinia, setActivePinia } from 'pinia';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -902,7 +903,7 @@ describe('useEmailConfig', () => {
   // validateDomain
   // ─────────────────────────────────────────────────────────────────────────
 
-  describe('validateDomain', () => {
+  describe('validation during sender edits', () => {
     beforeEach(() => {
       vi.useFakeTimers();
     });
@@ -910,14 +911,6 @@ describe('useEmailConfig', () => {
     afterEach(() => {
       vi.useRealTimers();
     });
-
-    /** Advance fake timers through all polling iterations. */
-    const drainPolling = async () => {
-      for (let i = 0; i < 10; i++) {
-        vi.advanceTimersByTime(3000);
-        await flushPromises();
-      }
-    };
 
     // Stop the POST or its first GET while the owner edits the sender.
     async function delayValidation(stage: 'request' | 'poll') {
@@ -948,12 +941,15 @@ describe('useEmailConfig', () => {
         const { sender, release, check } = await delayValidation(stage);
         const reply = 'new@example.com';
         sender.formState.value.reply_to = reply;
-        mockPatchEmailConfig.mockResolvedValueOnce({ ...mockEmailConfigData, reply_to: reply });
+        const saved = { ...mockEmailConfigData, reply_to: reply };
+        mockPatchEmailConfig.mockResolvedValueOnce(saved);
+        mockGetEmailConfig.mockResolvedValueOnce(saved);
         await sender.saveConfig();
         release();
         await vi.advanceTimersByTimeAsync(3000);
         await check;
 
+        expect(mockGetEmailConfig).toHaveBeenCalledTimes(stage === 'poll' ? 3 : 2);
         expect(sender.emailConfig.value?.reply_to).toBe(reply);
         expect(sender.hasUnsavedChanges.value).toBe(false);
         sender.formState.value.from_name = 'New name';
@@ -1006,6 +1002,95 @@ describe('useEmailConfig', () => {
       expect(sender.hasUnsavedChanges.value).toBe(true);
     });
 
+    function deferredSave(saved: CustomDomainEmailConfig) {
+      let finish!: () => void;
+      mockPatchEmailConfig.mockReturnValueOnce(new Promise((resolve) => {
+        finish = () => resolve(saved);
+      }));
+      return finish;
+    }
+
+    it.each(['before', 'after'])(
+      'checks for a new result when a completed save snapshot arrives %s the validation reply',
+      async (order) => {
+        mockGetEmailConfig.mockResolvedValueOnce(mockEmailConfigData);
+        const sender = useEmailConfig('dm-ext-123');
+        await sender.initialize();
+        sender.formState.value.reply_to = 'new@example.com';
+        const saved = { ...mockEmailConfigData, reply_to: sender.formState.value.reply_to };
+        const patch = deferredSave(saved);
+        const save = sender.saveConfig();
+        let release!: () => void;
+        mockValidateEmailConfig.mockReturnValueOnce(new Promise((resolve) => {
+          release = () => resolve({ record: mockPendingConfig });
+        }));
+        mockGetEmailConfig.mockResolvedValueOnce({ ...saved, verification_status: 'failed' });
+        const check = sender.validateDomain();
+        if (order === 'before') {
+          patch();
+          await save;
+          release();
+        } else {
+          release();
+          await flushPromises();
+          patch();
+          await save;
+        }
+        await vi.advanceTimersByTimeAsync(3000);
+        await check;
+
+        expect(sender.validationStatus.value).toBe('failed');
+        expect(sender.formState.value.reply_to).toBe(saved.reply_to);
+      }
+    );
+
+    it.each([false, true])(
+      'reports a current validation failure after saving the same address (stable %s)',
+      async (stable) => {
+        useBootstrapStore().$patch({ cust: { feature_flags: { email_validate_endpoint: stable } } });
+        mockGetEmailConfig.mockResolvedValue(mockPendingConfig);
+        const sender = useEmailConfig('dm-ext-123');
+        await sender.initialize();
+        let fail!: () => void;
+        mockValidateEmailConfig.mockReturnValueOnce(new Promise((_, reject) => {
+          fail = () => reject(new Error('Check failed'));
+        }));
+        const check = sender.validateDomain();
+        sender.formState.value.reply_to = 'new@example.com';
+        const saved = { ...mockPendingConfig, reply_to: sender.formState.value.reply_to };
+        mockPatchEmailConfig.mockResolvedValueOnce(saved);
+        await sender.saveConfig();
+        mockGetEmailConfig.mockResolvedValueOnce({ ...mockEmailConfigData, reply_to: saved.reply_to });
+        fail();
+        await vi.advanceTimersByTimeAsync(3000);
+        await check;
+
+        if (stable) {
+          expect(sender.error.value?.message).toBe('Check failed');
+        } else {
+          expect(mockNotificationsShow).toHaveBeenCalledWith('Validation failed', 'error', 'top');
+        }
+      }
+    );
+
+    it('reads the final status again when a pending save outlasts the poll', async () => {
+      const { sender, release, check } = await delayValidation('poll');
+      sender.formState.value.reply_to = 'new@example.com';
+      const saved = { ...mockPendingConfig, reply_to: sender.formState.value.reply_to };
+      const patch = deferredSave(saved);
+      const save = sender.saveConfig();
+      release();
+      await flushPromises();
+      patch();
+      await save;
+      mockGetEmailConfig.mockResolvedValueOnce({ ...mockEmailConfigData, reply_to: saved.reply_to });
+      await vi.advanceTimersByTimeAsync(3000);
+      await check;
+
+      expect(sender.isVerified.value).toBe(true);
+      expect(sender.formState.value.reply_to).toBe(saved.reply_to);
+    });
+
     it('does not let the previous sender finish a new validation', async () => {
       const { sender, release, check } = await delayValidation('poll');
       const updated = { ...mockPendingConfig, from_address: 'different@example.com' };
@@ -1046,6 +1131,24 @@ describe('useEmailConfig', () => {
       expect(sender.formState.value.reply_to).toBe(reply);
       expect(sender.hasUnsavedChanges.value).toBe(false);
     });
+  });
+
+  describe('validateDomain', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Advance fake timers through all polling iterations. */
+    const drainPolling = async () => {
+      for (let i = 0; i < 10; i++) {
+        vi.advanceTimersByTime(3000);
+        await flushPromises();
+      }
+    };
 
     it('calls domainsStore.validateEmailConfig with correct extid', async () => {
       mockGetEmailConfig.mockResolvedValue(mockEmailConfigData);

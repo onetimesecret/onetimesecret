@@ -285,11 +285,9 @@ export function useEmailConfig(domainExtId: string) {
       });
 
       if (result) {
-        // A check belongs to the From address it started with.
-        if (
-          result.from_address !== emailConfig.value?.from_address ||
-          isValidationComplete(result)
-        ) {
+        // A save may still carry timestamps from the previous check.
+        // Keep checking unless the owner changed the From address.
+        if (result.from_address !== emailConfig.value?.from_address) {
           activeValidation.value = undefined;
         }
         emailConfig.value = result;
@@ -324,6 +322,11 @@ export function useEmailConfig(domainExtId: string) {
     }
   };
 
+  // A save can replace a completed check with an earlier snapshot. Wait
+  // for it to settle and only apply a response for the current sender.
+  const canApplyValidation = (sender: CustomDomainEmailConfig | null) =>
+    !isSaving.value && emailConfig.value === sender;
+
   // A check may update a clean form, but the owner can edit the sender while
   // either the initial request or a follow-up read is in flight.
   const applyValidation = (config: CustomDomainEmailConfig) => {
@@ -349,7 +352,7 @@ export function useEmailConfig(domainExtId: string) {
       try {
         return await domainsStore.validateEmailConfig(domainExtId);
       } catch (err) {
-        if (!isCurrent() || emailConfig.value !== sender) return;
+        if (!isCurrent()) return;
         if (stable) throw err;
         notifications.show(t('web.domains.email.validation_failed'), 'error', 'top');
       }
@@ -358,7 +361,7 @@ export function useEmailConfig(domainExtId: string) {
     try {
       const response = stable ? await wrap(request) : await request();
       if (!isCurrent()) return;
-      if (emailConfig.value === sender && response?.record) applyValidation(response.record);
+      if (response?.record && canApplyValidation(sender)) applyValidation(response.record);
       // The POST queues the DNS and provider checks. Read their results separately.
       await pollForValidationResult(isCurrent);
     } finally {
@@ -388,7 +391,7 @@ export function useEmailConfig(domainExtId: string) {
       try {
         const config = await domainsStore.getEmailConfig(domainExtId);
         if (!isCurrent()) return;
-        if (!config || emailConfig.value !== sender) continue;
+        if (!config || !canApplyValidation(sender)) continue;
         applyValidation(config);
         if (isValidationComplete(config)) return;
       } catch (err: unknown) {
