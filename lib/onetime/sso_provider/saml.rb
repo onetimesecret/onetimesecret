@@ -78,7 +78,10 @@
 # and applies them everywhere a value is ACCEPTED or USED: the API write
 # path, test_connection, the metadata preview (IdpMetadata.parse) and
 # .strategy_options_for, none of which pass it. A new rule of either kind
-# goes under stored: inside the check; the caller does not change.
+# goes under stored: inside the check; the caller does not change. The one
+# exception is MAX_CERT_BYTES, which bounds memory and therefore applies to a
+# saved record as well: such a record can be disabled, and any other edit has to
+# replace the certificate.
 #
 # OPERATOR PREREQUISITE — a Secure session cookie with SameSite=None or Lax.
 # SamlCallbackTransport stages the cross-site POST without a session cookie,
@@ -133,7 +136,7 @@
 require 'openssl'
 require 'time'
 require 'uri'
-require_relative '../security/certificate_prompt_guard'
+require_relative '../security/pem_prompt_guard'
 
 module Onetime
   module SsoProvider

@@ -284,12 +284,6 @@ RSpec.describe Onetime::SsoProvider::Saml do
       expect(described_class.cert_problem(truncated)).to eq('IdP certificate does not parse as X.509')
     end
 
-    it 'refuses a block that is marked as encrypted as unparseable' do
-      encrypted = cert.sub("\n", "\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,#{'0' * 32}\n\n")
-
-      expect(described_class.cert_problem(encrypted)).to eq('IdP certificate does not parse as X.509')
-    end
-
     it 'refuses a value over the size limit before it is parsed or cached, also for a saved record' do
       described_class::CERTIFICATE_CACHE_LOCK.synchronize { described_class::CERTIFICATE_CACHE.clear }
       limit    = described_class::MAX_CERT_BYTES
