@@ -82,7 +82,7 @@ async function showTable() {
   return wrapper;
 }
 
-describe('guest receipt storage', () => {
+describe('guest receipt read recovery', () => {
   async function reopenWithBlockedReads() {
     useLocalReceiptStore().updateMemo('a', 'earlier');
     await flushPromises();
@@ -167,6 +167,68 @@ describe('guest receipt storage', () => {
     expect(mock.history.post).toHaveLength(1);
   });
 
+  it('keeps recovered receipts through the second click of a double-click', async () => {
+    const blocked = await reopenWithBlockedReads();
+    mock.onPost(endpoint).reply(200, revealed);
+    const table = await showTable();
+    addReceipt('b');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    blocked.mockRestore();
+
+    const clickDismiss = (detail: number) =>
+      table
+        .get('button[aria-label="Dismiss"]')
+        .element.dispatchEvent(new MouseEvent('click', { detail }));
+    clickDismiss(1);
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    expect(table.get('li').text()).toContain('earlier');
+    clickDismiss(2);
+    await flushPromises();
+    expect(table.findAll('li')).toHaveLength(1);
+    expect(sessionStorage.getItem('onetimeReceiptCache')).toContain('earlier');
+
+    // A separate activation can still dismiss the recovered list.
+    clickDismiss(1);
+    await flushPromises();
+    expect(sessionStorage.getItem('onetimeReceiptCache')).toBeNull();
+  });
+
+  it('returns focus to the heading when a status reply recovers the list under Dismiss', async () => {
+    const blocked = await reopenWithBlockedReads();
+    const table = await showTable();
+    const preview = {
+      identifier: 'receipt-b',
+      shortid: 'b',
+      secret_shortid: 'b',
+      is_previewed: true,
+    };
+    addReceipt('b');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+
+    let finish!: () => void;
+    const response = new Promise<[number, object]>((resolve) => {
+      finish = () => resolve([200, { records: [preview], count: 1 }]);
+    });
+    mock.onPost(endpoint).replyOnce(() => response);
+    mock.onPost(endpoint).reply(200, { records: [preview, ...revealed.records], count: 2 });
+    const check = useLocalReceiptStore().refreshReceiptStatuses();
+    const dismiss = table.get<HTMLButtonElement>('button[aria-label="Dismiss"]');
+    dismiss.element.focus();
+    expect(document.activeElement).toBe(dismiss.element);
+    blocked.mockRestore();
+    finish();
+    await check;
+    await flushPromises();
+
+    expect(table.findAll('li')).toHaveLength(2);
+    expect(table.get('h2').element.matches(':focus')).toBe(true);
+  });
+});
+
+describe('guest receipt storage', () => {
   function blockDismissal() {
     const storage = Object.getPrototypeOf(sessionStorage) as Storage;
     const remove = storage.removeItem;

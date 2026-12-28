@@ -128,6 +128,7 @@
   // A successful retry or a background read can remove the focused button.
   const retryButton = ref<HTMLButtonElement | null>(null);
   const saveButton = ref<HTMLButtonElement | null>(null);
+  const dismissButton = ref<HTMLButtonElement | null>(null);
   const heading = ref<HTMLElement | null>(null);
   const focusHeading = useRestoreFocus(heading);
   watch([showRetry, guestStorageFailed], async ([showLoad, showSave]) => {
@@ -137,6 +138,12 @@
     if (!lostLoadFocus && !lostSaveFocus) return;
     await focusHeading();
     if (heading.value?.matches(':focus')) heading.value.scrollIntoView({ block: 'center' });
+  });
+
+  // A background status change can recover the list and replace Dismiss
+  // without the guest activating either retry button.
+  watch(guestReadFailed, () => {
+    if (dismissButton.value?.matches(':focus')) void focusHeading();
   });
 
   // Background refresh: every 5 minutes while the tab is visible, and when the
@@ -163,7 +170,10 @@
 
   const saveNotice = ref<HTMLElement | null>(null);
   const focusAfterDismiss = useRestoreFocus(() => saveButton.value ?? heading.value);
-  const dismissAllRecents = async () => {
+  const dismissAllRecents = async (event: MouseEvent) => {
+    // The first click can put the recovered list's button under the pointer.
+    // A double-click should dismiss only the list the guest started with.
+    if (event.detail > 1) return;
     saveAttempts.value = 0;
     clear();
     await focusAfterDismiss();
@@ -233,6 +243,7 @@
         <button
           v-if="hasRecords && !isAuthenticated"
           :key="guestReadFailed ? 'partial' : 'all'"
+          ref="dismissButton"
           @click="dismissAllRecents"
           :aria-describedby="guestReadFailed ? `${tableId}-save-error` : undefined"
           class="rounded p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 max-sm:me-2
