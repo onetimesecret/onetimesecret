@@ -277,7 +277,8 @@
     },
     {
       id: 'billing',
-      to: '/billing',
+      // Avoid a second leave prompt when /billing redirects back to this overview.
+      to: orgExtid.value ? `/billing/${orgExtid.value}/overview` : '/billing',
       label: t('web.navigation.billing'),
       icon: { collection: 'heroicons', name: 'credit-card' },
       condition: () => !props.awaitingMfa && !!billing_enabled.value && userRole.value === 'owner',

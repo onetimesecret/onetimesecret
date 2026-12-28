@@ -50,6 +50,7 @@ const focusPlan = useRestoreFocus(planHeading);
 // Billing email editing state
 const isSavingBillingEmail = ref(false);
 const isEditingBillingEmail = ref(false);
+const billingEmailError = ref('');
 const billingEmailInput = ref<HTMLInputElement | null>(null);
 const billingEmailEdit = ref<HTMLButtonElement | null>(null);
 const restoreBillingFocus = useRestoreFocus(() =>
@@ -162,6 +163,7 @@ const handleEditBillingEmail = () => {
 const handleCancelBillingEmailEdit = () => {
   if (isSavingBillingEmail.value) return;
   billingEmailForm.value.email = currentBillingEmail.value;
+  billingEmailError.value = '';
   isEditingBillingEmail.value = false;
   void restoreBillingFocus();
 };
@@ -178,7 +180,7 @@ const handleSaveBillingEmail = async () => {
   // Keep focus in the editor when the Save button becomes disabled.
   billingEmailInput.value?.focus({ preventScroll: true });
   isSavingBillingEmail.value = true;
-  error.value = '';
+  billingEmailError.value = '';
   success.value = '';
 
   try {
@@ -192,7 +194,7 @@ const handleSaveBillingEmail = async () => {
     void restoreBillingFocus();
   } catch (err) {
     const classified = classifyError(err);
-    error.value = classified.message || t('web.organizations.update_error');
+    billingEmailError.value = classified.message || t('web.organizations.update_error');
     console.error('[BillingOverview] Error updating billing email:', err);
   } finally {
     isSavingBillingEmail.value = false;
@@ -519,6 +521,7 @@ onMounted(async () => {
                 v-else
                 class="mt-2 space-y-2"
                 @submit.prevent="handleSaveBillingEmail">
+                <BasicFormAlerts v-if="billingEmailError" :error="billingEmailError" />
                 <div class="flex items-center gap-2">
                   <input
                     ref="billingEmailInput"

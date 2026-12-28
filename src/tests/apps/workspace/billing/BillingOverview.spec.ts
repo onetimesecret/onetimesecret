@@ -595,6 +595,26 @@ describe('BillingOverview', () => {
       expect(window.location.href).toBe(portalUrl);
     });
 
+    it('keeps a failed billing edit visible when portal navigation is canceled', async () => {
+      const portalUrl = 'https://billing.stripe.com/p/session/test_123';
+      mockGetOverview.mockResolvedValueOnce(portalOverview);
+      mockUpdateOrganization.mockRejectedValueOnce(new Error('Save failed'));
+      mockCreatePortalSession.mockResolvedValueOnce({ portal_url: portalUrl });
+      wrapper = await mountComponent({ organizations: [ownerOrganization] });
+      await wrapper.get('[data-testid="billing-email-edit-btn"]').trigger('click');
+      const input = wrapper.get<HTMLInputElement>('#billing-email');
+      await input.setValue('draft@example.com');
+      await wrapper.get('[data-testid="billing-email-field"] form').trigger('submit');
+      await flushPromises();
+
+      // The location stub leaves the editor mounted, as declining the browser prompt does.
+      await wrapper.get('[data-testid="billing-portal-btn"]').trigger('click');
+      await flushPromises();
+      expect(window.location.href).toBe(portalUrl);
+      expect(input.element.value).toBe('draft@example.com');
+      expect(wrapper.text()).toContain('Save failed');
+    });
+
     it('does not navigate to a portal_url outside the allowlist', async () => {
       mockGetOverview.mockResolvedValueOnce(portalOverview);
       mockCreatePortalSession.mockResolvedValueOnce({
