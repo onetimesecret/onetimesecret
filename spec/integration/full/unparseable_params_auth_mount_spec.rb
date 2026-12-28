@@ -47,6 +47,21 @@ RSpec.describe 'Unparseable parameters at the auth mount in full auth mode', :ag
     expect(Onetime::Application::Registry.mount_mappings['/auth']).to eq(Auth::Application)
   end
 
+  # Rodauth and the routes next to it read the body that Rack::Parser parsed.
+  %w[/auth/create-account /auth/login /auth/link-sso /auth/reauth].each do |path|
+    it "refuses a JSON body that nests deeper than the limit at #{path}" do
+      limit = Onetime::JsonRequestBody::MAX_NESTING
+      env   = Rack::MockRequest.env_for(
+        path,
+        method: 'POST',
+        input: %({"invite_token":#{'[' * limit}#{']' * limit}}),
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_ACCEPT' => 'application/json',
+      )
+      expect(@app.call(env).first).to eq(400)
+    end
+  end
+
   %w[/auth/reset-password /auth/verify-account /auth/login].each do |path|
     it "refuses an unparseable query at #{path}" do
       status, headers, body = raw_response(path, query: 'key=sensitive-query&utm_campaign=50%')

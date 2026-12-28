@@ -137,6 +137,37 @@ RSpec.describe 'V2/V3 HTTP method and parser boundaries', :aggregate_failures, t
       end
     end
 
+    # Rack::Parser reads a JSON body on every mount, whatever the method, and
+    # the locale middleware then reads its parameters.
+    [
+      ['POST', '/api/v3/guest/secret/generate'],
+      ['POST', '/api/v1/share'],
+      ['POST', '/api/account/account'],
+      ['POST', '/auth/login'],
+      ['GET', '/config-generator/render'],
+      ['GET', '/'],
+    ].each do |method, path|
+      it "refuses a JSON body that nests deeper than the limit at #{method} #{path}" do
+        limit          = Onetime::JsonRequestBody::MAX_NESTING
+        body           = %({"locale":#{'[' * limit}#{']' * limit}})
+        before_storage = secret_storage
+        status, _headers, text = raw_response(path, method: method, body: body, content_type: 'application/json')
+        expect(status).to eq(400)
+        expect(text).not_to include('locale')
+        expect(secret_storage).to eq(before_storage)
+      end
+
+      it "does not refuse #{method} #{path} for a JSON body at the limit" do
+        levels         = Onetime::JsonRequestBody::MAX_NESTING - 1
+        body           = %({"locale":#{'[' * levels}#{']' * levels}})
+        parsed         = nil
+        allow(Onetime::JsonRequestBody).to receive(:parse).and_wrap_original { |parse, *args| parsed = parse.call(*args) }
+        status, = raw_response(path, method: method, body: body, content_type: 'application/json')
+        expect(parsed).to have_key('locale')
+        expect(status).to be < 500
+      end
+    end
+
     # The locale middleware reads the query on every route, so the query
     # check covers every mount. An unparseable query must not reach it.
     %w[

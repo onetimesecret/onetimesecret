@@ -8,6 +8,7 @@ require 'rack/parser'
 require 'rack/protection'
 require 'rack/utf8_sanitizer'
 
+require_relative '../json_request_body'
 require_relative '../session/rack_store'
 require_relative '../middleware/assume_https'
 require_relative '../middleware/public_host_rewrite'
@@ -63,7 +64,7 @@ module Onetime
     #
     module MiddlewareStack
       @parsers = {
-        'application/json' => proc { |body| Familia::JsonSerializer.parse(body) },
+        'application/json' => proc { |body| Onetime::JsonRequestBody.parse(body) },
         'application/x-www-form-urlencoded' => proc { |body| Rack::Utils.parse_nested_query(body) },
       }.freeze
 

@@ -2,7 +2,8 @@
 
 require 'json'
 require 'rack'
-require 'familia/json_serializer'
+
+require_relative '../json_request_body'
 
 module Onetime
   module Middleware
@@ -56,7 +57,7 @@ module Onetime
           input = env['rack.input']
           if input
             begin
-              Familia::JsonSerializer.parse(input.read)
+              Onetime::JsonRequestBody.parse(input.read)
             rescue Familia::SerializerError
               return self.class.bad_request(env, 'Invalid JSON request body')
             ensure
