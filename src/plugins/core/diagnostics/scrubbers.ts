@@ -324,7 +324,7 @@ export function scrubQueryStringValues(
  * bare path, preserving the base and any `#fragment`. String-based (not `URL`)
  * to avoid re-encoding param values and to mirror the backend's manual split.
  */
-function scrubUrlQueryParamNames(url: string): string {
+export function scrubUrlQueryParamNames(url: string): string {
   const qIndex = url.indexOf('?');
   if (qIndex === -1) {
     return url;
