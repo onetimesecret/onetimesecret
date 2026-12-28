@@ -36,6 +36,7 @@ describe('span attributes sent by the SDK', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/', name: 'Home', component },
+        { path: '/reset', name: 'Reset', component },
         { path: '/thing/:token', name: 'Thing', component },
         {
           path: '/open/:slug',
@@ -115,6 +116,32 @@ describe('span attributes sent by the SDK', () => {
     const [event] = await transactions();
 
     expect(event.contexts.trace.data['params.slug']).toBe('[REDACTED]');
+  });
+
+  // A browser names these spans after the navigation timing entry, which is the
+  // URL of the document. jsdom has no such entry, so the test adds the spans.
+  it.each([
+    [`/reset?key=${TOKEN}`, '/reset?key=[REDACTED]'],
+    [`/thing/${TOKEN}?interval=month`, '/thing/[REDACTED]?interval=month'],
+    ['/open/pricing', '/open/pricing'],
+  ])('scrubs the page URL that names a page load span: %s', async (path, expected) => {
+    await router.push('/');
+    startInactiveSpan({
+      name: `https://example.com${path}`,
+      op: 'browser.request',
+    }).end();
+    const [event] = await transactions();
+
+    expect(event.spans[0].description).toBe(`https://example.com${expected}`);
+    expect(sent.join('\n')).not.toContain(TOKEN);
+  });
+
+  it('scrubs query params in a request description and leaves its method', async () => {
+    await router.push('/');
+    startInactiveSpan({ name: `GET /api/thing?token=${TOKEN}`, op: 'http.client' }).end();
+    const [event] = await transactions();
+
+    expect(event.spans[0].description).toBe('GET /api/thing?token=[REDACTED]');
   });
 
   it('scrubs a span that is sent without a transaction', async () => {

@@ -46,7 +46,7 @@ import {
   applyRequestCorrelation,
   readBreadcrumbRequestId,
 } from './diagnostics/requestCorrelation';
-import { scrubSpanData } from './diagnostics/spanScrubbing';
+import { scrubSpanData, scrubText } from './diagnostics/spanScrubbing';
 import { collectValuesToRedact, scrubUrlWithValues } from './diagnostics/urlScrubbing';
 // Re-export scrubbing utilities from dependency-free module for backward compatibility
 export {
@@ -538,6 +538,8 @@ function createBeforeSendHandler(router: Router) {
  * same as createBeforeSendHandler.
  */
 function createBeforeSendTransactionHandler(router: Router) {
+  const scrubSpan = createBeforeSendSpanHandler(router);
+
   return (event: TransactionEvent): TransactionEvent | null => {
     const sortedValues = collectTransactionRouteValues(router, event);
 
@@ -556,9 +558,11 @@ function createBeforeSendTransactionHandler(router: Router) {
 }
 
 /**
- * Sentry beforeSendSpan handler. Web-vital spans (INP) are sent in an envelope
- * of their own, so neither `beforeSend` nor `beforeSendTransaction` sees them;
- * their `transaction` attribute can be the raw path of the page.
+ * Creates a Sentry beforeSendSpan handler.
+ *
+ * Web-vital spans (INP) are sent in an envelope of their own, so neither
+ * `beforeSend` nor `beforeSendTransaction` sees them; their `transaction`
+ * attribute can be the raw path of the page.
  *
  * The SDK also calls this for the spans of a transaction, before
  * `beforeSendTransaction`. Scrubbing is idempotent, so that is harmless. One
@@ -566,15 +570,32 @@ function createBeforeSendTransactionHandler(router: Router) {
  * JSON and leaves out `links`. The previous trace is still named in the
  * `sentry.previous_trace` attribute.
  */
-function scrubSpan(span: SpanJSON): SpanJSON {
-  // Descriptions are free text ("GET /api/v2/secret/<id>"), not URLs —
-  // scrubUrlWithPatterns would route them through the URL parser and mangle
-  // the method prefix, so use the string scrubber.
-  if (span.description) {
-    span.description = scrubSensitiveStrings(span.description);
+function createBeforeSendSpanHandler(router: Router) {
+  return (span: SpanJSON): SpanJSON => {
+    if (span.description) {
+      span.description = scrubSpanDescription(router, span.description, span.op);
+    }
+    scrubSpanData(span.data);
+    return span;
+  };
+}
+
+/**
+ * Descriptions are free text ("GET /api/v2/secret/<id>"), not URLs —
+ * scrubUrlWithPatterns would route them through the URL parser and mangle the
+ * method prefix, so they get the text scrubber.
+ *
+ * The exception: the SDK names the `browser.*` spans of a page load
+ * (`browser.request`, `browser.loadEvent`, ...) after the navigation timing
+ * entry, whose name is the full URL of the document. That URL gets the same two
+ * layers as `request.url`, with the param values of its own route.
+ */
+function scrubSpanDescription(router: Router, description: string, op?: string): string {
+  if (op?.startsWith('browser.') && /^https?:\/\//i.test(description)) {
+    const values = resolveRouteValuesFromPath(router, description) ?? [];
+    return scrubUrlValuesThenPatterns(description, values);
   }
-  scrubSpanData(span.data);
-  return span;
+  return scrubText(description);
 }
 
 /**
@@ -778,7 +799,7 @@ export function createDiagnostics(options: EnableDiagnosticsOptions): Plugin {
     beforeSendTransaction: createBeforeSendTransactionHandler(router),
 
     // Scrub spans that are sent without a transaction (INP web vitals)
-    beforeSendSpan: scrubSpan,
+    beforeSendSpan: createBeforeSendSpanHandler(router),
 
     // Scrub sensitive URLs from breadcrumbs at capture time
     beforeBreadcrumb: createBeforeBreadcrumbHandler(router),

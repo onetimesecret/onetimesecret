@@ -38,7 +38,7 @@ const REDACTED = '[REDACTED]';
  * `/signin?token=...`. Unlike `scrubUrlWithPatterns` it does not parse the
  * value, so text that is no URL (`month`) comes back as it was.
  */
-function scrubText(text: string): string {
+export function scrubText(text: string): string {
   return scrubUrlQueryParamNames(scrubSensitiveStrings(text));
 }
 
