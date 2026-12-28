@@ -5,8 +5,9 @@
 #
 # Password Migration Override
 #
-# MECHANISM: method override — `auth.password_match?` REPLACES Rodauth's
-# implementation (overrides clobber like hooks do: last definition wins).
+# MECHANISM: method override — `auth.password_match?` and
+# `auth.modifications_require_password?` REPLACE Rodauth's
+# implementations (overrides clobber like hooks do: last definition wins).
 # It is not a before/after hook, which is why this file lives in
 # config/overrides/ rather than config/hooks/.
 #
@@ -18,6 +19,9 @@
 # 1. Verifies the password against the Redis Customer record
 # 2. If valid, creates a new Rodauth password hash (argon2)
 # 3. Returns true to allow login to proceed
+#
+# The password in Redis also counts where Rodauth asks whether an account has
+# to confirm its password before a change (modifications_require_password?).
 #
 # This allows gradual, zero-downtime migration from simple to full auth mode.
 # After successful migration, subsequent logins use Rodauth directly.
@@ -49,7 +53,7 @@ module Auth::Config::Overrides
             email: OT::Utils.obscure_email(account[:email]),
             account_id: account_id,
             error: ex.message,
-            backtrace: ex.backtrace&.first(10)&.join("\n"),
+            backtrace: ex.backtrace&.first(10),
           )
           false
         end
@@ -62,10 +66,59 @@ module Auth::Config::Overrides
           migrate_password_from_redis(password)
         end
       end
+
+      #
+      # Override: modifications_require_password?
+      #
+      # SECURITY: an account that HAS a password must confirm it for
+      # change-password, change-login and close-account, and, through
+      # two_factor_modifications_require_password? (which asks this method),
+      # for otp-setup, otp-disable, recovery-codes, webauthn-setup and
+      # webauthn-remove.
+      # Accounts without a password (SSO-only: none in
+      # account_password_hashes AND none in Redis; the accounts table has no
+      # password column) are exempt because they CANNOT satisfy a password
+      # gate; a hard `true` here would make account management impossible for
+      # them.
+      #
+      # Rodauth's own default is bare has_password?, which reads ONLY
+      # account_password_hashes. It cannot see a password that is still in
+      # Redis, although password_match? above accepts it. Those users CAN
+      # satisfy the gate, so they MUST be asked: exempting them would let a
+      # hijacked session replace the password with no re-authentication, and
+      # someone who signs in by emailed link, SSO or passkey may never do the
+      # password sign-in that writes the Rodauth hash.
+      #
+      # Set here, next to the override that makes such a password count, and
+      # not in a feature module: every full-mode install can have these
+      # accounts, whichever features it has on.
+      auth.modifications_require_password? { password_modification_challengeable? }
     end
 
     # Instance methods included into Rodauth::Auth at file load time
     module InstanceMethods
+      # Can this account be challenged for a password? True when a Rodauth
+      # argon2 hash exists (has_password?) or when a legacy password is still
+      # in Redis awaiting migration. The Redis probe is the one that the
+      # SSO-linking interstitial uses. It fails CLOSED here: an outage must
+      # not read as "no password".
+      #
+      # @return [Boolean]
+      def password_modification_challengeable?
+        return true if has_password?
+
+        acct  = account || account_from_session
+        email = acct && acct[:email]
+        return false unless email
+
+        Auth::Config::Hooks::OmniAuth.account_has_challengeable_password?(
+          db[password_hash_table].where(password_hash_id_column => acct[account_id_column]),
+          OT::Utils.normalize_email(email),
+          'password_modification_gate',
+          error_result: true,
+        )
+      end
+
       private
 
       # Attempts to migrate password from Redis Customer to Rodauth.
@@ -121,7 +174,7 @@ module Auth::Config::Overrides
             email: OT::Utils.obscure_email(email),
             account_id: account_id,
             error: ex.message,
-            backtrace: ex.backtrace&.first(10)&.join("\n"),
+            backtrace: ex.backtrace&.first(10),
           )
           false
         end

@@ -43,7 +43,7 @@ module Core
           output['email']          = cust.email
           # customer_since: Formatted date string (e.g., "Mar 21, 2026") - matches Zod schema z.string()
           output['customer_since'] = OT::Utils::TimeUtils.epochdom(cust.created) if cust.created
-          output['has_password']   = account_has_password?(sess)
+          output['has_password']   = account_has_password?(sess, cust)
 
           # Policy axis, independent of credential presence (#3886): whether
           # this account is ALLOWED to hold a local password. Credential
@@ -144,8 +144,13 @@ module Core
           Onetime::Session::AuthStatus::UNAVAILABLE
         end
 
-        # Checks whether the authenticated account has a password hash set.
-        # SSO-only accounts have no row in account_password_hashes.
+        # Checks whether the authenticated account has a password: a row in
+        # account_password_hashes, or a password from simple mode that is
+        # still on the customer record and moves at its first use. The account
+        # routes ask for either one before a change
+        # (apps/web/auth/config/overrides/password_migration.rb), so the
+        # frontend has to show the field for either one. SSO-only accounts
+        # have neither.
         #
         # Returns nil (unknown) when the lookup hits a transient database
         # failure rather than a fabricated false — on the wire, false means
@@ -155,10 +160,11 @@ module Core
         # errors degrade; programming errors propagate.
         #
         # @param sess [Hash, nil] Session hash containing account_id
+        # @param cust [Onetime::Customer, nil] The signed-in customer
         # @return [Boolean, nil] true if account has a password, false if not
         #   (or no session account / auth DB not in this mode), nil when the
         #   lookup failed
-        def account_has_password?(sess)
+        def account_has_password?(sess, cust = nil)
           account_id = sess&.[]('account_id')
           return false unless account_id
           return false unless defined?(Auth::Database)
@@ -166,7 +172,7 @@ module Core
           db = Auth::Database.connection
           return false unless db
 
-          db[:account_password_hashes].where(id: account_id).any?
+          db[:account_password_hashes].where(id: account_id).any? || !!cust&.has_passphrase?
         rescue Sequel::DatabaseError, Sequel::PoolTimeout => ex
           OT.le "[AuthenticationSerializer] account_has_password? query failed: #{ex.class} account_id=#{account_id}"
           nil

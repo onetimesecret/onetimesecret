@@ -181,7 +181,8 @@ module ColonelAPI
         # operators can elevate at all, not so password holders can skip
         # re-entry. FAIL CLOSED — an unknown answer counts as "has a password",
         # which REFUSES recent_auth rather than granting it, mirroring
-        # features/mfa.rb's account_has_challengeable_password?(error_result: true).
+        # the password modification gate (apps/web/auth/config/overrides/
+        # password_migration.rb).
         #
         # Full mode answers a flat `true` by design, not by omission. The
         # Rodauth-side probe needs `db[password_hash_table]` scoped to the
