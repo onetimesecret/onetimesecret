@@ -999,6 +999,11 @@
     "context": "Placeholder for the local part (before the @) of the sender email address. 'no-reply' is a reserved technical mailbox name (RFC 2142) — keep it as-is, do not translate.",
     "content_hash": "510d274d"
   },
+  "web.domains.email.from_address_domain_hint": {
+    "text": "Enter a valid address ending in {suffix}, or just the part before it.",
+    "context": "Shown below the From Address field when the domain is fixed. The suffix includes the at sign and the domain.",
+    "content_hash": "c1bf7746"
+  },
   "web.domains.email.reply_to_label": {
     "text": "Reply-To Address",
     "content_hash": "4538ea9c"

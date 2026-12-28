@@ -699,7 +699,7 @@ describe('DomainEmailConfigForm', () => {
   describe('Split input / flexible_from_domain', () => {
     it('shows split input when flexibleFromDomain=false and displayDomain is set', () => {
       wrapper = mountComponent({
-        formState: configuredFormState,
+        formState: { ...configuredFormState, from_address: 'sales@example.com' },
         displayDomain: 'example.com',
         flexibleFromDomain: false,
       });
@@ -760,7 +760,7 @@ describe('DomainEmailConfigForm', () => {
       wrapper = mountComponent({
         formState: {
           from_name: 'Test',
-          from_address: 'hello@other.com',
+          from_address: 'hello@example.com',
           reply_to: '',
           enabled: true,
         },
@@ -814,29 +814,91 @@ describe('DomainEmailConfigForm', () => {
       expect(lastCanSave(wrapper)).toBe(false);
     });
 
-    it('split mode getter normalizes from_address with multiple @ signs', () => {
-      // When from_address contains multiple @ (e.g. from external data), the
-      // getter extracts only the portion before the first @, which the
-      // validation considers valid. This confirms the getter's normalization
-      // behavior rather than rejection.
+    const mountSplitForm = () => mountComponent({
+      formState: { ...configuredFormState, from_address: 'sales@example.com' },
+      displayDomain: 'example.com',
+      hasUnsavedChanges: true,
+    });
+
+    // Mirror the page passing the edited address back to the form.
+    const enterAddress = async (value: string, blur = true) => {
+      const input = wrapper.get<HTMLInputElement>('#email-from-address');
+      await input.setValue(value);
+      const state = wrapper.emitted<[EmailConfigFormState]>('update:formState')!.at(-1)![0];
+      await wrapper.setProps({ formState: state });
+      if (blur) await input.trigger('blur');
+      return { input, state };
+    };
+
+    it.each(['News+team@example.com', ' News+team@EXAMPLE.COM '])(
+      'saves a complete matching address once when entering %s',
+      async (value) => {
+        wrapper = mountSplitForm();
+
+        const { input, state } = await enterAddress(value);
+        expect(state.from_address).toBe('News+team@example.com');
+        expect(input.element.value).toBe('News+team');
+        expect(lastCanSave(wrapper)).toBe(true);
+        await wrapper.get('form').trigger('submit');
+        expect(wrapper.emitted('save')).toHaveLength(1);
+      }
+    );
+
+    it.each(['news@other.com', 'bad@part@example.com', 'news@example.com.au', 'news@'])(
+      'keeps %s visible and blocks submission until corrected',
+      async (value) => {
+        wrapper = mountSplitForm();
+
+        const { input, state } = await enterAddress(value);
+        expect(state.from_address).toBe(value);
+        expect(input.element.value).toBe(value);
+        expect(input.attributes('aria-invalid')).toBe('true');
+        expect(wrapper.get('#' + input.attributes('aria-describedby')).text()).toBe(
+          'web.domains.email.from_address_domain_hint'
+        );
+        expect(lastCanSave(wrapper)).toBe(false);
+        await wrapper.get('form').trigger('submit');
+        expect(wrapper.emitted('save')).toBeUndefined();
+
+        const corrected = await enterAddress('news');
+        expect(corrected.state.from_address).toBe('news@example.com');
+        expect(input.attributes('aria-invalid')).not.toBe('true');
+        expect(lastCanSave(wrapper)).toBe(true);
+      }
+    );
+
+    it('does not turn typing a longer domain into a change of prefix', async () => {
+      wrapper = mountSplitForm();
+
+      const { input } = await enterAddress('news@example.com', false);
+      expect(input.element.value).toBe('news@example.com');
+      expect(wrapper.find('#email-from-suffix').exists()).toBe(false);
+
+      const longer = await enterAddress(input.element.value + '.au');
+      expect(longer.state.from_address).toBe('news@example.com.au');
+      expect(lastCanSave(wrapper)).toBe(false);
+    });
+
+    it('does not silently remove a space while typing the prefix', async () => {
+      wrapper = mountSplitForm();
+
+      const { input } = await enterAddress('news ');
+      expect(input.element.value).toBe('news ');
+      expect(lastCanSave(wrapper)).toBe(false);
+    });
+
+    it('shows a saved sender from another domain until it is corrected', () => {
       wrapper = mountComponent({
-        formState: {
-          from_name: 'Test',
-          from_address: 'bad@part@example.com',
-          reply_to: '',
-          enabled: true,
-        },
+        formState: configuredFormState,
         displayDomain: 'example.com',
-        flexibleFromDomain: false,
         hasUnsavedChanges: true,
       });
 
-      // The getter returns split('@')[0] = 'bad', which is a valid local part
-      const fromAddressInput = wrapper.find('#email-from-address');
-      expect((fromAddressInput.element as HTMLInputElement).value).toBe('bad');
-
-      // Form is valid because the extracted local part is non-empty and has no @
-      expect(lastCanSave(wrapper)).toBe(true);
+      expect(wrapper.get<HTMLInputElement>('#email-from-address').element.value).toBe(
+        configuredFormState.from_address
+      );
+      expect(wrapper.find('#email-from-suffix').exists()).toBe(false);
+      expect(lastCanSave(wrapper)).toBe(false);
     });
 
     it('save button is enabled when split mode local part is valid', () => {
@@ -873,8 +935,6 @@ describe('DomainEmailConfigForm', () => {
         hasUnsavedChanges: true,
       });
 
-      // getter splits on first @, yielding 'hello world'; composed address
-      // 'hello world@example.com' fails z.string().email()
       expect(lastCanSave(wrapper)).toBe(false);
     });
 
