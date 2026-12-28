@@ -11,10 +11,7 @@ require 'onetime/application/middleware_stack'
 RSpec.describe Onetime::Middleware::JsonNumberRange, :aggregate_failures do
   let(:seen) { [] }
   let(:downstream) do
-    lambda do |env|
-      seen << env['rack.request.form_hash']
-      [200, {}, ['ok']]
-    end
+    ->(env) { [200, {}, ['ok']].tap { seen << env['rack.request.form_hash'] } }
   end
   let(:stack) do
     parsers = Onetime::Application::MiddlewareStack.instance_variable_get(:@parsers)

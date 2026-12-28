@@ -17,14 +17,21 @@ module Onetime
     # later cannot convert it safely: #to_i and #to_s on a very large number are
     # slow, and #to_i on Float::INFINITY raises FloatDomainError.
     #
-    # No parameter has a use for such a number, so the request gets a 400 on
-    # every route. The check reads the parsed values, not the text, so it sees
-    # what the application would see.
+    # No parameter has a use for such a number, so a request with a body of the
+    # type application/json gets a 400 on every route. The check reads the parsed
+    # values, not the text, so it sees what the application would see. It cannot
+    # save the time that the parser takes.
+    #
+    # A very small number passes, because #to_i, #to_f and #to_s are fast on it.
+    # Do not call #to_r or Time.at on a number from a request: they are not.
     #
     # Mounted directly below Rack::Parser and above everything that reads
     # parameters. Applications that parse the body again (Rack::JSONBodyParser
     # in API v1, v2 and the auth app) are further down, so they get no request
-    # that was refused here.
+    # that was refused here. Otto also parses a body, with the json gem, when its
+    # type only contains the text application/json. Rack::Parser skips those, so
+    # this check does too: code that converts such a parameter has to refuse
+    # Infinity itself (BaseSecretAction#scalar_param? in API v2).
     class JsonNumberRange
       PARSED_BODY = 'rack.parser.result'
       MEDIA_TYPE  = 'application/json'
