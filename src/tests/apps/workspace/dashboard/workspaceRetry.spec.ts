@@ -87,6 +87,24 @@ async function openDashboard() {
   return { wrapper, store, load, finish };
 }
 
+it('restores the dashboard draft after a round trip through a stricter workspace', async () => {
+  const { wrapper, store, post } = mountDashboard();
+  post.mockResolvedValue({ data: {} });
+  await store.fetchOrganizations();
+  const [north, south] = store.organizations;
+  await wrapper.get('textarea').setValue('draft');
+  await wrapper.get('#workspace-recipient').setValue('reader@example.com');
+  wrapper.vm.updateTtl(3600);
+
+  await store.selectOrganization(south);
+  expect(wrapper.find('#workspace-recipient').exists()).toBe(false);
+  expect(wrapper.vm.currentTtl).toBe(60);
+
+  await store.selectOrganization(north);
+  expect(wrapper.get<HTMLInputElement>('#workspace-recipient').element.value).toBe('reader@example.com');
+  expect(wrapper.vm.currentTtl).toBe(3600);
+});
+
 describe('an interrupted workspace switch retried after reload', () => {
   it('keeps a new draft and its delivery options in the workspace where editing started', async () => {
     const { wrapper, store, load, finish } = await openDashboard();

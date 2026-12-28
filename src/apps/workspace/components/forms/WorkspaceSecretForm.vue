@@ -106,6 +106,7 @@
     generatedPassword,
     dismissGeneratedPassword,
   } = useSecretConcealer({
+      draftWorkspaceId: () => organizations.currentOrganization?.objid,
       // Stay mode; useSecretConcealer decides what it covers (staysOnPage).
       stayOnPage: () => localReceiptStore.workspaceMode,
       onSuccess: (response, { hasPassphrase }) => {
