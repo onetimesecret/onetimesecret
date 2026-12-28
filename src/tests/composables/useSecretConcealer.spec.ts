@@ -75,6 +75,88 @@ describe('useSecretConcealer', () => {
       vi.mocked(useSecretStore).mockReturnValue(store as ReturnType<typeof useSecretStore>);
     });
 
+    describe('switching workspaces with an unfinished draft', () => {
+      function startDraft(kind: 'conceal' | 'generate' = 'conceal') {
+        useBootstrapStore().$patch({
+          authenticated: true,
+          organization: { objid: 'a', extid: 'on-a', display_name: 'North', is_default: true },
+          secret_options: { default_ttl: 3600, ttl_options: [60, 300, 3600] },
+        });
+        const organizations = useOrganizationStore();
+        const north = organizations.currentOrganization!;
+        const south = {
+          ...north, objid: 'b', extid: 'on-b', display_name: 'South',
+          sharing_policy: {
+            passphrase_required: false, max_ttl: 60,
+            recipient_email_mode: 'disabled' as const, recipient_email_domains: [],
+          },
+        };
+        const instance = useSecretConcealer({
+          draftWorkspaceId: () => organizations.currentOrganization?.objid,
+        });
+        const dispatch = useSecretStore()[kind];
+        if (kind === 'conceal') instance.operations.updateField('secret', 'synthetic draft');
+        instance.operations.updateField('ttl', 300);
+        instance.operations.updateField('recipient', 'reader@example.com');
+        organizations.setCurrentOrganization(south);
+        return { ...instance, dispatch, organizations, north, south };
+      }
+
+      it.each(['conceal', 'generate'] as const)(
+        'submits the original options on return for %s',
+        async kind => {
+          const { form, submit, dispatch, organizations, north } = startDraft(kind);
+          expect(form).toMatchObject({ recipient: '', ttl: 60 });
+          organizations.setCurrentOrganization(north);
+          await submit(kind);
+          expect(dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            recipient: 'reader@example.com', ttl: 300,
+          }));
+        }
+      );
+
+      it('restores only in the original workspace and applies its latest limits', () => {
+        const { form, organizations, north, south } = startDraft();
+        organizations.setCurrentOrganization({ ...north, objid: 'c', extid: 'on-c' });
+        expect(form).toMatchObject({ recipient: '', ttl: 60 });
+        organizations.setCurrentOrganization({
+          ...north, sharing_policy: { ...south.sharing_policy, max_ttl: 120 },
+        });
+        expect(form).toMatchObject({ recipient: '', ttl: 120 });
+        organizations.setCurrentOrganization(north);
+        expect(form).toMatchObject({ recipient: '', ttl: 120 });
+      });
+
+      it('respects an explicit change to one option while away', () => {
+        const { form, operations, organizations, north } = startDraft();
+        organizations.setCurrentOrganization({ ...north, objid: 'c', extid: 'on-c' });
+        operations.updateField('recipient', 'other@example.com');
+        organizations.setCurrentOrganization(north);
+        expect(form).toMatchObject({ recipient: 'other@example.com', ttl: 300 });
+      });
+
+      it('keeps an explicit shorter lifetime without losing the original recipient', () => {
+        const { form, operations, organizations, north } = startDraft();
+        organizations.setCurrentOrganization({ ...north, objid: 'c', extid: 'on-c' });
+        operations.updateField('ttl', 120);
+        organizations.setCurrentOrganization(north);
+        expect(form).toMatchObject({ recipient: 'reader@example.com', ttl: 120 });
+      });
+
+      it.each(['reset', 'replace', 'sign out', 'account change'])('discards options on %s', action => {
+        const { form, operations, organizations, north } = startDraft();
+        if (action === 'reset') operations.reset();
+        if (action === 'replace') operations.updateField('secret', 'replacement');
+        if (action === 'account change') useBootstrapStore().$patch({ custid: 'another' });
+        if (action === 'sign out') {
+          useBootstrapStore().$patch({ authenticated: false });
+          useBootstrapStore().$patch({ authenticated: true });
+        }
+        organizations.setCurrentOrganization(north);
+        expect(form).toMatchObject({ recipient: '', ttl: 60 });
+      });
+    });
+
     it('initializes with empty state', () => {
       const { form, isSubmitting } = useSecretConcealer();
 

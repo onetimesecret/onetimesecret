@@ -99,6 +99,48 @@ const generateSchema = formSchema.omit({ secret: true });
 
 export type SecretFormData = z.infer<typeof formSchema>;
 
+// A workspace can temporarily limit a draft. Keep the displaced choices
+// in this form only, separate from the values used for submission.
+function useDraftOptions(
+  form: SecretFormData,
+  controls: ReturnType<typeof useSharingControls>,
+  draftWorkspaceId?: () => string | undefined
+) {
+  const bootstrap = useBootstrapStore();
+  const workspace = () => bootstrap.authenticated ? draftWorkspaceId?.() : undefined;
+  const lifetimes = new Map<string, number>();
+  const recipients = new Map<string, SecretFormData['recipient']>();
+
+  function forgetOptions() {
+    lifetimes.clear();
+    recipients.clear();
+  }
+
+  // Snapshot before applying the destination limits. Do both synchronously
+  // so even a submit in the same turn uses the selected workspace's policy.
+  watch(
+    [workspace, () => bootstrap.custid, controls.recipientEnabled, controls.ttlCeiling],
+    ([current, account, enabled], [previous, lastAccount]) => {
+      let { ttl, recipient } = form;
+      if (!current || !previous || account !== lastAccount) {
+        forgetOptions();
+      } else if (current !== previous) {
+        lifetimes.set(previous, ttl);
+        recipients.set(previous, recipient);
+        ttl = lifetimes.get(current) ?? ttl;
+        recipient = recipients.get(current) ?? recipient;
+        lifetimes.delete(current);
+        recipients.delete(current);
+      }
+      form.ttl = controls.clampTtl(ttl);
+      form.recipient = enabled ? recipient : '';
+    },
+    { flush: 'sync' }
+  );
+
+  return { lifetimes, recipients, forgetOptions };
+}
+
 /**
  * useSecretForm - secret form state and validation
  *
@@ -114,7 +156,10 @@ export type SecretFormData = z.infer<typeof formSchema>;
  * - Form reset
  */
 /* eslint-disable max-lines-per-function */
-export function useSecretForm(shareDomain?: () => string) {
+export function useSecretForm(
+  shareDomain?: () => string,
+  draftWorkspaceId?: () => string | undefined
+) {
   const { t } = useI18n();
   const bootstrapStore = useBootstrapStore();
   const { secret_options } = storeToRefs(bootstrapStore);
@@ -142,21 +187,27 @@ export function useSecretForm(shareDomain?: () => string) {
   // checking through a clear and retype, even if the empty value was valid.
   let recheckPassphrase = false;
 
+  const saved = useDraftOptions(form, controls, draftWorkspaceId);
+
   const operations = {
     updateField: <K extends keyof SecretFormData>(field: K, value: SecretFormData[K]) => {
+      // Explicit changes supersede saved options, even while away.
+      if (field === 'secret' && value !== form.secret) saved.forgetOptions();
+      if (field === 'recipient') saved.recipients.clear();
       form[field] = value;
-      if (field === 'ttl') form.ttl = controls.clampTtl(form.ttl);
+      if (field === 'ttl') {
+        saved.lifetimes.clear();
+        form.ttl = controls.clampTtl(form.ttl);
+      }
       if (field === 'passphrase' && recheckPassphrase) validatePassphrase();
     },
     reset: () => {
+      saved.forgetOptions();
       recheckPassphrase = false;
       errors.clear();
       Object.assign(form, getDefaultFormState(), { share_domain: form.share_domain });
     },
   };
-
-  watch(controls.ttlCeiling, () => { form.ttl = controls.clampTtl(form.ttl); }, { flush: 'sync' });
-  watch(controls.recipientEnabled, enabled => { if (!enabled) form.recipient = ''; }, { flush: 'sync' });
 
   function validateRecipientPolicy(recipient?: string) {
     if (!recipient || errors.has('recipient')) return;
