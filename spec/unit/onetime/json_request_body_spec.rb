@@ -30,8 +30,37 @@ RSpec.describe Onetime::JsonRequestBody do
     expect { described_class.parse(body) }.to raise_error(Familia::SerializerError, /deeper than/)
   end
 
-  it 'refuses a depth that would exhaust the stack of a recursive walk' do
-    expect { described_class.parse(arrays(100_000)) }.to raise_error(Familia::SerializerError, /deeper than/)
+  # The time that Oj needs grows with the square of the depth.
+  it 'refuses a body that is too deep before Oj reads it' do
+    allow(Familia::JsonSerializer).to receive(:parse)
+    [arrays(100_000), '[' * 100_000, '{"a":' * 100_000].each do |body|
+      expect { described_class.parse(body) }.to raise_error(Familia::SerializerError, /deeper than/)
+    end
+    expect(Familia::JsonSerializer).not_to have_received(:parse)
+  end
+
+  it 'does not count brackets in a string or a comment' do
+    many = '[{' * 100
+    ["[\"#{many}\"]", "[\"\\\"#{many}\"]", "[1/*\"#{many}*/]", "[1//\"#{many}\n]"].each do |body|
+      expect(described_class.parse(body)).to eq(Familia::JsonSerializer.parse(body))
+    end
+  end
+
+  # Each opener would hide the levels after it if the check read on where Oj
+  # does not.
+  ['/*"*/', "//\"\n", "//\"\r", "//\"\f", '/***/', '/*/ "*/', '"\\\\",', '"\\"/*",'].each do |opener|
+    it "counts the levels after #{opener.inspect}" do
+      body = "[#{opener}#{arrays(limit)}]"
+      expect(Familia::JsonSerializer.parse(body)).to be_an(Array)
+      expect { described_class.parse(body) }.to raise_error(Familia::SerializerError, /deeper than/)
+    end
+  end
+
+  it 'leaves an unterminated string or comment to Oj' do
+    allow(Familia::JsonSerializer).to receive(:parse).and_return(:from_oj)
+    ['"', '["\\', '/*', '/*' * 1_000, '\\"' * 1_001].each do |body|
+      expect(described_class.parse(body)).to eq(:from_oj)
+    end
   end
 
   it 'does not limit how many values a body has' do
