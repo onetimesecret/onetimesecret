@@ -20,6 +20,7 @@
 require_relative '../../spec_helper'
 require 'tmpdir'
 require 'open3'
+require 'pg'
 require 'auth/database'
 
 RSpec.describe 'Auth::Database.connect on a file-backed SQLite authdb', type: :integration do
@@ -132,16 +133,24 @@ RSpec.describe 'Auth::Database.connect on a file-backed SQLite authdb', type: :i
     expect(Sequel).to have_received(:connect).with(target, any_args).twice
   end
 
-  it 'leaves a PostgreSQL connection hash alone' do
+  it 'gives a PostgreSQL connection hash none of the SQLite settings', :aggregate_failures do
     # Only this one call is intercepted: the PostgreSQL lanes' own cleanup
     # hooks connect through Sequel too.
     target = { adapter: 'postgres', host: 'authdb.invalid', database: 'authdb' }
     allow(Sequel).to receive(:connect).and_call_original
-    allow(Sequel).to receive(:connect).with(target, anything)
-      .and_return(instance_double(Sequel::Database, extension: nil))
+    options = nil
+    allow(Sequel).to receive(:connect).with(target, anything) do |_, given|
+      options = given
+      instance_double(Sequel::Database, extension: nil)
+    end
 
     Auth::Database.connect(target)
 
-    expect(Sequel).to have_received(:connect).with(target, hash_excluding(:timeout, :after_connect))
+    expect(options).not_to have_key(:timeout)
+    # What is left runs on each new connection and sets the error verbosity.
+    connection = double('PG::Connection', set_error_verbosity: nil, 'busy_handler_timeout=': nil)
+    options.fetch(:after_connect).call(connection)
+    expect(connection).to have_received(:set_error_verbosity).with(PG::PQERRORS_TERSE)
+    expect(connection).not_to have_received(:busy_handler_timeout=)
   end
 end
