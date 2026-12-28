@@ -395,12 +395,13 @@ module Auth::Config::Features
       ISSUER_SENTINEL
     end
 
-    # Platform path == no validated tenant domain in session. The tenant hook
-    # (hooks/omniauth_tenant.rb) sets session[:validated_omniauth_domain_id] in
+    # Platform path == no validated tenant domain for this callback. The tenant
+    # hook (hooks/omniauth_tenant.rb) stamps the domain id in
     # before_omniauth_callback_route, which the gem runs BEFORE
-    # retrieve_omniauth_identity — so this signal is reliable at lookup time.
+    # retrieve_omniauth_identity. The session copy is consumed during the
+    # callback, so pass omniauth_identity_scope_domain_id, which is not.
     #
-    # @param validated_domain_id [Object] session[:validated_omniauth_domain_id]
+    # @param validated_domain_id [Object] omniauth_identity_scope_domain_id
     # @return [Boolean] true when this is a platform (non-tenant) callback
     def self.platform_path?(validated_domain_id)
       validated_domain_id.nil? || validated_domain_id.to_s.empty?
