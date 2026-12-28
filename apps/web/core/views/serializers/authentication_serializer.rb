@@ -43,7 +43,7 @@ module Core
           output['email']          = cust.email
           # customer_since: Formatted date string (e.g., "Mar 21, 2026") - matches Zod schema z.string()
           output['customer_since'] = OT::Utils::TimeUtils.epochdom(cust.created) if cust.created
-          output['has_password']   = account_has_password?(sess)
+          output['has_password']   = account_has_password?(sess, cust)
 
           # Policy axis, independent of credential presence (#3886): whether
           # this account is ALLOWED to hold a local password. Credential
