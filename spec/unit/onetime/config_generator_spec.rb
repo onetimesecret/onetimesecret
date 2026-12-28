@@ -70,6 +70,15 @@ RSpec.describe Onetime::ConfigGenerator do
       expect(config.dig('emailer', 'mode')).to eq('smtp')
     end
 
+    [['ses'], [[['ses']]], { 'a' => 'ses' }].each do |value|
+      it "falls back to the defaults for #{value.inspect} and never writes it out" do
+        allow(value).to receive(:to_s).and_raise('the value was written out')
+        result = described_class.build('email_provider' => value, 'domains_enabled' => value)
+
+        expect(result.selections).to eq(described_class.build({}).selections)
+      end
+    end
+
     it 'resets a dependent selection and warns when its dependency is unmet' do
       result = described_class.build('deployment_mode' => 'simple', 'sso_enabled' => 'true')
 

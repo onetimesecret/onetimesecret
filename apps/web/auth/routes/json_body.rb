@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'onetime/json_request_body'
 
 module Auth
   module Routes
@@ -29,14 +30,15 @@ module Auth
       #
       # Returns a Hash keyed by the given SYMBOLS with string values ('' when
       # absent; an explicit JSON null also stringifies to ''), so callers can
-      # treat a missing field and an empty one identically. Rewinds the input so
-      # nothing downstream is surprised by a consumed body.
+      # treat a missing field and an empty one identically. An array or object
+      # is not text and gives '' too: it is never written out. Rewinds the input
+      # so nothing downstream is surprised by a consumed body.
       def json_body_params(request, *keys)
         parsed = json_body_object(request)
 
         keys.to_h do |key|
           value = parsed.key?(key.to_s) ? parsed[key.to_s] : request.params[key.to_s]
-          [key.to_sym, value.to_s]
+          [key.to_sym, value.is_a?(Enumerable) ? '' : value.to_s]
         end
       end
 
@@ -46,7 +48,7 @@ module Auth
         raw = request.body&.read.to_s
         request.body.rewind if request.body.respond_to?(:rewind)
 
-        parsed = raw.empty? ? {} : JSON.parse(raw)
+        parsed = raw.empty? ? {} : JSON.parse(raw, max_nesting: Onetime::JsonRequestBody::MAX_NESTING)
         parsed.is_a?(Hash) ? parsed : {}
       rescue JSON::ParserError
         {}

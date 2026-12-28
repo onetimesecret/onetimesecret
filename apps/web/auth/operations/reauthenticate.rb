@@ -154,8 +154,12 @@ module Auth
           )
         end
 
+        # A credential id is text. Anything else names no passkey, and is
+        # refused before it is compared with each registered one.
+        return error(401, 'Passkey authentication failed.', 'invalid_webauthn', !primary) unless assertion['id'].is_a?(String)
+
         credential = WebAuthn::Credential.from_get(assertion)
-        row        = rows.find { |candidate| candidate[:webauthn_id].to_s == credential.id.to_s }
+        row        = rows.find { |candidate| candidate[:webauthn_id].to_s == credential.id }
         return error(401, 'Passkey authentication failed.', 'invalid_webauthn', !primary) unless row
 
         rp_id   = effective_rp_id(row)
