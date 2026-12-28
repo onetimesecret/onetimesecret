@@ -124,6 +124,7 @@ module Auth::Config::Features
     # as after a send, and the failure is logged.
     def customer_record_for_resend?
       return true if Auth::Config::Hooks::Account.resolve_customer(account)
+      return false if names_removed_customer?
 
       customer = Onetime::ErrorHandler.safe_execute('create_customer_for_resend', account_id: account_id) do
         Auth::Operations::EnsureCustomerForAccount.new(
@@ -138,6 +139,23 @@ module Auth::Config::Features
       account[:external_id] = customer.extid
       Auth::Logging.log_auth_event(
         :verify_account_resend_customer_created,
+        level: :warn,
+        account_id: account_id,
+        external_id: customer.extid,
+      )
+      true
+    end
+
+    # Whether the account names a customer record that is gone while another
+    # customer has its address. The account can be somebody else's, so it is not
+    # given that record, and a link would be refused. The caller answers as
+    # after a send. An operator links the row (hooks/login.rb).
+    def names_removed_customer?
+      customer = Auth::Operations::SyncSession.other_customer_at_address(account)
+      return false if customer.nil?
+
+      Auth::Logging.log_auth_event(
+        :verify_account_resend_blocked_account_of_removed_customer,
         level: :warn,
         account_id: account_id,
         external_id: customer.extid,

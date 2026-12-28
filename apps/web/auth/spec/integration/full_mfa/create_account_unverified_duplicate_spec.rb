@@ -518,6 +518,21 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(customer_of(account)).to be_nil
       end
 
+      it 'does not give the account the record that somebody else has at the address', :aggregate_failures do
+        email, account, = signed_up('no-customer-taken')
+        lose_customer_record(account)
+        Onetime::Customer.email_index.remove(email)
+        newcomer = Onetime::Customer.create!(email: email)
+        named    = account_rows(email).first[:external_id]
+
+        expect(resend(email)).to eq(resend(signup_email('nobody')))
+
+        expect(mailed).to be_empty
+        expect(account_rows(email).first[:external_id]).to eq(named)
+      ensure
+        newcomer&.destroy!
+      end
+
       it 'answers a resend like any other, and sends nothing, when the record cannot be created' do
         email, account, = signed_up('no-customer-broken')
         lose_customer_record(account)

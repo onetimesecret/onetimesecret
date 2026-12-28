@@ -121,6 +121,19 @@ RSpec.describe 'Sign-in to an account whose customer record is gone', type: :int
       expect(signed_in_as).to be_nil
     end
 
+    # Rodauth read the row before it checked the password.
+    it 'is accepted when another sign-in has linked the row in the meantime', :aggregate_failures do
+      checks = 0
+      allow(Auth::Operations::SyncSession).to receive(:other_customer_at_address).and_wrap_original do |check, row|
+        account.update(external_id: newcomer.extid) if (checks += 1) == 1
+        check.call(row)
+      end
+
+      expect(attempt_login(email, password).status).to eq(200)
+      expect(checks).to eq(2)
+      expect(account.get(:external_id)).to eq(newcomer.extid)
+    end
+
     it 'is accepted once an operator has linked the row', :aggregate_failures do
       account.update(external_id: newcomer.extid)
 

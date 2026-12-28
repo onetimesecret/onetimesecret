@@ -56,7 +56,11 @@ module Auth::Config::Hooks
     # @return [void]
     # @see Auth::Operations::SyncSession.other_customer_at_address
     def self.refuse_account_of_removed_customer!(rodauth)
-      account  = rodauth.account
+      return if Auth::Operations::SyncSession.other_customer_at_address(rodauth.account).nil?
+
+      # Rodauth read the row before it checked the credential. A sign-in at the
+      # same moment can have made the missing record since, and linked the row.
+      account  = rodauth.db[:accounts].where(id: rodauth.account_id).first || rodauth.account
       customer = Auth::Operations::SyncSession.other_customer_at_address(account)
       return if customer.nil?
 

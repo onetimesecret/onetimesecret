@@ -143,7 +143,9 @@ module Auth
       #   provisioning_origin).
       # @param adopt_existing [Boolean] Whether a customer record that already has
       #   the address may be linked to the account. With false, call raises
-      #   Familia::RecordExistsError instead, as Customer.create! does.
+      #   Familia::RecordExistsError instead, as Customer.create! does. An account
+      #   that names another record in external_id is never linked to this one,
+      #   also when the record it names is gone (SyncSession.other_customer_at_address).
       # @raise [ArgumentError] unknown verification_hold, or a hold combined
       #   with verified: true — refused before any lookup or write
       def initialize(account_id:, account:, db: nil, provisioning_origin: nil, signup_domain_id: nil,
@@ -206,7 +208,7 @@ module Auth
 
         existing = Onetime::Customer.find_by_email(email) if Onetime::Customer.email_exists?(email)
         if existing
-          raise Familia::RecordExistsError, "Customer exists #{OT::Utils.obscure_email(email)}" unless @adopt_existing
+          raise Familia::RecordExistsError, "Customer exists #{OT::Utils.obscure_email(email)}" unless adopt?(existing)
 
           auth_logger.info "[create-customer] Found existing customer: #{existing.custid}"
           return existing
@@ -236,6 +238,12 @@ module Auth
                          "verification_hold: #{@verification_hold || 'none'})"
 
         customer
+      end
+
+      # @return [Boolean] whether the record at the address may be linked
+      def adopt?(existing)
+        named = @account[:external_id].to_s
+        @adopt_existing && (named.empty? || named == existing.extid)
       end
 
       # Links the customer to the Rodauth account via external_id
