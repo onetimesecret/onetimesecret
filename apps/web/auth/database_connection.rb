@@ -144,7 +144,8 @@ module Auth
         "[authdb] The database server's time zone (#{zone}) is not the time zone of this host: they are " \
         "#{apart.first} minutes apart in January and #{apart.last} in July. The pauses between account emails and " \
         "the end of a lockout are off by that much. Give this host the server's time zone. Before that, stop the " \
-        'application and run "UPDATE account_otp_keys SET last_use = LOCALTIMESTAMP" on the auth database',
+        'application and run "UPDATE account_otp_keys SET last_use = LOCALTIMESTAMP" on the auth database as the ' \
+        "application's user",
       )
     end
     private_class_method :read_in_server_zone

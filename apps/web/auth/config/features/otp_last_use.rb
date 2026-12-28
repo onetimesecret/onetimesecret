@@ -17,14 +17,15 @@ module Auth::Config::Features
   #
   # Both are read in the host's zone instead. A row that the current version
   # wrote is not ahead of the clock. One from exactly the host's offset ago can
-  # be taken for a code that was just used: that code is refused and the next
-  # one works.
+  # be taken for a code that was just used: codes are then refused for about a
+  # minute.
   #
   # Included in the Rodauth auth class by Features::MFA.
   module OtpLastUse
-    # Further ahead than two hosts' clocks can be apart, and less than the
-    # smallest offset of a zone from UTC.
-    AHEAD = 600
+    # Seconds ahead of the clock from which last_use is read in the host's
+    # zone. More than the clocks of two hosts are apart. Codes are refused
+    # while an old row is less than this ahead, so it is short.
+    AHEAD = 120
 
     def otp_valid_code?(code)
       correct_otp_last_use
@@ -46,7 +47,7 @@ module Auth::Config::Features
       return if real == stored || real > now + _otp_interval
 
       # Three intervals: the longest that a code works, with otp_drift.
-      just_used = real > stored && real > now - (3 * _otp_interval)
+      just_used = real > now - (3 * _otp_interval)
       return unless stored > now + AHEAD || just_used
 
       otp_key_ds.where(otp_keys_last_use_column => stored).update(otp_keys_last_use_column => real)

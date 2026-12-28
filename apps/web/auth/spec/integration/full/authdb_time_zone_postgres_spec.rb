@@ -207,6 +207,24 @@ RSpec.describe 'Time zone of an authdb connection on PostgreSQL', :full_auth_mod
       end
     end
 
+    it 'reads a time from before the upgrade in the last minutes in which it is ahead' do
+      with_zones(process: 'Asia/Tokyo', server: 'UTC') do
+        store_as_before(this_step - (9 * 3600) + 180)
+
+        expect(rodauth.otp_valid_code?(rodauth.send(:otp).now)).to be(true)
+      end
+    end
+
+    it 'leaves a time that is ten minutes old in the zone of the process alone' do
+      with_zones(process: 'America/Vancouver', server: 'UTC') do
+        stored = this_step + Time.now.utc_offset - 600
+        otp_keys.insert(id: account_id, key: ROTP::Base32.random, last_use: stored)
+        rodauth.otp_valid_code?(rodauth.send(:otp).now)
+
+        expect(otp_keys.get(:last_use)).to eq(stored)
+      end
+    end
+
     it 'leaves a time that is ahead alone on a server that is not in UTC' do
       with_zones(process: 'Asia/Tokyo', server: 'Asia/Tokyo') do
         ahead = this_step + (9 * 3600)
