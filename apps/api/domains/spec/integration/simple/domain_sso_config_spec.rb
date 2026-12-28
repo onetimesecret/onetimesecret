@@ -771,7 +771,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           display_name: 'Existing Config',
           client_id: 'existing-client-id',
           client_secret: 'existing-secret-value',
-          tenant_id: 'existing-tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           allowed_domains: ['acme.com'],
           enabled: true,
         )
@@ -793,7 +793,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
         expect(record['provider_type']).to eq('entra_id')
         expect(record['display_name']).to eq('Existing Config')
         expect(record['client_id']).to eq('existing-client-id')
-        expect(record['tenant_id']).to eq('existing-tenant-id')
+        expect(record['tenant_id']).to eq('12345678-1234-1234-1234-123456789abc')
         expect(record['enabled']).to be true
         expect(record['allowed_domains']).to eq(['acme.com'])
 
@@ -844,7 +844,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           provider_type: 'entra_id',
           client_id: 'client-id',
           client_secret: 'secret',
-          tenant_id: 'tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enabled: true,
         )
       end
@@ -880,7 +880,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
         display_name: 'Original Name',
         client_id: 'original-client-id',
         client_secret: 'original-secret',
-        tenant_id: 'original-tenant-id',
+        tenant_id: '12345678-1234-1234-1234-123456789abc',
         allowed_domains: ['original.com'],
         enabled: false,
       )
@@ -909,7 +909,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
         # Preserved fields
         expect(record['provider_type']).to eq('entra_id')
         expect(record['client_id']).to eq('original-client-id')
-        expect(record['tenant_id']).to eq('original-tenant-id')
+        expect(record['tenant_id']).to eq('12345678-1234-1234-1234-123456789abc')
       end
 
       it 'preserves client_secret when not provided' do
@@ -978,6 +978,101 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
         # Provider switch clears the outgoing provider's field — an oidc
         # record must not carry the entra fixture's stale tenant_id.
         expect(record['tenant_id'].to_s).to eq('')
+      end
+    end
+
+    # The sign-in strategy puts tenant_id into the authorize and token URLs as
+    # it is, so a save takes a UUID only, as Test Connection does.
+    context 'with an Entra tenant_id that is not a UUID' do
+      let(:not_a_uuid) { 'common/../organizations?x=' }
+
+      before { login_as(test_owner) }
+
+      def stored_config
+        Onetime::CustomDomain::SsoConfig.find_by_domain_id(test_custom_domain.identifier)
+      end
+
+      def expect_tenant_id_refused
+        expect(last_response.status).to eq(422), last_response.body
+        expect(json_body).to include('error_type' => 'invalid', 'field' => 'tenant_id')
+        expect(json_body['error']).to include('Tenant ID must be a valid UUID')
+      end
+
+      # Writes around the model, as for a record saved before the rule.
+      def store_tenant_id(value)
+        Familia.dbclient.hset(stored_config.dbkey, 'tenant_id', value.to_json)
+        expect(stored_config.tenant_id).to eq(value)
+      end
+
+      [
+        'common', 'organizations', 'contoso.onmicrosoft.com', 'common/../organizations?x=',
+        "12345678-1234-1234-1234-123456789abc/x", "x\n12345678-1234-1234-1234-123456789abc"
+      ].each do |value|
+        it "refuses #{value.inspect} in a PATCH and keeps the stored value" do
+          csrf_patch api_path(test_custom_domain.extid), { tenant_id: value }
+
+          expect_tenant_id_refused
+          expect(stored_config.tenant_id).to eq('12345678-1234-1234-1234-123456789abc')
+        end
+      end
+
+      it 'refuses it in a PUT over a stored record' do
+        csrf_put api_path(test_custom_domain.extid), {
+          provider_type: 'entra_id', client_id: 'client', client_secret: 'secret', tenant_id: not_a_uuid
+        }
+
+        expect_tenant_id_refused
+        expect(stored_config.tenant_id).to eq('12345678-1234-1234-1234-123456789abc')
+      end
+
+      %i[csrf_put csrf_patch].each do |verb|
+        it "refuses it in a #{verb.to_s.delete_prefix('csrf_').upcase} that creates the record" do
+          Onetime::CustomDomain::SsoConfig.delete_for_domain!(test_custom_domain.identifier)
+
+          public_send(verb, api_path(test_custom_domain.extid), {
+            provider_type: 'entra_id', client_id: 'client', client_secret: 'secret', tenant_id: not_a_uuid
+          })
+
+          expect_tenant_id_refused
+          expect(stored_config).to be_nil
+        end
+      end
+
+      it 'refuses to switch an oidc record to entra_id on a tenant_id nothing checked' do
+        csrf_put api_path(test_custom_domain.extid), {
+          provider_type: 'oidc', client_id: 'client', client_secret: 'secret',
+          issuer: 'https://auth.example.com', tenant_id: not_a_uuid
+        }
+        expect(last_response.status).to eq(200), last_response.body
+
+        csrf_patch api_path(test_custom_domain.extid), { provider_type: 'entra_id' }
+
+        expect_tenant_id_refused
+        expect(stored_config.provider_type).to eq('oidc')
+      end
+
+      context 'when it is already stored' do
+        before { store_tenant_id(not_a_uuid) }
+
+        it 'refuses to enable the record' do
+          csrf_patch api_path(test_custom_domain.extid), { enabled: true }
+
+          expect_tenant_id_refused
+          expect(stored_config.enabled?).to be(false)
+        end
+
+        it 'can still be disabled' do
+          csrf_patch api_path(test_custom_domain.extid), { enabled: false }
+
+          expect(last_response.status).to eq(200), last_response.body
+        end
+
+        it 'is repaired by a PATCH that sends a UUID' do
+          csrf_patch api_path(test_custom_domain.extid), { tenant_id: '12345678-1234-1234-1234-123456789abc' }
+
+          expect(last_response.status).to eq(200), last_response.body
+          expect(stored_config.valid?).to be(true)
+        end
       end
     end
 
@@ -1164,7 +1259,8 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
                 idp_cert: DomainSsoTestFixtures.saml_cert_pem,
               }
             else
-              { client_id: 'client', client_secret: 'secret', issuer: 'https://auth.example.com', tenant_id: 'tenant' }
+              { client_id: 'client', client_secret: 'secret', issuer: 'https://auth.example.com',
+                tenant_id: '12345678-1234-1234-1234-123456789abc' }
             end
             config = Onetime::CustomDomain::SsoConfig.create!(
               **attributes, domain_id: test_custom_domain.identifier, provider_type: provider,
@@ -1442,7 +1538,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           provider_type: 'entra_id',
           client_id: 'delete-test-client',
           client_secret: 'delete-test-secret',
-          tenant_id: 'delete-test-tenant',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enabled: true,
         )
         login_as(test_owner)
@@ -1534,7 +1630,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           provider_type: 'entra_id',
           client_id: 'auth-test-client',
           client_secret: 'auth-test-secret',
-          tenant_id: 'auth-test-tenant',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enabled: true,
         )
       end
@@ -1748,7 +1844,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           display_name: 'Original Config',
           client_id: 'original-client-id',
           client_secret: 'original-secret',
-          tenant_id: 'original-tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enabled: true,
         )
       end
@@ -1809,7 +1905,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           display_name: 'Test Config',
           client_id: 'test-client-id',
           client_secret: 'test-secret',
-          tenant_id: 'test-tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enforce_sso_only: true,
           enabled: true,
         )
@@ -1895,7 +1991,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           display_name: 'Original Config',
           client_id: 'original-client-id',
           client_secret: 'original-secret',
-          tenant_id: 'original-tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enabled: true,
         )
       end
@@ -1942,7 +2038,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           display_name: 'Test Config',
           client_id: 'test-client-id',
           client_secret: 'test-secret',
-          tenant_id: 'test-tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enabled: true,
         )
       end
@@ -3551,7 +3647,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
         display_name: 'Full Config Test',
         client_id: 'full-client-id',
         client_secret: 'full-secret-value-here',
-        tenant_id: 'full-tenant-id',
+        tenant_id: '12345678-1234-1234-1234-123456789abc',
         allowed_domains: ['domain1.com', 'domain2.com'],
         enabled: true,
       )
@@ -3950,7 +4046,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           domain_id: test_custom_domain.identifier,
           provider_type: 'entra_id',
           client_id: 'entra-client-id',
-          tenant_id: 'entra-tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
         )
       end.to raise_error(Onetime::Problem, /client_secret is required/)
     end

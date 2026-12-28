@@ -1448,9 +1448,10 @@ module Auth::Config::Hooks
       # to handle_missing_tenant_config, whose platform-fallback arm would run
       # this tenant's login through the PLATFORM's IdP: a broken record must
       # be reported as broken (sso_config_unusable), never silently downgraded
-      # to a platform sign-in on the tenant's host. Today only the SAML arm raises
-      # here: an unreadable (AAD-bound) or unusable trio — blank field,
-      # non-https URL, unparseable or EXPIRED certificate (#4450). A SAML
+      # to a platform sign-in on the tenant's host. The Entra arm raises for a
+      # tenant_id that is not a UUID. The SAML arm raises for an unreadable
+      # (AAD-bound) or unusable trio — blank field, non-https URL,
+      # unparseable or EXPIRED certificate (#4450). A SAML
       # strategy with a half-known trust anchor must not run at all; ruby-saml
       # answers a blank EntityID by SKIPPING issuer validation.
       options = begin

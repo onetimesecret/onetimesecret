@@ -16,6 +16,9 @@ require_relative '../../sso_provider/idp_metadata'
 # The token endpoint client-authentication mapping shared with the platform
 # OIDC definition (#4764).
 require_relative '../../sso_provider/oidc'
+# The tenant ID format, shared with the connection test and the credential
+# probe. Gem-free at load.
+require_relative '../../sso_provider/entra'
 
 #
 # CustomDomain::SsoConfig - Per-domain SSO credential storage
@@ -574,7 +577,7 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
     #
     #   | provider_type | tenant_id | issuer   | client_id | client_secret | SAML trio |
     #   |---------------|-----------|----------|-----------|---------------|-----------|
-    #   | entra_id      | required  | -        | required  | required      | -         |
+    #   | entra_id      | UUID      | -        | required  | required      | -         |
     #   | oidc          | -         | required | required  | optional      | -         |
     #   | saml          | -         | -        | -         | -             | required  |
     #
@@ -588,7 +591,11 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
       errors << 'issuer is required for OIDC provider' if issuer.to_s.empty?
       errors.concat(token_endpoint_auth_method_errors)
     when 'entra_id'
-      errors << 'tenant_id is required for Entra ID provider' if tenant_id.to_s.empty?
+      if tenant_id.to_s.empty?
+        errors << 'tenant_id is required for Entra ID provider'
+      elsif !Onetime::SsoProvider::Entra.tenant_id?(tenant_id)
+        errors << 'tenant_id must be a valid UUID for Entra ID provider'
+      end
     when 'saml'
       errors.concat(saml_validation_errors)
     end
@@ -1045,7 +1052,17 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
   # header that oauth2 encodes without form-escaping. The tenant hook
   # merges client_options key by key (OmniAuthTenant.merge_strategy_options),
   # so this key reaches the strategy alongside the Entra URLs it sets itself.
+  #
+  # RAISES Onetime::Problem when tenant_id is not a UUID. The strategy puts
+  # it into the path of the authorize and token URLs as it is, and skips the
+  # issuer check for 'common' and 'adfs'. validation_errors refuses such a
+  # value at save time, so this fires for a record saved before that rule;
+  # the tenant hook turns it into a refusal (sso_config_unusable), as for SAML.
   def build_entra_id_options
+    unless Onetime::SsoProvider::Entra.tenant_id?(tenant_id)
+      raise Onetime::Problem, "Entra ID SSO config for domain #{domain_id} is unusable: tenant_id is not a valid UUID"
+    end
+
     {
       strategy: :entra_id,
       name: strategy_name,
