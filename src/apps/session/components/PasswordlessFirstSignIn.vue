@@ -4,6 +4,7 @@
 import { useI18n } from 'vue-i18n';
 import { TabGroup, TabList, Tab, TabPanels, TabPanel } from '@headlessui/vue';
 import LockoutAlert from '@/apps/session/components/LockoutAlert.vue';
+import SignInRegionPicker from '@/apps/session/components/SignInRegionPicker.vue';
 import { focusSignInError } from '@/apps/session/logic/focusSignInError';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import { useAuth } from '@/shared/composables/useAuth';
@@ -179,7 +180,7 @@ const rememberMeOffered = isRememberMeEnabled();
 const showPassword = ref(false);
 
 // Auth composables
-const { login, isLoading: isPasswordLoading, error: passwordError, lockoutStatus, clearErrors } = useAuth();
+const { login, isLoading: isPasswordLoading, error: passwordError, lockoutStatus, credentialsRejected, clearErrors } = useAuth();
 const { requestMagicLink, sent: magicLinkSent, isLoading: isMagicLinkLoading, error: magicLinkError, clearState: clearMagicLinkState } = useMagicLink();
 const {
   supported: webauthnSupported,
@@ -602,6 +603,7 @@ data-testid="passkey-panel">
               {{ currentError }}
             </p>
           </div>
+          <SignInRegionPicker v-if="credentialsRejected && !lockoutStatus" after-error />
 
           <div class="space-y-4">
             <!-- Email field -->

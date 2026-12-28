@@ -2,9 +2,11 @@
 
 <script setup lang="ts">
   import AuthMethodSelector from '@/apps/session/components/AuthMethodSelector.vue';
+  import SignInRegionPicker from '@/apps/session/components/SignInRegionPicker.vue';
   import AuthView from '@/apps/session/components/AuthView.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { SIGNIN_VERIFIED_STATE_KEY } from '@/shared/constants/signin';
+  import { useAuthRegions } from '@/shared/composables/useAuthRegions';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useProductIdentity } from '@/shared/stores/identityStore';
   import { useLanguageStore } from '@/shared/stores/languageStore';
@@ -16,6 +18,7 @@
   import { useRoute, useRouter } from 'vue-router';
 
   const { t } = useI18n();
+  const regions = useAuthRegions();
   const route = useRoute();
   const router = useRouter();
 
@@ -216,6 +219,9 @@
     :hide-icon="false"
     :hide-background-icon="isCustom"
     :show-return-home="signinDisabled">
+    <template v-if="!signinDisabled && regions" #subheading>
+      <SignInRegionPicker />
+    </template>
     <template #form>
       <!-- Auth error from redirects (SSO failure, invalid magic link, etc.).
            Deliberately outside the sign-in-disabled conditional below: the auth
