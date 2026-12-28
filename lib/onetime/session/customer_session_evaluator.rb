@@ -82,7 +82,13 @@ module Onetime
     end
 
     class << self
+      # While accounts are off (AUTH_ENABLED=false) no session identifies
+      # anybody, on any surface and whatever its state. A session from before
+      # the setting changed is disregarded and not ended, so it works again,
+      # within its normal lifetime, once accounts are back on.
       def evaluate(session, env:, before_active: nil)
+        return disregard(env) unless accounts_enabled?
+
         new(session, env: env, before_active: before_active).evaluate
       end
 
@@ -100,6 +106,13 @@ module Onetime
         verdict      = Verdict.new(status: :anonymous, reason: :not_authenticated)
         env[ENV_KEY] = verdict if env.is_a?(Hash)
         verdict
+      end
+
+      # Strict, like the other readers of the master switch
+      # (CustomDomain::SigninConfig.global_auth_enabled): anything but true,
+      # a missing setting included, is off.
+      def accounts_enabled?
+        OT.conf&.get('site.authentication.enabled', nil) == true
       end
     end
 

@@ -101,6 +101,35 @@ RSpec.describe Onetime::Session::CustomerSessionEvaluator do
     ])
   end
 
+  context 'when accounts are off' do
+    around do |example|
+      auth            = OT.conf.get('site.authentication')
+      original        = OT.conf.get('site.authentication.enabled')
+      auth['enabled'] = false
+      example.run
+    ensure
+      auth['enabled'] = original
+    end
+
+    it 'answers anonymous for every session without reading it', :aggregate_failures do
+      before_active = ->(_customer) { events << :admin_boundary }
+
+      [{}, { 'awaiting_mfa' => true }, { 'authenticated' => false }].each do |state|
+        session.merge!(state)
+        verdict = described_class.evaluate(session, env: env, before_active: before_active)
+
+        expect(verdict).to be_anonymous
+        expect(verdict.reason).to eq(:not_authenticated)
+        expect(env.fetch(described_class::ENV_KEY)).to be(verdict)
+      end
+      expect(events).to eq([])
+    end
+
+    it 'leaves the session unchanged' do
+      expect { described_class.evaluate(session, env: env) }.not_to(change { session.to_a })
+    end
+  end
+
   context 'when auth runs in full mode' do
     before { allow(Onetime.auth_config).to receive(:full_enabled?).and_return(true) }
 
