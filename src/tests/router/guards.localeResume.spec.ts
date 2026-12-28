@@ -237,6 +237,32 @@ describe('resuming an interrupted language preference update', () => {
     expect(sessionStorage.getItem(KEY)).toBeNull();
   });
 
+  it.each(['prompt', 'loading'])(
+    'leaves a newer account preference alone when unloading during %s',
+    async (phase) => {
+      const store = useLanguageStore();
+      const { saving, finish } = await delayFirstSave();
+      const second = store.updateLanguage('de');
+      const unload = new Event('beforeunload', { cancelable: true });
+      if (phase === 'prompt') {
+        await vi.waitFor(() => expect(store.savingLocale).toBe('de'));
+        // The unsaved-input guard requests a prompt. The visitor can still leave.
+        unload.preventDefault();
+      } else {
+        expect(store.pendingLocale).toBe('de');
+      }
+      window.dispatchEvent(unload);
+      await vi.waitFor(() => expect(store.savingLocale).toBe('de'));
+      finish();
+      await Promise.all([saving, second]);
+      expect(api.history.post).toHaveLength(1);
+      expect(sessionStorage.getItem(KEY)).not.toBeNull();
+      await reloadWith('en');
+      expect(api.history.post).toHaveLength(0);
+      expect(useLanguageStore().currentLocale).toBe('en');
+    }
+  );
+
   it('offers retry if a navigation stops after the queued save was deferred', async () => {
     const store = useLanguageStore();
     const { saving, finish } = await delayFirstSave();

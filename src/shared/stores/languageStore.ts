@@ -417,17 +417,33 @@ export const useLanguageStore = defineStore('language', () => {
     const request = ++latestUpdate;
     const selectionKey = getStorageKey.value;
     const token = storePendingLocaleUpdate(selectionKey, choice);
-    const clear = () => clearPendingLocaleUpdate(selectionKey, token);
+    // Navigation can start during the import or while another save is in
+    // flight. A prevented event requests a prompt, whose answer is unknown.
+    let leaving = false;
+    const onLeave = () => {
+      leaving = true;
+    };
+    window.addEventListener('beforeunload', onLeave, { once: true });
+    const stopWatching = () => window.removeEventListener('beforeunload', onLeave);
+    const beginSave = () => {
+      stopWatching();
+      if (leaving) return false;
+      // The server may apply this request before we receive the reply.
+      clearPendingLocaleUpdate(selectionKey, token);
+      return true;
+    };
     try {
-      const { active, saved } = await switchLanguage(choice, request, { beforeSend: clear });
-      if (!saved) clear();
+      const { active, saved } = await switchLanguage(choice, request, { beginSave });
+      if (!saved) clearPendingLocaleUpdate(selectionKey, token);
       await saved;
       return active;
     } catch (error) {
       if (!reloadingFor(error) || request !== latestUpdate) {
-        clear();
+        clearPendingLocaleUpdate(selectionKey, token);
       }
       throw error;
+    } finally {
+      stopWatching();
     }
   }
 
@@ -443,7 +459,7 @@ export const useLanguageStore = defineStore('language', () => {
   async function switchLanguage(
     choice: LocaleChoice,
     request: number,
-    options: { resuming: true } | { beforeSend: () => void }
+    options: { resuming: true } | { beginSave: () => boolean }
   ): Promise<{ active: string; saved: Promise<void> | null }> {
     const { locale, accountExtid } = choice;
     const switchRequest = latestSwitch + 1;
@@ -465,8 +481,8 @@ export const useLanguageStore = defineStore('language', () => {
     }
     activePreferenceRequest = request;
     localeSaveFailure.value = null;
-    const beforeSend = 'beforeSend' in options ? options.beforeSend : undefined;
-    return { active: locale, saved: saveLanguagePreference(choice, request, beforeSend) };
+    const beginSave = 'beginSave' in options ? options.beginSave : undefined;
+    return { active: locale, saved: saveLanguagePreference(choice, request, beginSave) };
   }
 
   /**
@@ -478,28 +494,20 @@ export const useLanguageStore = defineStore('language', () => {
   function saveLanguagePreference(
     { locale, accountExtid }: LocaleChoice,
     request: number,
-    beforeSend?: () => void
+    beginSave?: () => boolean
   ): Promise<void> {
     savingLocale.value = locale;
-    // WebKit can reject the earlier request between beforeunload and
-    // pagehide. Starting the queued request then loses it in the old page.
-    // Observe unload only while an explicit choice waits, without prompting.
-    let leaving: BeforeUnloadEvent | undefined;
-    const onLeave = (event: BeforeUnloadEvent) => {
-      leaving = event;
-    };
-    if (beforeSend && sendingLocale) window.addEventListener('beforeunload', onLeave);
     const save = preferenceWrites.then(() => {
-      window.removeEventListener('beforeunload', onLeave);
-      if (leaving && !leaving.defaultPrevented && request === activePreferenceRequest) {
-        // Preserve the unsent choice for the next page. If navigation stops,
-        // the current page can still offer an explicit retry.
-        savingLocale.value = null;
-        localeSaveFailure.value = { locale, accountExtid };
+      // WebKit can reject the earlier request before pagehide. Leave an
+      // unsent choice for the next page instead of posting during unload.
+      if (beginSave && !beginSave()) {
+        if (request === activePreferenceRequest) {
+          savingLocale.value = null;
+          // If navigation stops, the current page can still offer Retry.
+          localeSaveFailure.value = { locale, accountExtid };
+        }
         return;
       }
-      // Once sent, the server may have applied it before the reply arrives.
-      beforeSend?.();
       return sendLanguagePreference(locale, accountExtid, request);
     });
     preferenceWrites = save.catch(() => undefined);
