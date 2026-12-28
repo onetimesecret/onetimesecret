@@ -155,17 +155,17 @@ RSpec.describe Onetime::Security::PemPromptGuard do
 
     it 'is not asked for a key' do
       pkcs8 = rsa_key.private_to_pem(OpenSSL::Cipher.new('aes-128-cbc'), 'correct horse')
-      pems  = [pkcs8] + ['RSA PRIVATE KEY', 'RSA PUBLIC KEY', 'DSA PUBLIC KEY', 'EC PRIVATE KEY'].flat_map do |label|
+      pems  = [pkcs8] + ['RSA PRIVATE KEY', 'RSA PUBLIC KEY', "RSA PUBLIC KEY\0x", 'DSA PUBLIC KEY', 'EC PRIVATE KEY'].flat_map do |label|
         [encrypted_block(label), encrypted_block(label, split_header)]
       end
       output = output_of(<<~RUBY)
         #{pems.map(&:dump).join(",\n").then { |list| "pems = [#{list}]" }}
-        readers = [OpenSSL::PKey.method(:read)] + [OpenSSL::PKey::RSA, OpenSSL::PKey::DSA, OpenSSL::PKey::EC].map { |c| c.method(:new) }
+        readers = [OpenSSL::PKey.method(:read)] + [OpenSSL::PKey::RSA, OpenSSL::PKey::DSA, OpenSSL::PKey::EC, OpenSSL::PKey::DH].map { |c| c.method(:new) }
         pems.product(readers).each { |pem, reader| report { reader.call(pem) } }
       RUBY
 
       expect(output).not_to include('pass phrase')
-      expect(output.scan(/^refused: /).size).to eq(pems.size * 4), output
+      expect(output.scan(/^refused: /).size).to eq(pems.size * 5), output
     end
 
     it 'is not asked by webauthn for the certificate of an attestation' do

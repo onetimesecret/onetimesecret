@@ -20,13 +20,17 @@ module Onetime
     # metadata, passkey attestations and public keys). The gems expect DER, but
     # the openssl gem tries PEM on whatever is not valid DER.
     #
+    # Not covered, because nothing here gives them a value from outside: CRLs,
+    # certificate requests, PKCS7, SSL sessions, EC parameters, and a File
+    # passed in place of a string.
+    #
     # A refused value gets the error of any unreadable certificate or key.
     # RE-VERIFY on an openssl gem bump: pem_prompt_guard_spec.rb reads values in
     # a child process with a terminal and fails if OpenSSL asks.
     module PemPromptGuard
       PEM_BEGIN         = '-----BEGIN '.b.freeze
       ENCRYPTION_HEADER = 'Proc-Type:'.b.freeze
-      PUBLIC_KEY_BLOCK  = /-----BEGIN [DR]SA PUBLIC KEY-----/n
+      PUBLIC_KEY_BLOCK  = /[DR]SA PUBLIC KEY/n
 
       # Answers OpenSSL's question for a pass phrase with "none".
       NO_PASS_PHRASE = proc {}
@@ -106,7 +110,9 @@ module Onetime
       OpenSSL::X509::Certificate.prepend(CertificateInitialize)
       OpenSSL::X509::Certificate.singleton_class.prepend(CertificateLoad)
       OpenSSL::PKey.singleton_class.prepend(KeyRead)
-      [OpenSSL::PKey::RSA, OpenSSL::PKey::DSA, OpenSSL::PKey::EC].each { |key_class| key_class.prepend(KeyInitialize) }
+      [OpenSSL::PKey::RSA, OpenSSL::PKey::DSA, OpenSSL::PKey::EC, OpenSSL::PKey::DH].each do |key_class|
+        key_class.prepend(KeyInitialize)
+      end
     end
   end
 end
