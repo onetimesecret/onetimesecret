@@ -64,12 +64,12 @@
     "content_hash": "904c9aa9"
   },
   "web.login.current_region": {
-    "text": "Current region: {region}",
-    "content_hash": "955d5267"
+    "text": "You’re on the {region} site.",
+    "content_hash": "463191db"
   },
   "web.login.separate_accounts": {
-    "text": "Each region has separate accounts.",
-    "content_hash": "ccd46af5"
+    "text": "Sign in where you created your account.",
+    "content_hash": "68e65ffe"
   },
   "web.login.change_region": {
     "text": "Change region",

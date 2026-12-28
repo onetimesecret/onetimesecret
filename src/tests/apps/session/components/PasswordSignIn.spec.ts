@@ -104,6 +104,8 @@ describe.each(['standalone', 'tabbed'])('%s password sign-in', (variant) => {
     expect(hint().exists()).toBe(false);
     rejectSignIn();
     await flushPromises();
+    expect(hint().get('details p').text()).toBe('web.login.current_region');
+    expect(hint().get('a').text()).toContain('eu.example.com');
     expect(hint().get('a').attributes('href')).toBe('https://eu.example.com/signin');
     store.enabled = false;
     await flushPromises();

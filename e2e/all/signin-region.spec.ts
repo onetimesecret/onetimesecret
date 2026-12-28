@@ -7,12 +7,15 @@ test('switch sites from the sign-in heading using the keyboard', async ({ page }
   await configureAuthRegions(page);
   await page.goto('/signin');
   const picker = page.getByTestId('signin-region-picker');
-  await expect(picker).toContainText('Current region: United States');
-  await expect(picker).toContainText('Each region has separate accounts.');
+  await expect(picker.locator('summary')).toContainText('United States');
+  await expect(picker.locator('summary')).toContainText('Change region');
+  await expect(picker).toContainText('Sign in where you created your account.');
   const links = picker.getByRole('link');
   await expect(links).toHaveCount(0);
   await picker.locator('summary').press('Enter');
-  await expect(links).toHaveText(['European Union', 'Canada']);
+  await expect(links).toHaveCount(2);
+  await expect(links.first()).toHaveAccessibleName(/European Union eu.example.com/);
+  await expect(links.last()).toHaveAccessibleName(/Canada ca.example.com/);
   await page.keyboard.press('Tab');
   await expect(links.first()).toBeFocused();
   await expect(links.first()).toHaveAttribute('href', 'https://eu.example.com/signin');
@@ -43,6 +46,8 @@ for (const tabbed of [true, false]) {
     await expect(hint).toBeVisible();
     await expect(email).toBeFocused();
     await hint.locator('summary').click();
+    await expect(hint.getByText('You’re on the United States site.')).toBeVisible();
+    await expect(hint.getByRole('link').first()).toContainText('eu.example.com');
     await expect(hint.getByRole('link', { name: 'Canada' })).toHaveAttribute(
       'href', 'https://ca.example.com/signin'
     );
