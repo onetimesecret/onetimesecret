@@ -284,7 +284,11 @@ module Auth
       def await_indexed_customer
         retried_customer = nil
         3.times do
-          retried_customer = find_customer_by_email
+          # The row is read again: a sign-in at the same moment can have made
+          # the record and linked the row to it.
+          @linked_external_id = stored_external_id
+          retried_customer    = Onetime::Customer.find_by_extid(@linked_external_id) if @linked_external_id
+          retried_customer  ||= find_customer_by_email
           break if retried_customer
 
           sleep 0.05
@@ -301,6 +305,13 @@ module Auth
         customer
       end
 
+      # Whether the row may be given a record it does not name. Only a row that
+      # names none: see .other_customer_at_address.
+      # @return [Boolean]
+      def adopt_by_address?
+        @link_by_address && linked_external_id.to_s.empty?
+      end
+
       # The durable account-to-Customer link. The account hash can predate it:
       # on SSO JIT provisioning, after_omniauth_create_account writes
       # accounts.external_id after Rodauth built the hash this login carries
@@ -309,13 +320,20 @@ module Auth
       def linked_external_id
         return @linked_external_id if defined?(@linked_external_id)
 
-        @linked_external_id = @account[:external_id] ||
-                              @db[:accounts].where(id: @account_id).get(:external_id)
+        @linked_external_id = @account[:external_id] || stored_external_id
       end
 
+      # @return [String, nil]
+      def stored_external_id
+        @db[:accounts].where(id: @account_id).get(:external_id)
+      end
+
+      # The record at the account's address, when the row names no record or
+      # names this one.
       # @return [Onetime::Customer, nil]
       def find_customer_by_email
-        self.class.customer_at_address(@account[:email])
+        customer = self.class.customer_at_address(@account[:email])
+        customer if customer && (adopt_by_address? || customer.extid == linked_external_id)
       end
 
       # Recreates the Customer for a Rodauth account that has none.
