@@ -60,10 +60,13 @@ module V2::Logic
       end
 
       # A payload field that may be coerced with to_i/to_s: absent, a String
-      # (form or JSON string) or a Numeric (JSON number). Arrays and Hashes
-      # from nested form keys are not.
+      # (form or JSON string) or a finite Numeric (JSON number). Arrays and
+      # Hashes from nested form keys are not, and neither is Infinity: to_i
+      # raises on it. Middleware::JsonNumberRange refuses such a number in a
+      # body declared as application/json. Otto parses a body with a similar
+      # type by itself, so this check is needed too.
       def scalar_param?(value)
-        value.nil? || value.is_a?(String) || value.is_a?(Numeric)
+        value.nil? || value.is_a?(String) || (value.is_a?(Numeric) && value.finite?)
       end
 
       def raise_concerns
