@@ -116,8 +116,8 @@ module Auth
       #   after_verify_account. This flag declines it outright, because a
       #   checkout completion has no later re-claim to defer to. The pending
       #   record survives for the surface that can resolve it properly: the
-      #   next federated subscription webhook, which reads the plan from
-      #   subscription metadata.
+      #   next federated subscription webhook, which resolves the plan from
+      #   the subscription.
       # @param own_address_only [Boolean] When true, claim a pending federated
       #   subscription only when the verified owner identity and effective
       #   workspace billing address both match the confirmed mailbox.
@@ -663,7 +663,7 @@ module Auth
         # nothing) and destroy the only copy of the pending state. Leave the
         # record intact: now that the org exists with an email_hash, the next
         # subscription webhook re-syncs it directly through the federated
-        # path, which resolves the plan from subscription metadata.
+        # path, which resolves the plan from the subscription.
         if pending.planid.to_s.strip.empty?
           auth_logger.error '[create-default-workspace] Pending federated subscription has no planid; leaving unclaimed',
             {

@@ -136,6 +136,30 @@ RSpec.describe 'ProcessWebhookEvent: federated plan follows the price', :integra
     expect(Stripe::Product).not_to have_received(:retrieve)
   end
 
+  # The metadata decides whether a subscription gives other regions a plan.
+  context 'when the subscription metadata names no plan' do
+    it 'does not give an existing workspace the plan of the price' do
+      create_workspace
+      plan_before = @organization.planid
+
+      dispatch(metadata_plan: nil)
+
+      @organization.refresh!
+      expect(@organization.planid).to eq(plan_before)
+      expect(@organization.can?('custom_branding')).to be(false)
+      expect(Stripe::Product).not_to have_received(:retrieve)
+    end
+
+    it 'does not give a workspace created later the plan of the price' do
+      expect(dispatch(metadata_plan: nil)).to eq(:pending_stored)
+
+      create_workspace
+
+      expect(@organization.subscription_federated?).to be(false)
+      expect(@organization.can?('custom_branding')).to be(false)
+    end
+  end
+
   context 'when the product has no plan_id' do
     let(:product_metadata) { {} }
 

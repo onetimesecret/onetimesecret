@@ -14,14 +14,19 @@ module Billing
   # A subscription bought in another region has a price that is not in the
   # local catalog, so PlanValidator.resolve_plan_id cannot name its plan. The
   # plan_id in the subscription's own metadata is not a substitute: it is
-  # written at checkout and by the app's plan change, and a change made in the
-  # Stripe customer portal or the Stripe Dashboard moves the price and leaves
-  # that metadata as it was.
+  # written when the subscription is set up and by the app's plan change, and a
+  # change made in the Stripe customer portal or the Stripe Dashboard moves the
+  # price and leaves that metadata as it was.
   #
   # The price does follow every change, and it names its product. All regions
   # that federate read the same Stripe account (the webhook retrieves the
   # Stripe customer from it), so the product and its plan_id metadata, which
   # the catalog is built from, can be read from any of them.
+  #
+  # The metadata still decides WHETHER a subscription gives other regions a
+  # plan; the price only decides WHICH. A subscription without a valid plan_id
+  # in its metadata resolves to nil here, so it gives them no more than it did
+  # when the metadata was the only source.
   #
   module FederatedPlanResolver
     extend self
@@ -33,13 +38,15 @@ module Billing
     # it before taking the federation lock.
     #
     # @param subscription [Stripe::Subscription]
-    # @return [String, nil] plan ID, or nil when the price names none (a
-    #   product without a canonical plan_id). Callers then fall back to the
-    #   subscription metadata.
+    # @return [String, nil] plan ID, or nil when the subscription metadata has
+    #   no canonical plan_id or the price's product has none. Callers then
+    #   apply their rule for the subscription metadata.
     # @raise [Stripe::StripeError] when the product cannot be read. Not
     #   rescued: the event is retried rather than applied with a plan that
     #   may be out of date.
     def resolve_from_price(subscription)
+      return nil unless metadata_names_plan?(subscription)
+
       item  = subscription.items&.data&.first
       price = item && item[:price]
       return nil unless price
@@ -51,6 +58,11 @@ module Billing
     end
 
     private
+
+    def metadata_names_plan?(subscription)
+      plan_id = subscription.metadata&.[](Billing::Metadata::FIELD_PLAN_ID).to_s.strip
+      Billing::PlanResolver.canonical_plan_id?(plan_id)
+    end
 
     def plan_id_from_product(price, subscription)
       product_id = product_id_of(price)
