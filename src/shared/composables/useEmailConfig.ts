@@ -24,6 +24,7 @@ import type { CustomDomainEmailConfig } from '@/schemas/shapes/domains/email-con
 import { useNotificationsStore } from '@/shared/stores';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useDomainsStore } from '@/shared/stores/domainsStore';
+import { until } from '@vueuse/core';
 import { storeToRefs } from 'pinia';
 import { computed, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -378,22 +379,30 @@ export function useEmailConfig(domainExtId: string) {
       && config.dns_check_completed_at != null
       && config.provider_check_completed_at != null;
 
-  /**
-   * Check every three seconds for up to ten attempts. A successful save
-   * replaces the sender snapshot, so a read already in flight must give
-   * way to a fresh one if the same address still needs a result.
-   */
+  const readValidation = async (isCurrent: () => boolean) => {
+    const sender = emailConfig.value;
+    const config = await domainsStore.getEmailConfig(domainExtId);
+    // After a failed save this result is still valid. A successful save
+    // replaces the sender snapshot and requires a new read.
+    if (isSaving.value) await until(isSaving).toBe(false);
+    if (!isCurrent()) return 'done';
+    if (!canApplyValidation(sender)) return 'superseded';
+    if (!config) return 'pending';
+    applyValidation(config);
+    return isValidationComplete(config) ? 'done' : 'pending';
+  };
+
+  /** Poll ten times, allowing one replacement if a save overtakes the last read. */
   const pollForValidationResult = async (isCurrent: () => boolean) => {
-    for (let attempt = 0; attempt < 10; attempt++) {
+    const maxAttempts = 10;
+    let limit = maxAttempts;
+    for (let attempt = 1; attempt <= limit; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 3000));
       if (!isCurrent()) return;
-      const sender = emailConfig.value;
       try {
-        const config = await domainsStore.getEmailConfig(domainExtId);
-        if (!isCurrent()) return;
-        if (!config || !canApplyValidation(sender)) continue;
-        applyValidation(config);
-        if (isValidationComplete(config)) return;
+        const result = await readValidation(isCurrent);
+        if (result === 'done') return;
+        if (result === 'superseded' && attempt === maxAttempts) limit += 1;
       } catch (err: unknown) {
         // Stop on auth errors and retry transient failures.
         const status = (err as { response?: { status?: number } })?.response?.status;

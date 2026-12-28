@@ -1091,6 +1091,45 @@ describe('useEmailConfig', () => {
       expect(sender.formState.value.reply_to).toBe(saved.reply_to);
     });
 
+    it.each([true, false])(
+      'keeps the final check when a save overlaps poll ten (save succeeds %s)',
+      async (succeeds) => {
+        mockGetEmailConfig.mockResolvedValue(mockPendingConfig);
+        mockValidateEmailConfig.mockResolvedValueOnce({ record: mockPendingConfig });
+        const sender = useEmailConfig('dm-ext-123');
+        await sender.initialize();
+        const check = sender.validateDomain();
+        await vi.advanceTimersByTimeAsync(27_000);
+
+        let finishRead!: () => void;
+        mockGetEmailConfig.mockReturnValueOnce(new Promise((resolve) => {
+          finishRead = () => resolve(mockEmailConfigData);
+        }));
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(mockGetEmailConfig).toHaveBeenCalledTimes(11);
+
+        sender.formState.value.reply_to = 'new@example.com';
+        const saved = { ...mockPendingConfig, reply_to: sender.formState.value.reply_to };
+        let finishSave!: () => void;
+        mockPatchEmailConfig.mockReturnValueOnce(new Promise((resolve, reject) => {
+          finishSave = () => succeeds ? resolve(saved) : reject(new Error('Save failed'));
+        }));
+        const save = sender.saveConfig();
+        finishRead();
+        await flushPromises();
+        finishSave();
+        await save;
+        mockGetEmailConfig.mockResolvedValue({ ...mockEmailConfigData, reply_to: saved.reply_to });
+        await vi.advanceTimersByTimeAsync(3000);
+        await check;
+
+        expect(sender.isVerified.value).toBe(true);
+        expect(sender.formState.value.reply_to).toBe(saved.reply_to);
+        expect(sender.hasUnsavedChanges.value).toBe(!succeeds);
+        expect(mockGetEmailConfig).toHaveBeenCalledTimes(succeeds ? 12 : 11);
+      }
+    );
+
     it('does not let the previous sender finish a new validation', async () => {
       const { sender, release, check } = await delayValidation('poll');
       const updated = { ...mockPendingConfig, from_address: 'different@example.com' };
