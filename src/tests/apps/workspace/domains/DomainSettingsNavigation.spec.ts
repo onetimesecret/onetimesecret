@@ -316,7 +316,9 @@ describe('Brand editor during an update', () => {
       await wrapper.get('label input[type="text"]').setValue('First');
       await brand.trigger('click');
       const header = wrapper.getComponent(DomainHeader);
-      header.vm.$emit('save');
+      const update = header.findAll<HTMLButtonElement>('button').at(-1)!;
+      update.element.focus();
+      await update.trigger('click');
       await flushPromises();
 
       const refresh = wrapper.get('[data-testid="domain-favicon-refresh"]');
@@ -324,7 +326,7 @@ describe('Brand editor during an update', () => {
       expect(header.element.closest('[inert]')).not.toBeNull();
       const alert = wrapper.get('[role="alert"][aria-busy="true"]');
       expect(alert.element.closest('[inert]')).toBeNull();
-      expect(alert.attributes('aria-label')).toBe(header.findAll('button').at(-1)?.text());
+      expect(alert.attributes('aria-label')).toBe(update.text());
 
       // Synthetic events bypass native inert. Even if a refresh completes,
       // it cannot unlock Update or start another save under the overlay.
@@ -340,6 +342,7 @@ describe('Brand editor during an update', () => {
       await flushPromises();
       expect(refresh.element.closest('[inert]')).toBeNull();
       expect(header.props('saveLoading')).toBe(false);
+      expect(document.activeElement).toBe(brand.element);
       expect(header.props('saveDisabled')).toBe(true);
       await delivery.trigger('click');
       await wrapper.get('label input[type="text"]').setValue('Latest');
@@ -361,8 +364,6 @@ describe('Brand editor during an update', () => {
         vi.mocked(domainsStore.refreshFavicon).mockReturnValueOnce(pending.promise);
         refresh.element.focus();
         await refresh.trigger('click');
-        // jsdom does not blur descendants when their container becomes inert.
-        refresh.element.blur();
         if (moveFocus) outside.focus();
         pending.release();
         await flushPromises();

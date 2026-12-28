@@ -141,6 +141,9 @@
     if (loading) {
       const active = document.activeElement;
       trigger = active instanceof HTMLElement && editor.value?.contains(active) ? active : null;
+      // WebKit can defer the blur until after a fast response, making the
+      // disabled Update button look like a deliberate focus change.
+      trigger?.blur();
       return;
     }
     void restoreFocus();
