@@ -79,6 +79,22 @@ RSpec.describe 'Mounted V2/V3 receipt persistence', type: :integration do
         basic_authorize @receipt_customer.email, @receipt_customer.apitoken if prefix == '/api/v2'
       end
 
+      it 'preserves the memo on a parser failure but permits an explicit clear' do
+        post_json "#{prefix}/secret/generate", { secret: { ttl: 3600 } }
+        expect(last_response.status).to eq(200), last_response.body
+        receipt_id = JSON.parse(last_response.body).dig('record', 'receipt', 'identifier')
+        path = "#{prefix}/receipt/#{receipt_id}"
+        expect_memo_written(path, receipt_id, 'keep this memo')
+
+        allow(Sanitize).to receive(:fragment).and_call_original
+        allow(Sanitize).to receive(:fragment).with('failed edit').and_raise(ArgumentError)
+        patch_memo(path, 'failed edit')
+        expect(last_response.status).to eq(422), last_response.body
+        expect(Onetime::Receipt.load(receipt_id).memo).to eq('keep this memo')
+
+        expect_memo_written(path, receipt_id, '')
+      end
+
       it 'does not repeat creator plaintext when PATCH resumes after a real guest preview' do
         post_json "#{prefix}/secret/generate", { secret: { ttl: 3600 } }
         expect(last_response.status).to eq(200), last_response.body

@@ -22,8 +22,12 @@ module V2::Logic
 
       def process_params
         @identifier = sanitize_identifier(route_param('identifier'))
-        @memo       = sanitize_plain_text(params['memo'], max_length: MEMO_MAX_LENGTH) if params['memo']
-        @receipt    = Onetime::Receipt.load(identifier)
+        if params['memo']
+          @memo = sanitize_plain_text(params['memo'], max_length: MEMO_MAX_LENGTH, on_error: nil)
+          raise_form_error 'Invalid memo', field: 'memo' if memo.nil?
+        end
+
+        @receipt = Onetime::Receipt.load(identifier)
       end
 
       def raise_concerns

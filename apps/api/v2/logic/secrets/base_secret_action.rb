@@ -205,14 +205,12 @@ module V2::Logic
       def process_recipient
         # Make sure we're dealing with a list.
         recipient_list  = [payload['recipient']].flatten.compact.uniq
-        @recipient      = recipient_list.collect do |email_address|
-          next if email_address.to_s.empty?
+        @recipient      = recipient_list.lazy.filter_map do |email_address|
+          sanitized = sanitize_email(email_address, on_error: nil)
+          raise_form_error 'Invalid email address', field: 'recipient', error_type: 'invalid_email' if sanitized.nil?
 
-          # Skip entries that are empty only after sanitizing (whitespace,
-          # markup) so they cannot become the chosen first recipient.
-          sanitized = sanitize_email(email_address)
-          sanitized unless sanitized.to_s.empty?
-        end.compact.uniq.first(1)
+          sanitized unless sanitized.empty?
+        end.first(1)
         @recipient_safe = recipient.collect { |r| OT::Utils.obscure_email(r) }
       end
 

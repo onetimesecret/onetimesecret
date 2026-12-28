@@ -95,6 +95,36 @@ RSpec.describe 'V2 BaseSecretAction config path bug' do
     )
   end
 
+  describe '#process_recipient' do
+    let(:oversized) { 'user@example.co'.rjust(512) + '.uk' }
+
+    it 'rejects an oversized address even when its prefix is deliverable' do
+      base_params['secret']['recipient'] = oversized
+      expect { subject.process_params }.to raise_error(OT::FormError) do |error|
+        expect(error.field).to eq('recipient')
+        expect(error.error_type).to eq('invalid_email')
+      end
+    end
+
+    it 'does not fall through an oversized address to another recipient' do
+      base_params['secret']['recipient'] = [oversized, 'next@example.com']
+      expect { subject.process_params }.to raise_error(OT::FormError)
+    end
+
+    it 'does not fall through a parser failure to another recipient' do
+      base_params['secret']['recipient'] = ['first@example.com', 'next@example.com']
+      allow(Sanitize).to receive(:fragment).and_call_original
+      allow(Sanitize).to receive(:fragment).with('first@example.com').and_raise(ArgumentError)
+      expect { subject.process_params }.to raise_error(OT::FormError)
+    end
+
+    it 'skips blank entries and ignores everything after the first address' do
+      base_params['secret']['recipient'] = [' ', '<b></b>', 'First@example.com', oversized]
+      subject.process_params
+      expect(subject.recipient).to eq(['first@example.com'])
+    end
+  end
+
   # Puts the process in the state an operator actually gets by setting
   # LINK_DOMAINS, on the LIVE booted config, restoring everything (including
   # a key's absence) afterwards. OT.conf is not deep-frozen under test.

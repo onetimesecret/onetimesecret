@@ -283,25 +283,17 @@ result.include?('@')
 Onetime::Security::InputSanitizers.is_a?(Module)
 #=> true
 
-## sanitize_plain_text: bounds oversized input before parsing (GHSA-gqcm-cgjr-rj43)
+## sanitize_plain_text: retains the first 4096 characters of oversized plain input
 @sanitizer.sanitize_plain_text('a' * 5000).length
 #=> 4096
-
-## sanitize_plain_text: fails closed to '' when the parser raises on input past its tree-depth limit
-@sanitizer.sanitize_plain_text('<b>' * 500)
-#=> ''
 
 ## sanitize_plain_text: still returns normal text for input within the ceiling
 @sanitizer.sanitize_plain_text('<b>Bold</b> and ordinary text')
 #=> 'Bold and ordinary text'
 
-## sanitize_email: bounds oversized input before parsing, never raising
-@sanitizer.sanitize_email('a' * 5000).length
-#=> 512
-
-## sanitize_email: an oversized value is capped, not rejected, and still lowercased
-@sanitizer.sanitize_email('A' * 300).length
-#=> 300
+## sanitize_email: never substitutes a shorter address for an oversized one
+@sanitizer.sanitize_email('user@example.co'.rjust(512) + '.uk')
+#=> ''
 
 ## sanitize_email: normal addresses are unaffected by the input ceiling
 @sanitizer.sanitize_email('User@Example.COM')

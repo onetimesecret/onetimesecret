@@ -1,5 +1,5 @@
 AI Assistance
 -------------
 
-- AI added the input ceilings and the fail-closed handling to the HTML
-  sanitizers, with tryouts, and verified them against nokogiri 1.19.8. (!5468)
+- AI added sanitizer input limits, error handling, and regression tests
+  for recipient selection and receipt memo updates. (!5468)

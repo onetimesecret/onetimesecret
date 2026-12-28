@@ -55,8 +55,7 @@ module Onetime
       # not bounded here.
       MAX_HTML_SANITIZE_INPUT = 4096
 
-      # An email address is at most 254 characters (RFC 5321); anything longer
-      # is not an address, so there is no reason to parse it.
+      # Reject oversized raw addresses. A prefix can name a different mailbox.
       MAX_EMAIL_SANITIZE_INPUT = 512
 
       # Sanitize identifiers (extid, objid, custid, etc.)
@@ -85,9 +84,10 @@ module Onetime
       #
       # @param value [String, nil] The text value to sanitize
       # @param max_length [Integer, nil] Optional maximum length
-      # @return [String] Sanitized plain text with HTML stripped, entities decoded,
-      #   and whitespace normalized
-      def sanitize_plain_text(value, max_length: nil)
+      # @param on_error [String, nil] Return value on parser failure or
+      #   non-convergence. Use nil to distinguish failure from an empty edit.
+      # @return [String, nil] Normalized plain text or on_error
+      def sanitize_plain_text(value, max_length: nil, on_error: '')
         # Decode-then-sanitize in a loop until output stabilizes. A single
         # pass misses multiply-encoded payloads (e.g. &amp;lt;script&amp;gt;)
         # where step-1 decode reveals entity-encoded tags that Sanitize
@@ -112,7 +112,7 @@ module Onetime
         # Fail closed. A payload still changing after ten decode passes is
         # nested encoding (`&amp;amp;...lt;script`), and decoding it below
         # would hand back live markup. No legitimate text needs that depth.
-        return '' unless converged
+        return on_error unless converged
 
         # At the fixed point, decoding `result` gives text that Sanitize only
         # re-encoded (it stripped nothing), so a full decode is safe and is
@@ -124,15 +124,11 @@ module Onetime
         result = result.strip.gsub(WHITESPACE_NORMALIZE_PATTERN, ' ')
         max_length ? result.slice(0, max_length) : result
       rescue ArgumentError
-        # Nokogiri's HTML5 parser raises ArgumentError when input exceeds its
-        # tree-depth limit or its clamp on cloned unclosed formatting elements
-        # (nokogiri >= 1.19.8, GHSA-gqcm-cgjr-rj43). Fail closed, as the
-        # non-convergence path above does, so the value yields '' rather than
-        # letting the parser error propagate out of the sanitizer.
-        ''
+        # Nokogiri reports HTML5 parser limits as ArgumentError.
+        on_error
       end
 
-      # Sanitize strings that we area treating as email addresses.
+      # Sanitize strings treated as email addresses.
       #
       # NOTE: This is not a validator. It treats the input as a string that
       # is presumed to be an email address.
@@ -142,17 +138,16 @@ module Onetime
       # Validation (format checking) is handled separately by valid_email?
       #
       # @param value [String, nil] The email value to sanitize
-      # @return [String] Sanitized email, lowercase and stripped
-      def sanitize_email(value)
-        # Bound the input before parsing (see MAX_EMAIL_SANITIZE_INPUT); this
-        # method reaches the HTML5 parser and callers apply no length limit of
-        # their own (GHSA-gqcm-cgjr-rj43).
-        bounded = value.to_s.slice(0, MAX_EMAIL_SANITIZE_INPUT) || ''
-        Sanitize.fragment(bounded).gsub(NEWLINE_STRIP_PATTERN, '').strip.downcase
+      # @param on_error [String, nil] Return value for oversized input or
+      #   parser failure. Use nil when blank entries are skipped.
+      # @return [String, nil] Lowercase, stripped email or on_error
+      def sanitize_email(value, on_error: '')
+        raw = value.to_s
+        return on_error if raw.length > MAX_EMAIL_SANITIZE_INPUT
+
+        Sanitize.fragment(raw).gsub(NEWLINE_STRIP_PATTERN, '').strip.downcase
       rescue ArgumentError
-        # As in sanitize_plain_text, a parser ArgumentError fails closed to ''.
-        # '' is not a valid address, so valid_email? rejects it normally.
-        ''
+        on_error
       end
 
       # Sanitize IP addresses (IPv4 and IPv6) with optional CIDR notation
