@@ -603,7 +603,7 @@ data-testid="passkey-panel">
               {{ currentError }}
             </p>
           </div>
-          <SignInRegionPicker v-if="currentError && !lockoutStatus" after-error />
+          <SignInRegionPicker v-if="credentialsRejected && !lockoutStatus" after-error />
 
           <div class="space-y-4">
             <!-- Email field -->

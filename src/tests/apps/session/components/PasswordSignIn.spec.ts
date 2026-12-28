@@ -7,9 +7,30 @@ import { createTestI18n, setupTestPinia } from '@tests/setup';
 import { captureAppLogs } from '@tests/utils/appLogs';
 import { dropFocus } from '@tests/utils/dropFocus';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 enableAutoUnmount(afterEach);
+
+const REJECTED = {
+  error: 'Check your email and password.',
+  code: 'invalid_credentials',
+  code_scope: 'credential',
+};
+
+/** Offer a second region, as a multi-region site does. */
+function enableRegions() {
+  const sites = ['US', 'EU'].map((identifier) => ({
+    identifier,
+    display_name_i18n_key: identifier,
+    domain: identifier.toLowerCase() + '.example.com',
+  }));
+  const store = useJurisdictionStore();
+  store.enabled = true;
+  store.currentJurisdiction = sites[0];
+  store.jurisdictions = sites;
+  return store;
+}
 
 describe.each(['standalone', 'tabbed'])('%s password sign-in', (variant) => {
   beforeEach(() => {
@@ -26,11 +47,23 @@ describe.each(['standalone', 'tabbed'])('%s password sign-in', (variant) => {
     captureAppLogs();
     const { pinia, api, axiosMock } = await setupTestPinia({ mountApp: false });
     vi.spyOn(useAuthStore(), 'refresh').mockResolvedValue('applied');
-    let rejectSignIn!: () => void;
+    let rejectSignIn!: (status?: number, data?: object) => void;
     axiosMock!.onPost('/auth/login').reply(
-      () =>
-        new Promise((resolve) => {
-          rejectSignIn = () => resolve([401, { error: 'Check your email and password.' }]);
+      (requestConfig) =>
+        new Promise((_resolve, reject) => {
+          const config = requestConfig as InternalAxiosRequestConfig;
+          // The class the error classifier checks for. The adapter's own
+          // error comes from another copy of axios, which loses the body.
+          rejectSignIn = (status = 401, data = REJECTED) =>
+            reject(
+              new AxiosError('Refused', AxiosError.ERR_BAD_REQUEST, config, undefined, {
+                status,
+                statusText: '',
+                headers: {},
+                config,
+                data,
+              })
+            );
         })
     );
 
@@ -64,17 +97,9 @@ describe.each(['standalone', 'tabbed'])('%s password sign-in', (variant) => {
     expect(document.activeElement).toBe(email.element);
   });
 
-  it('offers another site after an error only when regional navigation is available', async () => {
+  it('offers another site after rejected credentials only when regional navigation is available', async () => {
     const { form, rejectSignIn } = await submit();
-    const sites = ['US', 'EU'].map((identifier) => ({
-      identifier,
-      display_name_i18n_key: identifier,
-      domain: identifier.toLowerCase() + '.example.com',
-    }));
-    const store = useJurisdictionStore();
-    store.enabled = true;
-    store.currentJurisdiction = sites[0];
-    store.jurisdictions = sites;
+    const store = enableRegions();
     const hint = () => form.find('[data-testid="signin-region-hint"]');
     expect(hint().exists()).toBe(false);
     rejectSignIn();
@@ -83,6 +108,28 @@ describe.each(['standalone', 'tabbed'])('%s password sign-in', (variant) => {
     store.enabled = false;
     await flushPromises();
     expect(hint().exists()).toBe(false);
+  });
+
+  it.each([
+    ['an outage', 503, { error: 'Try again shortly.' }],
+    ['a rate limit', 429, { error: 'Too many attempts.' }],
+    [
+      'an unverified account',
+      403,
+      { error: 'Verify your account.', code: 'account_unverified', code_scope: 'credential' },
+    ],
+    [
+      'a suspended account',
+      401,
+      { error: 'Suspended.', code: 'suspended_credentials', code_scope: 'credential' },
+    ],
+  ])('does not suggest another site after %s', async (_label, status, body) => {
+    const { form, rejectSignIn } = await submit();
+    enableRegions();
+    rejectSignIn(status, body);
+    await flushPromises();
+    expect(form.get('#signin-error').text()).toBe(body.error);
+    expect(form.find('[data-testid="signin-region-hint"]').exists()).toBe(false);
   });
 
   it('also returns to email if a fast response leaves the submit button focused', async () => {

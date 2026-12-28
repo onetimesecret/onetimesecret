@@ -85,7 +85,7 @@ const handleSubmit = async (event: SubmitEvent) => {
         {{ error }}
       </p>
     </div>
-    <SignInRegionPicker v-if="error && !lockoutStatus" after-error />
+    <SignInRegionPicker v-if="credentialsRejected && !lockoutStatus" after-error />
 
     <div class="space-y-4">
       <!-- Email field -->
