@@ -349,6 +349,24 @@ describe('DomainForm', () => {
       expect(wrapper.emitted('submit')![0]).toEqual(['links.acme.co.uk']);
     });
 
+    it.each(['acme.com.pl', 'acme.co.at'])(
+      'requires a choice even when submitting %s before the reveal delay',
+      async (domain) => {
+        wrapper = mountComponent();
+
+        await typeWithoutSettling(wrapper, domain);
+        await submitForm(wrapper);
+
+        expect(wrapper.emitted('submit')).toBeUndefined();
+        expect(wrapper.get('[data-testid="domain-root-option"]').text()).toContain(domain);
+
+        await chooseAddress(wrapper, 'links');
+        await submitForm(wrapper);
+
+        expect(wrapper.emitted('submit')).toEqual([[`links.${domain}`]]);
+      }
+    );
+
     it('treats www.<registrable> as apex and emits the bare registrable for root', async () => {
       wrapper = mountComponent();
 

@@ -103,10 +103,12 @@ describe('analyzeDomain', () => {
       expect(result.reason).toBe('malformed');
     });
 
-    it('rejects a bare multi-part suffix', () => {
-      const result = analyzeDomain('co.uk');
-      expect(result.valid).toBe(false);
-      expect(result.reason).toBe('suffix');
+    it.each(['co.uk', 'com.pl', 'co.at'])('rejects the bare suffix %s', (suffix) => {
+      expect(analyzeDomain(suffix)).toMatchObject({
+        valid: false,
+        reason: 'suffix',
+        tld: suffix,
+      });
     });
 
     it('rejects a made-up TLD that is not in the public suffix list', () => {
