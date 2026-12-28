@@ -1388,6 +1388,15 @@ RSpec.describe 'OmniAuth hooks' do
           expect(host.insert_hash).to include(issuer: scoped_issuer)
         end
 
+        it 'stays a tenant callback after the validated domain id has been consumed' do
+          host.instance_variable_set(:@omniauth_identity_scope_domain_id, 'cd_tenant_b')
+          expect(host.omniauth_platform_path?).to be(false)
+
+          host.session.delete(:validated_omniauth_domain_id)
+
+          expect(host.omniauth_platform_path?).to be(false)
+        end
+
         it 'reads the session copy first while it exists' do
           host.instance_variable_set(:@omniauth_identity_scope_domain_id, 'cd_stale')
 
@@ -1398,6 +1407,7 @@ RSpec.describe 'OmniAuth hooks' do
       it 'has no scope on the platform surface (bare EntityID key)' do
         expect(host.omniauth_identity_scope_domain_id).to be_nil
         expect(host.resolved_issuer).to eq(entity_id)
+        expect(host.omniauth_platform_path?).to be(true)
       end
 
       # Every raw_info key is an attribute name the IdP chooses.

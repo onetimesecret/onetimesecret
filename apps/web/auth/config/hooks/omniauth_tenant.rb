@@ -560,8 +560,8 @@ module Auth::Config::Hooks
         # The original :omniauth_tenant_domain_id is intentionally consumed by
         # session.delete above — separating "pending" from "validated" state.
         #
-        # The session copy serves the PRE-login readers (platform_path?, the
-        # trust-linking guard, the Connect gate, after_omniauth_create_account).
+        # The session copy serves the PRE-login readers (the trust-linking
+        # guard, the Connect gate, after_omniauth_create_account).
         # Rodauth's login_session -> update_session -> clear_session destroys the
         # Rack session before after_login fires, so a key that lives only in the
         # session never reaches the existing-account join in hooks/login.rb.
@@ -569,10 +569,12 @@ module Auth::Config::Hooks
         # read and cleared together by consume_validated_omniauth_domain_id.
         #
         # @omniauth_identity_scope_domain_id is a THIRD copy that nothing
-        # consumes (#4450): the identity-key scope for a tenant SAML callback,
-        # read by omniauth_identity_scope_domain_id (features/omniauth.rb) when
-        # the insert/update hashes are built — which rodauth-omniauth does
-        # AFTER after_omniauth_create_account has consumed the two above.
+        # consumes (#4450): the identity-key scope for a tenant SAML callback
+        # and the tenant/platform gate of the identity lookup. Both read it
+        # through omniauth_identity_scope_domain_id (features/omniauth.rb), and
+        # rodauth-omniauth looks the identity up again and builds the
+        # insert/update hashes AFTER after_omniauth_create_account has consumed
+        # the two above.
         session[:validated_omniauth_domain_id] = expected_domain_id
         @validated_omniauth_domain_id          = expected_domain_id
         @omniauth_identity_scope_domain_id     = expected_domain_id
