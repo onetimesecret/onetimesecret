@@ -164,6 +164,48 @@ test('adding the recipient clears the warning once the save succeeds', async ({ 
   expect(writes).toHaveLength(1);
 });
 
+test('long Incoming addresses and their Remove buttons fit a phone screen', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { writes } = await openIncoming(page);
+  const email = page.getByLabel('Email Address');
+  const addresses = ['com', 'org'].map(
+    (suffix) => `operationsnorthernregionsupport@division.example.${suffix}`
+  );
+  for (const address of addresses) {
+    await page.getByLabel('Display Name').fill('Support');
+    await email.fill(address);
+    await email.press('Enter');
+    await expect(email).toHaveValue('');
+    await expect(email).toBeEnabled();
+  }
+
+  await expect(page.getByRole('button', { name: /^Remove\b/ })).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+
+  await page.locator('#incoming-enabled').focus();
+  for (const address of addresses) {
+    const text = page.getByText(address, { exact: true });
+    await expect(text).toBeVisible();
+    expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const remove = page
+      .getByRole('listitem')
+      .filter({ has: text })
+      .getByRole('button', { name: 'Remove' });
+    await page.keyboard.press('Tab');
+    await expect(remove).toBeFocused();
+    await expect(remove).toHaveAccessibleName(`Remove ${address}`);
+    expect(await page.evaluate(() => window.scrollX)).toBe(0);
+  }
+
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(addresses[1], { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: `Remove ${addresses[0]}`, exact: true })
+  ).toBeVisible();
+  await expect.poll(() => writes.length).toBe(3);
+});
+
 test('an invalid incoming lifetime cannot save a previous edit or clear the limit', async ({
   page,
 }) => {

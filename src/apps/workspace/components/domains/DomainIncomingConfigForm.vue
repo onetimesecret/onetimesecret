@@ -410,20 +410,24 @@ function updateMaxTtl(event: Event): void {
           <li
             v-for="(recipient, index) in formState.recipients"
             :key="`recipient-${index}-${recipient.email}`"
-            class="flex items-center justify-between px-4 py-3">
-            <div class="flex items-center gap-3">
-              <div class="flex size-8 items-center justify-center rounded-full bg-brand-100 dark:bg-brand-900/30">
+            class="flex items-center justify-between gap-2 px-4 py-3">
+            <div class="flex min-w-0 items-center gap-3">
+              <div
+                class="flex size-8 shrink-0 items-center justify-center rounded-full
+                       bg-brand-100 dark:bg-brand-900/30">
                 <OIcon
                   collection="heroicons"
                   name="user"
                   class="size-4 text-brand-600 dark:text-brand-400"
                   aria-hidden="true" />
               </div>
-              <div>
+              <div class="min-w-0 wrap-anywhere">
                 <p class="text-sm font-medium text-gray-900 dark:text-white">
                   {{ recipient.name || t('web.domains.incoming.name_placeholder') }}
                 </p>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
+                <p
+                  :id="`incoming-recipient-email-${index}`"
+                  class="text-xs text-gray-500 dark:text-gray-400">
                   {{ recipient.email }}
                 </p>
               </div>
@@ -432,14 +436,20 @@ function updateMaxTtl(event: Event): void {
               type="button"
               @click="handleRemoveRecipient(index)"
               :disabled="isSaving || isDeleting"
-              class="inline-flex items-center gap-1 rounded px-2 py-1 text-sm text-red-600 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-900/20"
-              :aria-label="t('web.domains.incoming.remove_recipient')">
+              class="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-sm
+                     text-red-600 hover:bg-red-50 focus-visible:outline-2
+                     focus-visible:outline-offset-2 focus-visible:outline-red-600
+                     disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400
+                     dark:hover:bg-red-900/20"
+              :aria-labelledby="`incoming-remove-${index} incoming-recipient-email-${index}`">
               <OIcon
                 collection="heroicons"
                 name="x-mark"
                 class="size-4"
                 aria-hidden="true" />
-              <span class="sr-only sm:not-sr-only">
+              <span
+                :id="`incoming-remove-${index}`"
+                class="sr-only sm:not-sr-only">
                 {{ t('web.domains.incoming.remove_recipient') }}
               </span>
             </button>
