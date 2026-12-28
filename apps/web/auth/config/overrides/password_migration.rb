@@ -86,6 +86,7 @@ module Auth::Config::Overrides
         result = Auth::Operations::MigratePasswordFromRedis.new(
           email: email,
           password: password,
+          external_id: account[:external_id],
         ).call
 
         unless result.success?

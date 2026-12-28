@@ -336,7 +336,7 @@ module Auth::Config::Hooks
     # question for the operator: sync-auth-accounts leaves a row with an SSO
     # identity alone, and --link-account links the row it is given.
     ROW_WITHOUT_CUSTOMER_HINT = <<~HINT.strip.freeze
-      SSO sign-in refused and nothing was written: the accounts row it reached
+      Sign-in refused and nothing was written: the accounts row it reached
       (account_id on this line) names no existing customer record, and the
       customer record external_id on this line has the same address. Run every
       command below with AUTHENTICATION_MODE=full exported. Start with
@@ -346,18 +346,21 @@ module Auth::Config::Hooks
       linked, so first make sure that all of it belongs to the owner of the
       record. If it does,
       `bin/ots customers sync-auth-accounts --link-account <account_id> --run`
-      links this one row. An identity that is not the owner's has to be deleted
-      from account_identities before that.
+      links this one row. A password, passkey or identity that is not the
+      owner's has to be deleted before that:
+      docs/authentication/switching-to-full-mode.md, "Before you link an
+      existing row".
     HINT
 
     # An SSO sign-in reaches a customer record through accounts.external_id and
     # no other way. A row whose external_id is empty, or names a record that is
     # gone, may still have the address of a customer record, and
     # Auth::Operations::SyncSession finds that one for a sign-in with a
-    # credential of the account or its mailbox. The provider's word is neither,
-    # so the sign-in is answered like one that finds a customer record without
-    # an accounts row (throws :halt), for every provider: the row may have other
-    # ways to sign in, and they would get the record too.
+    # credential of the account or its mailbox, when external_id is empty. The
+    # provider's word is neither, so the sign-in is answered like one that
+    # finds a customer record without an accounts row (throws :halt), for every
+    # provider: the row may have other ways to sign in, and they would get the
+    # record too.
     #
     # Asked as soon as the row is located, by its identity or by the address
     # for a trusted provider: before the row is verified, an identity is

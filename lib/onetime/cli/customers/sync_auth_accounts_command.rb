@@ -33,10 +33,11 @@
 # An accounts row that has the address of a customer and does not name it is
 # linked only when nothing says that it may belong to somebody else, because
 # everybody who can sign in to the row gets the customer record. A row with an
-# SSO identity, or one that names another customer that still exists, is
-# reported and left alone. An operator who has looked at the row links it with
-# --link-account. The rest (an empty external_id, or that of a customer that
-# is gone) is what the next sign-in with the account's own credential or
+# SSO identity, or one that names another customer, is reported and left alone.
+# That includes a customer that is gone: it was removed while the row stayed,
+# and the customer that has the address now can be somebody else. An operator
+# who has looked at the row links it with --link-account. The rest (an empty
+# external_id) is what the next sign-in with the account's own credential or
 # mailbox repairs as well (Auth::Operations::SyncSession).
 
 # The CLI runs outside the auth app's autoloader.
@@ -377,7 +378,11 @@ module Onetime
         reasons = []
         reasons << 'it has an SSO identity' if sso_providers(db, account).any?
         named   = other_customer(account)
-        reasons << "its external_id names another customer, #{named.extid}" if named
+        if named
+          reasons << "its external_id names another customer, #{named.extid}"
+        elsif !account[:external_id].to_s.empty?
+          reasons << "its external_id names a customer that is gone, #{account[:external_id]}"
+        end
         reasons
       end
 
@@ -527,9 +532,9 @@ module Onetime
               auth account is never re-created (finish those closures with
               bin/ots customers purge ID)
             - Links an existing account that has the address of a customer and
-              does not name it, through external_id
+              names no customer, through external_id
             - Leaves such an account alone when it has an SSO identity or names
-              another customer that still exists, and prints it under
+              another customer, also one that is gone, and prints it under
               "Skipped (review)". Everybody who can sign in to an account gets the
               customer it is linked to: look at it with
               bin/ots customers diagnose, then link it with --link-account

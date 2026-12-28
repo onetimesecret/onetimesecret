@@ -249,6 +249,12 @@ module Auth
               next { error: 'This linking request could not be completed.', error_code: 'link_conflict' }
             end
 
+            # The login below refuses an account whose customer record is gone
+            # while another one has its address (before_login,
+            # hooks/login.rb). Asked here as well, so that no identity is
+            # bound to such an account. HALTS with the refusal.
+            Auth::Config::Hooks::Login.refuse_account_of_removed_customer!(rodauth)
+
             # LOGIN-FIRST, BIND-ON-FULL-AUTH (#3840 review, Item 1).
             #
             # Rodauth's login('password') THROWS its JSON response (Roda :halt) and
