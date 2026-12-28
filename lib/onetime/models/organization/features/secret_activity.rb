@@ -368,26 +368,37 @@ module Onetime::Organization::Features
       #   legacy rows; kept for clients that predate 'id'), 'kind', 'count',
       #   'first_at', 'last_at', 'at' (= last_at) and any recorded context.
       def secret_activity_events_page(offset: 0, limit: 50)
+        secret_activity_page_with_total(offset: offset, limit: limit).first
+      end
+
+      # Select both partitions and count them in the same transaction. An
+      # event added while we hydrate rows or resolve actors belongs to the
+      # next read, not to this page's total.
+      #
+      # @return [Array(Array<Hash>, Integer)] events and total retained rows.
+      def secret_activity_page_with_total(offset: 0, limit: 50)
         offset = [offset.to_i, 0].max
         limit  = limit.to_i.clamp(1, 200)
         depth  = offset + limit
 
         migrate_legacy_secret_activity!
 
-        entries = PARTITIONS.flat_map do |partition|
-          secret_activity_detail.dbclient
-            .zrevrange(secret_activity_partition(partition).dbkey, 0, depth - 1, with_scores: true)
+        member_key = secret_activity_member.dbkey
+        guest_key  = secret_activity_guest.dbkey
+
+        members, guests, member_count, guest_count = secret_activity_detail.dbclient.multi do |tx|
+          tx.zrevrange(member_key, 0, depth - 1, with_scores: true)
+          tx.zrevrange(guest_key, 0, depth - 1, with_scores: true)
+          tx.zcard(member_key)
+          tx.zcard(guest_key)
         end
 
-        page = entries.sort { |(a_id, a_score), (b_id, b_score)| [b_score, b_id] <=> [a_score, a_id] }
-        hydrate(page.slice(offset, limit) || [])
+        entries = members + guests
+        page    = entries.sort { |(a_id, a_score), (b_id, b_score)| [b_score, b_id] <=> [a_score, a_id] }
+        [hydrate(page.slice(offset, limit) || []), member_count + guest_count]
       end
 
       private
-
-      def secret_activity_partition(partition)
-        partition == :guest ? secret_activity_guest : secret_activity_member
-      end
 
       def script_keys
         [secret_activity_member, secret_activity_guest, secret_activity_detail, secret_activity_count,

@@ -94,8 +94,8 @@ module OrganizationAPI::Logic
       end
 
       def process
-        @events = organization.secret_activity_events_page(offset: offset, limit: limit)
-        @actors = resolve_actors(@events)
+        @events, @total = organization.secret_activity_page_with_total(offset: offset, limit: limit)
+        @actors         = resolve_actors(@events)
 
         success_data
       end
@@ -106,7 +106,7 @@ module OrganizationAPI::Logic
           organization_id: organization.extid,
           records: events,
           count: events.size,
-          total: organization.secret_activity_event_count,
+          total: @total,
           details: {
             offset: offset,
             limit: limit,

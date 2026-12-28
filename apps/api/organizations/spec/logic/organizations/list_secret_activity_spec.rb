@@ -111,9 +111,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
     allow(Onetime::OrganizationMembership).to receive(:find_by_org_customer)
       .with('org-123', 'cust-actor-789')
       .and_return(actor_membership)
-    allow(organization).to receive(:secret_activity_events_page).and_return(sample_events)
-    allow(organization).to receive(:secret_activity_event_count).and_return(42)
-    allow(organization).to receive(:secret_activity_trimmed?).and_return(false)
+    allow(organization).to receive_messages(secret_activity_page_with_total: [sample_events, 2], secret_activity_trimmed?: false)
   end
 
   describe 'authorization' do
@@ -260,6 +258,43 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
   end
 
   describe 'response shape' do
+    def with_activity
+      workspace = Onetime::Organization.new(display_name: 'Activity pagination')
+      allow(Onetime::Organization).to receive(:find_by_extid).with(params['extid']).and_return(workspace)
+      allow(Onetime::OrganizationMembership).to receive(:find_by_org_customer)
+        .with(workspace.objid, customer.objid).and_return(membership)
+      workspace.record_secret_activity_event('created', at: 100, actor_id: actor_customer.objid)
+      logic.process_params
+      logic.raise_concerns
+      yield workspace
+    ensure
+      [workspace.secret_activity_member, workspace.secret_activity_guest, workspace.secret_activity_detail,
+       workspace.secret_activity_count, workspace.secret_activity_first_at].each(&:delete!)
+    end
+
+    it 'keeps the page total stable when an event arrives during actor lookup', :aggregate_failures do
+      with_activity do |workspace|
+        allow(Onetime::OrganizationMembership).to receive(:find_by_org_customer)
+          .with(workspace.objid, actor_customer.objid) do
+            workspace.record_secret_activity_event('revealed', at: 200, partition: :guest)
+            actor_membership
+          end
+
+        expect(logic.process).to include(records: [include('kind' => 'created')], total: 1)
+        expect(workspace.secret_activity_events_page.map { |event| event['kind'] }).to eq(%w[revealed created])
+      end
+    end
+
+    it 'counts both partitions even when the page covers only part of one' do
+      params['limit'] = '1'
+      with_activity do |workspace|
+        workspace.record_secret_activity_event('expired', at: 200)
+        workspace.record_secret_activity_event('revealed', at: 300, partition: :guest)
+
+        expect(logic.process).to include(records: [include('kind' => 'revealed')], total: 3)
+      end
+    end
+
     it 'returns the page newest-first with count, total, and paging details' do
       logic.process_params
       logic.raise_concerns
@@ -267,7 +302,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
 
       expect(data[:records]).to eq(sample_events)
       expect(data[:count]).to eq(2)
-      expect(data[:total]).to eq(42)
+      expect(data[:total]).to eq(2)
       expect(data[:organization_id]).to eq('ext-org-123')
       expect(data[:user_id]).to eq('ext-cust-123')
       expect(data[:details]).to eq({
@@ -329,9 +364,8 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
     end
 
     it 'leaves events without an actor_id out of the lookup entirely' do
-      allow(organization).to receive(:secret_activity_events_page).and_return([
-        { 'kind' => 'expired', 'at' => 1_783_200_200.0, 'receipt' => 'rcpt3', 'secret' => 'scrt3' },
-      ])
+      event = { 'kind' => 'expired', 'at' => 1_783_200_200.0, 'receipt' => 'rcpt3', 'secret' => 'scrt3' }
+      allow(organization).to receive(:secret_activity_page_with_total).and_return([[event], 1])
 
       data = logic.process
 
