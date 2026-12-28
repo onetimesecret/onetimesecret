@@ -166,6 +166,10 @@ module Onetime
         # Uses a thread-safe Concurrent::Map to cache PublicSuffix::Domain objects.
         # Cache is bounded to MAX_CACHE_SIZE entries with random eviction when full.
         #
+        # A name longer than MAX_HOSTNAME_LENGTH is refused before the parse: the
+        # time that PublicSuffix takes grows with the square of the number of
+        # labels.
+        #
         # @param host [String] Normalized hostname to parse
         # @return [PublicSuffix::Domain] Parsed domain object
         # @raise [PublicSuffix::Error] If domain cannot be parsed
@@ -174,6 +178,10 @@ module Onetime
           # Fast path: check cache first (lock-free read)
           cached = @parse_cache[host]
           return cached if cached
+
+          if host.to_s.length > MAX_HOSTNAME_LENGTH
+            raise PublicSuffix::DomainInvalid, "Name is longer than #{MAX_HOSTNAME_LENGTH} characters"
+          end
 
           # Parse and cache the result
           parsed = PublicSuffix.parse(host, default_rule: nil)

@@ -1746,6 +1746,7 @@ module Onetime
       #
       # Returns either a string or nil if invalid
       def base_domain(input)
+        return nil if exceeds_total_length?(input)
         return nil if contains_control_chars?(input)
 
         # We don't need to fuss with empty stripping spaces, prefixes,
@@ -1763,6 +1764,7 @@ module Onetime
       # would return froogle.com.
       #
       def display_domain(input)
+        raise Onetime::Problem, "Domain too long (max: #{MAX_TOTAL_LENGTH})" if exceeds_total_length?(input)
         raise Onetime::Problem, 'Domain contains invalid control characters' if contains_control_chars?(input)
 
         ps_domain = PublicSuffix.parse(input, default_rule: nil)
@@ -1782,6 +1784,7 @@ module Onetime
 
       # Checks both the public suffix and the DNS wire-format length limits.
       def valid?(input)
+        return false if exceeds_total_length?(input)
         return false if contains_control_chars?(input)
 
         return false unless PublicSuffix.valid?(input, default_rule: nil)
@@ -2096,6 +2099,19 @@ module Onetime
         Onetime::Utils::CanonicalHosts.normalized_anchor_hosts
       end
       private :anchor_hosts
+
+      # Whether the input is longer than a DNS name can be, in characters.
+      # Asked before PublicSuffix reads a name, because the time it takes
+      # grows with the square of the number of labels. Surrounding space and
+      # one trailing dot do not count: PublicSuffix drops them.
+      def exceeds_total_length?(input)
+        text = input.to_s
+        return false if text.length <= MAX_TOTAL_LENGTH
+        return true unless text.valid_encoding?
+
+        text.strip.chomp('.').length > MAX_TOTAL_LENGTH
+      end
+      private :exceeds_total_length?
 
       # ASCII control characters (0x00-0x1F, 0x7F) are invalid in domain
       # names per RFC 952/1123. PublicSuffix does not reject them, so we

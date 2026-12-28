@@ -527,6 +527,16 @@ RSpec.describe 'V2 BaseSecretAction config path bug' do
       end
     end
 
+    context 'a share_domain longer than a DNS name' do
+      it 'leaves @share_domain nil without reading the name with PublicSuffix' do
+        subject = build_ingest_subject(payload_share_domain: "#{'a.' * 5_000}example.com", anonymous: true)
+        expect(PublicSuffix).not_to receive(:valid?)
+
+        subject.send(:process_share_domain)
+        expect(subject.share_domain).to be_nil
+      end
+    end
+
     context "a share_domain that is the site's canonical domain" do
       subject { build_ingest_subject(payload_share_domain: 'onetimesecret.com') }
 
