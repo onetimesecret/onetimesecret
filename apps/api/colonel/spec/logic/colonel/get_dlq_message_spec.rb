@@ -116,6 +116,25 @@ RSpec.describe ColonelAPI::Logic::Colonel::GetDlqMessage do
     expect(data.to_s).not_to include('abc123secretkey')
   end
 
+  # The publisher sets no content type, so Show returns the body as text.
+  it 'replaces the body of a raw auth mail that comes as text, as the publisher queues it' do
+    body = {
+      raw: true, domain_id: nil,
+      email: { to: ['someone@example.com'], subject: 'Reset your password', body: 'https://example.com/reset/live-reset-key' }
+    }.to_json
+    allow(show).to receive(:call).and_return(
+      Onetime::Operations::Dlq::Show::Result.new(
+        found: true, empty: false, scanned: 1, truncated: false,
+        message: detail.merge(content_type: 'application/octet-stream', payload: body),
+      ),
+    )
+
+    data = processed
+
+    expect(data[:details][:message][:payload]['email']).to include('to' => ['someone@example.com'], 'subject' => 'Reset your password')
+    expect(data.to_s).not_to include('live-reset-key')
+  end
+
   it 'replaces the token of a templated email and keeps who it is for' do
     invitation = {
       'template' => 'organization_invitation', 'domain_id' => nil,

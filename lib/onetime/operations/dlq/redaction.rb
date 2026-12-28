@@ -35,7 +35,7 @@ module Onetime
         # operator needs to decide on a replay. Free text that a customer typed
         # (a memo) and every form of link or token are left out on purpose.
         EMAIL_DATA_FIELDS = %w[
-          email_address recipient sender_email
+          to email_address recipient sender_email
           invited_email inviter_email old_email new_email
           organization_name role old_role new_role
           removed_by deleted_by changed_by
@@ -49,21 +49,29 @@ module Onetime
 
         RAW_EMAIL_FIELDS = %w[to from subject].freeze
 
-        EMAIL_ENVELOPE_FIELDS = %w[template raw domain_id].freeze
+        EMAIL_ENVELOPE_FIELDS = %w[
+          template raw domain_id correlation_id event_type customer_extid
+        ].freeze
 
         SESSION_ID_FIELD = 'except_session_id'
 
         # @param dlq_name [String] a full DLQ name
-        # @param payload [Object] the parsed payload, or the message body as text
-        # @return [Object] the payload to show; a body that cannot be read on
-        #   one of the two queues becomes a marker with its length
+        # @param payload [Object] the parsed payload, or the message body as text.
+        #   The publisher sets no content type, so what it queued comes as text.
+        # @return [Object] the payload to show; a body that cannot be read, or not
+        #   be written as JSON again, on one of the two queues becomes a marker
+        #   with its length
         def payload(dlq_name, payload)
           return payload unless [EMAIL_QUEUE, SESSION_QUEUE].include?(dlq_name)
 
           parsed = payload.is_a?(String) ? parse(payload) : payload
           return unreadable(payload) unless parsed.is_a?(Hash)
 
-          dlq_name == EMAIL_QUEUE ? email(parsed) : session_sweep(parsed)
+          shown = dlq_name == EMAIL_QUEUE ? email(parsed) : session_sweep(parsed)
+          JSON.generate(shown)
+          shown
+        rescue JSON::JSONError, EncodingError
+          unreadable(payload)
         end
 
         # The payload as text, for a preview. Shorten it after this and not
@@ -76,8 +84,6 @@ module Onetime
         def text(dlq_name, body)
           shown = payload(dlq_name, body.to_s)
           shown.is_a?(String) ? shown : JSON.generate(shown)
-        rescue JSON::JSONError, EncodingError
-          unreadable(body)
         end
 
         def email(message)

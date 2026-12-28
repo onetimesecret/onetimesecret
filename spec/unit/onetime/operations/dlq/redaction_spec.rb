@@ -83,6 +83,20 @@ RSpec.describe Onetime::Operations::Dlq::Redaction do
       expect(described_class.payload(email_queue, [token])).to match(/\A\[redacted: unreadable message/)
     end
 
+    it 'shows only the length of an email that cannot be written as JSON again' do
+      infinite = %({"template":"welcome","data":{"days_remaining":1e999,"secret":"#{token}"}})
+
+      expect(described_class.payload(email_queue, infinite)).to match(/\A\[redacted: unreadable message, \d+ characters\]\z/)
+    end
+
+    it 'keeps the recipient and the ids of an email that a notification made' do
+      message = templated('expiration_warning', 'to' => 'a@example.com', 'link' => token)
+        .merge('correlation_id' => 'c-1', 'event_type' => 'secret.viewed', 'customer_extid' => 'ur_1')
+
+      expect(described_class.payload(email_queue, message))
+        .to eq(message.merge('data' => { 'to' => 'a@example.com', 'link' => '[redacted]' }))
+    end
+
     it 'replaces the session id a sweep keeps, and nothing else of the sweep' do
       sweep = { 'custid' => 'ur_1', 'except_session_id' => token, 'requested_at' => '2026-12-28T00:00:00Z' }
 

@@ -233,9 +233,10 @@ export const colonelDlqDeathInfoSchema = z.object({
 /**
  * The full detail of one dead-lettered message (`Store.build_message_detail`,
  * with the credentials in `payload` replaced). Unlike the peek row, `payload` is
- * the whole parsed body (JSON when the content type says so, else the raw
- * string) — it can carry a customer's email address on `dlq.email.message`,
- * which is why the server records an access observation per inspect.
+ * the whole body: parsed for the email and session queues, and for the others
+ * when the content type says JSON, else the raw string. It can carry a
+ * customer's email address on `dlq.email.message`, which is why the server
+ * records an access observation per inspect.
  */
 export const colonelDlqMessageDetailSchema = z.object({
   delivery_tag: z.union([z.string(), z.number()]).nullable().optional(),
