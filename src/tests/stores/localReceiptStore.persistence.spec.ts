@@ -242,6 +242,104 @@ describe('localReceiptStore sessionStorage persistence (M10)', () => {
     expect(storedRaw()).toBeNull();
   });
 
+  describe('when the initial receipt read fails', () => {
+    async function startOutage() {
+      const { store: first } = await loadPage();
+      first.addReceipt(receipt('earlier', { memo: 'original' }));
+      await nextTick();
+      const storage = sessionStoragePrototype();
+      const read = storage.getItem;
+      vi.spyOn(loggingService, 'error').mockImplementation(() => {});
+      const reads = vi.spyOn(storage, 'getItem').mockImplementation(function (this: Storage, key) {
+        if (key === STORAGE_KEY) throw new DOMException('unavailable', 'SecurityError');
+        return read.call(this, key);
+      });
+      const { store, axiosMock } = await loadPage();
+      axiosMock.onPost('/api/v3/guest/receipts').reply(200, { records: [], count: 0 });
+      expect(store.localReceipts).toHaveLength(0);
+      return { store, reads };
+    }
+
+    it('keeps both memos and numbers after retry and reload', async () => {
+      const { store, reads } = await startOutage();
+      const writes = spyOnSessionSetItem().mockImplementation(() => {
+        throw new DOMException('quota', 'QuotaExceededError');
+      });
+      store.addReceipt(receipt('later'));
+      store.updateMemo('later', 'latest');
+      await nextTick();
+      expect(store.saveFailed).toBe(true);
+
+      reads.mockRestore();
+      writes.mockRestore();
+      expect(storedEntries()).toMatchObject([{ id: 'earlier', memo: 'original' }]);
+      store.retrySave();
+      await nextTick();
+      const expected = [
+        { id: 'later', memo: 'latest', receiptNumber: 2 },
+        { id: 'earlier', memo: 'original', receiptNumber: 1 },
+      ];
+      expect(store.saveFailed).toBe(false);
+      expect(store.localReceipts).toMatchObject(expected);
+      expect(store.localReceipts[0].secretExtid).toBeDefined();
+      expect(storedRaw()).not.toContain('secretExtid');
+      expect((await loadPage()).store.localReceipts).toMatchObject(expected);
+    });
+
+    it('blocks writes while reads fail and recovers on the next memo edit', async () => {
+      const { store, reads } = await startOutage();
+      const writes = spyOnSessionSetItem();
+      store.addReceipt(receipt('second'));
+      store.addReceipt(receipt('third'));
+      await nextTick();
+      store.retrySave();
+      await nextTick();
+      expect(store.saveFailed).toBe(true);
+      expect(writes.mock.calls.filter(([key]) => key === STORAGE_KEY)).toHaveLength(0);
+
+      reads.mockRestore();
+      store.updateMemo('second', 'edited');
+      await nextTick();
+      expect(store.saveFailed).toBe(false);
+      expect(storedEntries()).toMatchObject([
+        { id: 'third', receiptNumber: 3 },
+        { id: 'second', receiptNumber: 2, memo: 'edited' },
+        { id: 'earlier', receiptNumber: 1, memo: 'original' },
+      ]);
+    });
+
+    it('keeps the recovered list through a write failure without duplicating a row', async () => {
+      const { store, reads } = await startOutage();
+      reads.mockRestore();
+      spyOnSessionSetItem().mockImplementationOnce(() => {
+        throw new DOMException('quota', 'QuotaExceededError');
+      });
+      store.addReceipt(receipt('later'));
+      await nextTick();
+      expect(store.saveFailed).toBe(true);
+      expect(store.localReceipts.map((row) => row.id)).toEqual(['later', 'earlier']);
+      store.retrySave();
+      await nextTick();
+      expect(storedEntries().map((row) => row.id)).toEqual(['later', 'earlier']);
+    });
+
+    it('cancels recovery on sign-in even if the browser could not remove the old list', async () => {
+      const { store, reads } = await startOutage();
+      const remove = vi.spyOn(sessionStoragePrototype(), 'removeItem').mockImplementation(() => {
+        throw new DOMException('unavailable', 'SecurityError');
+      });
+      useBootstrapStore().authStatus = 'authenticated';
+      await nextTick();
+      remove.mockRestore();
+      reads.mockRestore();
+      expect(storedEntries()).toHaveLength(1);
+      useBootstrapStore().authStatus = 'anonymous';
+      store.addReceipt(receipt('new-session'));
+      await nextTick();
+      expect(storedEntries().map((row) => row.id)).toEqual(['new-session']);
+    });
+  });
+
   it('clears a cache whose entries do not match the stored schema', async () => {
     const { receiptExtid: _missing, ...broken } = receipt('broken');
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify([receipt('fine'), broken]));

@@ -41,7 +41,7 @@ export interface RecentSecretRecord {
   extid?: string;
   /** Guest list number assigned when the receipt was added. */
   guestReceiptNumber?: number;
-  /** Account receipt label, distinct from the secret's short ID below. */
+  /** Receipt label for account rows and guests awaiting saved numbers. */
   receiptReference?: string;
   /** Short ID for display (truncated version) */
   shortid: string;
@@ -272,6 +272,10 @@ function useLocalRecentSecrets() {
   const records = computed<RecentSecretRecord[]>(() =>
     localReceipts.value.map((receipt) => {
       const record = transformLocalRecord(receipt, now.value);
+      // Until the earlier list loads, a guessed number could point to another receipt.
+      if (store.storageReadPending) {
+        record.receiptReference = `${receipt.receiptShortid}-${receipt.receiptNumber}`;
+      }
       if (!record.isDestroyed && store.uncheckedIds?.has(record.id)) record.statusUnknown = true;
       return record;
     })

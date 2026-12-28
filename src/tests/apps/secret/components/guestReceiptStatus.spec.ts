@@ -82,6 +82,41 @@ describe('guest receipt status checks', () => {
     return wrapper;
   }
 
+  it('keeps the earlier receipt number and checks its status when storage recovers', async () => {
+    useLocalReceiptStore().updateMemo('a', 'earlier');
+    await flushPromises();
+    const storage = Object.getPrototypeOf(sessionStorage) as Storage;
+    const read = storage.getItem;
+    const blocked = vi.spyOn(storage, 'getItem').mockImplementation(function (this: Storage, key) {
+      if (key === 'onetimeReceiptCache') throw new DOMException('unavailable', 'SecurityError');
+      return read.call(this, key);
+    });
+    setup = await setupTestPinia({ autoInit: false });
+    useBootstrapStore().authStatus = 'anonymous';
+    mock = setup.axiosMock as AxiosMockAdapter;
+    mock.onPost(endpoint).reply(200, {
+      records: [...revealed.records, { identifier: 'receipt-b', shortid: 'b', secret_shortid: 'b' }],
+      count: 2,
+    });
+
+    const table = await showTable();
+    addReceipt('b');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    expect(table.get('li [aria-label*="#"]').attributes('aria-label')).toContain('#b-1');
+    blocked.mockRestore();
+    await table.get('[data-testid="receipt-save-retry"]').trigger('click');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    const rows = table.findAll('li');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].get('[aria-label*="#"]').attributes('aria-label')).toContain('#2');
+    expect(rows[1].get('[aria-label*="#"]').attributes('aria-label')).toContain('#1');
+    expect(rows[1].text()).toContain('earlier');
+    expect(rows[1].text()).toContain('REVEALED');
+    expect(mock.history.post).toHaveLength(1);
+  });
+
   it('retries a guest save independently of a failed status check', async () => {
     mock.onPost(endpoint).reply(503);
     const table = await showTable();
