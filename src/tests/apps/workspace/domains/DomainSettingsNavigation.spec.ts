@@ -80,6 +80,54 @@ describe('domain settings unsaved edits', () => {
     };
   }
 
+  it.each(['reset', 'changed flags'])('clears pending signup actions on discard after %s', async (change) => {
+    const pendingDomain = deferred();
+    const { wrapper, domain } = await mountSettings('signup', DomainSignup, {
+      pendingDomain: pendingDomain.promise,
+    });
+    try {
+      const record = {
+        domain_id: domain.extid, validation_strategy: 'domain_allowlist' as const,
+        allowed_signup_domains: ['a.example'], allow_base_domain: false, enabled: true,
+        signup_enabled: true, autoverify: false, network_validation: false,
+        created_at: new Date(), updated_at: new Date(),
+      };
+      const get = vi.mocked(SignupConfigService.getConfigForDomain);
+      get.mockResolvedValueOnce({ record, details: { global_enabled: true, effective_enabled: true } });
+      get.mockResolvedValue({
+        record: change === 'reset' ? null : { ...record, signup_enabled: false },
+        details: { global_enabled: true, effective_enabled: false },
+      });
+      pendingDomain.release();
+      await flushPromises();
+
+      const input = () => wrapper.get<HTMLInputElement>('#signup-domain-input');
+      await input().setValue('unfinished');
+      await input().trigger('keydown.enter');
+      expect(wrapper.find('#signup-domain-input-error').exists()).toBe(true);
+      const action = (key: string) => {
+        const label = wrapper.getComponent(DomainSignup).vm.$t(key);
+        return wrapper.findAll('button').find((button) => button.text() === label);
+      };
+      await action('web.domains.signup.delete_config')!.trigger('click');
+      expect(action('web.COMMON.yes_delete')).toBeDefined();
+
+      wrapper.getComponent(DomainHeader).vm.$emit('save');
+      await flushPromises();
+      await wrapper.get('[role="alert"] button').trigger('click');
+      expect(action('web.COMMON.yes_delete')).toBeUndefined();
+      expect(wrapper.find('#signup-domain-input-error').exists()).toBe(false);
+      if (change === 'reset') {
+        expect(action('web.domains.signup.delete_config')).toBeUndefined();
+      } else {
+        expect(input().element.value).toBe('');
+        expect(action('web.domains.signup.delete_config')).toBeDefined();
+      }
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it.each([
     { section: 'signup', page: DomainSignup, field: '#signup-domain-enabled', value: 'true' },
     { section: 'email', page: DomainEmail, field: '#email-reply-to', value: 'desk@example.com' },

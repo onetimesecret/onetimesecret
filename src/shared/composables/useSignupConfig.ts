@@ -338,7 +338,9 @@ export function useSignupConfig(domainExtId: string) {
    * the now-inherited state without a refetch.
    */
   const deleteConfig = async () => {
-    if (isSaving.value || isDeleting.value || saveNotice.value === 'conflict') return;
+    if (!isConfigured.value || isSaving.value || isDeleting.value || saveNotice.value === 'conflict') {
+      return;
+    }
     isDeleting.value = true;
     error.value = null;
 

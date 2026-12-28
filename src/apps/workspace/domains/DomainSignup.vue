@@ -94,8 +94,15 @@ const {
   initialize: initializeSignupConfig,
   saveConfig,
   deleteConfig,
-  discardChanges,
+  discardChanges: discardEdits,
 } = useSignupConfig(props.extid);
+
+// Discard also clears the form's unfinished entry and validation message.
+const formVersion = ref(0);
+function discardChanges() {
+  discardEdits();
+  formVersion.value++;
+}
 
 // The primary Save ("Update") lives in the page header. The form owns validity,
 // so it emits `can-save`; the header's Save button is disabled unless it's true.
@@ -240,6 +247,7 @@ watch(
 
           <fieldset :disabled="isSaving || isDeleting || saveNotice === 'conflict'" class="min-w-0">
             <DomainSignupConfigForm
+              :key="formVersion"
               :domain-ext-id="props.extid"
               :base-domain="customDomainRecord?.base_domain ?? null"
               :base-domain-signup-enabled="baseDomainSignupEnabled"

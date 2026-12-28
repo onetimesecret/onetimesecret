@@ -468,6 +468,13 @@ describe('useSignupConfig', () => {
   // ---------------------------------------------------------------------------
 
   describe('deleteConfig', () => {
+    it('ignores a stale confirmation when the configuration is absent', async () => {
+      const editor = useSignupConfig('dm-ext-123');
+      await editor.initialize();
+      await editor.deleteConfig();
+      expect(mockDeleteConfigForDomain).not.toHaveBeenCalled();
+    });
+
     it('resets signupConfig to null after deletion', async () => {
       mockGetConfigForDomain.mockResolvedValue({ record: mockSignupConfigData });
       const composable = useSignupConfig('dm-ext-123');

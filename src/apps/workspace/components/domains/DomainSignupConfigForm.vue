@@ -226,6 +226,12 @@ const removeDomain = (domain: string) => {
   );
 };
 
+// An Update can load a different saved configuration. A confirmation
+// opened for the previous one must not remain actionable.
+watch(() => props.signupConfig, () => {
+  showDeleteConfirm.value = false;
+});
+
 // Clear domain input error when typing
 watch(newDomain, () => {
   if (domainInputError.value) {
