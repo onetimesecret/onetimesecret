@@ -1825,12 +1825,12 @@ module Auth::Config::Hooks
     # FAIL DIRECTION on probe error is the CALLER'S call (error_result):
     # - The omniauth interstitial minting (default false) fails SAFE by falling
     #   through to the H-3 refusal — never a weaker bind.
-    # - The password-modification gate (features/mfa.rb) passes true: on a
-    #   probe outage an account must be TREATED as password-holding, so
-    #   modifications stay password-gated (fail closed) rather than silently
-    #   exempting a possibly-hijacked session.
+    # - The password-modification gate (config/overrides/password_migration.rb)
+    #   passes true: on a probe outage an account must be TREATED as
+    #   password-holding, so modifications stay password-gated (fail closed)
+    #   rather than silently exempting a possibly-hijacked session.
     #
-    # SHARED with features/mfa.rb's modifications_require_password? gate: a
+    # SHARED with the modifications_require_password? gate in that file: a
     # Redis-resident (not-yet-migrated) password must satisfy that gate the
     # same way it satisfies this interstitial — has_password? alone cannot see
     # it (it reads only account_password_hashes).

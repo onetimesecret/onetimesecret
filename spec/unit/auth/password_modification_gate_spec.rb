@@ -4,8 +4,9 @@
 
 # Cohort coverage for the shared challengeable-password probe backing BOTH:
 #   - the SSO-linking interstitial minting decision (hooks/omniauth.rb), and
-#   - the password-modification gate (features/mfa.rb:
-#     modifications_require_password? / two_factor_modifications_require_password?).
+#   - the password-modification gate (config/overrides/password_migration.rb:
+#     modifications_require_password?, which
+#     two_factor_modifications_require_password? asks too).
 #
 # Security context (review finding, 2026-08-11): Rodauth's bare has_password?
 # reads only account_password_hashes, so the pre-migration cohort whose
