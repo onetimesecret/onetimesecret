@@ -908,18 +908,43 @@ describe('receiptListStore', () => {
       expect(store.failedMemoFor(receiptId)).toBeUndefined();
     });
 
-    it.each(['first edit', 'replacement'])('accepts a refresh matching %s', async (refreshed) => {
+    it('sends the queued edit if a matching refresh precedes the first write', async () => {
+      await refreshMemo('original');
+      let finish!: () => void;
+      const delay = new Promise<void>((resolve) => { finish = resolve; });
+      let saved = 'original';
+      axiosMock.onPatch(`/api/v3/receipt/${receiptId}`).reply(async (request) => {
+        const { memo } = JSON.parse(request.data);
+        if (memo === 'first edit') await delay;
+        saved = memo;
+        return [200, ack(receiptId, saved)];
+      });
+      const first = store.updateMemo(receiptId, 'first edit');
+      const queued = store.updateMemo(receiptId, 'replacement');
+      saved = 'replacement';
+      await refreshMemo(saved);
+      finish();
+      await Promise.all([first, queued]);
+
+      await refreshMemo(saved);
+      expect(store.records?.[0].memo).toBe('replacement');
+      expect(store.memoSaveFor(receiptId)).toBeUndefined();
+    });
+
+    it.each([
+      ['first edit', 'first edit'],
+      ['two  spaces', 'two spaces'],
+    ])('continues after a refresh and confirmation of %s', async (submitted, refreshed) => {
       await refreshMemo('original');
       const { dispatched, settle } = holdFirstSave();
-      const first = store.updateMemo(receiptId, 'first edit');
+      const first = store.updateMemo(receiptId, submitted);
       const queued = store.updateMemo(receiptId, 'replacement');
 
       await refreshMemo(refreshed);
-      settle([200, ack(receiptId, 'first edit')]);
+      settle([200, ack(receiptId, refreshed)]);
       await Promise.all([first, queued]);
 
-      const expected = refreshed === 'first edit' ? ['first edit', 'replacement'] : ['first edit'];
-      expect(dispatched).toEqual(expected);
+      expect(dispatched).toEqual([submitted, 'replacement']);
       expect(store.records?.[0].memo).toBe('replacement');
       expect(store.memoSaveFor(receiptId)).toBeUndefined();
     });

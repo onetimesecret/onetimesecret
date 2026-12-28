@@ -22,7 +22,9 @@ function onFailedSave(record: () => RecentSecretRecord, handle: (typed: string) 
     () => record().failedMemo,
     (failed) => {
       if (failed !== undefined) handle(failed);
-    }
+    },
+    // The earlier request may have finished while this row was unmounted.
+    { immediate: !!record().memoSave?.dismissReview }
   );
 }
 
@@ -62,6 +64,7 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
   // An empty string means the memo was cleared, undefined means no conflict.
   const conflictingMemo = computed(() => {
     const current = savedMemo.value;
+    if (record().memoSave?.dismissReview) return current;
     if (current === memoAtOpen.value) return undefined;
 
     // Use the server's text even if it normalized the submission. Earlier
@@ -89,7 +92,10 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
   };
 
   const submitDraft = () => {
-    if (!hasEdit.value) return;
+    if (!hasEdit.value) {
+      record().memoSave?.dismissReview?.();
+      return;
+    }
     savedAtStart.value = savedMemo.value;
     save(record().id, memoInputValue.value.trim());
   };
@@ -189,6 +195,7 @@ export function useMemoEditor(
 
   const cancelEditingMemo = () => {
     deferred.value = undefined;
+    record().memoSave?.dismissReview?.();
     isEditingMemo.value = false;
     memoInputValue.value = record().memo || '';
   };

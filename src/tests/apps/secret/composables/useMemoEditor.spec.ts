@@ -49,6 +49,31 @@ describe('useMemoEditor', () => {
     attached.splice(0).forEach((el) => el.remove());
   });
 
+  it.each([false, true])('restores review on remount (reply already arrived: %s)', async (settled) => {
+    const dismissReview = vi.fn();
+    const edit = { text: '', failed: true, dismissReview };
+    const { record, save, editor } = setup({
+      memo: 'other tab',
+      pendingMemo: settled ? undefined : '',
+      failedMemo: settled ? '' : undefined,
+      memoSave: settled ? edit : { text: '', failed: false },
+    });
+    if (!settled) {
+      record.pendingMemo = undefined;
+      record.memoSave = edit;
+      record.failedMemo = '';
+    }
+    await nextTick();
+    expect(editor.isEditingMemo.value).toBe(true);
+    expect(editor.memoInputValue.value).toBe('');
+    expect(editor.memoConflict.value).toEqual({ kind: 'changed', memo: 'other tab' });
+    editor.saveMemo();
+    expect(save).not.toHaveBeenCalled();
+    await editor.resolveMemo('cancel');
+    expect(dismissReview).toHaveBeenCalledOnce();
+    expect(editor.displayedMemo.value).toBe('other tab');
+  });
+
   it('opens with the accepted memo and saves the trimmed text once', async () => {
     const { save, editor } = setup({ memo: 'accepted memo' });
 
