@@ -16,7 +16,8 @@ module V3
       #   API, and expires after the configured lifetime (default one hour).
       #   Present it as `Authorization: Bearer <token>` on the authenticated
       #   v3 secret routes. Refused with 403 BEARER_TOKENS_DISABLED until the
-      #   operator enables bearer tokens.
+      #   operator enables bearer tokens, and with 403 API_DISABLED while the
+      #   operator has the API off.
       #
       # Why Basic auth may mint: the exchange is the only way a non-browser
       # client obtains a token, and it widens nothing. The API key already

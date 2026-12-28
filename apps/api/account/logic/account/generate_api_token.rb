@@ -11,7 +11,8 @@ module AccountAPI::Logic
     #   users are rejected. Every v3 bearer token issued before the
     #   rotation is refused from then on (Customer#regenerate_apitoken
     #   stamps the watermark PasetoAuthStrategy checks); the session that
-    #   made the request is unaffected.
+    #   made the request is unaffected. Refused with 403 API_DISABLED while
+    #   the operator has the API off.
     class GenerateAPIToken < AccountAPI::Logic::Base
       SCHEMAS = { response: 'apiToken' }.freeze
 

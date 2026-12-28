@@ -35,6 +35,20 @@ curl -H 'Authorization: Bearer v4.public…' https://us.onetimesecret.com/api/v3
 
 Tokens expire after one hour by default, cannot mint further tokens, and are refused once the account is suspended, its password changes or its API key is rotated. Where the operator has not enabled them, `POST /api/v3/token` answers `403` with `code: BEARER_TOKENS_DISABLED` and a `Bearer` header is ignored. Details, refusal codes and rotation: [authentication/api-bearer-tokens.md](../authentication/api-bearer-tokens.md).
 
+### Turning API access off
+
+`API_ENABLED=false` (`site.interface.api.enabled`) turns off API access for scripts and integrations. The web UI keeps working.
+
+| Request | Answer while the API is off |
+| ------- | --------------------------- |
+| Anything under `/api/v1` or `/api/v2` | `404` with `code: API_DISABLED` |
+| An API key on any other route | `401` |
+| A bearer token | `401` |
+| `POST /api/account/apitoken`, `POST /api/v3/token` | No new credential: `403` with `code: API_DISABLED` for a session, `401` for an API key |
+| A browser session, or a guest route of v3 | Unchanged |
+
+The last row is the limit of this setting. The web UI is a client of the same HTTP routes, and nothing in a request proves that a browser sent it: headers and cookies can be copied. A script that signs in as a browser does, or that calls the v3 guest routes, still works. To refuse anonymous callers, turn the [guest routes](./guest-routes.md) off, which also stops visitors who use the web UI without an account.
+
 ## Response Field Notes
 
 These conventions apply to secret and receipt responses. Field value *types* differ by version (see [Choose an API version](#choose-an-api-version)); the field *meanings* below are the same across versions unless noted.
