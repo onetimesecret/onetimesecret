@@ -92,3 +92,21 @@ test('Escape returns focus from the Create Link menu without submitting the draf
   await expect(page).toHaveURL('/');
   expect(await submissions.jsonValue()).toEqual({ count: 0 });
 });
+
+test('Enter and Space each switch the footer theme once and keep focus', async ({ page }) => {
+  await page.goto('/');
+  await waitForAppReady(page);
+
+  const toggle = page.locator('footer').getByTestId('theme-toggle');
+  const isDark = () => page.locator('html').evaluate((el) => el.classList.contains('dark'));
+  await toggle.focus();
+  let dark = await isDark();
+
+  for (const key of ['Enter', 'Space']) {
+    await page.keyboard.press(key);
+    dark = !dark;
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-pressed', String(dark));
+    expect(await isDark()).toBe(dark);
+  }
+});
