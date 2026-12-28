@@ -167,15 +167,23 @@ so the sync does not link a row that may belong to somebody else. It leaves the
 row alone when
 
 - the row has an SSO identity (a row in `account_identities`), or
-- its `external_id` names another customer that still exists.
+- its `external_id` names another customer, also one that is gone. An account
+  that was closed while the install ran in simple mode leaves such a row, and
+  the customer that has the address now can be somebody else.
 
 Such rows are counted as `Skipped (review)`, and the preview and `--run` both
 print a line for each: the account id, the customer's `external_id`, the masked
 address, the SSO providers and the reason. The exit code stays 0. On the first
-move to full mode there are none. All other rows of this kind, with an empty
-`external_id` or that of a customer that is gone, are linked: the preview prints
+move to full mode there are none. All other rows of this kind, those with an
+empty `external_id`, are linked: the preview prints
 `Would link account <account_id> → extid <external_id>`. The next sign-in with a
 password, a passkey or an emailed link does the same.
+
+Until an operator links it, no sign-in to a row that names a customer that is
+gone is accepted while another customer has the address. The person gets
+"Your account needs attention from an administrator", and the auth log has
+`login_blocked_account_of_removed_customer` with the `account_id` and the
+`external_id` of the customer with the address.
 
 Look at each row that was left for review:
 
