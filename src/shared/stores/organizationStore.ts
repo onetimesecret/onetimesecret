@@ -146,6 +146,8 @@ export const useOrganizationStore = defineStore('organization', () => {
     sharing: Map<string, SharingFields>;
   };
   const pendingList = shallowRef<PendingList | null>(null);
+  type PendingDetail = { extid: string; sharing?: SharingFields };
+  const pendingDetails = new Set<PendingDetail>();
 
   // Getters
   const hasOrganizations = computed(() => organizations.value.length > 0);
@@ -243,8 +245,16 @@ export const useOrganizationStore = defineStore('organization', () => {
 
   // Sharing is saved independently of the workspace name and its timestamp.
   // A sharing save or a detail read begun after the list can supersede it.
-  function confirmSharing(org: Organization) {
-    if (org.sharing_policy) pendingList.value?.sharing.set(org.objid, sharingFields(org));
+  function confirmSharing(org: Organization, saved = false) {
+    if (!org.sharing_policy) return;
+    const fields = sharingFields(org);
+    pendingList.value?.sharing.set(org.objid, fields);
+    // A detail read already in flight can also predate an explicit Sharing save.
+    if (saved) {
+      for (const detail of pendingDetails) {
+        if (detail.extid === org.extid) detail.sharing = fields;
+      }
+    }
   }
 
   // The list can omit individual limits. Only refresh the lifetime used by
@@ -292,7 +302,8 @@ export const useOrganizationStore = defineStore('organization', () => {
       const sharing = list.sharing.get(org.objid);
       if (sharing) Object.assign(org, sharing);
 
-      rememberRefresh(org, read);
+      // A newer detail can supply the plan without changing the list timestamp.
+      rememberRefresh(org, read, confirmed?.updated);
       if (current?.objid === org.objid) refreshSelection(current, org);
     }
   }
@@ -349,6 +360,8 @@ export const useOrganizationStore = defineStore('organization', () => {
     // No abort() call here - single-org fetches are fast and shouldn't
     // cancel in-flight list fetches (which would break the org dropdown)
     const list = pendingList.value;
+    const detail: PendingDetail = { extid };
+    pendingDetails.add(detail);
     loading.value = true;
 
     try {
@@ -361,6 +374,9 @@ export const useOrganizationStore = defineStore('organization', () => {
       }
       // A settings view may have been replaced while its detail request was pending.
       if (!isCurrent()) return result.data.record;
+      if (detail.sharing && result.data.record.extid === extid) {
+        Object.assign(result.data.record, detail.sharing);
+      }
       const afterList = list === pendingList.value;
       confirmRecord(result.data.record, afterList ? 'detail' : 'earlierDetail');
       if (afterList) confirmSharing(result.data.record);
@@ -377,6 +393,7 @@ export const useOrganizationStore = defineStore('organization', () => {
 
       return result.data.record;
     } finally {
+      pendingDetails.delete(detail);
       loading.value = false;
     }
   }
@@ -438,20 +455,20 @@ export const useOrganizationStore = defineStore('organization', () => {
     done: Promise<void>;
     confirmed?: Partial<Organization>;
     readsAtSend?: number;
-    refreshedPlan?: PlanFields & Pick<Organization, 'updated'>;
+    refreshedPlan?: PlanFields & { updated: number };
   }
   const pendingUpdates = new Set<PendingUpdate>();
   let readSequence = 0;
 
   // A rename or billing reply includes a snapshot of unrelated sharing settings.
   // Carry forward only reads started after the PUT went out, even for queued saves.
-  function rememberRefresh(org: Organization, read: number) {
+  function rememberRefresh(org: Organization, read: number, confirmedAt = 0) {
     for (const update of pendingUpdates) {
       if (update.extid !== org.extid) continue;
       if (update.readsAtSend === undefined || read <= update.readsAtSend) continue;
       // A partial list can update the plan ID without repeating its lifetime.
       update.refreshedPlan = {
-        updated: org.updated,
+        updated: Math.max(org.updated.getTime(), confirmedAt),
         planid: org.planid,
         limits: org.limits?.secret_lifetime === undefined
           ? update.refreshedPlan?.limits
@@ -478,7 +495,9 @@ export const useOrganizationStore = defineStore('organization', () => {
     const updated = { ...record, ...request.confirmed };
     // Plan timestamps can tie within a second. Prefer the later read on a tie.
     const plan = request.refreshedPlan;
-    if (plan && plan.updated >= record.updated) Object.assign(updated, planFields(plan, updated));
+    if (plan && plan.updated >= record.updated.getTime()) {
+      Object.assign(updated, planFields(plan, updated));
+    }
     return updated;
   }
 
@@ -495,7 +514,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     // own. Once a detail or sharing save has done so, keep that override in
     // step with the record we apply, including any concurrent sharing save.
     if (request.kind === 'sharing' || pendingList.value?.sharing.has(updated.objid)) {
-      confirmSharing(updated);
+      confirmSharing(updated, request.kind === 'sharing');
     }
     const index = organizations.value.findIndex((o) => o.objid === updated.objid);
     if (index !== -1) organizations.value[index] = updated;
@@ -1168,6 +1187,7 @@ export const useOrganizationStore = defineStore('organization', () => {
    */
   function $reset() {
     pendingUpdates.clear();
+    pendingDetails.clear();
     lastSettingsSave.value = null;
     abort();
     resetSelectionSync();
