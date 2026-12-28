@@ -133,6 +133,7 @@
 require 'openssl'
 require 'time'
 require 'uri'
+require_relative '../security/certificate_prompt_guard'
 
 module Onetime
   module SsoProvider
@@ -478,9 +479,17 @@ module Onetime
       CERTIFICATE_CACHE_LOCK = Mutex.new
       CERTIFICATE_CACHE      = {}
 
+      # Longest accepted PEM value, in bytes. An RSA certificate is 1 to 3 KB,
+      # and one with a hundred names stays under 10 KB. A longer value is
+      # refused before it is parsed or cached, for a saved record too, so 32
+      # entries bound the memory that the cache keeps.
+      MAX_CERT_BYTES = 16 * 1024
+
       # Cache only parsing, never availability. Every caller still checks both
       # ends of the validity window and every other configuration input live.
       def self.cached_certificate(pem)
+        return "IdP certificate is longer than #{MAX_CERT_BYTES} bytes" if pem.to_s.bytesize > MAX_CERT_BYTES
+
         key = normalize_pem(pem).to_s.dup.freeze
         CERTIFICATE_CACHE_LOCK.synchronize do
           return CERTIFICATE_CACHE[key] if CERTIFICATE_CACHE.key?(key)

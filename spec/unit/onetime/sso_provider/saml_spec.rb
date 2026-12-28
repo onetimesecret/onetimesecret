@@ -284,6 +284,28 @@ RSpec.describe Onetime::SsoProvider::Saml do
       expect(described_class.cert_problem(truncated)).to eq('IdP certificate does not parse as X.509')
     end
 
+    it 'refuses a block that is marked as encrypted as unparseable' do
+      encrypted = cert.sub("\n", "\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,#{'0' * 32}\n\n")
+
+      expect(described_class.cert_problem(encrypted)).to eq('IdP certificate does not parse as X.509')
+    end
+
+    it 'refuses a value over the size limit before it is parsed or cached, also for a saved record' do
+      described_class::CERTIFICATE_CACHE_LOCK.synchronize { described_class::CERTIFICATE_CACHE.clear }
+      limit    = described_class::MAX_CERT_BYTES
+      too_long = cert.ljust(limit + 1)
+      expect(OpenSSL::X509::Certificate).not_to receive(:new)
+
+      expect(described_class.cert_problem(too_long)).to eq("IdP certificate is longer than #{limit} bytes")
+      expect(described_class.cert_problem(too_long, stored: true)).to eq("IdP certificate is longer than #{limit} bytes")
+      expect(described_class.parse_cert(too_long)).to be_nil
+      expect(described_class::CERTIFICATE_CACHE).to be_empty
+    end
+
+    it 'accepts a value at the size limit' do
+      expect(described_class.cert_problem(cert.ljust(described_class::MAX_CERT_BYTES))).to be_nil
+    end
+
     it 'keeps the blank message for nil and whitespace' do
       [nil, "  \n"].each do |value|
         expect(described_class.cert_problem(value)).to eq('IdP certificate is blank')

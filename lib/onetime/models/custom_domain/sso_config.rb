@@ -690,7 +690,7 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
     pem = reveal_saml_field(:idp_cert)
     return nil if pem.strip.empty?
 
-    OpenSSL::X509::Certificate.new(pem).not_after
+    Onetime::SsoProvider::Saml.parse_cert(pem)&.not_after
   rescue StandardError
     nil
   end
