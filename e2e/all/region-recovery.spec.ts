@@ -16,6 +16,7 @@ test('Need help offers other sign-in sites before mail delivery advice', async (
   await expect(help).toContainText('separate accounts, even if you use the same email address');
   await expect(help).toContainText('subject');
   await expect(help.getByRole('link')).toHaveCount(2);
+  await expect(help.getByRole('list')).toHaveCSS('overflow', 'visible');
   await expect(help.getByRole('link').first()).toHaveAccessibleName(/European Union eu.example.com/);
   await expect(help.getByRole('link').last()).toHaveAccessibleName(/Canada ca.example.com/);
   await expect(help.getByRole('link').first()).toHaveAttribute('href', 'https://eu.example.com/signin');
