@@ -22,64 +22,64 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 useRealRouter();
 afterEach(() => vi.restoreAllMocks());
 
+function deferred() {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+async function mountSettings(
+  section: string,
+  page: Component,
+  options: { billingEnabled?: boolean; pendingDomain?: Promise<void> } = {}
+) {
+  const domain = structuredClone(mockDomains['domain-2']);
+  const orgid = 'org_example';
+  const pinia = createTestingPinia({
+    initialState: { bootstrap: { billing_enabled: options.billingEnabled ?? false }, domains: { records: [domain] } },
+  });
+  const domainsStore = useDomainsStore(pinia);
+  vi.mocked(domainsStore.getDomain).mockImplementation(async () => {
+    await options.pendingDomain;
+    return { record: domain, shrimp: 'test' };
+  });
+  vi.mocked(domainsStore.fetchIcon).mockResolvedValue(null);
+  vi.mocked(domainsStore.getEmailConfig).mockResolvedValue(null);
+  const brandStore = useBrandStore(pinia);
+  const branding = brandSettingsSchema.parse(mockDefaultBranding);
+  vi.mocked(brandStore.getSettings).mockReturnValue({ ...branding });
+  vi.mocked(brandStore.fetchSettings).mockResolvedValue(branding);
+  vi.mocked(brandStore.fetchLogo).mockResolvedValue(null);
+  vi.spyOn(SignupConfigService, 'getConfigForDomain').mockResolvedValue({
+    record: null,
+    details: { global_enabled: true, effective_enabled: false },
+  });
+
+  const domainPath = `/org/${orgid}/domains/${domain.extid}`;
+  const settingsPath = `${domainPath}/${section}`;
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: settingsPath, component: page, props: { orgid, extid: domain.extid } },
+      { path: domainPath, component: { template: '<div>Domain details</div>' } },
+    ],
+  });
+  await router.push(settingsPath);
+  const wrapper = mount(RouterView, {
+    attachTo: document.body,
+    global: { plugins: [pinia, router, createTestI18n()], stubs: { BrandPreviewColumn: true } },
+  });
+
+  await flushPromises();
+  return {
+    wrapper, router, settingsPath, domainPath, brandStore, domain, orgid, domainsStore,
+    organizationStore: useOrganizationStore(pinia),
+  };
+}
+
 describe('domain settings unsaved edits', () => {
-  function deferred() {
-    let release!: () => void;
-    const promise = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    return { promise, release };
-  }
-
-  async function mountSettings(
-    section: string,
-    page: Component,
-    options: { billingEnabled?: boolean; pendingDomain?: Promise<void> } = {}
-  ) {
-    const domain = structuredClone(mockDomains['domain-2']);
-    const orgid = 'org_example';
-    const pinia = createTestingPinia({
-      initialState: { bootstrap: { billing_enabled: options.billingEnabled ?? false }, domains: { records: [domain] } },
-    });
-    const domainsStore = useDomainsStore(pinia);
-    vi.mocked(domainsStore.getDomain).mockImplementation(async () => {
-      await options.pendingDomain;
-      return { record: domain, shrimp: 'test' };
-    });
-    vi.mocked(domainsStore.fetchIcon).mockResolvedValue(null);
-    vi.mocked(domainsStore.getEmailConfig).mockResolvedValue(null);
-    const brandStore = useBrandStore(pinia);
-    const branding = brandSettingsSchema.parse(mockDefaultBranding);
-    vi.mocked(brandStore.getSettings).mockReturnValue({ ...branding });
-    vi.mocked(brandStore.fetchSettings).mockResolvedValue(branding);
-    vi.mocked(brandStore.fetchLogo).mockResolvedValue(null);
-    vi.spyOn(SignupConfigService, 'getConfigForDomain').mockResolvedValue({
-      record: null,
-      details: { global_enabled: true, effective_enabled: false },
-    });
-
-    const domainPath = `/org/${orgid}/domains/${domain.extid}`;
-    const settingsPath = `${domainPath}/${section}`;
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: settingsPath, component: page, props: { orgid, extid: domain.extid } },
-        { path: domainPath, component: { template: '<div>Domain details</div>' } },
-      ],
-    });
-    await router.push(settingsPath);
-    const wrapper = mount(RouterView, {
-      attachTo: document.body,
-      global: { plugins: [pinia, router, createTestI18n()], stubs: { BrandPreviewColumn: true } },
-    });
-
-    await flushPromises();
-    return {
-      wrapper, router, settingsPath, domainPath, brandStore, domain, orgid, domainsStore,
-      organizationStore: useOrganizationStore(pinia),
-    };
-  }
-
   it.each(['reset', 'changed flags'])('clears pending signup actions on discard after %s', async (change) => {
     const pendingDomain = deferred();
     const { wrapper, domain } = await mountSettings('signup', DomainSignup, {
@@ -297,6 +297,79 @@ describe('domain settings unsaved edits', () => {
         expect.objectContaining({ [key]: exact })
       );
     } finally {
+      wrapper.unmount();
+    }
+  });
+});
+
+describe('Brand editor during an update', () => {
+  it('keeps the Brand editor covered until the Delivery save finishes', async () => {
+    const { wrapper, brandStore, domainsStore } = await mountSettings('brand', DomainBrand);
+    const saving = deferred();
+    vi.mocked(brandStore.updateSettings).mockImplementationOnce(async (_, settings) => {
+      await saving.promise;
+      return brandSettingsSchema.parse(settings);
+    });
+    try {
+      const [brand, delivery] = wrapper.findAll('[role="tab"]');
+      await delivery.trigger('click');
+      await wrapper.get('label input[type="text"]').setValue('First');
+      await brand.trigger('click');
+      const header = wrapper.getComponent(DomainHeader);
+      header.vm.$emit('save');
+      await flushPromises();
+
+      const refresh = wrapper.get('[data-testid="domain-favicon-refresh"]');
+      expect(refresh.element.closest('[inert]')).not.toBeNull();
+      expect(header.element.closest('[inert]')).not.toBeNull();
+      const alert = wrapper.get('[role="alert"][aria-busy="true"]');
+      expect(alert.element.closest('[inert]')).toBeNull();
+      expect(alert.attributes('aria-label')).toBe(header.findAll('button').at(-1)?.text());
+
+      // Synthetic events bypass native inert. Even if a refresh completes,
+      // it cannot unlock Update or start another save under the overlay.
+      await refresh.trigger('click');
+      await flushPromises();
+      expect(domainsStore.refreshFavicon).toHaveBeenCalledOnce();
+      expect(header.props('saveDisabled')).toBe(true);
+      expect(header.props('saveLoading')).toBe(true);
+      header.vm.$emit('save');
+      expect(brandStore.updateSettings).toHaveBeenCalledOnce();
+
+      saving.release();
+      await flushPromises();
+      expect(refresh.element.closest('[inert]')).toBeNull();
+      expect(header.props('saveLoading')).toBe(false);
+      expect(header.props('saveDisabled')).toBe(true);
+      await delivery.trigger('click');
+      await wrapper.get('label input[type="text"]').setValue('Latest');
+      expect(header.props('saveDisabled')).toBe(false);
+    } finally {
+      saving.release();
+      wrapper.unmount();
+    }
+  });
+
+  it('returns keyboard focus after a favicon refresh unless it moved elsewhere', async () => {
+    const { wrapper, domainsStore } = await mountSettings('brand', DomainBrand);
+    const refresh = wrapper.get<HTMLButtonElement>('[data-testid="domain-favicon-refresh"]');
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    try {
+      for (const moveFocus of [false, true]) {
+        const pending = deferred();
+        vi.mocked(domainsStore.refreshFavicon).mockReturnValueOnce(pending.promise);
+        refresh.element.focus();
+        await refresh.trigger('click');
+        // jsdom does not blur descendants when their container becomes inert.
+        refresh.element.blur();
+        if (moveFocus) outside.focus();
+        pending.release();
+        await flushPromises();
+        expect(document.activeElement).toBe(moveFocus ? outside : refresh.element);
+      }
+    } finally {
+      outside.remove();
       wrapper.unmount();
     }
   });
