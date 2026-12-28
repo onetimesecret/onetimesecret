@@ -14,6 +14,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 vi.mock('vue-router', () => ({
   onBeforeRouteLeave: vi.fn(),
   onBeforeRouteUpdate: vi.fn(),
+  useRouter: () => ({}),
   useRoute: () => ({ params: { extid: 'on1abc123' }, query: {} }),
 }));
 

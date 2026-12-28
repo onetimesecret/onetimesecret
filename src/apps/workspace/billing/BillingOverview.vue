@@ -2,7 +2,8 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
+import { navigationAttempt } from '@/router/navigationAttempts';
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
 import SettingsSkeleton from '@/shared/components/closet/SettingsSkeleton.vue';
 import OIcon from '@/shared/components/icons/OIcon.vue';
@@ -30,6 +31,7 @@ import { computed, getCurrentScope, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const { t } = useI18n();
 const route = useRoute();
+const router = useRouter();
 const organizationStore = useOrganizationStore();
 
 // Org extid comes from URL (e.g., /billing/:extid/overview)
@@ -218,26 +220,31 @@ const handleSaveBillingEmail = async () => {
   }
 };
 
+// Security (M-9): host-allowlist the API-derived URL before navigating.
+const redirectToPortal = (url: string) => {
+  if (isAllowedBillingPortalUrl(url)) {
+    window.location.href = url;
+  } else {
+    error.value = t('web.billing.portal.open_error');
+  }
+};
+
 // Open the Stripe Customer Portal for this organization
 const handleOpenPortal = async () => {
-  if (!orgExtid.value || isOpeningPortal.value) return;
+  // A workspace switch can pause in a global guard before the update guard runs.
+  const attempt = navigationAttempt(router);
+  if (attempt === null || !orgExtid.value || isOpeningPortal.value) return;
 
   const request = { abandoned: false };
+  const isCurrent = () => !request.abandoned && attempt === navigationAttempt(router);
   pendingPortal.value = request;
   error.value = '';
 
   try {
     const response = await BillingService.createPortalSession(orgExtid.value);
-    if (request.abandoned) return;
-
-    // Security (M-9): host-allowlist the API-derived URL before navigating.
-    if (isAllowedBillingPortalUrl(response.portal_url)) {
-      window.location.href = response.portal_url;
-    } else {
-      error.value = t('web.billing.portal.open_error');
-    }
+    if (isCurrent()) redirectToPortal(response.portal_url);
   } catch (err) {
-    if (request.abandoned) return;
+    if (!isCurrent()) return;
     const classified = classifyError(err);
     error.value = classified.message || t('web.billing.portal.open_error');
     console.error('[BillingOverview] Error opening billing portal:', err);

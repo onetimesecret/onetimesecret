@@ -1,5 +1,7 @@
 // src/tests/apps/workspace/billing/BillingOverview.spec.ts
 
+import { watchNavigationAttempts } from '@/router/navigationAttempts';
+import { useRouter } from 'vue-router';
 import { mount, VueWrapper, flushPromises } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
@@ -20,6 +22,7 @@ const beforeUpdate = vi.hoisted(() =>
 vi.mock('vue-router', () => ({
   onBeforeRouteLeave: beforeLeave,
   onBeforeRouteUpdate: beforeUpdate,
+  useRouter: vi.fn(() => ({})),
   useRoute: () => ({
     path: '/billing/on1abc123/overview',
     params: { extid: 'on1abc123' },
@@ -703,6 +706,52 @@ describe('BillingOverview', () => {
           await button.trigger('click');
           await flushPromises();
           expect(window.location.href).toBe(portalUrl);
+        }
+      }
+    );
+
+    it.each(['pending', 'canceled', 'error'] as const)(
+      'ignores a portal reply when a global guard delays a workspace switch (%s)',
+      async (outcome) => {
+        const { createRouter, createMemoryHistory } =
+          await vi.importActual<typeof import('vue-router')>('vue-router');
+        const router = createRouter({
+          history: createMemoryHistory(),
+          routes: [{ path: '/billing/:extid/overview', component: {} }],
+        });
+        watchNavigationAttempts(router);
+        await router.push('/billing/on1abc123/overview');
+        let cancel!: () => void;
+        router.beforeEach(() => new Promise<false>(resolve => { cancel = () => resolve(false); }));
+        vi.mocked(useRouter).mockReturnValueOnce(router);
+
+        let reply!: () => void;
+        mockCreatePortalSession.mockReturnValueOnce(new Promise((resolve, reject) => {
+          reply = () => outcome === 'error'
+            ? reject(new Error('Old workspace error'))
+            : resolve({ portal_url: 'https://billing.stripe.com/p/session/test_123' });
+        }));
+        mockGetOverview.mockResolvedValueOnce(portalOverview);
+        wrapper = await mountComponent({ organizations: [ownerOrganization] });
+        const button = wrapper.get('[data-testid="billing-portal-btn"]');
+        await button.trigger('click');
+        const switching = router.push('/billing/on2def456/overview');
+        await flushPromises();
+        expect(cancel).toBeTypeOf('function');
+        if (outcome === 'canceled') {
+          cancel();
+          await switching;
+        }
+        reply();
+        await flushPromises();
+        expect(window.location.href).toBe('');
+        expect(wrapper.text()).not.toContain('Old workspace error');
+        if (outcome !== 'canceled') {
+          // No new session while the previous page is still visible mid-switch.
+          await button.trigger('click');
+          expect(mockCreatePortalSession).toHaveBeenCalledTimes(1);
+          cancel();
+          await switching;
         }
       }
     );
