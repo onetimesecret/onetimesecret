@@ -18,6 +18,10 @@ test('switch sites from the sign-in heading using the keyboard', async ({ page }
   await expect(links.last()).toHaveAccessibleName(/Canada ca.example.com/);
   await page.keyboard.press('Tab');
   await expect(links.first()).toBeFocused();
+  // The outer focus outline must remain visible on the first and last rows.
+  await expect(picker.getByRole('list')).toHaveCSS('overflow', 'visible');
+  await page.keyboard.press('Tab');
+  await expect(links.last()).toBeFocused();
   await expect(links.first()).toHaveAttribute('href', 'https://eu.example.com/signin');
 });
 
