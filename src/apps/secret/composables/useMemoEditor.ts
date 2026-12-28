@@ -54,7 +54,16 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
     () => record().source === 'api' && incomingMemoHasMarkup(memoInputValue.value)
   );
 
+  // A refresh can show the queued text before an earlier write reaches
+  // the server. If the queued write fails, that snapshot cannot confirm it.
+  const retryMatchesList = computed(() => {
+    const failed = record().failedMemo;
+    return memoAtOpen.value === undefined && !record().memoSave?.dismissReview &&
+      failed === savedMemo.value && failed === memoInputValue.value.trim();
+  });
+
   const hasEdit = computed(() => {
+    if (retryMatchesList.value) return true;
     const draft = memoInputValue.value.trim();
     return draft !== memoAtOpen.value && draft !== displayedMemo.value.trim();
   });
@@ -79,6 +88,7 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
     if (!hasEdit.value) return undefined;
     const refresh = record().memoRefresh;
     if (refresh === 'pending') return { kind: refresh };
+    if (retryMatchesList.value) return { kind: 'failed' };
     const memo = conflictingMemo.value;
     if (memo !== undefined) return { kind: 'changed', memo };
     return refresh === 'failed' ? { kind: refresh } : undefined;

@@ -177,6 +177,26 @@ describe('useMemoEditor', () => {
     expect(save.mock.calls).toEqual([['rec-1', 'typed memo']]);
   });
 
+  it.each(['replacement', ''])('retries failed %s even when a refresh showed that text', async (memo) => {
+    const { record, save, editor } = setup({ memo: 'original' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = memo;
+    await editor.resolveMemo('save');
+    record.pendingMemo = memo;
+    record.memo = memo;
+    await nextTick();
+
+    record.pendingMemo = undefined;
+    record.failedMemo = memo;
+    record.memoSave = { text: memo, failed: true };
+    await nextTick();
+    editor.saveMemo();
+    expect(editor.isEditingMemo.value).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    await editor.handleMemoKeydown(key('Enter'));
+    expect(save.mock.calls).toEqual([[record.id, memo], [record.id, memo]]);
+  });
+
   it('sends nothing when the open editor has the stored memo after a failed save', async () => {
     const { record, save, editor } = setup({ memo: 'accepted memo', pendingMemo: 'typed memo' });
     await editor.startEditingMemo();
