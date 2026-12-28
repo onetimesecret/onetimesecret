@@ -233,6 +233,31 @@ test.describe('Incoming Secrets - Recipients Dropdown', () => {
     page.setDefaultTimeout(15000);
   });
 
+  test('shows a single recipient as text and submits to them after a reset', async ({ page }) => {
+    const recipient = MOCK_RECIPIENTS[1];
+    await mockIncomingSecretCreate(page, MOCK_SUCCESS_RESPONSE);
+    await navigateToIncoming(page, {
+      config: { ...MOCK_CONFIG_ENABLED.config, recipients: [recipient] },
+    });
+    await expectFormReady(page);
+
+    const name = page.locator('dd#incoming-recipient');
+    await expect(name).toHaveText(recipient.display_name);
+    await expect(page.getByTestId('incoming-recipient-trigger')).toHaveCount(0);
+    const content = page.locator('textarea');
+    const submit = page.getByTestId('incoming-form-submit');
+    await expect(submit).toBeDisabled();
+    await content.fill('First draft');
+    await expect(submit).toBeEnabled();
+    await page.getByTestId('incoming-form-reset').click();
+    await expect(content).toHaveValue('');
+    await expect(name).toHaveText(recipient.display_name);
+    await content.fill('Second draft');
+    const submitted = page.waitForRequest('**/api/incoming/secret');
+    await submit.click();
+    expect((await submitted).postDataJSON().secret.recipient).toBe(recipient.digest);
+  });
+
   test('populates recipients dropdown with configured recipients', async ({ page }) => {
     await navigateToIncoming(page, MOCK_CONFIG_ENABLED);
     await expectFormReady(page);

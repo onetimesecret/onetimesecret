@@ -63,6 +63,7 @@
     passphraseRequired,
     defaultTtl,
     recipients,
+    soleRecipient,
     isFormValid,
     validateMemo,
     validateSecret,
@@ -119,6 +120,12 @@
   };
 
   const handleRecipientBlur = () => {
+    validateRecipient();
+  };
+
+  const confirmRecipient = () => {
+    if (!soleRecipient.value || busy.value) return;
+    form.value.recipientId = soleRecipient.value.digest;
     validateRecipient();
   };
 
@@ -199,8 +206,30 @@
       @submit.prevent="handleSubmit"
       class="space-y-8 p-8 sm:p-10"
       data-testid="incoming-form">
-      <!-- Recipient Dropdown (First - like e-transfer) -->
+      <div v-if="soleRecipient">
+        <dl>
+          <dt class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+            {{ t('incoming.recipient_label') }}
+          </dt>
+          <dd
+            id="incoming-recipient"
+            class="wrap-anywhere text-base text-gray-900 dark:text-white">
+            <bdi>{{ soleRecipient.display_name }}</bdi>
+          </dd>
+        </dl>
+        <button
+          v-if="!form.recipientId"
+          type="button"
+          class="mt-2 text-sm font-medium text-brand-700 underline dark:text-brand-300"
+          aria-describedby="incoming-recipient"
+          :disabled="busy"
+          data-testid="confirm-recipient"
+          @click="confirmRecipient">
+          {{ t('incoming.confirm_new_recipient') }}
+        </button>
+      </div>
       <IncomingRecipientDropdown
+        v-else
         v-model="form.recipientId"
         :recipients="recipients"
         :error="errors.recipientId"

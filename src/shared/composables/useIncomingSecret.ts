@@ -63,6 +63,11 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const router = useRouter();
   const { t } = useI18n();
 
+  const recipients = computed(() => incomingStore.recipients);
+  const soleRecipient = computed(() =>
+    recipients.value.length === 1 ? recipients.value[0] : undefined
+  );
+
   // Form state
   const form = ref<IncomingSecretForm>({
     memo: '',
@@ -78,8 +83,11 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   // form says so until the sender starts a new secret: the corner notice hides
   // after a few seconds, and an empty form would invite them to send it again.
   const justSubmitted = ref(false);
+  const hasDraft = computed(() =>
+    Boolean(form.value.secret || form.value.memo || form.value.passphrase)
+  );
   watch(
-    () => Object.values(form.value).some(Boolean),
+    () => hasDraft.value || (!soleRecipient.value && !!form.value.recipientId),
     (started) => {
       if (started) justSubmitted.value = false;
     }
@@ -131,7 +139,6 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     return undefined;
   });
   const secretMaxLength = computed(() => incomingStore.secretMaxLength);
-  const recipients = computed(() => incomingStore.recipients);
   // A custom domain with no recipients cannot accept a submission. Apply
   // the same check here as on the branded homepage, including after discard.
   const isFeatureEnabled = computed(
@@ -222,15 +229,22 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     return true;
   };
 
-  // A settings refresh can remove the selected recipient. The dropdown then
-  // shows its placeholder, so clear the old choice before the sender retries.
-  watch(recipients, (available) => {
-    const { recipientId } = form.value;
-    if (recipientId && !available.some((recipient) => recipient.digest === recipientId)) {
-      form.value.recipientId = '';
-      validateRecipient();
-    }
-  });
+  // Apply the default to an empty form, including after a settings refresh.
+  // If a draft loses its recipient, the sender must confirm the replacement.
+  watch(
+    recipients,
+    (available, previous) => {
+      const { recipientId } = form.value;
+      if (!hasDraft.value && (soleRecipient.value || previous?.length === 1)) {
+        form.value.recipientId = soleRecipient.value?.digest ?? '';
+        errors.value.recipientId = undefined;
+      } else if (recipientId && !available.some((recipient) => recipient.digest === recipientId)) {
+        form.value.recipientId = '';
+        validateRecipient();
+      }
+    },
+    { immediate: true }
+  );
 
   const validateForm = (): boolean => {
     const memoValid = validateMemo();
@@ -296,7 +310,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       memo: '',
       passphrase: '',
       secret: '',
-      recipientId: '',
+      recipientId: soleRecipient.value?.digest ?? '',
     };
     clearValidation();
   };
@@ -393,6 +407,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     secretMaxLength,
     isFeatureEnabled,
     recipients,
+    soleRecipient,
     passphraseRequired,
     defaultTtl,
     isFormValid,
