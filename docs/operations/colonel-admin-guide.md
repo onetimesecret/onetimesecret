@@ -170,17 +170,17 @@ different:
 
 | Tier | Count | What the server requires, on top of a colonel session |
 | --- | --- | --- |
-| **1 — destructive** | 15 routes | `X-OTS-Confirm` **and** a live step-up window **and** the tight `colonel_destructive` bucket **and** `network=admin_if_configured` |
-| **2 — sensitive** | 12 routes | `X-OTS-Confirm` only |
+| **1 — destructive** | 17 routes | `X-OTS-Confirm` **and** a live step-up window **and** the tight `colonel_destructive` bucket **and** `network=admin_if_configured` |
+| **2 — sensitive** | 16 routes | `X-OTS-Confirm` only |
 | **3 — reviewed, un-gated** | the rest | nothing beyond the two authorization layers and the broad `colonel_mutation` bucket |
 
 Tier 1 is the irreversible, credential-revoking or privilege-granting set:
 delete a secret, change or purge an account, change a role, transfer or delete a
-domain or a domain config, transfer or delete an organization, change or remove
-a membership, revoke a session or all of an account's sessions, purge a DLQ.
+domain or a domain config, transfer or delete an organization, add, change or
+remove a membership, revoke a session or all of an account's sessions, purge a DLQ.
 Tier 2 is reversible but removes a defence, denies service or grants privilege —
 unverify, suspend, domain repair/override/strategy change, domain-config upsert,
-entitlement overrides, membership add, DLQ replay, rate-limit reset.
+entitlement overrides, DLQ replay, rate-limit reset.
 
 Which verb is in which tier is **committed data**, not prose:
 `apps/api/colonel/destructive_actions.rb`, with a spec that fails if a new
@@ -264,10 +264,10 @@ new mutating route appears in none of the three lists.
 
 ### Step-up (sudo) re-authentication — `POST /api/colonel/elevation`
 
-On top of confirmation, the **tier-1** verbs (the fifteen irreversible,
-credential-revoking or privilege-granting ones — purge, role change, session
-revoke, secret/org/domain/config delete, domain transfer, DLQ purge) also require
-a live **elevation window**. A colonel session alone is no longer sufficient for
+On top of confirmation, the **tier-1** verbs (the seventeen irreversible,
+credential-revoking or privilege-granting ones — purge, role change, membership
+add, session revoke, secret/org/domain/config delete, domain transfer, DLQ purge)
+also require a live **elevation window**. A colonel session alone is no longer sufficient for
 any of them: the operator must have re-proven a credential in the last ten
 minutes. A verb attempted outside a window is refused with **403
 `error_code: elevation_required`**, carrying the window length in seconds.
@@ -308,6 +308,16 @@ DELETE /api/colonel/elevation   → ends the window early
   authenticated request advances the session's `last_activity_at`, so a polling
   banner would keep an idle admin tab alive forever and disable the admin idle
   timeout. The countdown you see is computed in the browser from `expires_at`.
+
+**It applies on the organization and domain APIs too.** There the colonel role
+stands in for a membership, so a colonel can act in any organization. Changing or
+removing a member, inviting one, deleting an organization, removing a domain and
+deleting a domain config need a live window when it is the colonel role that
+permits them, and answer the same 403 without one. Open the window in the Admin
+area first; the customer pages have no prompt. A colonel whose own membership
+permits the action is not asked. An API token has no session, so it can delete
+another organization's domain config only with step-up turned off. These routes
+do not ask for `X-OTS-Confirm`.
 
 **Throttle.** `POST /api/colonel/elevation` is limited to 5 attempts per 15
 minutes per colonel account, then a 15-minute lockout — the password check behind
@@ -356,7 +366,7 @@ one.
 | Kind | Limit | What it covers |
 |---|---|---|
 | `colonel_mutation` | 120 / 5 min, 5 min lockout | every mutating colonel verb (POST/PUT/PATCH/DELETE), charged once per request |
-| `colonel_destructive` | 10 / 5 min, **15 min** lockout | the fifteen tier-1 verbs, charged **only when the request is about to execute** |
+| `colonel_destructive` | 10 / 5 min, **15 min** lockout | the seventeen tier-1 verbs, charged **only when the request is about to execute** |
 | `colonel_handle_resolve` | 60 / 5 min, 5 min lockout | `GET`/`DELETE /sessions/:session_handle`, the two reads that may fall back to a bounded 10 000-key scan |
 | `colonel_elevation` | 5 / 15 min, 15 min lockout | `POST /elevation` (above) and `POST /reauthenticate` (below), one shared budget |
 
@@ -508,17 +518,17 @@ this control.
 
 ### Network gating on the destructive routes (#4332)
 
-The fifteen tier-1 routes declare `network=admin_if_configured`. In the shipped
+The seventeen tier-1 routes declare `network=admin_if_configured`. In the shipped
 posture — neither `ADMIN_ALLOWED_HOSTS` nor `ADMIN_ALLOWED_CIDRS` set — this
 changes nothing you can observe: the requirement is **advisory** and the routes
 behave exactly as before. Set **both** variables and it becomes **enforced**, so
-those fifteen verbs are additionally bound to the admin hostname and the admin
+those seventeen verbs are additionally bound to the admin hostname and the admin
 network. Setting only one gives you neither, and logs a boot WARN saying so.
 
 There is no third state and no per-route opt-out. The reason the token is
 `_if_configured` rather than the strict `network=admin` used by
 `GET /system/proxy-headers` is that the strict token has no fall-through: it
-would `404` all fifteen destructive verbs for an authenticated colonel on
+would `404` all seventeen destructive verbs for an authenticated colonel on
 localhost, on every install that has not configured both allowlists.
 
 Its value in the advisory posture is narrower than it looks, and worth being
@@ -530,7 +540,7 @@ moves outside the `/colonel*` prefixes, the route 404s instead of serving.
 
 A denial here is a bare `404` with no reason, indistinguishable from a route
 that does not exist. If a destructive verb starts 404ing after you set the
-allowlists, that is where to look first — the twelve tier-2 verbs are
+allowlists, that is where to look first — the tier-2 verbs are
 deliberately not annotated, so they will keep working and the contrast is the
 diagnosis. Full detail, including the five postures and the exact route list, is
 in
@@ -580,7 +590,7 @@ reaches the organizations the account is a member of and no others. See
 from any network on any hostname the anchor fallback admits**, and the controls
 in section 2 are the only ones enforcing. That is deliberate, and it is a
 posture to change deliberately rather than a hardened baseline. Setting both is
-also what promotes the fifteen destructive routes from an advisory network
+also what promotes the seventeen destructive routes from an advisory network
 requirement to an enforced one (see [Network gating on the destructive
 routes](#network-gating-on-the-destructive-routes-4332)).
 
