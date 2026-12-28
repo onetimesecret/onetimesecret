@@ -8,7 +8,7 @@
 # password) and the multi-host parser's own format check. Both reach rake
 # output and boot error logs.
 #
-# Also the timestamp readers (.utc_timestamp, .timestamp): the connection
+# Also the timestamp readers (.utc_timestamp, .timestamp): a SQLite connection
 # does not pin a database timezone, so a naive column comes back as the
 # stored wall clock labelled with the host's zone, and the zone it was
 # written in depends on the database and the writer (the module comment in
