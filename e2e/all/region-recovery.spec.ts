@@ -30,7 +30,9 @@ test('a reset request offers another reset site without carrying the address', a
   await expect(page.getByTestId('recovery-region-help')).toHaveCount(0);
   await page.getByTestId('password-reset-email-input').fill('returning@example.invalid');
   await page.getByTestId('password-reset-request-submit').click();
-  await expect(page.getByTestId('password-reset-success')).toContainText('If you have an account in this region (United States)');
+  await expect(page.getByTestId('password-reset-success')).toContainText(
+    'If you have an account in this region (United States), check your inbox for a password reset link.'
+  );
   const links = page.getByTestId('auth-region-links').getByRole('link');
   await expect(links.first()).toHaveAttribute('href', 'https://eu.example.com/forgot');
   await expect(links.last()).toHaveAttribute('href', 'https://ca.example.com/forgot');
@@ -45,8 +47,10 @@ test('magic link confirmation offers regional sign-in and an email correction', 
   await page.getByTestId('magic-link-email-input').fill('returning@example.invalid');
   await page.getByTestId('magic-link-panel').getByRole('button').click();
   const confirmation = page.getByTestId('magic-link-sent');
-  await expect(confirmation).toContainText('If you have an account in this region (United States)');
-  await expect(confirmation).toContainText('returning@example.invalid');
+  await expect(confirmation).toContainText(
+    'If you have an account in this region (United States), check returning@example.invalid for a sign-in link.'
+  );
+  await expect(confirmation).toContainText('up to 15 minutes');
   await expect(confirmation.getByRole('link', { name: 'European Union' })).toHaveAttribute(
     'href', 'https://eu.example.com/signin'
   );

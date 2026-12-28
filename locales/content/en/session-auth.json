@@ -577,20 +577,24 @@
     "content_hash": "e7ec86cf"
   },
   "web.help.regions.reset_confirmation": {
-    "text": "If you have an account in this region ({region}), you’ll receive a password reset link.",
-    "content_hash": "599c0519"
+    "text": "If you have an account in this region ({region}), check your inbox for a password reset link.",
+    "content_hash": "d7b356c6"
   },
   "web.help.regions.magic_confirmation": {
-    "text": "If you have an account in this region ({region}), you’ll receive a sign-in link at {email}.",
-    "content_hash": "7d244b3c"
+    "text": "If you have an account in this region ({region}), check {email} for a sign-in link.",
+    "content_hash": "2626dee2"
+  },
+  "web.help.magic_link_expiry": {
+    "text": "Sign-in links are valid for up to 15 minutes.",
+    "content_hash": "c24f6390"
   },
   "web.help.reset_confirmation": {
-    "text": "If you have an account on this site, you’ll receive a password reset link.",
-    "content_hash": "67dc9977"
+    "text": "If you have an account on this site, check your inbox for a password reset link.",
+    "content_hash": "9fc1a4ac"
   },
   "web.help.magic_confirmation": {
-    "text": "If you have an account on this site, you’ll receive a sign-in link at {email}.",
-    "content_hash": "4916c616"
+    "text": "If you have an account on this site, check {email} for a sign-in link.",
+    "content_hash": "8ad0c494"
   },
   "web.help.title": {
     "text": "Help & Support",

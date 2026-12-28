@@ -301,7 +301,7 @@ data-testid="magic-link-sent">
           : t('web.help.magic_confirmation', { email }) }}
       </p>
       <p class="mt-3 text-xs text-green-700 dark:text-green-300">
-        {{ t('web.auth.magicLink.linkExpiresIn') }}
+        {{ t('web.help.magic_link_expiry') }}
       </p>
     </div>
 
