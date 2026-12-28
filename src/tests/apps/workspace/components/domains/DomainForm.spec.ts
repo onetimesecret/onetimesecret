@@ -224,7 +224,21 @@ describe('DomainForm', () => {
       await typeDomain(wrapper, 'example.c');
       await submitForm(wrapper);
 
-      expect(wrapper.find('[data-testid="domain-error"]').exists()).toBe(true);
+      expect(wrapper.get('[data-testid="domain-error"]').text()).toContain(
+        'web.domains.add.error_unrecognized_suffix'
+      );
+      expect(wrapper.emitted('submit')).toBeFalsy();
+    });
+
+    it.each(['co.uk', 'com.pl', 'co.at'])('asks for a domain name on bare %s', async (suffix) => {
+      wrapper = mountComponent();
+
+      await typeDomain(wrapper, suffix);
+      await submitForm(wrapper);
+
+      expect(wrapper.get('[data-testid="domain-error"]').text()).toContain(
+        'web.domains.please_enter_a_domain_name'
+      );
       expect(wrapper.emitted('submit')).toBeFalsy();
     });
 
