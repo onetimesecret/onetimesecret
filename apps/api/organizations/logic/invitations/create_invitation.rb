@@ -82,6 +82,9 @@ module OrganizationAPI::Logic
           raise_form_error(error_key: 'api.organizations.invitations.errors.invitation_already_pending', field: 'email', error_type: :exists)
         end
 
+        # An invitation adds a member, as the console's own add does.
+        require_operator_step_up!(@organization, 'manage_members')
+
         # Log-only: records member counts against the plan values.
         note_member_counts
 
