@@ -204,6 +204,44 @@ describe('localReceiptStore sessionStorage persistence (M10)', () => {
     expect(storedEntries()[0]).toMatchObject({ id: 'legacy', memo: 'note' });
   });
 
+  it('rechecks expiry on retry and clears a failed save on the next successful change', async () => {
+    const { store } = await loadPage();
+    vi.spyOn(loggingService, 'error').mockImplementation(() => {});
+    const full = () => {
+      throw new DOMException('quota', 'QuotaExceededError');
+    };
+    const writes = spyOnSessionSetItem().mockImplementationOnce(full);
+    store.addReceipt(receipt('short', { ttl: 1 }));
+    store.addReceipt(receipt('long'));
+    await nextTick();
+    expect(store.saveFailed).toBe(true);
+    expect(storedRaw()).toBeNull();
+
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2000);
+    store.retrySave();
+    expect(store.saveFailed).toBe(false);
+    expect(storedEntries()).toMatchObject([{ id: 'long' }]);
+    expect(storedRaw()).not.toContain('bearer-');
+
+    writes.mockImplementationOnce(full);
+    store.updateMemo('long', 'draft');
+    await nextTick();
+    expect(store.saveFailed).toBe(true);
+    store.updateMemo('long', 'latest');
+    await nextTick();
+    expect(store.saveFailed).toBe(false);
+    expect(storedEntries()).toMatchObject([{ id: 'long', memo: 'latest' }]);
+
+    writes.mockImplementationOnce(full);
+    store.addReceipt(receipt('last'));
+    await nextTick();
+    expect(store.saveFailed).toBe(true);
+    useBootstrapStore().authStatus = 'authenticated';
+    await nextTick();
+    expect(store.saveFailed).toBe(false);
+    expect(storedRaw()).toBeNull();
+  });
+
   it('clears a cache whose entries do not match the stored schema', async () => {
     const { receiptExtid: _missing, ...broken } = receipt('broken');
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify([receipt('fine'), broken]));

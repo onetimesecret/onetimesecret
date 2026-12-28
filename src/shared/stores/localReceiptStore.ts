@@ -26,6 +26,7 @@ export type LocalReceiptStore = {
   localReceipts: LocalReceipt[];
   uncheckedIds: Set<string>;
   statusCheckPending: boolean;
+  saveFailed: boolean;
   workspaceMode: boolean;
   preferredTtl: number | null;
   preferredDisplayType: SecretDisplayType | null;
@@ -38,6 +39,7 @@ export type LocalReceiptStore = {
   init: () => { isInitialized: boolean };
   addReceipt: (receipt: LocalReceipt) => void;
   updateMemo: (id: string, memo: string) => void;
+  retrySave: () => void;
   markAsPreviewed: (secretExtid: string) => void;
   markAsRevealed: (secretExtid: string) => void;
   markReceiptBurned: (receiptExtid: string) => void;
@@ -266,18 +268,23 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
   const isInitialized = computed(() => _initialized.value);
   const hasReceipts = computed(() => localReceipts.value.length > 0);
 
-  // Watch for changes to receipts and save to sessionStorage
-  watch(
-    localReceipts,
-    (receipts) => {
-      try {
-        writeStoredReceipts(toStoredReceipts(receipts));
-      } catch (error) {
-        loggingService.error(new Error(`Failed to save local receipts to storage: ${error}`));
-      }
-    },
-    { deep: true }
-  );
+  // Retry the current list, including edits and expirations since the failed write.
+  const saveFailed = ref(false);
+  function saveReceipts() {
+    try {
+      writeStoredReceipts(toStoredReceipts(localReceipts.value));
+      saveFailed.value = false;
+    } catch (error) {
+      saveFailed.value = hasReceipts.value;
+      loggingService.error(new Error(`Failed to save local receipts to storage: ${error}`));
+    }
+  }
+
+  function retrySave() {
+    if (saveFailed.value && !authStore.isFullyAuthenticated) saveReceipts();
+  }
+
+  watch(localReceipts, saveReceipts, { deep: true });
 
   // Watch for changes to workspaceMode and save to localStorage
   watch(workspaceMode, (enabled) => {
@@ -513,6 +520,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
     latestCheck++;
     uncheckedIds.value = new Set();
     statusCheckPending.value = false;
+    saveFailed.value = false;
     localReceipts.value = [];
     try {
       sessionStorage.removeItem(STORAGE_KEY);
@@ -576,6 +584,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
     localReceipts,
     uncheckedIds,
     statusCheckPending,
+    saveFailed,
     workspaceMode,
     preferredTtl,
     preferredDisplayType,
@@ -588,6 +597,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
     init,
     addReceipt,
     updateMemo,
+    retrySave,
     markAsPreviewed,
     markAsRevealed,
     markReceiptBurned,

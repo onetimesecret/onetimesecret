@@ -36,6 +36,8 @@
     fetchOnWorkspaceEntry,
     refreshStatuses,
     guestStatusPending,
+    guestSaveFailed,
+    retryGuestSave,
     refreshInBackground,
     clear,
     updateMemo,
@@ -104,12 +106,23 @@
     }
   };
 
+  // Replace the alert text on every unsuccessful retry, even when the wording repeats.
+  const saveAttempts = ref(0);
+  const retrySave = () => {
+    retryGuestSave();
+    if (guestSaveFailed.value) saveAttempts.value++;
+  };
+
   // A successful retry or a background read can remove the focused button.
   const retryButton = ref<HTMLButtonElement | null>(null);
+  const saveButton = ref<HTMLButtonElement | null>(null);
   const heading = ref<HTMLElement | null>(null);
   const focusHeading = useRestoreFocus(heading);
-  watch(showRetry, async (visible) => {
-    if (visible || !retryButton.value?.matches(':focus')) return;
+  watch([showRetry, guestSaveFailed], async ([showLoad, showSave]) => {
+    if (!showSave) saveAttempts.value = 0;
+    const lostLoadFocus = !showLoad && retryButton.value?.matches(':focus');
+    const lostSaveFocus = !showSave && saveButton.value?.matches(':focus');
+    if (!lostLoadFocus && !lostSaveFocus) return;
     await focusHeading();
     if (heading.value?.matches(':focus')) heading.value.scrollIntoView({ block: 'center' });
   });
@@ -240,6 +253,33 @@
         class="py-6 text-center text-sm text-gray-600 dark:text-gray-300">
         {{ t('web.COMMON.loading') }}
       </p>
+      <!-- A local write can fail while a status check also needs a retry. -->
+      <div
+        v-if="!isAuthenticated"
+        :class="{
+          'mb-3 space-y-3 rounded-lg border border-amber-500 p-4 text-center': guestSaveFailed,
+        }">
+        <p
+          :id="`${tableId}-save-error`"
+          role="alert"
+          class="text-sm text-gray-700 dark:text-gray-200">
+          <span v-if="guestSaveFailed" :key="saveAttempts">
+            {{ saveAttempts
+              ? t('web.secrets.guest_save_failed_again')
+              : t('web.secrets.guest_save_failed') }}
+          </span>
+        </p>
+        <button
+          v-if="guestSaveFailed"
+          ref="saveButton"
+          :aria-describedby="`${tableId}-save-error`"
+          type="button"
+          class="btn-secondary"
+          data-testid="receipt-save-retry"
+          @click="retrySave">
+          {{ t('web.secrets.guest_save_retry') }}
+        </button>
+      </div>
       <!-- Mount the live region before a background check can fail. -->
       <div
         :class="{

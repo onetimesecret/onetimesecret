@@ -110,6 +110,9 @@ export interface UseRecentSecretsReturn {
   fetchOnWorkspaceEntry: () => Promise<void>;
   /** The latest guest status request is still pending. */
   guestStatusPending: Ref<boolean>;
+  /** Saving guest changes in this tab is independent of checking link status. */
+  guestSaveFailed: ComputedRef<boolean>;
+  retryGuestSave: () => void;
   /** Refresh the current receipt list or guest statuses. */
   refreshStatuses: (options?: { silent?: boolean }) => Promise<void>;
   /**
@@ -262,7 +265,8 @@ function useGuestReceiptClock(receipts: Ref<LocalReceipt[]>) {
  */
 function useLocalRecentSecrets() {
   const store = useLocalReceiptStore();
-  const { localReceipts, workspaceMode, hasReceipts, statusCheckPending } = storeToRefs(store);
+  const { localReceipts, workspaceMode, hasReceipts, statusCheckPending, saveFailed } =
+    storeToRefs(store);
 
   const now = useGuestReceiptClock(localReceipts);
   const records = computed<RecentSecretRecord[]>(() =>
@@ -306,6 +310,8 @@ function useLocalRecentSecrets() {
     workspaceMode,
     fetch,
     statusCheckPending,
+    saveFailed,
+    retrySave: store.retrySave,
     refreshStatuses,
     clear,
     toggleWorkspaceMode,
@@ -579,6 +585,8 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
     fetchOnWorkspaceEntry,
     refreshStatuses,
     guestStatusPending: local.statusCheckPending,
+    guestSaveFailed: computed(() => !isAuthenticated.value && local.saveFailed.value),
+    retryGuestSave: local.retrySave,
     refreshInBackground,
     clear,
     updateMemo,

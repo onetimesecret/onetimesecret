@@ -82,6 +82,55 @@ describe('guest receipt status checks', () => {
     return wrapper;
   }
 
+  it('retries a guest save independently of a failed status check', async () => {
+    mock.onPost(endpoint).reply(503);
+    const table = await showTable();
+    const save = '[data-testid="receipt-save-retry"]';
+    expect(table.find(save).exists()).toBe(false);
+    const store = useLocalReceiptStore();
+    const key = 'onetimeReceiptCache';
+    const original = sessionStorage.getItem(key);
+    const storage = Object.getPrototypeOf(sessionStorage) as Storage;
+    const write = storage.setItem;
+    const full = vi.spyOn(storage, 'setItem').mockImplementation(function (
+      this: Storage,
+      name: string,
+      value: string
+    ) {
+      if (name === key) throw new DOMException('quota', 'QuotaExceededError');
+      write.call(this, name, value);
+    });
+
+    store.updateMemo('a', 'updated');
+    await flushPromises();
+    const button = table.get(save);
+    const warning = table.get('[role="alert"]');
+    expect(warning.text()).toContain('reload');
+    expect(button.attributes('aria-describedby')).toBe(warning.attributes('id'));
+    addReceipt('b');
+    await flushPromises();
+    expect(table.findAll('li')).toHaveLength(2);
+    expect(table.text()).toContain('updated');
+    expect(sessionStorage.getItem(key)).toBe(original);
+    table.get('h2').element.scrollIntoView = vi.fn();
+    (button.element as HTMLButtonElement).focus();
+    await button.trigger('click');
+    expect(document.activeElement).toBe(table.get(save).element);
+    expect(warning.text()).toContain('still unsaved');
+    expect(sessionStorage.getItem(key)).toBe(original);
+
+    full.mockRestore();
+    await button.trigger('click');
+    await flushPromises();
+    expect(table.find(save).exists()).toBe(false);
+    expect(document.activeElement).toBe(table.get('h2').element);
+    expect(table.find(retry).exists()).toBe(true);
+    expect(mock.history.post).toHaveLength(1);
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? '[]');
+    expect(saved).toMatchObject([{ id: 'b' }, { id: 'a', memo: 'updated' }]);
+    expect(saved[0]).not.toHaveProperty('secretExtid');
+  });
+
   it('flags an outdated row on return and retries without losing it or changing a new link', async () => {
     mock.onPost(endpoint).replyOnce(200, {
       records: [{ identifier: 'receipt-a', shortid: 'a', secret_shortid: 'a' }],
