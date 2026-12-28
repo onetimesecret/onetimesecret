@@ -235,6 +235,150 @@ describe('Organization Store', () => {
     };
     const shorter = { ...hour, max_ttl: 600 };
 
+    function delaySave(path: string, record: typeof mockOrganizationRaw) {
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => { release = resolve; });
+      axiosMock?.onPut(path).reply(async () => {
+        await pending;
+        return [200, { record }];
+      });
+      return release;
+    }
+
+    it.each(['rename', 'billing'])('keeps refreshed limits when the %s save finishes last', async (kind) => {
+      const change = kind === 'rename'
+        ? { display_name: 'Renamed' }
+        : { billing_email: 'billing@example.test' };
+      const path = '/api/organizations/on123abc';
+      const refreshed = {
+        sharing_policy: { ...shorter, recipient_email_mode: 'disabled' },
+        sharing_policy_invalid: true,
+        limits: { secret_lifetime: 300 },
+      };
+      const stale = {
+        ...mockOrganizationRaw, ...change, sharing_policy: hour, sharing_policy_invalid: false,
+        limits: { secret_lifetime: 86400, teams: 2 },
+      };
+      store.setCurrentOrganization(mockOrganization);
+      const release = delaySave(path, stale);
+      const save = store.updateOrganization('on123abc', change);
+      await vi.waitFor(() => expect(axiosMock?.history.put).toHaveLength(1));
+      const record = { ...mockOrganizationRaw, ...refreshed };
+      if (kind === 'rename') {
+        axiosMock?.onGet('/api/organizations').reply(200, { records: [record], count: 1 });
+        await store.refreshDirectory();
+        // A second list can omit both fields without changing the selected limits.
+        axiosMock?.onGet('/api/organizations').reply(200, {
+          records: [mockOrganizationRaw], count: 1,
+        });
+        await store.refreshDirectory();
+        expect(store.currentOrganization).toMatchObject(refreshed);
+      } else {
+        axiosMock?.onGet(path).reply(200, { record });
+        await store.fetchOrganization('on123abc');
+      }
+      release();
+
+      const expected = { ...change, ...refreshed, limits: { ...refreshed.limits, teams: 2 } };
+      expect(await save).toMatchObject(expected);
+      expect(store.currentOrganization).toMatchObject(expected);
+      expect(store.organizations[0]).toMatchObject(expected);
+      if (kind === 'rename') expect(store.lastSettingsSave).toMatchObject(expected);
+    });
+
+    it('does not carry an earlier read into a rename', async () => {
+      const releases = gatedListReplies({ sharing_policy: hour });
+      const read = store.fetchOrganizations();
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      const renamed = { ...mockOrganizationRaw, display_name: 'Renamed', sharing_policy: shorter };
+      const release = delaySave('/api/organizations/on123abc', renamed);
+      const save = store.updateOrganization('on123abc', { display_name: renamed.display_name });
+      releases[0]();
+      await read;
+      release();
+      await save;
+
+      expect(store.organizations[0].sharing_policy).toEqual(shorter);
+    });
+
+    it('applies an explicit sharing edit even if the list still showed the old policy', async () => {
+      store.setCurrentOrganization(mockOrganization);
+      const record = { ...mockOrganizationRaw, sharing_policy: shorter };
+      const release = delaySave('/api/organizations/on123abc/sharing-policy', record);
+      const save = store.updateSharingPolicy('on123abc', shorter);
+      axiosMock?.onGet('/api/organizations').reply(200, {
+        records: [{ ...mockOrganizationRaw, sharing_policy: hour }], count: 1,
+      });
+      await store.fetchOrganizations();
+      release();
+      await save;
+
+      expect(store.currentOrganization?.sharing_policy).toEqual(shorter);
+      expect(store.organizations[0].sharing_policy).toEqual(shorter);
+    });
+
+    it('keeps an explicit sharing save ahead of an older detail and a late rename', async () => {
+      const path = '/api/organizations/on123abc';
+      const original = { ...mockOrganizationRaw, sharing_policy: hour };
+      const renamed = { ...original, display_name: 'Renamed' };
+      const releaseRename = delaySave(path, renamed);
+      const rename = store.updateOrganization('on123abc', { display_name: renamed.display_name });
+      const sharingReply = { ...original, sharing_policy: shorter };
+      const releaseSharing = delaySave(path + '/sharing-policy', sharingReply);
+      const sharing = store.updateSharingPolicy('on123abc', shorter);
+      let releaseDetail!: () => void;
+      const pending = new Promise<void>((resolve) => { releaseDetail = resolve; });
+      axiosMock?.onGet(path).reply(async () => {
+        await pending;
+        return [200, { record: original }];
+      });
+      const detail = store.fetchOrganization('on123abc');
+      await vi.waitFor(() => expect(axiosMock?.history.get).toHaveLength(1));
+
+      releaseSharing();
+      await sharing;
+      releaseDetail();
+      const read = await detail;
+      releaseRename();
+      const saved = await rename;
+
+      expect(saved.sharing_policy).toEqual(shorter);
+      expect(store.lastSettingsSave?.sharing_policy).toEqual(shorter);
+      expect(store.currentOrganization?.sharing_policy).toEqual(shorter);
+      expect(read.sharing_policy).toEqual(shorter);
+
+      // A fresh request can confirm another change after the save.
+      await store.fetchOrganization('on123abc');
+      expect(store.currentOrganization?.sharing_policy).toEqual(hour);
+    });
+
+    it('keeps the detail plan timestamp when an older list finishes before the rename', async () => {
+      const path = '/api/organizations/on123abc';
+      const limits = { secret_lifetime: 300 };
+      const renamed = {
+        ...mockOrganizationRaw, limits, display_name: 'Renamed', updated: mockOrganizationRaw.updated + 1,
+      };
+      const releaseRename = delaySave(path, renamed);
+      const save = store.updateOrganization('on123abc', { display_name: renamed.display_name });
+      const releases = gatedListReplies({ limits });
+      const list = store.fetchOrganizations();
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+
+      const latest = { secret_lifetime: 3600 };
+      axiosMock?.onGet(path).reply(200, {
+        record: { ...renamed, limits: latest, updated: mockOrganizationRaw.updated + 2 },
+      });
+      await store.fetchOrganization('on123abc');
+      releases[0]();
+      await list;
+      expect(store.currentOrganization?.limits).toEqual(latest);
+      releaseRename();
+
+      expect((await save).limits).toEqual(latest);
+      expect(store.currentOrganization?.limits).toEqual(latest);
+      expect(store.organizations[0].limits).toEqual(latest);
+    });
+
     it('uses the refreshed sharing limit for the selected workspace without a rename', async () => {
       const selected = { ...mockOrganization, sharing_policy: hour, description: 'Detail' };
       store.setCurrentOrganization(selected);

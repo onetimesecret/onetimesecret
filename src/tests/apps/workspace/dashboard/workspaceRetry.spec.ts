@@ -51,15 +51,16 @@ function mountDashboard() {
   });
   const get = vi.fn().mockResolvedValue({ data: { records: [north, south], count: 2 } });
   const post = vi.fn();
+  const put = vi.fn();
   const wrapper = mount(WorkspaceSecretForm, {
     global: {
       plugins: [createTestI18n(), pinia],
-      provide: { api: { get, post } },
+      provide: { api: { get, post, put } },
       stubs: { OIcon: true },
     },
   });
   const store = useOrganizationStore(pinia);
-  return { wrapper, store, north, south, custid, get, post };
+  return { wrapper, store, north, south, custid, get, post, put };
 }
 
 async function openDashboard() {
@@ -86,6 +87,44 @@ async function openDashboard() {
   };
   return { wrapper, store, load, finish };
 }
+
+it('keeps delivery choices made after a refresh when a rename finishes late', async () => {
+  const { wrapper, store, north, south, get, put } = mountDashboard();
+  const renamed = { ...north, display_name: 'Renamed' };
+  const policy = {
+    recipient_email_mode: 'unrestricted',
+    recipient_email_domains: [],
+    passphrase_required: false,
+    max_ttl: 3600,
+  };
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  put.mockImplementationOnce(async () => {
+    await pending;
+    return { data: { record: { ...renamed, sharing_policy: south.sharing_policy } } };
+  });
+  get.mockResolvedValueOnce({
+    data: { records: [{ ...north, sharing_policy: south.sharing_policy }], count: 1 },
+  });
+  await store.fetchOrganizations();
+  expect(wrapper.find('#workspace-recipient').exists()).toBe(false);
+
+  const save = store.updateOrganization(north.extid, { display_name: renamed.display_name });
+  get.mockResolvedValueOnce({ data: { records: [{ ...renamed, sharing_policy: policy }], count: 1 } });
+  await store.refreshDirectory();
+  await wrapper.get('textarea').setValue('draft');
+  await wrapper.get('#workspace-recipient').setValue('reader@example.test');
+  wrapper.vm.updateTtl(3600);
+
+  release();
+  await save;
+  await flushPromises();
+
+  expect(wrapper.find('#workspace-recipient').exists()).toBe(true);
+  expect(wrapper.get<HTMLInputElement>('#workspace-recipient').element.value).toBe('reader@example.test');
+  expect(wrapper.vm.currentTtl).toBe(3600);
+  expect(store.currentOrganization?.display_name).toBe('Renamed');
+});
 
 it('restores the dashboard draft after a round trip through a stricter workspace', async () => {
   const { wrapper, store, post } = mountDashboard();

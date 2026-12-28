@@ -146,6 +146,8 @@ export const useOrganizationStore = defineStore('organization', () => {
     sharing: Map<string, SharingFields>;
   };
   const pendingList = shallowRef<PendingList | null>(null);
+  type PendingDetail = { extid: string; sharing?: SharingFields };
+  const pendingDetails = new Set<PendingDetail>();
 
   // Getters
   const hasOrganizations = computed(() => organizations.value.length > 0);
@@ -243,8 +245,16 @@ export const useOrganizationStore = defineStore('organization', () => {
 
   // Sharing is saved independently of the workspace name and its timestamp.
   // A sharing save or a detail read begun after the list can supersede it.
-  function confirmSharing(org: Organization) {
-    if (org.sharing_policy) pendingList.value?.sharing.set(org.objid, sharingFields(org));
+  function confirmSharing(org: Organization, saved = false) {
+    if (!org.sharing_policy) return;
+    const fields = sharingFields(org);
+    pendingList.value?.sharing.set(org.objid, fields);
+    // A detail read already in flight can also predate an explicit Sharing save.
+    if (saved) {
+      for (const detail of pendingDetails) {
+        if (detail.extid === org.extid) detail.sharing = fields;
+      }
+    }
   }
 
   // The list can omit individual limits. Only refresh the lifetime used by
@@ -284,7 +294,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
-  function refreshRecords(records: Organization[], list: PendingList) {
+  function refreshRecords(records: Organization[], list: PendingList, read: number) {
     const current = currentOrganization.value;
     for (const org of records) {
       const confirmed = list.records.get(org.objid);
@@ -292,6 +302,8 @@ export const useOrganizationStore = defineStore('organization', () => {
       const sharing = list.sharing.get(org.objid);
       if (sharing) Object.assign(org, sharing);
 
+      // A newer detail can supply the plan without changing the list timestamp.
+      rememberRefresh(org, read, confirmed?.updated);
       if (current?.objid === org.objid) refreshSelection(current, org);
     }
   }
@@ -315,6 +327,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     loading.value = true;
 
     try {
+      const read = ++readSequence;
       const response = await $api.get('/api/organizations', {
         signal: controller.signal,
       });
@@ -323,7 +336,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       if (!result.ok) {
         throw new Error('Unable to load organizations. Please try again.');
       }
-      refreshRecords(result.data.records, list);
+      refreshRecords(result.data.records, list, read);
       organizations.value = result.data.records;
       defaultUnconfirmed.value = false;
       listRevision.value += 1;
@@ -347,9 +360,12 @@ export const useOrganizationStore = defineStore('organization', () => {
     // No abort() call here - single-org fetches are fast and shouldn't
     // cancel in-flight list fetches (which would break the org dropdown)
     const list = pendingList.value;
+    const detail: PendingDetail = { extid };
+    pendingDetails.add(detail);
     loading.value = true;
 
     try {
+      const read = ++readSequence;
       const response = await $api.get(`/api/organizations/${extid}`);
 
       const result = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
@@ -358,9 +374,13 @@ export const useOrganizationStore = defineStore('organization', () => {
       }
       // A settings view may have been replaced while its detail request was pending.
       if (!isCurrent()) return result.data.record;
+      if (detail.sharing && result.data.record.extid === extid) {
+        Object.assign(result.data.record, detail.sharing);
+      }
       const afterList = list === pendingList.value;
       confirmRecord(result.data.record, afterList ? 'detail' : 'earlierDetail');
       if (afterList) confirmSharing(result.data.record);
+      rememberRefresh(result.data.record, read);
       currentOrganization.value = result.data.record;
 
       // Update in organizations array if exists (use returned objid for matching)
@@ -373,6 +393,7 @@ export const useOrganizationStore = defineStore('organization', () => {
 
       return result.data.record;
     } finally {
+      pendingDetails.delete(detail);
       loading.value = false;
     }
   }
@@ -433,8 +454,31 @@ export const useOrganizationStore = defineStore('organization', () => {
     kind: UpdateKind;
     done: Promise<void>;
     confirmed?: Partial<Organization>;
+    readsAtSend?: number;
+    refreshedPlan?: PlanFields & { updated: number };
   }
   const pendingUpdates = new Set<PendingUpdate>();
+  let readSequence = 0;
+
+  // A rename or billing reply includes a snapshot of unrelated sharing settings.
+  // Carry forward only reads started after the PUT went out, even for queued saves.
+  function rememberRefresh(org: Organization, read: number, confirmedAt = 0) {
+    for (const update of pendingUpdates) {
+      if (update.extid !== org.extid) continue;
+      if (update.readsAtSend === undefined || read <= update.readsAtSend) continue;
+      // A partial list can update the plan ID without repeating its lifetime.
+      update.refreshedPlan = {
+        updated: Math.max(org.updated.getTime(), confirmedAt),
+        planid: org.planid,
+        limits: org.limits?.secret_lifetime === undefined
+          ? update.refreshedPlan?.limits
+          : org.limits,
+      };
+      if (update.kind !== 'sharing' && org.sharing_policy) {
+        update.confirmed = { ...update.confirmed, ...sharingFields(org) };
+      }
+    }
+  }
 
   function confirmedFields(kind: UpdateKind, record: Organization): Partial<Organization> {
     switch (kind) {
@@ -447,6 +491,16 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
+  function mergeUpdate(request: PendingUpdate, record: Organization): Organization {
+    const updated = { ...record, ...request.confirmed };
+    // Plan timestamps can tie within a second. Prefer the later read on a tie.
+    const plan = request.refreshedPlan;
+    if (plan && plan.updated >= record.updated.getTime()) {
+      Object.assign(updated, planFields(plan, updated));
+    }
+    return updated;
+  }
+
   function applyUpdate(request: PendingUpdate, record: Organization): Organization {
     if (!pendingUpdates.has(request)) return record; // Store reset while awaiting the response.
     for (const other of pendingUpdates) {
@@ -454,13 +508,13 @@ export const useOrganizationStore = defineStore('organization', () => {
       other.confirmed = { ...other.confirmed, ...confirmedFields(request.kind, record) };
     }
 
-    const updated = { ...record, ...request.confirmed };
+    const updated = mergeUpdate(request, record);
     confirmRecord(updated, request.kind);
     // A rename or billing reply cannot establish a sharing override on its
     // own. Once a detail or sharing save has done so, keep that override in
     // step with the record we apply, including any concurrent sharing save.
     if (request.kind === 'sharing' || pendingList.value?.sharing.has(updated.objid)) {
-      confirmSharing(updated);
+      confirmSharing(updated, request.kind === 'sharing');
     }
     const index = organizations.value.findIndex((o) => o.objid === updated.objid);
     if (index !== -1) organizations.value[index] = updated;
@@ -498,6 +552,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     const config = request.kind === 'billing'
       ? undefined
       : { timeout: ORGANIZATION_UPDATE_TIMEOUT_MS };
+    request.readsAtSend = readSequence;
     const response = await $api.put(path, payload, config);
     const result = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
     if (!result.ok || result.data.record.extid !== request.extid) {
@@ -1132,6 +1187,7 @@ export const useOrganizationStore = defineStore('organization', () => {
    */
   function $reset() {
     pendingUpdates.clear();
+    pendingDetails.clear();
     lastSettingsSave.value = null;
     abort();
     resetSelectionSync();
