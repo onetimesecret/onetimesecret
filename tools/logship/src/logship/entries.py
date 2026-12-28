@@ -44,16 +44,21 @@ _CAPABILITY_ROUTES = (
     "secret|secrets|receipt|private|metadata|incoming|l|forgot|reset-password"
     "|invite|i|invitations|link-sso|sso-link-confirm|confirm"
 )
-_CAPABILITY_PATH_RE = re.compile(
-    r"(/(?:" + _CAPABILITY_ROUTES + r"))/(?!\[REDACTED\])[^\s\"'?#,)\]}]+",
-    re.IGNORECASE,
+# Backslashes in a path. The web server and the app read one as a slash. In a
+# serialized record, those before a quote belong to the quote: without them the
+# record is no longer valid JSON.
+_BACKSLASHES = r"\\+(?![\\\"])"
+_PATH_CHARS = r"(?:[^\s\"'?#,)\]}\\]|" + _BACKSLASHES + r")+"
+_CAPABILITY_ROUTE = (
+    r"([/\\](?:" + _CAPABILITY_ROUTES + r"))(?:/|" + _BACKSLASHES + r")"
 )
-_CAPABILITY_ROUTE_RE = re.compile(
-    r"/(?:" + _CAPABILITY_ROUTES + r")/", re.IGNORECASE
+_CAPABILITY_ROUTE_RE = re.compile(_CAPABILITY_ROUTE, re.IGNORECASE)
+_CAPABILITY_PATH_RE = re.compile(
+    _CAPABILITY_ROUTE + r"(?!\[REDACTED\])" + _PATH_CHARS, re.IGNORECASE
 )
 # A path-like run inside a text: starts at a slash, stops where
 # _CAPABILITY_PATH_RE stops.
-_PATH_RUN_RE = re.compile(r"/[^\s\"'?#,)\]}]+")
+_PATH_RUN_RE = re.compile(r"/" + _PATH_CHARS)
 _REDACTED = "[REDACTED]"
 
 
@@ -70,9 +75,9 @@ def _redact_encoded_route(match: re.Match) -> str:
         return run
     decoded = run
     for _ in range(3):
-        # Bytes that are not UTF-8 are dropped, as the app's router does.
-        decoded = unquote(decoded, errors="ignore")
-    decoded = decoded.replace("\0", "").replace("\\", "/")
+        # NUL bytes and bytes that are not UTF-8 can split a route name.
+        decoded = unquote(decoded, errors="ignore").replace("\0", "")
+    decoded = decoded.replace("\\", "/")
     if _CAPABILITY_ROUTE_RE.search(decoded):
         return prefix + _REDACTED
     return run

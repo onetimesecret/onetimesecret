@@ -8,3 +8,12 @@ Security
   now also ends at its first percent sign or backslash. Installs with a
   Caddyfile of their own that is based on the example keep the earlier filter
   until it is copied over. (!5447)
+
+- The log lines for admin requests that the host or network allowlist refuses no
+  longer contain the identifier of a secret. (!5447)
+
+Fixed
+-----
+
+- ``bin/logship`` in ``json`` mode keeps a request log line valid JSON when it
+  cuts an identifier at the end of a path. (!5447)

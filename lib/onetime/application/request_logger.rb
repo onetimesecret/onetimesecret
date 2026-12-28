@@ -59,12 +59,12 @@ module Onetime
         original = original.to_s
         decoded  = original
         3.times do
-          next_path = Rack::Utils.unescape_path(decoded)
+          next_path = Rack::Utils.unescape_path(decoded).delete("\0")
           break if next_path == decoded
 
           decoded = next_path
         end
-        segments = decoded.delete("\0").tr('\\', '/').split('/', -1)
+        segments = decoded.tr('\\', '/').split('/', -1)
         index    = segments.index { |segment| CAPABILITY_ROUTES.include?(segment.downcase) }
         return original unless index && segments.length > index + 1
 

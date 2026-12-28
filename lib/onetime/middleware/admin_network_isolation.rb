@@ -6,6 +6,7 @@ require 'otto/utils'
 
 require_relative '../../middleware/detect_host'
 require_relative '../application/path_forms'
+require_relative '../application/request_logger'
 require_relative '../utils/admin_host_allowlist'
 require_relative '../utils/canonical_hosts'
 require_relative '../utils/client_ip'
@@ -551,7 +552,7 @@ module Onetime
           @logger.warn 'Admin surface access denied: forwarded host from an untrusted peer',
             {
               host: host,
-              path: full_path,
+              path: loggable_path(env, full_path),
               method: env['REQUEST_METHOD'],
               note: 'a forwarded host header changed the detected host (or RFC 7239 Forwarded named a ' \
                     'different host than Host), but the peer is not a configured ' \
@@ -577,7 +578,7 @@ module Onetime
         @logger.warn 'Admin surface access denied by host allowlist',
           {
             host: host,
-            path: full_path,
+            path: loggable_path(env, full_path),
             method: env['REQUEST_METHOD'],
           }
 
@@ -603,7 +604,7 @@ module Onetime
         @logger.warn 'Admin surface access denied: no host could be detected for this request',
           {
             host: host,
-            path: full_path,
+            path: loggable_path(env, full_path),
             method: env['REQUEST_METHOD'],
             note: 'Rack::DetectHost emits no host for a bare-IP `Host:` header, localhost forms, or a ' \
                   'malformed name, so site.admin.allowed_hosts was never consulted. Behind a proxy, forward ' \
@@ -732,7 +733,7 @@ module Onetime
         @logger.warn 'Admin surface access denied by network isolation',
           {
             ip: resolve_client_ip(env),
-            path: full_path,
+            path: loggable_path(env, full_path),
             method: env['REQUEST_METHOD'],
           }
 
@@ -791,6 +792,12 @@ module Onetime
           { error: "#{ex.class}: #{ex.message}" }
 
         UNPARSEABLE_PATH
+      end
+
+      # The path for a denial line. A refused request changes nothing, so an
+      # identifier in its path (/api/colonel/secrets/<id>) still works.
+      def loggable_path(env, full_path)
+        Onetime::Application::RequestLogger.redact_path(full_path, env['REQUEST_METHOD'])
       end
 
       def admin_surface?(path)

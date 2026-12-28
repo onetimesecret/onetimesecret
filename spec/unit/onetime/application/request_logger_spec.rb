@@ -311,6 +311,10 @@ RSpec.describe Onetime::Application::RequestLogger do
     end
   end
 
+  it 'redacts a route name whose encoding is split by a NUL byte' do
+    expect(described_class.redact_path('/%7%003ecret/bearer-secret-value')).to eq('/secret/[REDACTED]')
+  end
+
   # The Caddy example and bin/logship redact the same routes with lists of their
   # own. A route added to one and not to the others leaks from the others.
   describe 'the copies of the route list' do
