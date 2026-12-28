@@ -1332,8 +1332,8 @@
     "content_hash": "84aebc69"
   },
   "web.domains.incoming.recipients_unconfirmed": {
-    "text": "We couldn’t confirm the recipient changes. Switching Incoming on or off doesn’t save the list. Choose {save} to retry all edits or {discard} to reset the form.",
-    "content_hash": "821d2919"
+    "text": "We couldn’t confirm the recipient changes. Switching Incoming on or off doesn’t save the list. Choose {save} to retry the proposed list and other changed settings or {discard} to restore the last confirmed settings.",
+    "content_hash": "50d7f112"
   },
   "web.domains.incoming.last_confirmed_recipients": {
     "text": "Last confirmed recipients",
