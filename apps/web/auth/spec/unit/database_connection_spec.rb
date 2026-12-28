@@ -114,8 +114,35 @@ RSpec.describe Auth::DatabaseConnection do
     end
   end
 
+  describe '.postgres?' do
+    {
+      'postgres://u@db/auth' => true,
+      'postgresql://u@db/auth' => true,
+      'sqlite://data/postgres.db' => false,
+      'sqlite::memory:' => false,
+      { adapter: 'postgres', host: 'db' } => true,
+      { adapter: :postgresql, host: 'db' } => true,
+      { 'adapter' => 'postgres', 'host' => 'db' } => true,
+      { adapter: 'sqlite', database: 'postgres' } => false,
+      { host: 'db' } => false,
+    }.each do |input, expected|
+      it "is #{expected} for #{input.inspect}" do
+        expect(described_class.postgres?(input)).to be(expected)
+      end
+    end
+  end
+
   describe '.open' do
     let(:url) { 'postgresql://u:p#s3cret@db/auth' }
+
+    it 'leaves the time zone of a SQLite connection alone', :aggregate_failures do
+      db = described_class.open('sqlite::memory:')
+
+      expect(db.opts).not_to have_key(:connect_sqls)
+      expect(db.timezone).to eq(Sequel.database_timezone)
+    ensure
+      db&.disconnect
+    end
 
     it 'leaves the password out of the URI parse error' do
       expect { described_class.open(url) }
