@@ -83,7 +83,7 @@ async function showTable() {
 }
 
 describe('guest receipt storage', () => {
-  it('keeps the earlier receipt number and checks its status when storage recovers', async () => {
+  async function reopenWithBlockedReads() {
     useLocalReceiptStore().updateMemo('a', 'earlier');
     await flushPromises();
     const storage = Object.getPrototypeOf(sessionStorage) as Storage;
@@ -95,6 +95,55 @@ describe('guest receipt storage', () => {
     setup = await setupTestPinia({ autoInit: false });
     useBootstrapStore().authStatus = 'anonymous';
     mock = setup.axiosMock as AxiosMockAdapter;
+    return blocked;
+  }
+
+  it('offers a read retry instead of an empty list before and after dismissing a new receipt', async () => {
+    const blocked = await reopenWithBlockedReads();
+    mock.onPost(endpoint).reply(200, revealed);
+    const table = await showTable();
+    const warning = table.get('[role="alert"]');
+    const retrySave = '[data-testid="receipt-save-retry"]';
+    expect(table.text()).not.toContain('No recent secrets');
+    expect(warning.text()).toContain('earlier receipts');
+    expect(table.get(retrySave).text()).toBe('Retry loading receipts');
+
+    addReceipt('b');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    expect(warning.text()).toContain('earlier receipts');
+    expect(warning.text()).toContain('only the receipts shown');
+    expect(warning.text()).toContain('reload');
+    expect(table.get(retrySave).text()).toBe('Retry saving receipts');
+    const dismiss = table.get<HTMLButtonElement>('button[aria-label="Dismiss"]');
+    expect(dismiss.attributes('aria-describedby')).toBe(warning.attributes('id'));
+    dismiss.element.focus();
+    await dismiss.trigger('click');
+    await flushPromises();
+    expect(table.findAll('li')).toHaveLength(0);
+    expect(table.text()).not.toContain('No recent secrets');
+    expect(table.get('[data-testid="recent-count-status"]').text()).toBe('');
+    const button = table.get(retrySave);
+    expect(button.text()).toBe('Retry loading receipts');
+    expect(button.attributes('aria-describedby')).toBe(warning.attributes('id'));
+    expect(document.activeElement).toBe(button.element);
+    await button.trigger('click');
+    expect(document.activeElement).toBe(button.element);
+    expect(mock.history.post).toHaveLength(0);
+
+    blocked.mockRestore();
+    await button.trigger('click');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    expect(warning.text()).toBe('');
+    expect(table.get('li').text()).toContain('earlier');
+    expect(table.get('li').text()).toContain('REVEALED');
+    expect(document.activeElement).toBe(table.get('h2').element);
+    expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('keeps the earlier receipt number and checks its status when storage recovers', async () => {
+    const blocked = await reopenWithBlockedReads();
     mock.onPost(endpoint).reply(200, {
       records: [...revealed.records, { identifier: 'receipt-b', shortid: 'b', secret_shortid: 'b' }],
       count: 2,

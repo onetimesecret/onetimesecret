@@ -36,7 +36,8 @@
     fetchOnWorkspaceEntry,
     refreshStatuses,
     guestStatusPending,
-    guestSaveFailed,
+    guestStorageFailed,
+    guestReadFailed,
     guestDismissFailed,
     retryGuestSave,
     refreshInBackground,
@@ -107,11 +108,21 @@
     }
   };
 
+  const readWarning = computed(() =>
+    hasRecords.value ? t('web.secrets.guest_read_partial') : t('web.secrets.guest_read_failed')
+  );
+  const storageRetryLabel = computed(() => {
+    if (hasRecords.value) return t('web.secrets.guest_save_retry');
+    return guestReadFailed.value
+      ? t('web.secrets.guest_read_retry')
+      : t('web.secrets.guest_dismiss_retry');
+  });
+
   // Replace the alert text on every unsuccessful retry, even when the wording repeats.
   const saveAttempts = ref(0);
   const retrySave = () => {
     retryGuestSave();
-    if (guestSaveFailed.value) saveAttempts.value++;
+    if (guestStorageFailed.value) saveAttempts.value++;
   };
 
   // A successful retry or a background read can remove the focused button.
@@ -119,7 +130,7 @@
   const saveButton = ref<HTMLButtonElement | null>(null);
   const heading = ref<HTMLElement | null>(null);
   const focusHeading = useRestoreFocus(heading);
-  watch([showRetry, guestSaveFailed], async ([showLoad, showSave]) => {
+  watch([showRetry, guestStorageFailed], async ([showLoad, showSave]) => {
     if (!showSave) saveAttempts.value = 0;
     const lostLoadFocus = !showLoad && retryButton.value?.matches(':focus');
     const lostSaveFocus = !showSave && saveButton.value?.matches(':focus');
@@ -156,7 +167,7 @@
     saveAttempts.value = 0;
     clear();
     await focusAfterDismiss();
-    if (guestDismissFailed.value) saveNotice.value?.scrollIntoView?.({ block: 'nearest' });
+    if (guestStorageFailed.value) saveNotice.value?.scrollIntoView?.({ block: 'nearest' });
   };
 
   // Method to update memo for a record
@@ -218,10 +229,14 @@
           class="text-sm text-gray-500 dark:text-gray-400">
           {{ t('web.LABELS.items_count', { count: records.length }) }}
         </span>
+        <!-- A recovered list has a different Dismiss action. Return focus to the heading. -->
         <button
           v-if="hasRecords && !isAuthenticated"
+          :key="guestReadFailed ? 'partial' : 'all'"
           @click="dismissAllRecents"
-          class="rounded p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+          :aria-describedby="guestReadFailed ? `${tableId}-save-error` : undefined"
+          class="rounded p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 max-sm:me-2
+            dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
           :aria-label="t('web.LABELS.dismiss')"
           type="button">
           <svg
@@ -248,7 +263,7 @@
       class="sr-only"
       role="status"
       data-testid="recent-count-status">
-      {{ guestDismissFailed && !hasRecords ? '' : countAnnouncement }}
+      {{ guestStorageFailed && !hasRecords ? '' : countAnnouncement }}
     </p>
 
     <div :id="tableId">
@@ -258,37 +273,50 @@
         class="py-6 text-center text-sm text-gray-600 dark:text-gray-300">
         {{ t('web.COMMON.loading') }}
       </p>
-      <!-- A local write can fail while a status check also needs a retry. -->
+      <!-- Browser storage and the status check can fail independently. -->
       <div
         v-if="!isAuthenticated"
         ref="saveNotice"
         :class="{
-          'mb-3 space-y-3 rounded-lg border border-amber-500 p-4 text-center': guestSaveFailed,
+          'mb-3 space-y-3 rounded-lg border border-amber-500 p-4 text-center': guestStorageFailed,
         }">
         <p
           :id="`${tableId}-save-error`"
           role="alert"
           class="text-sm text-gray-700 dark:text-gray-200">
-          <span v-if="guestSaveFailed" :key="saveAttempts">
-            <span v-if="guestDismissFailed" class="block">
+          <span
+            v-if="guestStorageFailed"
+            :key="saveAttempts">
+            <span
+              v-if="guestReadFailed"
+              class="block">
+              {{ readWarning }}
+            </span>
+            <span
+              v-if="guestDismissFailed"
+              class="block">
               {{ t('web.secrets.guest_dismiss_failed') }}
             </span>
-            <span v-if="hasRecords" class="block">
-              {{ saveAttempts
-                ? t('web.secrets.guest_save_failed_again')
-                : t('web.secrets.guest_save_failed') }}
+            <span
+              v-if="hasRecords && !guestReadFailed"
+              class="block">
+              {{
+                saveAttempts
+                  ? t('web.secrets.guest_save_failed_again')
+                  : t('web.secrets.guest_save_failed')
+              }}
             </span>
           </span>
         </p>
         <button
-          v-if="guestSaveFailed"
+          v-if="guestStorageFailed"
           ref="saveButton"
           :aria-describedby="`${tableId}-save-error`"
           type="button"
           class="btn-secondary"
           data-testid="receipt-save-retry"
           @click="retrySave">
-          {{ hasRecords ? t('web.secrets.guest_save_retry') : t('web.secrets.guest_dismiss_retry') }}
+          {{ storageRetryLabel }}
         </button>
       </div>
       <!-- Mount the live region before a background check can fail. -->
@@ -316,7 +344,7 @@
       </div>
       <!-- Keep guest rows mounted during an outage, including any open memo editor. -->
       <SecretLinksTable
-        v-if="isAuthenticated ? !showLoading && !showRetry : hasRecords || !guestDismissFailed"
+        v-if="isAuthenticated ? !showLoading && !showRetry : hasRecords || !guestStorageFailed"
         :records="records"
         :created-receipt-id="createdReceiptId"
         :aria-labelledby="'recent-secrets-heading'"

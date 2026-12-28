@@ -124,7 +124,14 @@ function writeStoredReceipts(receipts: StoredLocalReceipt[]): void {
   if (receipts.length === 0) {
     sessionStorage.removeItem(STORAGE_KEY);
   } else {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(receipts));
+    const value = JSON.stringify(receipts);
+    try {
+      sessionStorage.setItem(STORAGE_KEY, value);
+    } catch (error) {
+      // Recovering a list also triggers the save watcher. A read-only browser
+      // can reject that write even though every displayed row is already saved.
+      if (sessionStorage.getItem(STORAGE_KEY) !== value) throw error;
+    }
   }
 }
 
@@ -320,7 +327,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
 
   function retrySave() {
     if (authStore.isFullyAuthenticated) return;
-    if (saveFailed.value || dismissFailed.value) saveReceipts();
+    if (storageReadPending.value || saveFailed.value || dismissFailed.value) saveReceipts();
   }
 
   watch(localReceipts, saveReceipts, { deep: true });
@@ -549,15 +556,19 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
   }
 
   /**
-   * Clears all local receipts from the store and sessionStorage.
+   * Dismiss the displayed list. Sign-in and reset also clear unread storage.
    */
   function clearReceipts({ dismiss = false }: { dismiss?: boolean } = {}) {
-    storageReadPending.value = false;
     latestCheck++;
     uncheckedIds.value = new Set();
     statusCheckPending.value = false;
     clearSaveErrors();
     localReceipts.value = [];
+    // Only the new rows were visible. Let the list watcher recover earlier
+    // receipts, or leave the read pending if storage is still unavailable.
+    if (dismiss && storageReadPending.value) return;
+
+    storageReadPending.value = false;
     try {
       sessionStorage.removeItem(STORAGE_KEY);
     } catch (error) {

@@ -323,6 +323,64 @@ describe('localReceiptStore sessionStorage persistence (M10)', () => {
       expect(storedEntries().map((row) => row.id)).toEqual(['later', 'earlier']);
     });
 
+    it('dismisses only visible receipts when storage recovers before the click', async () => {
+      const { store, reads } = await startOutage();
+      store.addReceipt(receipt('later', { memo: 'visible' }));
+      await nextTick();
+      expect(store.localReceipts.map((row) => row.id)).toEqual(['later']);
+      reads.mockRestore();
+      const remove = vi.spyOn(sessionStoragePrototype(), 'removeItem');
+
+      store.clearReceipts({ dismiss: true });
+      await nextTick();
+
+      const expected = [{ id: 'earlier', memo: 'original', receiptNumber: 1 }];
+      expect(remove).not.toHaveBeenCalledWith(STORAGE_KEY);
+      expect(store.localReceipts).toMatchObject(expected);
+      expect(store.storageReadPending).toBe(false);
+      expect((await loadPage()).store.localReceipts).toMatchObject(expected);
+    });
+
+    it('retries a blocked read without retrying removal of unseen receipts', async () => {
+      const { store, reads } = await startOutage();
+      store.addReceipt(receipt('later'));
+      await nextTick();
+      const remove = vi.spyOn(sessionStoragePrototype(), 'removeItem').mockImplementation(() => {
+        throw new DOMException('unavailable', 'SecurityError');
+      });
+      store.clearReceipts({ dismiss: true });
+      await nextTick();
+      store.retrySave();
+      await nextTick();
+      expect(store.localReceipts).toHaveLength(0);
+      expect(store.storageReadPending).toBe(true);
+      expect(store.dismissFailed).toBe(false);
+      expect(remove).not.toHaveBeenCalledWith(STORAGE_KEY);
+
+      remove.mockRestore();
+      reads.mockRestore();
+      store.retrySave();
+      await nextTick();
+      expect(storedEntries()).toMatchObject([{ id: 'earlier', memo: 'original' }]);
+    });
+
+    it('does not report recovered receipts as unsaved when storage is read-only', async () => {
+      const { store, reads } = await startOutage();
+      reads.mockRestore();
+      spyOnSessionSetItem().mockImplementation(() => {
+        throw new DOMException('quota', 'QuotaExceededError');
+      });
+      store.retrySave();
+      await nextTick();
+      expect(store.localReceipts).toMatchObject([{ id: 'earlier', memo: 'original' }]);
+      expect(store.saveFailed).toBe(false);
+
+      store.updateMemo('earlier', 'edited');
+      await nextTick();
+      expect(store.saveFailed).toBe(true);
+      expect(storedEntries()).toMatchObject([{ id: 'earlier', memo: 'original' }]);
+    });
+
     it('cancels recovery on sign-in even if the browser could not remove the old list', async () => {
       const { store, reads } = await startOutage();
       const remove = vi.spyOn(sessionStoragePrototype(), 'removeItem').mockImplementation(() => {
