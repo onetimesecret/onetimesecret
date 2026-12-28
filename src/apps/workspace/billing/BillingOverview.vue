@@ -12,6 +12,8 @@ import { useEntitlements } from '@/shared/composables/useEntitlements';
 import { classifyError } from '@/schemas/errors';
 import { BillingService, type FederationNotification as FederationNotificationData } from '@/services/billing.service';
 import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
+import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
+import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import type { PaymentMethod } from '@/types/billing';
 import { getPlanLabel, isFreePlan, isLegacyPlan } from '@/types/billing';
@@ -19,7 +21,7 @@ import type { Organization } from '@/types/organization';
 import { formatDisplayDate } from '@/utils/format';
 import { parseDateValue } from '@/utils/parse';
 import { isAllowedBillingPortalUrl } from '@/utils/redirect';
-import { computed, getCurrentScope, onMounted, ref, watch } from 'vue';
+import { computed, getCurrentScope, onMounted, ref } from 'vue';
 
 const { t } = useI18n();
 const route = useRoute();
@@ -48,6 +50,7 @@ const focusPlan = useRestoreFocus(planHeading);
 // Billing email editing state
 const isSavingBillingEmail = ref(false);
 const isEditingBillingEmail = ref(false);
+const billingEmailError = ref('');
 const billingEmailInput = ref<HTMLInputElement | null>(null);
 const billingEmailEdit = ref<HTMLButtonElement | null>(null);
 const restoreBillingFocus = useRestoreFocus(() =>
@@ -56,6 +59,15 @@ const restoreBillingFocus = useRestoreFocus(() =>
 const billingEmailForm = ref({
   email: '',
 });
+
+const currentBillingEmail = computed(() =>
+  selectedOrg.value?.billing_email || selectedOrg.value?.contact_email || ''
+);
+const hasUnsavedBillingEmail = computed(() =>
+  isEditingBillingEmail.value && billingEmailForm.value.email.trim() !== currentBillingEmail.value
+);
+useUnsavedRouteGuard(hasUnsavedBillingEmail, 'web.domains.unsaved_changes_confirmation');
+useUnsavedInputGuard(hasUnsavedBillingEmail);
 
 // Check for upgrade success from checkout redirect
 const showUpgradeSuccess = computed(() => route.query.upgraded === 'true');
@@ -143,18 +155,15 @@ const daysUntilBilling = computed(() => {
 
 // Billing email inline edit handlers
 const handleEditBillingEmail = () => {
-  billingEmailForm.value.email = selectedOrg.value?.billing_email
-    || selectedOrg.value?.contact_email
-    || '';
+  billingEmailForm.value.email = currentBillingEmail.value;
   isEditingBillingEmail.value = true;
   void restoreBillingFocus();
 };
 
 const handleCancelBillingEmailEdit = () => {
   if (isSavingBillingEmail.value) return;
-  billingEmailForm.value.email = selectedOrg.value?.billing_email
-    || selectedOrg.value?.contact_email
-    || '';
+  billingEmailForm.value.email = currentBillingEmail.value;
+  billingEmailError.value = '';
   isEditingBillingEmail.value = false;
   void restoreBillingFocus();
 };
@@ -163,8 +172,7 @@ const handleSaveBillingEmail = async () => {
   if (!selectedOrg.value || isSavingBillingEmail.value) return;
 
   const newEmail = billingEmailForm.value.email.trim();
-  const currentEmail = selectedOrg.value.billing_email || selectedOrg.value.contact_email || '';
-  if (newEmail === currentEmail) {
+  if (newEmail === currentBillingEmail.value) {
     handleCancelBillingEmailEdit();
     return;
   }
@@ -172,7 +180,7 @@ const handleSaveBillingEmail = async () => {
   // Keep focus in the editor when the Save button becomes disabled.
   billingEmailInput.value?.focus({ preventScroll: true });
   isSavingBillingEmail.value = true;
-  error.value = '';
+  billingEmailError.value = '';
   success.value = '';
 
   try {
@@ -186,19 +194,12 @@ const handleSaveBillingEmail = async () => {
     void restoreBillingFocus();
   } catch (err) {
     const classified = classifyError(err);
-    error.value = classified.message || t('web.organizations.update_error');
+    billingEmailError.value = classified.message || t('web.organizations.update_error');
     console.error('[BillingOverview] Error updating billing email:', err);
   } finally {
     isSavingBillingEmail.value = false;
   }
 };
-
-// Watch for org changes to update billing email form
-watch(selectedOrg, (org) => {
-  if (org) {
-    billingEmailForm.value.email = org.billing_email || org.contact_email || '';
-  }
-});
 
 // Open the Stripe Customer Portal for this organization
 const handleOpenPortal = async () => {
@@ -503,7 +504,7 @@ onMounted(async () => {
               <!-- Display Mode: Show email as text with Edit button -->
               <div v-if="!isEditingBillingEmail" class="mt-2 flex items-center gap-3">
                 <span class="text-sm text-gray-900 dark:text-white">
-                  {{ selectedOrg?.billing_email || selectedOrg?.contact_email || t('web.COMMON.not_set') }}
+                  {{ currentBillingEmail || t('web.COMMON.not_set') }}
                 </span>
                 <button
                   ref="billingEmailEdit"
@@ -520,6 +521,7 @@ onMounted(async () => {
                 v-else
                 class="mt-2 space-y-2"
                 @submit.prevent="handleSaveBillingEmail">
+                <BasicFormAlerts v-if="billingEmailError" :error="billingEmailError" />
                 <div class="flex items-center gap-2">
                   <input
                     ref="billingEmailInput"

@@ -523,6 +523,14 @@ describe('UserMenu', () => {
 
       const html = wrapper.html().toLowerCase();
       expect(html).toContain('billing');
+      expect(wrapper.find('a[href="/billing"]').exists()).toBe(true);
+    });
+
+    it('links straight to the active billing overview so navigation guards run only once', async () => {
+      mockCurrentOrganizationRef.value = { current_user_role: 'owner', extid: 'on1abc123' };
+      wrapper = mountComponent({}, { billing_enabled: true });
+      await wrapper.get('button[aria-haspopup="true"]').trigger('click');
+      expect(wrapper.find('a[href="/billing/on1abc123/overview"]').exists()).toBe(true);
     });
 
     it('does not show billing item when billing is disabled', async () => {

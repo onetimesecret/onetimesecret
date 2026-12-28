@@ -11,7 +11,15 @@ import {
 } from '@/tests/fixtures/billing.fixture';
 import { createTestI18n } from '@tests/setup';
 
+type BillingRoute = { fullPath: string; meta: object };
+const beforeLeave = vi.hoisted(() => vi.fn<(guard: () => boolean) => void>());
+const beforeUpdate = vi.hoisted(() =>
+  vi.fn<(guard: (to: BillingRoute, from: BillingRoute) => boolean) => void>()
+);
+
 vi.mock('vue-router', () => ({
+  onBeforeRouteLeave: beforeLeave,
+  onBeforeRouteUpdate: beforeUpdate,
   useRoute: () => ({
     path: '/billing/on1abc123/overview',
     params: { extid: 'on1abc123' },
@@ -161,6 +169,57 @@ describe('BillingOverview', () => {
   describe('Billing email', () => {
     const edit = '[data-testid="billing-email-edit-btn"]';
     const form = '[data-testid="billing-email-field"] form';
+
+    describe('leaving the editor', () => {
+      const route = (id: string) => ({ fullPath: `/billing/${id}/overview`, meta: {} });
+      const canSwitch = () =>
+        beforeUpdate.mock.calls[0]?.[0](route('on2def456'), route('on1abc123')) ?? true;
+      const canLeave = () => beforeLeave.mock.calls[0]?.[0]() ?? true;
+      const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+      afterEach(() => vi.restoreAllMocks());
+
+      it('asks before switching workspaces, leaving or reloading only with a changed address', async () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        wrapper = await mountComponent();
+        await wrapper.get(edit).trigger('click');
+        const input = wrapper.get<HTMLInputElement>('#billing-email');
+        expect(canSwitch()).toBe(true);
+        expect(canReload()).toBe(true);
+
+        await input.setValue('draft@example.com');
+        expect(canSwitch()).toBe(false);
+        expect(canLeave()).toBe(false);
+        expect(canReload()).toBe(false);
+        expect(input.element.value).toBe('draft@example.com');
+        confirm.mockReturnValue(true);
+        expect(canSwitch()).toBe(true);
+        expect(confirm).toHaveBeenCalledTimes(3);
+        expect(mockUpdateOrganization).not.toHaveBeenCalled();
+      });
+
+      it('keeps the failed edit guarded until a successful retry', async () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        const org = { ...mockOrganization, billing_email: 'accounts@example.com' };
+        wrapper = await mountComponent({ organizations: [org] });
+        await wrapper.get(edit).trigger('click');
+        expect(canSwitch()).toBe(true);
+        await wrapper.get('#billing-email').setValue('retry@example.com');
+        mockUpdateOrganization.mockRejectedValueOnce(new Error('Update failed'));
+        await wrapper.get(form).trigger('submit');
+        await flushPromises();
+        expect(canSwitch()).toBe(false);
+        expect(canReload()).toBe(false);
+        expect(wrapper.text()).toContain('Update failed');
+
+        mockUpdateOrganization.mockResolvedValueOnce({ ...org, billing_email: 'retry@example.com' });
+        await wrapper.get(form).trigger('submit');
+        await flushPromises();
+        expect(canSwitch()).toBe(true);
+        expect(canReload()).toBe(true);
+        expect(confirm).toHaveBeenCalledOnce();
+      });
+    });
 
     it('keeps the editor open on the Enter keyup from Edit and restores focus on Escape', async () => {
       wrapper = await mountComponent({ attachTo: document.body });
@@ -534,6 +593,26 @@ describe('BillingOverview', () => {
 
       expect(mockCreatePortalSession).toHaveBeenCalledWith('on1abc123');
       expect(window.location.href).toBe(portalUrl);
+    });
+
+    it('keeps a failed billing edit visible when portal navigation is canceled', async () => {
+      const portalUrl = 'https://billing.stripe.com/p/session/test_123';
+      mockGetOverview.mockResolvedValueOnce(portalOverview);
+      mockUpdateOrganization.mockRejectedValueOnce(new Error('Save failed'));
+      mockCreatePortalSession.mockResolvedValueOnce({ portal_url: portalUrl });
+      wrapper = await mountComponent({ organizations: [ownerOrganization] });
+      await wrapper.get('[data-testid="billing-email-edit-btn"]').trigger('click');
+      const input = wrapper.get<HTMLInputElement>('#billing-email');
+      await input.setValue('draft@example.com');
+      await wrapper.get('[data-testid="billing-email-field"] form').trigger('submit');
+      await flushPromises();
+
+      // The location stub leaves the editor mounted, as declining the browser prompt does.
+      await wrapper.get('[data-testid="billing-portal-btn"]').trigger('click');
+      await flushPromises();
+      expect(window.location.href).toBe(portalUrl);
+      expect(input.element.value).toBe('draft@example.com');
+      expect(wrapper.text()).toContain('Save failed');
     });
 
     it('does not navigate to a portal_url outside the allowlist', async () => {
