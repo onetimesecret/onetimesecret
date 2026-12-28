@@ -185,9 +185,9 @@ describe('colonelSessionDetailResponseSchema (GetSessionDetail)', () => {
         active_session_id: 'as_1',
       },
       details: {
-        // csrf is stripped SERVER-SIDE now (#4330); the open record still
-        // tolerates whatever session keys remain.
-        data: { authenticated: true, email: 'alice@example.com' },
+        // The server replaces the values it does not list as safe to show
+        // (#4330); the open record tolerates whatever session keys are there.
+        data: { authenticated: true, email: 'alice@example.com', csrf: '[redacted]' },
         scan_capped: false,
       },
     };
