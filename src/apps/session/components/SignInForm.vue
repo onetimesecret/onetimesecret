@@ -3,6 +3,7 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
 import LockoutAlert from '@/apps/session/components/LockoutAlert.vue';
+import SignInRegionPicker from '@/apps/session/components/SignInRegionPicker.vue';
 import { focusSignInError } from '@/apps/session/logic/focusSignInError';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import { useAuth } from '@/shared/composables/useAuth';
@@ -84,6 +85,7 @@ const handleSubmit = async (event: SubmitEvent) => {
         {{ error }}
       </p>
     </div>
+    <SignInRegionPicker v-if="error && !lockoutStatus" after-error />
 
     <div class="space-y-4">
       <!-- Email field -->

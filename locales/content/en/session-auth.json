@@ -63,6 +63,22 @@
     "text": "Passkey",
     "content_hash": "904c9aa9"
   },
+  "web.login.signing_in_region": {
+    "text": "Signing in to {region}",
+    "content_hash": "b3daa449"
+  },
+  "web.login.separate_accounts": {
+    "text": "Each region has separate accounts.",
+    "content_hash": "ccd46af5"
+  },
+  "web.login.change_region": {
+    "text": "Change region",
+    "content_hash": "1a676e15"
+  },
+  "web.login.check_region": {
+    "text": "Signed in before? Check your region.",
+    "content_hash": "a7a92e00"
+  },
   "web.login.need_help": {
     "text": "Need help?",
     "content_hash": "c225cdfb"

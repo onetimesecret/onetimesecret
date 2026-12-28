@@ -1,6 +1,7 @@
 // src/tests/apps/session/components/PasswordSignIn.spec.ts
 import PasswordlessFirstSignIn from '@/apps/session/components/PasswordlessFirstSignIn.vue';
 import SignInForm from '@/apps/session/components/SignInForm.vue';
+import { useJurisdictionStore } from '@/shared/stores/jurisdictionStore';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { createTestI18n, setupTestPinia } from '@tests/setup';
 import { captureAppLogs } from '@tests/utils/appLogs';
@@ -61,6 +62,27 @@ describe.each(['standalone', 'tabbed'])('%s password sign-in', (variant) => {
     expect(email.attributes('aria-describedby')).toBe('signin-error');
     expect(email.element.value).toBe('reader@example.invalid');
     expect(document.activeElement).toBe(email.element);
+  });
+
+  it('offers another site after an error only when regional navigation is available', async () => {
+    const { form, rejectSignIn } = await submit();
+    const sites = ['US', 'EU'].map((identifier) => ({
+      identifier,
+      display_name_i18n_key: identifier,
+      domain: identifier.toLowerCase() + '.example.com',
+    }));
+    const store = useJurisdictionStore();
+    store.enabled = true;
+    store.currentJurisdiction = sites[0];
+    store.jurisdictions = sites;
+    const hint = () => form.find('[data-testid="signin-region-hint"]');
+    expect(hint().exists()).toBe(false);
+    rejectSignIn();
+    await flushPromises();
+    expect(hint().get('a').attributes('href')).toBe('https://eu.example.com/signin');
+    store.enabled = false;
+    await flushPromises();
+    expect(hint().exists()).toBe(false);
   });
 
   it('also returns to email if a fast response leaves the submit button focused', async () => {
