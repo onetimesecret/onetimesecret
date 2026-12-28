@@ -17,6 +17,9 @@ module DomainsAPI
       #   domain, access to that domain, and the incoming_secrets entitlement on
       #   that organization.
       #
+      # Send the revision from GET or PUT to delete only the reviewed
+      # configuration. A changed or removed revision returns a conflict.
+      #
       # Response includes:
       # - deleted: Boolean indicating success
       # - domain_id: The domain identifier
@@ -28,6 +31,7 @@ module DomainsAPI
 
         def process_params
           @domain_id = sanitize_identifier(params['extid'])
+          @revision  = params['revision']
         end
 
         def raise_concerns
@@ -58,6 +62,8 @@ module DomainsAPI
           @incoming_config = Onetime::CustomDomain::IncomingConfig.find_by_domain_id(@custom_domain.identifier)
           return unless @incoming_config.nil?
 
+          stale_confirmation! if params.key?('revision')
+
           raise_not_found(
             "Incoming configuration not found for domain: #{@domain_id}",
             error_key: 'api.domains.errors.incoming_config_not_found',
@@ -68,12 +74,15 @@ module DomainsAPI
         def process
           OT.ld "[DeleteIncomingConfig] Deleting incoming config for domain #{@domain_id} by user #{cust.extid}"
 
-          # Deleted through the guarded write, tied to the domain this request
-          # loaded: a domain moved to another organization since then keeps
-          # its config. A concurrent delete of the same record is not an error.
-          guarded_config_write do
-            Onetime::CustomDomain::IncomingConfig.remove_for_domain!(@custom_domain.identifier)
+          # Older callers omit the revision. For those, protect the record
+          # from changes after this request loaded it.
+          expected = params.key?('revision') ? @revision : revision_of(@incoming_config)
+          deleted  = guarded_config_write do
+            Onetime::CustomDomain::IncomingConfig.remove_for_domain!(@custom_domain.identifier) do |stored|
+              stale_confirmation! unless revision_of(stored) == expected
+            end
           end
+          stale_confirmation! if !deleted && params.key?('revision')
 
           log_homepage_drift
 
@@ -89,6 +98,19 @@ module DomainsAPI
         end
 
         private
+
+        def revision_of(config)
+          serialize_incoming_config_admin(config).fetch(:revision)
+        end
+
+        def stale_confirmation!
+          raise_form_error(
+            'Incoming settings changed. Review the current settings before deleting.',
+            error_key: 'api.domains.errors.incoming_config_changed',
+            field: :revision,
+            error_type: :conflict,
+          )
+        end
 
         # Deleting the config un-readies a homepage that points at the
         # incoming form. Deliberately permissive (deleting recipients is a

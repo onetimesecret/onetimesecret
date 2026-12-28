@@ -102,6 +102,7 @@ export const mockEmptyConfigResponse = {
 
 export const mockSingleRecipientConfigResponse = {
   record: {
+    revision: 'a'.repeat(64),
     domain_id: 'dom_test_123',
     enabled: true,
     recipients: [{ email: 'security@acme.com', name: 'Security Team' }],
@@ -113,6 +114,7 @@ export const mockSingleRecipientConfigResponse = {
 
 export const mockMultipleRecipientsConfigResponse = {
   record: {
+    revision: 'b'.repeat(64),
     domain_id: 'dom_test_123',
     enabled: true,
     recipients: [

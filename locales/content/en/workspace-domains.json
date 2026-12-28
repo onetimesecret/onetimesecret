@@ -1431,6 +1431,14 @@
     "text": "Incoming secrets configuration saved successfully",
     "content_hash": "9317e02d"
   },
+  "web.domains.incoming.delete_conflict": {
+    "text": "These settings may be out of date. Your request didn’t delete anything. Reload to review the current settings. This will discard your unsaved changes.",
+    "content_hash": "67bd8ce4"
+  },
+  "web.domains.incoming.reload_settings": {
+    "text": "Reload saved settings",
+    "content_hash": "415db71a"
+  },
   "web.domains.incoming.delete_success": {
     "text": "Incoming secrets configuration removed successfully",
     "content_hash": "4c4a33ae"

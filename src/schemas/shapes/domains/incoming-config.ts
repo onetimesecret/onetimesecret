@@ -97,6 +97,8 @@ export const customDomainIncomingConfigSchema = z.object({
   memo_label: savedMemoText(MEMO_LABEL_LIMIT),
   memo_prompt: savedMemoText(MEMO_PROMPT_LIMIT),
   domain_id: z.string(),
+  // Only persisted settings have a revision.
+  revision: z.string().min(1).optional(),
   enabled: z.boolean(),
   recipients: z.array(domainIncomingRecipientSchema).default([]),
   max_recipients: z.number().int().positive(),

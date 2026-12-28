@@ -228,6 +228,11 @@ function handleEmailInput(event: Event): void {
 
 const showDeleteConfirm = ref(false);
 
+// A save or refresh replaces the snapshot that the owner was reviewing.
+watch(() => props.savedFormState, () => {
+  showDeleteConfirm.value = false;
+});
+
 function handleDelete(): void {
   emit('delete');
   showDeleteConfirm.value = false;

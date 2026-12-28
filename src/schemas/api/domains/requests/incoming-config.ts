@@ -50,3 +50,12 @@ export type GetDomainIncomingConfigRequest = z.infer<typeof getDomainIncomingCon
 export const putDomainIncomingConfigRequestSchema = putIncomingConfigPayloadSchema;
 
 export type PutDomainIncomingConfigRequest = z.infer<typeof putDomainIncomingConfigRequestSchema>;
+
+/** DELETE applies only to the revision shown in the workspace. */
+export const deleteDomainIncomingConfigRequestSchema = z.object({
+  revision: z.string().min(1),
+});
+
+export type DeleteDomainIncomingConfigRequest = z.infer<
+  typeof deleteDomainIncomingConfigRequestSchema
+>;

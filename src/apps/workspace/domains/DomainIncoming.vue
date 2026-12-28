@@ -68,6 +68,7 @@ const {
   isInitialized,
   isSaving,
   isDeleting,
+  needsReload,
   error: incomingError,
   formState,
   savedFormState,
@@ -130,6 +131,18 @@ const homepageUsesIncoming = computed(() => {
   const config = customDomainRecord.value?.homepage_config;
   return (config?.enabled ?? false) && config?.secrets_mode === 'incoming';
 });
+
+const reloadButton = ref<HTMLButtonElement | null>(null);
+const reloadCount = ref(0);
+watch(needsReload, (stale) => {
+  if (stale) reloadButton.value?.focus();
+}, { flush: 'post' });
+
+async function reloadSettings() {
+  await initializeIncomingConfig();
+  // Clear component-local recipient and lifetime drafts only after a good read.
+  if (!needsReload.value) reloadCount.value++;
+}
 
 // An unfinished recipient needs a warning, but only Add Recipient should submit it.
 const configForm = ref<InstanceType<typeof DomainIncomingConfigForm> | null>(null);
@@ -270,8 +283,12 @@ watch(canManageIncoming, allowed => {
               {{ t('web.domains.incoming.retry') }}
             </button>
           </div>
-          <template v-else>
+          <fieldset
+            v-else
+            :disabled="needsReload"
+            class="min-w-0">
             <DomainIncomingConfigForm
+              :key="reloadCount"
               ref="configForm"
               :form-state="formState"
               :saved-form-state="savedFormState"
@@ -280,7 +297,7 @@ watch(canManageIncoming, allowed => {
               :is-deleting="isDeleting"
               :has-unsaved-changes="hasUnsavedChanges"
               :max-recipients="maxRecipients"
-              :error="incomingError?.message"
+              :error="needsReload ? undefined : incomingError?.message"
               :orgid="props.orgid"
               :domain-passphrase-required="customDomainRecord?.brand?.passphrase_required === true"
               @save="saveConfig"
@@ -294,7 +311,23 @@ watch(canManageIncoming, allowed => {
               @update:memo-prompt="formState.memo_prompt = $event"
               @update:memo-required="formState.memo_required = $event"
               @update:enabled="handleUpdateEnabled" />
-          </template>
+          </fieldset>
+          <div v-if="needsReload" class="space-y-3">
+            <p id="incoming-changed" role="alert">
+              {{ t('web.domains.incoming.delete_conflict') }}
+            </p>
+            <BasicFormAlerts v-if="incomingError" :error="incomingError.message" />
+            <button
+              ref="reloadButton"
+              type="button"
+              class="btn-secondary"
+              data-testid="incoming-reload"
+              aria-describedby="incoming-changed"
+              :disabled="incomingLoading"
+              @click="reloadSettings">
+              {{ t('web.domains.incoming.reload_settings') }}
+            </button>
+          </div>
         </div>
       </SettingsCard>
     </div>
