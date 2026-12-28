@@ -1,5 +1,7 @@
 // src/tests/apps/workspace/billing/BillingOverview.spec.ts
 
+import { watchNavigationAttempts } from '@/router/navigationAttempts';
+import { useRouter } from 'vue-router';
 import { mount, VueWrapper, flushPromises } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
@@ -20,6 +22,7 @@ const beforeUpdate = vi.hoisted(() =>
 vi.mock('vue-router', () => ({
   onBeforeRouteLeave: beforeLeave,
   onBeforeRouteUpdate: beforeUpdate,
+  useRouter: vi.fn(() => ({})),
   useRoute: () => ({
     path: '/billing/on1abc123/overview',
     params: { extid: 'on1abc123' },
@@ -148,6 +151,11 @@ describe('BillingOverview', () => {
     return component;
   };
 
+  const route = (id: string) => ({ fullPath: `/billing/${id}/overview`, meta: {} });
+  const canSwitch = () =>
+    beforeUpdate.mock.calls.every(([guard]) => guard(route('on2def456'), route('on1abc123')) !== false);
+  const canLeave = () => beforeLeave.mock.calls.every(([guard]) => guard() !== false);
+
   describe('Loading State', () => {
     it('renders loading state initially', async () => {
       storeState.organizations = [mockOrganization];
@@ -171,10 +179,6 @@ describe('BillingOverview', () => {
     const form = '[data-testid="billing-email-field"] form';
 
     describe('leaving the editor', () => {
-      const route = (id: string) => ({ fullPath: `/billing/${id}/overview`, meta: {} });
-      const canSwitch = () =>
-        beforeUpdate.mock.calls[0]?.[0](route('on2def456'), route('on1abc123')) ?? true;
-      const canLeave = () => beforeLeave.mock.calls[0]?.[0]() ?? true;
       const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 
       afterEach(() => vi.restoreAllMocks());
@@ -669,6 +673,110 @@ describe('BillingOverview', () => {
 
       expect(mockCreatePortalSession).toHaveBeenCalledWith('on1abc123');
       expect(window.location.href).toBe(portalUrl);
+    });
+
+    it.each(['leave', 'switch', 'unmount'] as const)(
+      'ignores a delayed portal redirect after %s',
+      async (navigation) => {
+        const portalUrl = 'https://billing.stripe.com/p/session/test_123';
+        let finish!: () => void;
+        mockCreatePortalSession.mockReturnValueOnce(new Promise(resolve => {
+          finish = () => resolve({ portal_url: portalUrl });
+        }));
+        mockGetOverview.mockResolvedValueOnce(portalOverview);
+        wrapper = await mountComponent({ organizations: [ownerOrganization] });
+        const button = wrapper.get('[data-testid="billing-portal-btn"]');
+        await button.trigger('click');
+        expect(mockCreatePortalSession).toHaveBeenCalledTimes(1);
+
+        if (navigation === 'unmount') {
+          wrapper.unmount();
+        } else {
+          // A slow destination leaves Overview mounted while the request finishes.
+          expect(navigation === 'switch' ? canSwitch() : canLeave()).toBe(true);
+          expect(button.attributes('disabled')).toBeDefined();
+        }
+        finish();
+        await flushPromises();
+        expect(window.location.href).toBe('');
+
+        if (navigation !== 'unmount') {
+          // A later guard can cancel the navigation. An explicit retry still works.
+          mockCreatePortalSession.mockResolvedValueOnce({ portal_url: portalUrl });
+          await button.trigger('click');
+          await flushPromises();
+          expect(window.location.href).toBe(portalUrl);
+        }
+      }
+    );
+
+    it.each(['pending', 'canceled', 'error'] as const)(
+      'ignores a portal reply when a global guard delays a workspace switch (%s)',
+      async (outcome) => {
+        const { createRouter, createMemoryHistory } =
+          await vi.importActual<typeof import('vue-router')>('vue-router');
+        const router = createRouter({
+          history: createMemoryHistory(),
+          routes: [{ path: '/billing/:extid/overview', component: {} }],
+        });
+        watchNavigationAttempts(router);
+        await router.push('/billing/on1abc123/overview');
+        let cancel!: () => void;
+        router.beforeEach(() => new Promise<false>(resolve => { cancel = () => resolve(false); }));
+        vi.mocked(useRouter).mockReturnValueOnce(router);
+
+        let reply!: () => void;
+        mockCreatePortalSession.mockReturnValueOnce(new Promise((resolve, reject) => {
+          reply = () => outcome === 'error'
+            ? reject(new Error('Old workspace error'))
+            : resolve({ portal_url: 'https://billing.stripe.com/p/session/test_123' });
+        }));
+        mockGetOverview.mockResolvedValueOnce(portalOverview);
+        wrapper = await mountComponent({ organizations: [ownerOrganization] });
+        const button = wrapper.get('[data-testid="billing-portal-btn"]');
+        await button.trigger('click');
+        const switching = router.push('/billing/on2def456/overview');
+        await flushPromises();
+        expect(cancel).toBeTypeOf('function');
+        if (outcome === 'canceled') {
+          cancel();
+          await switching;
+        }
+        reply();
+        await flushPromises();
+        expect(window.location.href).toBe('');
+        expect(wrapper.text()).not.toContain('Old workspace error');
+        if (outcome !== 'canceled') {
+          // No new session while the previous page is still visible mid-switch.
+          await button.trigger('click');
+          expect(mockCreatePortalSession).toHaveBeenCalledTimes(1);
+          cancel();
+          await switching;
+        }
+      }
+    );
+
+    it('ignores a late portal error when an unsaved email keeps the owner on Overview', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      let fail!: () => void;
+      mockCreatePortalSession.mockReturnValueOnce(new Promise((_, reject) => {
+        fail = () => reject(new Error('Previous request failed'));
+      }));
+      mockGetOverview.mockResolvedValueOnce(portalOverview);
+      wrapper = await mountComponent({ organizations: [ownerOrganization] });
+      const button = wrapper.get('[data-testid="billing-portal-btn"]');
+      await button.trigger('click');
+      await wrapper.get('[data-testid="billing-email-edit-btn"]').trigger('click');
+      const input = wrapper.get<HTMLInputElement>('#billing-email');
+      await input.setValue('draft@example.com');
+      expect(canSwitch()).toBe(false);
+      confirm.mockRestore();
+
+      fail();
+      await flushPromises();
+      expect(wrapper.text()).not.toContain('Previous request failed');
+      expect(input.element.value).toBe('draft@example.com');
+      expect(button.attributes('disabled')).toBeUndefined();
     });
 
     it('keeps a failed billing edit visible when portal navigation is canceled', async () => {

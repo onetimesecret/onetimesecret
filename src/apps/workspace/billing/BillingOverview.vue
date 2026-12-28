@@ -2,7 +2,8 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-import { useRoute } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
+import { navigationAttempt } from '@/router/navigationAttempts';
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
 import SettingsSkeleton from '@/shared/components/closet/SettingsSkeleton.vue';
 import OIcon from '@/shared/components/icons/OIcon.vue';
@@ -26,10 +27,11 @@ import { formatDisplayDate } from '@/utils/format';
 import { parseDateValue } from '@/utils/parse';
 import { isAllowedBillingPortalUrl } from '@/utils/redirect';
 import { useNow } from '@vueuse/core';
-import { computed, getCurrentScope, onMounted, ref } from 'vue';
+import { computed, getCurrentScope, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const { t } = useI18n();
 const route = useRoute();
+const router = useRouter();
 const organizationStore = useOrganizationStore();
 
 // Org extid comes from URL (e.g., /billing/:extid/overview)
@@ -41,7 +43,8 @@ const subscription = ref<BillingOverviewResponse['subscription']>(null);
 const planFeatures = ref<string[]>([]);
 const federationNotification = ref<FederationNotificationData | null>(null);
 const portalAvailable = ref(false);
-const isOpeningPortal = ref(false);
+const pendingPortal = ref<{ abandoned: boolean } | null>(null);
+const isOpeningPortal = computed(() => pendingPortal.value !== null);
 // Best practice: Initialize loading states to `true` to prevent uninitialized
 // content or empty states from briefly flashing on mount.
 const isLoading = ref(true);
@@ -71,6 +74,16 @@ const currentBillingEmail = computed(() =>
 const hasUnsavedBillingEmail = computed(() =>
   isEditingBillingEmail.value && billingEmailForm.value.email.trim() !== currentBillingEmail.value
 );
+
+// The destination can still be loading when the portal replies. Cancel the
+// redirect even if the owner then decides to keep an unsaved email edit.
+const abandonPortal = () => {
+  if (pendingPortal.value) pendingPortal.value.abandoned = true;
+};
+onBeforeRouteLeave(abandonPortal);
+onBeforeRouteUpdate(abandonPortal);
+onBeforeUnmount(abandonPortal);
+
 useUnsavedRouteGuard(hasUnsavedBillingEmail, 'web.domains.unsaved_changes_confirmation');
 useUnsavedInputGuard(hasUnsavedBillingEmail);
 
@@ -207,28 +220,36 @@ const handleSaveBillingEmail = async () => {
   }
 };
 
+// Security (M-9): host-allowlist the API-derived URL before navigating.
+const redirectToPortal = (url: string) => {
+  if (isAllowedBillingPortalUrl(url)) {
+    window.location.href = url;
+  } else {
+    error.value = t('web.billing.portal.open_error');
+  }
+};
+
 // Open the Stripe Customer Portal for this organization
 const handleOpenPortal = async () => {
-  if (!orgExtid.value || isOpeningPortal.value) return;
+  // A workspace switch can pause in a global guard before the update guard runs.
+  const attempt = navigationAttempt(router);
+  if (attempt === null || !orgExtid.value || isOpeningPortal.value) return;
 
-  isOpeningPortal.value = true;
+  const request = { abandoned: false };
+  const isCurrent = () => !request.abandoned && attempt === navigationAttempt(router);
+  pendingPortal.value = request;
   error.value = '';
 
   try {
     const response = await BillingService.createPortalSession(orgExtid.value);
-
-    // Security (M-9): host-allowlist the API-derived URL before navigating.
-    if (isAllowedBillingPortalUrl(response.portal_url)) {
-      window.location.href = response.portal_url;
-    } else {
-      error.value = t('web.billing.portal.open_error');
-    }
+    if (isCurrent()) redirectToPortal(response.portal_url);
   } catch (err) {
+    if (!isCurrent()) return;
     const classified = classifyError(err);
     error.value = classified.message || t('web.billing.portal.open_error');
     console.error('[BillingOverview] Error opening billing portal:', err);
   } finally {
-    isOpeningPortal.value = false;
+    pendingPortal.value = null;
   }
 };
 
