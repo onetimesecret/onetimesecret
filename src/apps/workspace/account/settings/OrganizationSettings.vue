@@ -927,16 +927,6 @@
     () => invitations.value.filter((inv) => inv.status === 'pending').length
   );
 
-  // Member management event handlers
-  const handleMemberUpdated = () => {
-    // Member was updated in the store, no additional action needed
-    success.value = t('web.organizations.members.role_updated');
-  };
-
-  const handleMemberRemoved = () => {
-    success.value = t('web.organizations.members.member_removed');
-  };
-
   const checkInitialTabRedirect = () => {
     // Redirect away from unavailable SSO, activity and sharing tabs.
     // 'activity' is entitlement-exempt (deep links land; the panel swaps in an
@@ -1810,9 +1800,7 @@
                 :org-extid="orgId"
                 :is-loading="membersStore.loading"
                 :assignable-roles="assignableRoles"
-                compact
-                @member-updated="handleMemberUpdated"
-                @member-removed="handleMemberRemoved" />
+                compact />
             </div>
 
             <div

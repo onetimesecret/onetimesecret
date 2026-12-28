@@ -123,6 +123,30 @@ describe('useMembersManager', () => {
     }
   );
 
+  it('dismisses the previous member notice when another change starts', async () => {
+    mockCurrentOrganization.value = { current_user_role: 'owner' };
+    const first = member('member');
+    const second = member('admin');
+    mockMembers.value = [first, second];
+    const manager = useMembersManager();
+    const dismissSuccess = vi.fn();
+    const dismissError = vi.fn();
+    mockShow.mockReturnValueOnce(dismissSuccess).mockReturnValueOnce(dismissError);
+    mockMembersStore.updateMemberRole.mockRejectedValueOnce(
+      wrapError('Request refused', 'human', 'error', null, 422)
+    );
+
+    await manager.removeMember('first', first.extid);
+    expect(dismissSuccess).not.toHaveBeenCalled();
+    const change = manager.updateMemberRole('first', second.extid, 'member');
+    expect(dismissSuccess).toHaveBeenCalledOnce();
+    await change;
+    expect(dismissError).not.toHaveBeenCalled();
+
+    await manager.removeMember('first', second.extid);
+    expect(dismissError).toHaveBeenCalledOnce();
+  });
+
   describe('removeMember', () => {
     it('refuses an admin removing another admin without calling the API', async () => {
       mockCurrentOrganization.value = { current_user_role: 'admin' };

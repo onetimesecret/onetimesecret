@@ -380,6 +380,21 @@ describe('OrganizationSettings', () => {
    */
   const findEditLink = (w: VueWrapper) => w.find('[data-testid="org-billing-email-edit-link"]');
 
+  it('leaves member action feedback in the table instead of duplicating it in the page banner', async () => {
+    mockRouteParams.tab = 'members';
+    const member = { extid: 'member-1', role: 'admin', email: 'admin@example.com', is_current_user: false };
+    mockMembers.push(ownerRow, member);
+    await mountComponent();
+    const table = wrapper.getComponent({ name: 'MembersTable' });
+
+    table.vm.$emit('member-updated', { ...member, role: 'member' });
+    await nextTick();
+    expect(wrapper.text()).not.toContain('web.organizations.members.role_updated');
+    table.vm.$emit('member-removed', 'member-1');
+    await nextTick();
+    expect(wrapper.text()).not.toContain('web.organizations.members.member_removed');
+  });
+
   describe('unsaved organization name', () => {
     const canLeave = () => mockBeforeLeave.mock.calls[0]?.[0]() ?? true;
     const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
