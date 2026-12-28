@@ -750,10 +750,9 @@ module Onetime
             debug: OT.debug?
 
           # I18n locale middleware (after Otto locale detection)
-          # Resolves env['otto.locale'] to a locale I18n has (a primary code
-          # such as "fr" becomes "fr_FR") and sets I18n.locale from it
+          # Sets I18n.locale for the request using env['otto.locale']
           require 'middleware/i18n_locale'
-          builder.use ::Middleware::I18nLocale, fallback_locale: fallback_locale
+          builder.use ::Middleware::I18nLocale
 
           # Domain strategy middleware (after identity)
           builder.use Onetime::Middleware::DomainStrategy, application_context: application_context
