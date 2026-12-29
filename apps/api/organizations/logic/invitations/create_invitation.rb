@@ -68,6 +68,8 @@ module OrganizationAPI::Logic
           raise_form_error(error_key: 'api.organizations.invitations.errors.cannot_invite_as_owner', field: 'role', error_type: :forbidden)
         end
 
+        require_invitation_role!(@organization, @role)
+
         # Check if user is already a member
         existing_customer = Onetime::Customer.find_by_email(@email)
         if existing_customer && @organization.member?(existing_customer)

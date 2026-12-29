@@ -58,6 +58,27 @@ module OrganizationAPI
         )
       end
 
+      # An invitation gives its role to whoever accepts it. manage_members can
+      # be granted to a single member, and that grant covers members only: a
+      # person who invites an admin has to be an admin or owner themselves, as
+      # `assignable_roles` in the account permissions already says. Site
+      # operators pass, as they do in require_capability_in!.
+      #
+      # @param organization [Onetime::Organization]
+      # @param role [String] the role of the invitation
+      # @raise [Onetime::FormError] If the caller may not invite with this role
+      def require_invitation_role!(organization, role)
+        return if role == 'member'
+        return if has_system_role?('colonel')
+        return if membership_in(organization)&.admin?
+
+        raise_form_error(
+          error_key: 'api.organizations.invitations.errors.admin_role_required',
+          field: 'role',
+          error_type: :forbidden,
+        )
+      end
+
       # Serialize organization to API response format
       #
       # Uses Organization#safe_dump as the base and adds:

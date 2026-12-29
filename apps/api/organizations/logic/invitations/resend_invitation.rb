@@ -52,6 +52,9 @@ module OrganizationAPI::Logic
         # Can only resend pending invitations
         refuse_not_pending unless @invitation.pending?
 
+        # A resend makes a new link for the same role.
+        require_invitation_role!(@organization, @invitation.role)
+
         # Rate limit resends
         if @invitation.resend_count.to_i >= MAX_RESENDS
           raise_form_error(
