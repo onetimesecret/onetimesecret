@@ -8,8 +8,10 @@
 # side-effects in authentication hooks. Errors are logged with context but
 # don't interrupt the parent operation.
 #
+require_relative 'logger_methods'
 require_relative 'utils/diagnostics_ref'
 require_relative 'utils/client_ip'
+require_relative 'application/log_path_redaction'
 
 module Onetime
   module ErrorHandler

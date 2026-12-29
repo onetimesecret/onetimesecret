@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'onetime/utils/client_ip'
+require 'onetime/application/request_logger'
 
 require 'logger'
 require 'rack/request'

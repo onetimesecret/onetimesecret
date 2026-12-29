@@ -36,6 +36,10 @@ require_relative '../../../lib/middleware/session_debugger'
 @redacted['authorization']
 #=> "[REDACTED]"
 
+## A link key in the path of a Location header is redacted
+@middleware.send(:redact_headers, { 'location' => 'https://example.com/link-sso/T0KENVALUE' })['location']
+#=> "https://example.com/link-sso/[REDACTED]"
+
 ## Non-sensitive headers pass through unchanged
 @redacted['content-type']
 #=> "application/json"
