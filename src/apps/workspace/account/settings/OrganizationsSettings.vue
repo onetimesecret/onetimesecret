@@ -135,23 +135,26 @@
     pendingDefaultObjid.value = org.objid;
     try {
       const result = await organizationStore.setDefaultOrganization(org);
-      if (result.unavailable) {
+      const saved = visibleOrganizations.value.find(
+        (item) => item.objid === org.objid && item.is_current_user_default
+      );
+      // A badge replaces the button even if another tab made the same
+      // choice. Only move focus if the user is still on the button.
+      if (saved && document.activeElement === action) {
+        document.getElementById(`org-link-${saved.extid}`)?.focus();
+      }
+      if (result.changedElsewhere || result.unavailable) {
         notifications.show(
-          t('web.organizations.make_default_unavailable', { name }),
+          result.changedElsewhere
+            ? t('web.organizations.make_default_changed')
+            : t('web.organizations.make_default_unavailable', { name }),
           'info',
           'top'
         );
         return;
       }
       // Another session may have changed the default before the list refreshed.
-      const saved = visibleOrganizations.value.find((item) => item.is_current_user_default);
-      if (saved?.objid !== org.objid) return;
-
-      // The badge replaces the button. Move focus to the workspace name
-      // only if the user has not moved on.
-      if (document.activeElement === action) {
-        document.getElementById(`org-link-${saved.extid}`)?.focus();
-      }
+      if (!saved) return;
       notifications.show(
         t('web.organizations.make_default_success', { name: workspaceLabel(saved) }),
         'success',

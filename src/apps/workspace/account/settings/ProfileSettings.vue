@@ -155,9 +155,9 @@
   watch(
     currentDefaultObjid,
     (objid, previous) => {
-      // The user may have picked the previous default again while saving.
-      // Ignore the submitted value, but still follow a later list refresh.
-      if (previous && objid === savingDefaultObjid.value) return;
+      // A user can reselect the old default while the save waits. Keep
+      // that edit even when a different workspace was saved elsewhere.
+      if (isSavingDefault.value && selectedDefaultObjid.value !== savingDefaultObjid.value) return;
       if (previous === undefined || selectedDefaultObjid.value === previous) {
         selectedDefaultObjid.value = objid;
       }
@@ -190,9 +190,11 @@
     savingDefaultObjid.value = org.objid;
     try {
       const result = await organizationStore.setDefaultOrganization(org);
-      if (result.unavailable) {
+      if (result.changedElsewhere || result.unavailable) {
         notifications.show(
-          t('web.organizations.make_default_unavailable', { name }),
+          result.changedElsewhere
+            ? t('web.organizations.make_default_changed')
+            : t('web.organizations.make_default_unavailable', { name }),
           'info',
           'top'
         );
