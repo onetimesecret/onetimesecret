@@ -206,21 +206,23 @@
       @submit.prevent="handleSubmit"
       class="space-y-8 p-8 sm:p-10"
       data-testid="incoming-form">
-      <div v-if="soleRecipient">
-        <dl>
-          <dt class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+      <div
+        v-if="soleRecipient"
+        class="mb-6 border-b border-gray-200 pb-5 text-[15px] font-medium dark:border-slate-600">
+        <dl class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-gray-900 dark:text-white">
+          <dt class="text-gray-600 dark:text-gray-300">
             {{ t('incoming.recipient_label') }}
           </dt>
           <dd
             id="incoming-recipient"
-            class="text-base wrap-anywhere text-gray-900 dark:text-white">
+            class="min-w-0 text-[17px]/6 font-bold wrap-anywhere sm:text-lg/6">
             <bdi>{{ soleRecipient.display_name.trim() || t('incoming.unnamed_recipient') }}</bdi>
           </dd>
         </dl>
         <button
           v-if="!form.recipientId"
           type="button"
-          class="mt-2 text-sm font-medium text-brand-700 underline dark:text-brand-300"
+          class="mt-2.5 text-brand-700 underline underline-offset-3 dark:text-brand-300"
           aria-describedby="incoming-recipient"
           :disabled="busy"
           data-testid="confirm-recipient"
