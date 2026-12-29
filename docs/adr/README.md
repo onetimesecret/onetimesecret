@@ -109,3 +109,7 @@ After acceptance, do not rewrite the decision or its rationale. Record
 clarifications and execution details in dated Implementation Notes. When the
 decision itself changes, create a new ADR, mark the earlier one as
 Superseded, and cross-link the records.
+
+When the new ADR replaces only a part, keep the earlier one Accepted and add a
+dated Implementation Note that names the part and links to the new ADR. See
+[ADR-056](adr-056-accepted-decisions-are-superseded-not-rewritten.md).

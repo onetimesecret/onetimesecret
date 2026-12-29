@@ -216,6 +216,16 @@ Existing ADRs are not rewritten. Convert opportunistically:
 
 Delete this section when the conversion is done.
 
+## Implementation Notes
+
+### Editing in place no longer applies (2026-12-29)
+
+[ADR-056](adr-056-accepted-decisions-are-superseded-not-rewritten.md)
+supersedes the rules on editing in place, status values, frontmatter and git as
+the history, and the Rollout section. A changed decision gets a new ADR. The
+rules on numbers, anchors, forwarding anchors, code comments and the reference
+check still apply.
+
 ## References
 
 - Nygard, M. "Documenting Architecture Decisions" — the immutable original
