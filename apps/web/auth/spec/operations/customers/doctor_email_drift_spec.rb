@@ -499,7 +499,7 @@ RSpec.describe Auth::Operations::Customers::Doctor do
       allow(instance).to receive(:owner?).with(customer).and_return(true)
       allow(instance).to receive(:contact_email=)
       allow(instance).to receive(:update_in_class_contact_email_index)
-      allow(instance).to receive(:save)
+      allow(instance).to receive(:persist_fields!)
       instance
     end
 
@@ -528,7 +528,7 @@ RSpec.describe Auth::Operations::Customers::Doctor do
 
       expect(org).to have_received(:contact_email=).with(email)
       expect(org).to have_received(:update_in_class_contact_email_index).with(stale_contact)
-      expect(org).to have_received(:save)
+      expect(org).to have_received(:persist_fields!).with(:contact_email)
       expect(repaired.first).to include(action: :org_contact_email_updated, org: 'og_d')
     end
 
@@ -571,7 +571,7 @@ RSpec.describe Auth::Operations::Customers::Doctor do
       run
 
       expect(org).not_to have_received(:contact_email=)
-      expect(org).not_to have_received(:save)
+      expect(org).not_to have_received(:persist_fields!)
     end
   end
 

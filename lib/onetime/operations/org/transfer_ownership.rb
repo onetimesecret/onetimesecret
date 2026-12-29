@@ -332,7 +332,7 @@ module Onetime
 
         def rollback!(original_owner_id, previous_target_role)
           @org.owner_id = original_owner_id
-          @org.save
+          @org.persist_fields!(:owner_id)
           set_role!(@new_owner, previous_target_role) if previous_target_role
         rescue StandardError => ex
           # Never mask the original failure with a rollback failure.
