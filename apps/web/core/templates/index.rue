@@ -62,9 +62,9 @@
         // Initial adjustment
         adjustVisualEnvironment();
 
-        // After mount, useTheme keeps the page and toggle in sync.
+        // A URL theme can take over while the initial locale is still loading.
         window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-          if (storedPreference !== null || humanElement.dataset.appReady === 'true') return;
+          if (storedPreference !== null || humanElement.dataset.themeReady === 'true') return;
           isRestMode = e.matches;
           config = visualSettings[isRestMode];
           adjustVisualEnvironment();

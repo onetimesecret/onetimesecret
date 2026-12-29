@@ -9,6 +9,8 @@ let stopFollowingSystem: (() => void) | undefined;
 
 function applyTheme(dark: boolean) {
   isDarkMode.value = dark;
+  // A URL choice can take over from the shell before the app finishes mounting.
+  document.documentElement.dataset.themeReady = 'true';
   document.documentElement.classList.toggle('dark', dark);
   document.documentElement.classList.toggle('light', !dark);
   isInitialized.value = true;
