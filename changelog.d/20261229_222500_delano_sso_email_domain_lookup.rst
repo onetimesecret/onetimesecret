@@ -8,4 +8,5 @@ Security
   The rule for which addresses are accepted does not change, but a domain that
   is missing from the domain name indexes is no longer found.
   ``bin/ots domains doctor --all`` lists such domains, and
-  ``bin/ots domains backfill-ascii-index`` adds the missing entries. (!5523)
+  ``bin/ots domains backfill-ascii-index --apply``, run while the application is
+  stopped, adds the missing entries. (!5523)
