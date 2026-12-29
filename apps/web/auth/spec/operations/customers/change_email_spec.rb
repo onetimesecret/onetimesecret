@@ -704,14 +704,14 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
       allow(org).to receive(:email_hash=)
       allow(org).to receive(:contact_email=) { |value| trace << [:org_contact_assigned, value] }
       allow(org).to receive(:update_in_class_contact_email_index) { |old| trace << [:org_contact_rekey, old] }
-      allow(org).to receive(:save) { trace << [:org_save] }
+      allow(org).to receive(:persist_fields!) { |*fields| trace << [:org_save, *fields] }
       org
     end
 
     let(:shared_org) do
       org = double('shared_org', extid: 'og_s', identifier: 'og_s', is_default: 'false', contact_email: old_email)
       allow(org).to receive(:contact_email=)
-      allow(org).to receive(:save)
+      allow(org).to receive(:persist_fields!)
       org
     end
 
@@ -721,7 +721,7 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
       result = op.call
 
       expect(result.warnings).to include(:org_contact_email_updated)
-      expect(trace).to include([:org_contact_assigned, new_email], [:org_contact_rekey, old_email], [:org_save])
+      expect(trace).to include([:org_contact_assigned, new_email], [:org_contact_rekey, old_email], [:org_save, :contact_email])
     end
 
     it 'NEVER rewrites a shared (non-default) org contact' do
@@ -731,7 +731,7 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
 
       expect(result.warnings).not_to include(:org_contact_email_updated)
       expect(shared_org).not_to have_received(:contact_email=)
-      expect(shared_org).not_to have_received(:save)
+      expect(shared_org).not_to have_received(:persist_fields!)
     end
 
     it 'skips (and warns) when another org already holds the new address as its contact' do

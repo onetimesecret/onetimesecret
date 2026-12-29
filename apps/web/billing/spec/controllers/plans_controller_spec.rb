@@ -487,6 +487,7 @@ RSpec.describe 'Billing::Controllers::Plans', :integration, :stripe_sandbox_api,
         default_org.stripe_customer_id     = 'cus_redirect_migration'
         default_org.stripe_subscription_id = 'sub_redirect_migration'
         default_org.subscription_status    = 'active'
+        default_org.save
         default_org.set_currency_migration_intent!('price_test', Time.now.to_i + 86_400)
 
         get "/billing/plans/#{product}/#{interval}"

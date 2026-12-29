@@ -204,6 +204,23 @@ $stdout = @orig
 @org1_reloaded.billing_email == @both_email && @org1_reloaded.contact_email == @both_email
 #=> true
 
+## The update keeps a plan change that arrived after the organization was loaded
+@paid_org           = Onetime::Organization.load(@org1.objid)
+@paid_org.planid    = 'identity_plus_v1'
+@paid_org.save
+@stale_org          = Onetime::Organization.load(@org1.objid)
+@changed_org        = Onetime::Organization.load(@org1.objid)
+@changed_org.planid = 'free_v1'
+@changed_org.save
+@cmd.send(
+  :apply_billing_email_update,
+  @stale_org,
+  "late_#{@test_suffix}@acme.com",
+  update_contact_email: true,
+)
+Onetime::Organization.load(@org1.objid).planid
+#=> 'free_v1'
+
 # -------------------------------------------------------------------
 # Teardown
 # -------------------------------------------------------------------

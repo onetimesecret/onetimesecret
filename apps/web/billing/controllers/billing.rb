@@ -799,7 +799,7 @@ module Billing
         org = load_organization(req.params['extid'])
 
         org.dismiss_federation_notification!
-        org.save
+        org.persist_fields!(:federation_notification_dismissed_at)
 
         billing_logger.info 'Federation notification dismissed',
           {

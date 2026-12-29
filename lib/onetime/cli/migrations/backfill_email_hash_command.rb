@@ -118,7 +118,17 @@ module Onetime
           revoke_federated_grant!(org) if revoke
           org.email_hash           = expected
           org.email_hash_synced_at = Time.now.utc.strftime('%Y-%m-%d@%H:%MZ')
-          org.save
+          changed                  = [:email_hash, :email_hash_synced_at]
+          if revoke
+            # What revoke_federated_grant! clears after it saves the free plan.
+            changed.push(
+              :subscription_federated_at,
+              :subscription_synced_at,
+              :subscription_sync_version,
+              :federation_notification_dismissed_at,
+            )
+          end
+          org.persist_fields!(*changed)
         end
         puts "  [#{idx + 1}/#{total_orgs}] #{dry_run ? 'Would reconcile' : 'Reconciled'}: #{org.extid}" if verbose
         stats[:updated] += 1

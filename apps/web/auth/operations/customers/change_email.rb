@@ -860,7 +860,7 @@ module Auth
 
             org.contact_email = @new_email
             org.update_in_class_contact_email_index(old_email)
-            org.save
+            org.persist_fields!(:contact_email)
             @warnings << :org_contact_email_updated
           rescue StandardError => ex
             auth_logger.error '[customer.change_email] org contact_email rewrite failed',
