@@ -457,6 +457,27 @@ describe('CurrencyMigrationModal', () => {
       });
     });
 
+    it('asks for a fresh quote if a subscription starts before checkout', async () => {
+      wrapper = await mountComponent({
+        conflict: { ...mockConflict, details: { ...mockConflict.details, current_plan: null } },
+      });
+      mockMigrateCurrency.mockRejectedValueOnce({
+        isAxiosError: true,
+        response: { status: 409, data: { code: 'subscription_changed' } },
+      });
+      await wrapper.get('button').trigger('click');
+      await nextTick();
+      expect(wrapper.get('[role="alert"]').text()).toContain('currency_migration.subscription_changed');
+      expect(wrapper.findAll('button')).toHaveLength(1);
+      await wrapper.get('button').trigger('click');
+      expect(wrapper.emitted('close')).toHaveLength(1);
+      expect(mockMigrateCurrency).toHaveBeenCalledTimes(1);
+
+      await wrapper.setProps({ open: false });
+      await wrapper.setProps({ open: true, conflict: mockConflict });
+      expect(wrapper.find('input[value="graceful"]').exists()).toBe(true);
+    });
+
     it('offers only immediate checkout for a quoted plan without a current subscription', async () => {
       wrapper = await mountComponent({
         conflict: { ...mockConflict, details: { ...mockConflict.details, current_plan: null } },
@@ -470,7 +491,7 @@ describe('CurrencyMigrationModal', () => {
       mockMigrateCurrency.mockResolvedValueOnce({ success: false });
       await action.trigger('click');
       expect(mockMigrateCurrency).toHaveBeenCalledExactlyOnceWith('org_123', {
-        mode: 'immediate',
+        mode: 'checkout_only',
         new_price_id: requested_plan.price_id,
       });
     });

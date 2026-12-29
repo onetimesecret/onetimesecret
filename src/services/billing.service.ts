@@ -444,9 +444,10 @@ export const BillingService = {
    * Migrate subscription to a new currency
    *
    * Handles the case where a customer's existing Stripe subscription uses
-   * a different currency than the target plan. Two modes:
+   * a different currency than the target plan. Request modes:
    * - 'graceful': Cancel at period end; user completes new checkout later
    * - 'immediate': Cancel now with prorated refund; redirect to new checkout
+   * - 'checkout_only': Immediate checkout only if there is no subscription
    *
    * @param orgExtId - Organization external ID
    * @param request - Migration parameters (price ID and mode)

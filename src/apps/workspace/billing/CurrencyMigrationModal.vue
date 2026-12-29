@@ -12,6 +12,7 @@ import {
   type MigrationMode,
 } from '@/schemas/contracts/billing';
 import { formatDisplayDate } from '@/utils/format';
+import { isAxiosError } from 'axios';
 import { computed, ref, watch } from 'vue';
 
 const { t } = useI18n();
@@ -31,6 +32,7 @@ const emit = defineEmits<{
 
 // State
 const isMigrating = ref(false);
+const subscriptionChanged = ref(false);
 const error = ref('');
 const selectedMode = ref<MigrationMode>('graceful');
 // Immediate migration completed but the prorated refund could not be issued.
@@ -44,28 +46,33 @@ watch(() => props.open, (isOpen) => {
   if (isOpen) {
     error.value = '';
     selectedMode.value = 'graceful';
+    subscriptionChanged.value = false;
     refundFailed.value = false;
     pendingCheckoutUrl.value = '';
   }
 });
 
+const hasPlanDetails = (plan: { name: string; price_formatted: string }) =>
+  Boolean(plan.name.trim() && plan.price_formatted.trim());
+
 // A 409 can also describe a failed assessment. Only offer a switch when
 // the owner can review the price that will be submitted.
 const details = computed(() => {
+  if (subscriptionChanged.value) return null;
   const result = currencyConflictErrorSchema.safeParse(props.conflict);
   if (!result.success) return null;
 
   const quote = result.data.details;
   const target = quote.requested_plan;
   if (!quote.existing_currency.trim() || !quote.requested_currency.trim()) return null;
-  if (!target?.price_id.trim() || !target.name.trim() || !target.price_formatted.trim()) return null;
+  if (!target?.price_id.trim() || !hasPlanDetails(target)) return null;
 
   // No subscription is valid for immediate checkout, but there is no
   // billing period to schedule against in that case.
   const current = quote.current_plan;
   let periodEnd = '';
   if (current) {
-    if (!current.name.trim() || !current.price_formatted.trim()) return null;
+    if (!hasPlanDetails(current)) return null;
     const date = new Date(current.current_period_end * 1000);
     if (current.current_period_end <= 0 || !Number.isFinite(date.getTime())) return null;
     periodEnd = formatDisplayDate(date);
@@ -85,6 +92,7 @@ const existingCurrencyUpper = computed(() =>
 );
 
 const description = computed(() => {
+  if (subscriptionChanged.value) return t('web.billing.currency_migration.subscription_changed');
   if (!details.value) return t('web.billing.currency_migration.quote_unavailable');
   const currencies = {
     from: existingCurrencyUpper.value,
@@ -105,6 +113,11 @@ const hasWarnings = computed(() => {
   return w.has_credit_balance || w.has_pending_invoice_items || w.has_incompatible_coupons;
 });
 
+function isSubscriptionChanged(err: unknown) {
+  return isAxiosError(err) && err.response?.status === 409 &&
+    err.response.data?.code === 'subscription_changed';
+}
+
 async function handleConfirm() {
   if (!details.value || !props.orgExtId || isMigrating.value) return;
 
@@ -113,7 +126,7 @@ async function handleConfirm() {
 
   try {
     const result = await BillingService.migrateCurrency(props.orgExtId, {
-      mode: details.value.current_plan ? selectedMode.value : 'immediate',
+      mode: details.value.current_plan ? selectedMode.value : 'checkout_only',
       new_price_id: details.value.requested_plan.price_id,
     });
 
@@ -133,6 +146,10 @@ async function handleConfirm() {
       error.value = t('web.billing.currency_migration.error');
     }
   } catch (err) {
+    if (isSubscriptionChanged(err)) {
+      subscriptionChanged.value = true;
+      return;
+    }
     const classified = classifyError(err);
     error.value = classified.message || t('web.billing.currency_migration.error');
     console.error('[CurrencyMigrationModal] Migration error:', err);

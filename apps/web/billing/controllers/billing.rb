@@ -1018,7 +1018,7 @@ module Billing
       # POST /billing/api/org/:extid/migrate-currency
       #
       # @param [String] new_price_id Stripe price ID for the target plan
-      # @param [String] mode 'graceful' or 'immediate'
+      # @param [String] mode 'graceful', 'immediate' or 'checkout_only' (no cancellation)
       #
       # @return [Hash] Migration result
       def migrate_currency
@@ -1031,8 +1031,8 @@ module Billing
           return json_error('Missing new_price_id or mode', status: 400)
         end
 
-        unless %w[graceful immediate].include?(mode)
-          return json_error('mode must be "graceful" or "immediate"', status: 400)
+        unless %w[graceful immediate checkout_only].include?(mode)
+          return json_error('mode must be "graceful", "immediate" or "checkout_only"', status: 400)
         end
 
         unless org.stripe_customer_id
@@ -1068,7 +1068,7 @@ module Billing
           end
 
           Billing::CurrencyMigrationService.execute_graceful_migration(org, new_price_id)
-        when 'immediate'
+        when 'immediate', 'checkout_only'
           success_url = "#{billing_base_url}/billing/welcome?session_id={CHECKOUT_SESSION_ID}"
           cancel_url  = "#{billing_base_url}/billing/#{org.extid}/plans"
 
@@ -1077,6 +1077,7 @@ module Billing
             new_price_id,
             success_url: success_url,
             cancel_url: cancel_url,
+            checkout_only: mode == 'checkout_only',
           )
         end
 
@@ -1089,6 +1090,15 @@ module Billing
           }
 
         json_response(result)
+      rescue Billing::CurrencyMigrationService::SubscriptionChanged
+        json_response(
+          {
+            error: true,
+            code: 'subscription_changed',
+            message: 'Your subscription changed. Reload Plans to review it before continuing.',
+          },
+          status: 409,
+        )
       rescue Stripe::InvalidRequestError => ex
         # ADR-033: a missing payment_method_configuration must be loud and
         # operator-actionable, same as the other checkout-creation paths.

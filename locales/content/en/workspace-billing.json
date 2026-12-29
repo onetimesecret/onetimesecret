@@ -987,6 +987,10 @@
     "text": "We couldn't load the plan details for this currency change. Go back and select the plan again.",
     "content_hash": "bf0a918f"
   },
+  "web.billing.currency_migration.subscription_changed": {
+    "text": "Your subscription changed. Reload Plans to review it before continuing.",
+    "content_hash": "f3795a42"
+  },
   "web.billing.currency_migration.checkout_description": {
     "text": "Your billing currency is {from}. Switch to {to} now to continue to checkout for the selected plan.",
     "content_hash": "5bcc8ea8"
