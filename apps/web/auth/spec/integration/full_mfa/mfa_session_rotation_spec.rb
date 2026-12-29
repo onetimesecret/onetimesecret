@@ -14,9 +14,10 @@
 #   - the id before and after the second factor differ;
 #   - the pending id's blob is gone, its marker is set, its sidecar keys are
 #     purged;
-#   - the account data, the surface marker, the CSRF token and the
-#     active-session join key survive, and the active-session row is the
-#     same row;
+#   - the account data, the surface marker and the active-session join key
+#     survive, and the active-session row is the same row;
+#   - the CSRF secret does not survive, and a token issued before the second
+#     factor is refused after it;
 #   - sidecar values cross: a merged externalized field written on the
 #     pending id is readable under the new id, and the recent-reauth proof
 #     the hook records lands under the new id;
