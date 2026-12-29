@@ -121,10 +121,55 @@ For the `docker exec` form of this command, see the
 | `SESSION_SECRET`, `IDENTIFIER_SECRET` | both         | no                                     | derived from `SECRET`             | Only set to override HKDF derivation.                                                             |
 | `FEDERATION_SECRET`                   | both         | multi-region only                      | —                                 | Must be identical across regions.                                                                 |
 | `DOMAIN`, `CERTIFICATE_EMAIL`         | full (proxy) | yes for real TLS                       | `localhost` / `admin@example.com` | Let's Encrypt issuance via Caddy.                                                                 |
+| `TRUSTED_PROXY_ENABLED`               | full         | no                                     | `true`                            | The app reads the client address from Caddy. See [Client addresses](#client-addresses).           |
+| `CADDY_TRUSTED_PROXIES`               | full (proxy) | only behind another proxy              | `127.0.0.1/32 ::1/128`            | Ranges of a proxy in front of Caddy. See [Client addresses](#client-addresses).                   |
 | `RABBITMQ_USER`, `RABBITMQ_PASS`      | full         | yes (full stack)                       | — (no default)                    | AMQP credentials; required — `docker compose up` fails fast if unset. Embedded in `RABBITMQ_URL`. |
 | `JOBS_ENABLED`                        | full         | no                                     | `false`                           | See [Background Jobs](#background-jobs-jobs_enabled).                                             |
 | `OTS_IMAGE_TAG`                       | both         | no                                     | pinned release                    | See [Image Version](#image-version-ots_image_tag).                                                |
 | `RACK_ENV`                            | both         | no                                     | `production`                      |                                                                                                   |
+
+## Client Addresses
+
+In the full stack every request reaches the app through the bundled Caddy.
+Caddy overwrites `X-Forwarded-For` with the address of the client, and the
+compose file sets `TRUSTED_PROXY_ENABLED=true` so that the app uses it for rate
+limits, bans, network restrictions and audit records. With `false` the app sees
+Caddy's address for all visitors, and one visitor can use up a limit for
+everyone. Compose prefers a value in your `.env`, so remove a
+`TRUSTED_PROXY_ENABLED=false` line there.
+
+- Do not publish port 3000 of the `app` service while this is on.
+- If you mount your own Caddyfile, make sure that it overwrites
+  `X-Forwarded-For` as `etc/examples/Caddyfile-example` does.
+- If a load balancer, CDN or tunnel is in front of Caddy, set
+  `CADDY_TRUSTED_PROXIES` to its address ranges, separated by spaces. Without it
+  Caddy reports that proxy as the client, and it removes the country headers
+  that a CDN adds. List every hop. The proxy has to send `X-Forwarded-For`.
+  `private_ranges` stands for all private
+  ranges; do not use it if clients can reach Caddy, or the proxy in front of it,
+  from a private address.
+- Visitors on private addresses (`10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, `fe80::/10`) still share one
+  address in the app. In its default mode the app takes a private address for a
+  proxy, so it uses Caddy's address for all of them. The rate limits in Caddy do
+  count these visitors one by one. Tailscale IPv4 addresses (`100.64.0.0/10`)
+  are not in this group: the app sees them as they are.
+- Docker can hide the address of an outside client from Caddy and show the
+  gateway of its network instead: IPv6 clients of an IPv4-only network (the
+  default here), Docker Desktop, rootless Docker. Those clients still share one
+  address and its limits, and the app cannot tell them from visitors on private
+  addresses. Enable IPv6 on `onetime-network` if you serve IPv6.
+- In a network list such as `ADMIN_ALLOWED_CIDRS`, an entry that contains
+  Caddy's Docker address admits all visitors of the two groups above, also those
+  from the internet whom Docker shows as its gateway. Other entries for private
+  ranges match nobody. An entry for `100.64.0.0/10` works.
+  Do not leave the list empty: an empty list turns the network check off.
+- `/health` answers 403 to a client on a private address that comes through
+  Caddy. Health checks connect to the app directly.
+
+The simple stack has no proxy and does not set this. If you put your own proxy
+in front of it, see the `REVERSE PROXY / CLIENT IP` section of
+[.env.reference](../.env.reference).
 
 ## Background Jobs (JOBS_ENABLED)
 
