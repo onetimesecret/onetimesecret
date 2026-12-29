@@ -78,6 +78,16 @@ RSpec.describe V1::Logic::Secrets::BaseSecretAction do
     end
   end
 
+  describe '#process_recipient' do
+    it 'rejects an oversized address instead of selecting a prefix or the next entry' do
+      address = 'user@example.co'.rjust(512) + '.uk'
+      base_params['recipient'] = [address, 'next@example.com']
+      expect { subject.process_params }.to raise_error(OT::FormError) do |error|
+        expect(error.field).to eq('recipient')
+      end
+    end
+  end
+
   describe '#validate_recipient' do
     context 'with valid recipient' do
       it 'passes validation for valid email' do

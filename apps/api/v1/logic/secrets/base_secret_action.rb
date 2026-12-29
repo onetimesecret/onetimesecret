@@ -214,14 +214,12 @@ module V1::Logic
         payload['recipient'] = [payload['recipient']].flatten.compact.uniq # force a list
         # One recipient per request. A legacy list contributes its first
         # non-empty sanitized address; the rest are ignored.
-        @recipient           = payload['recipient'].collect do |email_address|
-          next if email_address.to_s.empty?
+        @recipient           = payload['recipient'].lazy.filter_map do |email_address|
+          sanitized = sanitize_email(email_address, on_error: nil)
+          raise_form_error 'Invalid email address', field: 'recipient', error_type: 'invalid_email' if sanitized.nil?
 
-          # Skip entries that are empty only after sanitizing (whitespace,
-          # markup) so they cannot become the chosen first recipient.
-          sanitized = sanitize_email(email_address)
-          sanitized unless sanitized.to_s.empty?
-        end.compact.uniq.first(1)
+          sanitized unless sanitized.empty?
+        end.first(1)
         @recipient_safe      = recipient.collect { |r| OT::Utils.obscure_email(r) }
       end
 
