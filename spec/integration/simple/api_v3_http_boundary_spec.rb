@@ -210,7 +210,18 @@ RSpec.describe 'V2/V3 HTTP method and parser boundaries', :aggregate_failures, t
         expect(headers['content-security-policy']).to include("default-src 'none'")
         expect(headers['x-request-id']).not_to be_nil
         expect(body).to include('<h1>Bad request</h1>')
-        expect(body).not_to include('sensitive-query', 'utm_campaign')
+        expect(body).not_to include('sensitive-query', 'utm_campaign', 'abc123')
+      end
+    end
+
+    # A script, a monitor and the web client's own requests name no HTML, or
+    # refuse it. They read the JSON answer on a page path too.
+    [nil, '*/*', 'application/json, text/plain, */*', 'application/json, text/html;q=0'].each do |accept|
+      it "keeps the JSON answer on a page path for the Accept header #{accept.inspect}" do
+        %w[/secret/abc123 /auth/login].each do |path|
+          response = raw_response(path, query: 'key=sensitive-query&utm_campaign=50%', accept: accept)
+          expect_parser_error(response)
+        end
       end
     end
 

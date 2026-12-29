@@ -6,5 +6,6 @@ Fixed
   answer as a short HTML page. Before, it got a line of JSON. The page
   tells the person to copy the full link and try again. It shows no part
   of the request, and it tells the browser to send no referrer. A request
-  under ``/api/``, and each client that does not accept ``text/html``,
-  gets the JSON answer as before.
+  under ``/api/`` gets the JSON answer as before. So does each client whose
+  ``Accept`` header does not name ``text/html``, or does not prefer it to
+  ``application/json``. (!5518)
