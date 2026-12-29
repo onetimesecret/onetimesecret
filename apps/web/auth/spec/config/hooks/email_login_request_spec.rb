@@ -52,6 +52,12 @@ RSpec.describe Auth::Config::Hooks::EmailLoginRequest, :aggregate_failures do
       expect(Auth::PublicHost).to have_received(:required_base_url!).with(request.env).ordered
     end
 
+    it 'notes the requested login in the session' do
+      auth.send(:before_email_auth_request_route)
+
+      expect(session).to eq(marker => 'target@example.org')
+    end
+
     it 'charges the email_login_request scope, never the reset-request buckets' do
       allow(auth).to receive(:enforce_email_login_request_rate_limit!).and_call_original
       allow(auth).to receive(:enforce_reset_request_rate_limit!).and_return(nil)

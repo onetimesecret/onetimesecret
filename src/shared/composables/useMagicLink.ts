@@ -31,10 +31,14 @@ export function useMagicLink() {
   const error = ref<string | null>(null);
   const fieldError = ref<[string, string] | null>(null);
   const sent = ref(false);
+  // Address of the account a link signs in to, while the person still has to
+  // confirm it (the link was not requested in this browser).
+  const confirmEmail = ref<string | null>(null);
 
   function clearState() {
     error.value = null;
     fieldError.value = null;
+    confirmEmail.value = null;
     sent.value = false;
   }
 
