@@ -155,6 +155,7 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
         'an asterisk' => '*.example.com',
         'a quote next to a Unicode letter' => "b\u00FCcher\".example.com",
         'a fullwidth slash, which the IDNA mapping turns into a slash' => "shop\uFF0Fone.example.com",
+        'an angle bracket that a combining mark changes in the wire form' => "shop<\u0338one.example.com",
       }.each do |label, name|
         it "rejects #{label}", :aggregate_failures do
           expect(described_class.valid?(name)).to be false
@@ -171,8 +172,14 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
           .to raise_error(Onetime::Problem, 'Domain contains characters that are not allowed in a domain name')
       end
 
-      it 'still finds the wire form of such a name, so a stored record can be removed' do
-        expect(described_class.ascii_display_domain('shop/one.example.com')).to eq('shop/one.example.com')
+      it 'names the characters as the reason only when they are the reason', :aggregate_failures do
+        {
+          'shop/one.example.com' => described_class::INVALID_CHARACTERS_MESSAGE,
+          "shop\uFF0Fone.example.com" => described_class::INVALID_CHARACTERS_MESSAGE,
+          'not-a-valid-domain' => described_class::INVALID_NAME_MESSAGE,
+          "#{'a' * 64}.com" => described_class::INVALID_NAME_MESSAGE,
+          "shop\xFF.com" => described_class::INVALID_NAME_MESSAGE,
+        }.each { |name, message| expect(described_class.invalid_name_message(name)).to eq(message), name.inspect }
       end
     end
 

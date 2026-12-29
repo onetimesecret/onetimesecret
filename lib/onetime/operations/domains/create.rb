@@ -243,11 +243,11 @@ module Onetime
           AdoptionReport.for(domain).tap { |report| report.log('Domains::Create') }
         end
 
-        def reject(status, display_domain = nil)
+        def reject(status, display_domain = nil, message: REJECTIONS.fetch(status))
           Check.new(
             status: status,
             display_domain: display_domain,
-            message: REJECTIONS.fetch(status),
+            message: message,
             claims_orphan: false,
           )
         end

@@ -1109,8 +1109,8 @@ module Onetime
       # and PublicSuffix reads only the labels of the public suffix, so a
       # quote, a colon or an "@" elsewhere in the name passes it.
       #
-      # The wire form is the one checked: punycode copies the ASCII characters
-      # of a label as they are, and the IDNA mapping turns look-alikes (a
+      # Both forms are checked. The name as given is the one that is stored
+      # and shown. In the wire form, the IDNA mapping turns look-alikes (a
       # fullwidth colon) into ASCII. Underscores are not hostname characters,
       # but DNS has them, and a record stored with one keeps working.
       #
@@ -1122,11 +1122,30 @@ module Onetime
       # @raise [Onetime::DomainValidation::AsciiHostname::ConversionError]
       def registrable_ascii_name(domain_name)
         ascii_name = ascii_display_domain(domain_name)
-        return ascii_name if ascii_name.match?(/\A[a-z0-9._-]+\z/)
+        return ascii_name if name_characters?(domain_name) && name_characters?(ascii_name)
 
-        raise Onetime::DomainValidation::AsciiHostname::ConversionError,
-          'Domain contains characters that are not allowed in a domain name'
+        raise Onetime::DomainValidation::AsciiHostname::ConversionError, INVALID_CHARACTERS_MESSAGE
       end
+
+      # Why valid? turned a name down, for the person who typed it.
+      #
+      # @param input [String]
+      # @return [String]
+      def invalid_name_message(input)
+        text = input.to_s
+        return INVALID_NAME_MESSAGE unless text.valid_encoding?
+        return INVALID_NAME_MESSAGE if name_characters?(text) && name_characters?(wire_form(text) || text)
+
+        INVALID_CHARACTERS_MESSAGE
+      end
+
+      # Whether every ASCII character of the name, without the space around
+      # it, is one a domain name has. Characters of other scripts are judged
+      # by their wire form.
+      def name_characters?(name)
+        name.to_s.strip.match?(/\A(?:[A-Za-z0-9._-]|[^\x00-\x7F])+\z/)
+      end
+      private :name_characters?
 
       # Index keys to try for a name, in order: the name as given
       # (lower-case), then its A-label form, then its Unicode (NFC) form when

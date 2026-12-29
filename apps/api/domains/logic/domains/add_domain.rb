@@ -48,7 +48,7 @@ module DomainsAPI::Logic
         logger.debug '[AddDomain] Raising any concerns about domain', domain_input: @domain_input
         # TODO: Consider returning all applicable errors (plural) at once
         raise_form_error 'Please enter a domain' if @domain_input.empty?
-        raise_form_error 'Not a valid public domain' unless Onetime::CustomDomain.valid?(@domain_input)
+        raise_form_error Onetime::CustomDomain.invalid_name_message(@domain_input) unless Onetime::CustomDomain.valid?(@domain_input)
         raise_form_error 'This domain overlaps with the default site domain' if Onetime::CustomDomain.overlaps_canonical_domain?(@domain_input)
 
         # Require organization for domain ownership

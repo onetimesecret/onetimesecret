@@ -85,6 +85,25 @@ RSpec.describe 'POST /api/domains/add refusals', type: :integration do
     expect(add_domain(name)).to eq([422, 'Domain too long for its TXT validation record'])
   end
 
+  it 'refuses a domain with characters no domain name has with a 422 and the reason', :aggregate_failures do
+    message = 'Domain contains characters that are not allowed in a domain name'
+
+    expect(add_domain("shop/#{test_run_id}.example.com")).to eq([422, message])
+    expect(add_domain("shop\"#{test_run_id}.com")).to eq([422, message])
+    expect(organization.domain_count).to eq(0)
+  end
+
+  # A record stored before the names were checked.
+  it 'removes a stored domain whose name could no longer be added' do
+    allow(Onetime::CustomDomain).to receive(:name_characters?).and_return(true)
+    domain = Onetime::CustomDomain.create!("shop\"#{test_run_id}.com", organization.objid)
+    allow(Onetime::CustomDomain).to receive(:name_characters?).and_call_original
+
+    csrf_post "/api/domains/#{domain.extid}/remove", {}
+
+    expect([last_response.status, Onetime::CustomDomain.find_by_identifier(domain.identifier)]).to eq([200, nil])
+  end
+
   it 'refuses a name create! turns down with a 422 and the reason' do
     allow(Onetime::CustomDomain).to receive(:create!)
       .and_raise(Onetime::Problem, 'Domain is registered to another organization')
