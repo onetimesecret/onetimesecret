@@ -1,5 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
+import { captureAppLogs, captureConsole } from '@tests/utils/appLogs';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { readFileSync } from 'node:fs';
 import { setActivePinia } from 'pinia';
@@ -8,6 +9,7 @@ import { createI18n } from 'vue-i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SecretForm from '@/apps/secret/components/form/SecretForm.vue';
+import WorkspaceSecretForm from '@/apps/workspace/components/forms/WorkspaceSecretForm.vue';
 import type { SharingPolicy } from '@/schemas/contracts/sharing-policy';
 import { __resetDomainContextForTesting, useDomainContext } from '@/shared/composables/useDomainContext';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -20,7 +22,10 @@ const fetchAllPermissions = vi.fn();
 vi.mock('@/shared/composables/useResourcePermissions', () => ({
   useResourcePermissions: () => ({ fetchAllPermissions }),
 }));
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('vue-router', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-router')>(),
+  useRouter: () => ({ push: vi.fn() }),
+}));
 
 const unrestricted: SharingPolicy = {
   recipient_email_mode: 'unrestricted', recipient_email_domains: [],
@@ -57,26 +62,27 @@ function setup(org: Organization, i18n: Plugin = createTestI18n()) {
   });
   const organizations = useOrganizationStore();
   organizations.currentOrganization = org;
+  const global = { plugins: [pinia, i18n], provide: { api: {} } };
   const render = (props: Record<string, unknown> = {}) => {
     wrapper = mount(SecretForm, {
       props: { enabled: true, withRecipient: true, ...props },
-      global: { plugins: [pinia, i18n], provide: { api: {} } },
+      global,
     });
   };
-  return { bootstrap, organizations, render };
+  return { bootstrap, organizations, render, global };
 }
 
+beforeEach(() => {
+  fetchAllPermissions.mockReset().mockResolvedValue({ organizations: [] });
+  sessionStorage.clear();
+});
+
+afterEach(() => {
+  wrapper.unmount();
+  __resetDomainContextForTesting();
+});
+
 describe('sharing controls in the creation form', () => {
-  beforeEach(() => {
-    fetchAllPermissions.mockReset().mockResolvedValue({ organizations: [] });
-    sessionStorage.clear();
-  });
-
-  afterEach(() => {
-    wrapper.unmount();
-    __resetDomainContextForTesting();
-  });
-
   it.each([true, false])('labels the minimum length hint as optional only when passphrase required=%s is false', async required => {
     const { bootstrap, render } = setup(organization('org', { ...unrestricted, passphrase_required: required }));
     bootstrap.$patch({ secret_options: {
@@ -360,5 +366,116 @@ describe('sharing controls in the creation form', () => {
     expect(wrapper.get(passphrase).attributes('required')).toBeUndefined();
     await wrapper.get('form').trigger('submit');
     expect(vi.mocked(useSecretStore().conceal).mock.lastCall?.[0].share_domain).toBe('canonical.example');
+  });
+});
+
+describe('dashboard link domain after a delayed check', () => {
+  const east = 'east.example';
+  const west = 'west.example';
+  const site = 'canonical.example';
+  const submit = '[data-testid="split-button-submit"]';
+  const confirm = '[data-testid="confirm-link-domain"]';
+
+  async function startCheck(branded = false) {
+    const { global, bootstrap } = setup(organization('org'));
+    if (branded) bootstrap.$patch({ domain_strategy: 'custom', display_domain: east });
+    fetchAllPermissions.mockResolvedValueOnce(snapshot('org', { [east]: false, [west]: false }));
+    wrapper = mount(WorkspaceSecretForm, { global });
+    await flushPromises();
+    const context = useDomainContext();
+    expect(context.currentContext.value.domain).toBe(east);
+    let resolve!: (value: ReturnType<typeof snapshot>) => void;
+    fetchAllPermissions.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    const check = context.refreshDomains();
+    const finish = async (domains = [west]) => {
+      resolve(snapshot('org', Object.fromEntries(domains.map(name => [name, false]))));
+      expect(await check).toBe(true);
+      await flushPromises();
+    };
+    return { context, finish, store: useSecretStore() };
+  }
+
+  it('requires consent before retrying an interrupted request under another domain', async () => {
+    const { context, finish, store } = await startCheck();
+    const draft = { secret: 'draft', recipient: 'reader@example.test' };
+    await wrapper.get('textarea').setValue(draft.secret);
+    await wrapper.get('#workspace-recipient').setValue(draft.recipient);
+    const logs = captureAppLogs();
+    vi.mocked(store.conceal).mockRejectedValueOnce(new Error('Interrupted'));
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(logs.error).toHaveBeenCalledOnce();
+    expect(store.conceal).toHaveBeenCalledWith(expect.objectContaining({ ...draft, share_domain: east }));
+
+    await finish();
+    expect(context.currentContext.value.domain).toBe(west);
+    await wrapper.get('form').trigger('submit');
+    expect(store.conceal).toHaveBeenCalledTimes(1);
+    expect(wrapper.get(submit).attributes('disabled')).toBeDefined();
+    await wrapper.get(confirm).trigger('click');
+    expect(store.conceal).toHaveBeenCalledTimes(1);
+    expect(wrapper.get(submit).attributes('disabled')).toBeUndefined();
+    await wrapper.get('form').trigger('submit');
+    expect(store.conceal).toHaveBeenLastCalledWith(expect.objectContaining({ ...draft, share_domain: west }));
+  });
+
+  it('accepts a different explicit selection after the fallback', async () => {
+    const { context, finish, store } = await startCheck();
+    await wrapper.get('textarea').setValue('draft');
+    await finish();
+    expect(wrapper.find(confirm).exists()).toBe(true);
+    await context.setContext(site, true);
+    expect(wrapper.find(confirm).exists()).toBe(false);
+    await wrapper.get('form').trigger('submit');
+    expect(store.conceal).toHaveBeenCalledWith(expect.objectContaining({ share_domain: site }));
+  });
+
+  it('protects a recipient alone even when only the site remains, until cleared', async () => {
+    const { finish } = await startCheck();
+    await wrapper.get('#workspace-recipient').setValue('reader@example.test');
+    await finish([]);
+    expect(wrapper.find(confirm).exists()).toBe(true);
+    await wrapper.get('#workspace-recipient').setValue('');
+    expect(wrapper.find(confirm).exists()).toBe(false);
+  });
+
+  it('does not offer an empty hostname when a branded page has no replacement', async () => {
+    // The shared picker reports its empty pool during setup and refresh.
+    const errors = captureConsole('error');
+    const { context, finish, store } = await startCheck(true);
+    await wrapper.get('textarea').setValue('draft');
+    await finish([]);
+    expect(context.availableDomains.value).toEqual([]);
+    for (const [message] of errors.mock.calls) {
+      expect(message).toContain('no domain and an empty link pool');
+    }
+    expect(wrapper.text()).toContain('web.dashboard.no_link_domain');
+    expect(wrapper.find(confirm).exists()).toBe(false);
+    await wrapper.get('form').trigger('submit');
+    expect(store.conceal).not.toHaveBeenCalled();
+  });
+
+  it('does not treat a second automatic fallback as confirmation', async () => {
+    const { context, finish } = await startCheck();
+    await wrapper.get('textarea').setValue('draft');
+    await finish();
+    fetchAllPermissions.mockResolvedValueOnce(snapshot('org', {}));
+    await context.refreshDomains();
+    expect(context.currentContext.value.domain).toBe(site);
+    expect(wrapper.get(submit).attributes('disabled')).toBeDefined();
+    await wrapper.get(confirm).trigger('click');
+    expect(wrapper.get(submit).attributes('disabled')).toBeUndefined();
+  });
+
+  it.each(['empty', 'unchanged', 'explicit'])('keeps the %s case free of prompts', async mode => {
+    const { context, finish, store } = await startCheck();
+    if (mode !== 'empty') await wrapper.get('textarea').setValue('draft');
+    if (mode === 'explicit') await context.setContext(site, true);
+    await finish(mode === 'unchanged' ? [east, west] : [west]);
+    if (mode === 'empty') await wrapper.get('textarea').setValue('draft');
+    expect(wrapper.find(confirm).exists()).toBe(false);
+    await wrapper.get('form').trigger('submit');
+    const expected = mode === 'empty' ? west : mode === 'explicit' ? site : east;
+    expect(store.conceal).toHaveBeenCalledWith(expect.objectContaining({ share_domain: expected }));
   });
 });

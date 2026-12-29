@@ -84,7 +84,7 @@
   const bootstrapStore = useBootstrapStore();
   const { recipientEnabled, defaultTtl, recipientDomains } = useSharingControls();
 
-  const { currentContext, isContextActive } = useDomainContext();
+  const { currentContext, isContextActive, availableDomains } = useDomainContext();
 
   // Textarea setup with larger dimensions for workspace
   const { content, textareaRef, clearTextarea, adjustHeight } = useTextarea({
@@ -195,14 +195,39 @@
   const showPreview = computed(() => isMarkdown.value && !size.value.overLimit);
   watch(showPreview, () => nextTick(adjustHeight));
 
-  // Watch for domain context changes and update form
+  // The picker falls back automatically when a refresh retires its selection.
+  // Keep the draft's domain until the sender accepts the replacement or
+  // chooses another available domain. A workspace switch starts a new list.
+  const hasDraft = computed(() => Boolean(content.value || form.recipient || form.passphrase));
+  const needsDomainConfirmation = computed(() => form.share_domain !== currentContext.value.domain);
+  const useCurrentDomain = () => operations.updateField('share_domain', currentContext.value.domain);
+
   watch(
-    () => currentContext.value.domain,
-    (domain) => {
-      operations.updateField('share_domain', domain ?? '');
+    [() => currentContext.value.domain, () => organizations.currentOrganization?.extid],
+    ([, workspace], [previous, previousWorkspace]) => {
+      if (
+        previous &&
+        workspace === previousWorkspace &&
+        hasDraft.value &&
+        !availableDomains.value.includes(previous)
+      ) return;
+      useCurrentDomain();
     },
     { immediate: true, flush: 'sync' }
   );
+  watch(hasDraft, (draft) => {
+    if (!draft) useCurrentDomain();
+  }, { flush: 'sync' });
+
+  const confirmDomain = async (event: MouseEvent) => {
+    const owner = (event.currentTarget as HTMLButtonElement).form;
+    useCurrentDomain();
+    await nextTick();
+    const submitButton = owner?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (submitButton && !submitButton.disabled) submitButton.focus();
+    else if (selectedAction.value === 'create-link') textareaRef.value?.focus();
+    else generatorHeading.value?.focus();
+  };
 
   // Compute whether the form has content
   const hasContent = computed(
@@ -221,9 +246,10 @@
   // Create Link needs content. Generate does not run over a typed draft,
   // which it would replace (see handleSubmit).
   const submitDisabled = computed(() =>
-    selectedAction.value === 'create-link'
+    needsDomainConfirmation.value ||
+    (selectedAction.value === 'create-link'
       ? !hasContent.value || size.value.overLimit
-      : hasContent.value
+      : hasContent.value)
   );
 
   // Recipient field shows in both modes unless ui.capabilities.recipient is
@@ -241,6 +267,7 @@
 
   // Form submission handlers
   const handleSubmit = () => {
+    if (needsDomainConfirmation.value) return;
     // Use appropriate submission type based on selected action
     if (selectedAction.value === 'generate-password') {
       if (hasContent.value) return;
@@ -525,12 +552,34 @@
         <!-- Actions Footer -->
         <div class="border-t border-gray-200/50 dark:border-gray-700/50">
           <div class="p-4 sm:p-6">
+            <div
+              v-if="needsDomainConfirmation"
+              class="mb-4 rounded-lg bg-amber-50 p-4 text-sm wrap-anywhere text-amber-950
+                dark:bg-amber-950 dark:text-amber-100">
+              <p role="alert">
+                {{ availableDomains.length
+                  ? t('web.dashboard.link_domain_unavailable', { domain: form.share_domain })
+                  : t('web.dashboard.no_link_domain') }}
+              </p>
+              <button
+                v-if="currentContext.domain"
+                :key="currentContext.domain"
+                type="button"
+                data-testid="confirm-link-domain"
+                :disabled="isSubmitting"
+                class="mt-2 rounded border border-current px-3 py-2 font-medium
+                  hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                @click="confirmDomain">
+                {{ t('web.dashboard.use_link_domain', { domain: currentContext.domain }) }}
+              </button>
+            </div>
+
             <!-- Main action row -->
             <div
               class="flex items-center justify-between gap-4">
               <!-- Domain Context Indicator (sm+ only; on mobile it appears in the CTA button) -->
               <div
-                v-if="isContextActive"
+                v-if="isContextActive && currentContext.domain"
                 class="hidden items-center text-base font-brand sm:flex">
                 <div
                   class="inline-flex items-center gap-1.5 rounded-full px-3
@@ -574,7 +623,7 @@
                   :keyboard-shortcut-enabled="true"
                   @update:action="organizations.noteDraftEdit()"
                   :show-keyboard-hint="false"
-                  :subtitle="isContextActive ? currentContext.displayName : ''" />
+                  :subtitle="isContextActive && currentContext.domain ? currentContext.displayName : ''" />
               </div>
             </div>
 
