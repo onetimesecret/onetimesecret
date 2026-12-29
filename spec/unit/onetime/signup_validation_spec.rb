@@ -118,4 +118,34 @@ RSpec.describe Onetime::SignupValidation do
       expect(validate(strategy: strategy)).to be(true)
     end
   end
+
+  describe 'an address that a mail parser reads as another mailbox' do
+    [
+      'user,x@global.example.com',
+      'user=?utf-8?q?=40other.example.org=2cx?=@global.example.com',
+      'a,=?utf-8?q?user=40other.example.org?=,b@global.example.com',
+    ].each do |address|
+      it "refuses #{address} under the install's allowlist" do
+        expect(described_class.valid_signup_email?(address)).to be(false)
+      end
+
+      it "refuses #{address} without asking the tenant policy" do
+        allow(config).to receive(:valid_signup_email?).and_return(true)
+
+        expect(
+          described_class.valid_signup_email?(
+            address, display_domain: host, custom_domain_lookup: lookup, domain_strategy: :custom,
+          ),
+        ).to be(false)
+      end
+
+      it "does not accept the shape of #{address}" do
+        expect(described_class.structurally_valid_email?(address)).to be(false)
+      end
+    end
+
+    it 'accepts an ordinary address on the allowed domain' do
+      expect(described_class.valid_signup_email?("o'brien+tag@global.example.com")).to be(true)
+    end
+  end
 end

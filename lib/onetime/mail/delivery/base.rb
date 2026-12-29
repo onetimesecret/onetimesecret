@@ -6,6 +6,7 @@ require 'openssl'
 require 'mail'
 require_relative '../errors'
 require_relative '../../demo_mode'
+require_relative '../../utils/email_format'
 
 module Onetime
   module Mail
@@ -34,6 +35,10 @@ module Onetime
       NotTransmitted = Data.define(:reason, :response)
 
       class Base
+        # A mailbox with a display name: Name <local@domain>, or with the name
+        # in quotation marks. Captures the address.
+        NAMED_MAILBOX = /\A(?:"(?>(?:[^"\\]|\\.)*)"\s*|[^"<>,;:@()\[\]\\]*)<([^<>]+)>\z/
+
         attr_reader :config
 
         # Network errors common across all providers
@@ -65,6 +70,8 @@ module Onetime
         #   (suppressed recipient, or the Disabled backend, whose
         #   perform_delivery returns nil). NotTransmitted when a backend that
         #   does not transmit still handled it (Logger).
+        # @raise [DeliveryError] when the send fails, and when the recipient is
+        #   not one mailbox (see #require_single_mailbox!)
         # @raise [RecipientBlocked] when the demo mail policy refuses a
         #   recipient. Mailer turns it into nil for every send that goes
         #   through it (Mailer.dispatch).
@@ -80,6 +87,8 @@ module Onetime
             log_delivery(email, 'suppressed')
             return nil
           end
+
+          require_single_mailbox!(email)
 
           result = perform_delivery(email)
           log_delivery(email, delivery_log_status)
@@ -178,6 +187,26 @@ module Onetime
           return if Onetime.demo_mode.permits_mail_to?(addresses)
 
           raise Onetime::Mail::RecipientBlocked, 'Recipient blocked by demo mail policy'
+        end
+
+        # The stack sends to one mailbox (see #normalize_recipients). Refuse a
+        # recipient that a mail parser can read as a list or as a different
+        # address: the checks above this layer looked at the text, but the
+        # parser in the backend or at the provider decides who gets the mail.
+        # A blank recipient is left to the backend, as before.
+        def require_single_mailbox!(email)
+          given     = email[:to].to_s
+          recipient = given.scrub.strip
+          return if recipient.empty?
+
+          format  = Onetime::Utils::EmailFormat
+          mailbox = recipient[NAMED_MAILBOX, 1] || recipient
+          return if given.valid_encoding? && format.single_mailbox?(mailbox) &&
+                    !recipient.include?(format::ENCODED_WORD_START)
+
+          error = Onetime::Mail::DeliveryError.new('Recipient is not a single email address')
+          log_error(email.merge(to: recipient.gsub(/[[:cntrl:]]+/, ' ')), error)
+          raise error
         end
 
         # Best-effort global "emails sent" tally, surfaced on the colonel stats

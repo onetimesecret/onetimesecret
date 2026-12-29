@@ -145,7 +145,8 @@ module Onetime
 
         begin
           validator      = Truemail.validate(email_value)
-          valid          = validator.result.valid?
+          valid          = validator.result.valid? &&
+                           Onetime::Utils::EmailFormat.single_mailbox?(email_value)
           validation_str = validator.as_json
           OT.info "[valid_email?] Address is valid (#{valid}): #{validation_str}"
           valid

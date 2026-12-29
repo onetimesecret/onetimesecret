@@ -33,7 +33,44 @@ module Onetime
       # addresses may lack a TLD entirely.
       LOOSE_FORMAT = /\A[^@\s]+@[^@\s]+\z/
 
+      # One bare local@domain with no character that has a meaning in an
+      # RFC 5322 address list: separators, brackets, quotes, comments. No TLD
+      # is required, and internationalized addresses pass.
+      SINGLE_MAILBOX = /\A[^@,;:<>()\[\]\\"[:space:][:cntrl:]]+@[^@,;:<>()\[\]\\"[:space:][:cntrl:]]+\z/
+
+      # The start of an RFC 2047 encoded word. The mail gem decodes one inside
+      # an address, so the decoded text can have separators and an "@" that
+      # the text as submitted does not show.
+      ENCODED_WORD_START = '=?'
+
+      # GREEK QUESTION MARK. Unicode normalization turns it into ";", and
+      # addresses are normalized after they are checked.
+      GREEK_QUESTION_MARK = "\u{37E}"
+
       class << self
+        # Whether the mail gem reads this value as the one mailbox that it
+        # shows: no RFC 5322 separator, no encoded word. Truemail accepts
+        # commas and encoded words in the local part, so a value can pass its
+        # check and still address several people. Use this beside Truemail,
+        # not in place of it.
+        #
+        # @param email [String] Bare address, no display name
+        # @return [Boolean]
+        def single_mailbox?(email)
+          value = email.to_s
+          # Compare in UTF-8: text in two encodings cannot be compared.
+          value = if value.encoding == Encoding::BINARY
+                    value.dup.force_encoding(Encoding::UTF_8)
+                  else
+                    value.encode(Encoding::UTF_8)
+                  end
+          return false unless value.valid_encoding? && SINGLE_MAILBOX.match?(value)
+
+          [ENCODED_WORD_START, GREEK_QUESTION_MARK].none? { |text| value.include?(text) }
+        rescue EncodingError
+          false
+        end
+
         # Check basic email format (no DNS, no Truemail dependency)
         #
         # @param email [String] Email address to validate
