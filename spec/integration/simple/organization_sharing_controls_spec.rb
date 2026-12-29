@@ -255,7 +255,7 @@ RSpec.describe 'Organization sharing controls on mounted creation routes', type:
     end
   end
 
-  describe 'recipient domain matching on v1, v2 and v3' do
+  describe 'recipient selection and domain matching on v1, v2 and v3' do
     let(:policy_refusal) { /Recipient email is restricted by the organization/ }
     let(:undeliverable) { /Undeliverable email address/ }
 
@@ -306,6 +306,32 @@ RSpec.describe 'Organization sharing controls on mounted creation routes', type:
       end
 
       %w[conceal generate].each do |action|
+        describe "v#{version} #{action} recipient sanitization" do
+          # Truncating the 513th character would change .com to .co.
+          let(:at_limit) { 'user@example.co'.rjust(512) }
+          let(:oversized) { at_limit + 'm' }
+          let(:invalid) { /Invalid email address/ }
+
+          before do
+            set_policy(workspace, recipient_email_mode: 'unrestricted')
+            sign_in(version)
+          end
+
+          it 'accepts 512 characters and rejects 513 without mailing the prefix' do
+            expect_rows(version, action, [[at_limit, 'user@example.co'], [oversized, invalid]])
+          end
+
+          it 'rejects an oversized first address without mailing the next recipient' do
+            expect_rows(version, action, [[[oversized, 'next@example.com'], invalid]])
+          end
+
+          it 'rejects a parser error without mailing the next recipient' do
+            allow(Sanitize).to receive(:fragment).and_call_original
+            expect(Sanitize).to receive(:fragment).with('first@example.com').and_raise(ArgumentError)
+            expect_rows(version, action, [[['first@example.com', 'next@example.com'], invalid]])
+          end
+        end
+
         it "matches the listed domains exactly for v#{version} #{action}" do
           set_policy(workspace, recipient_email_mode: 'restricted', recipient_email_domains: ['Example.COM', 'bücher.example'])
           expect(workspace.sharing_policy['recipient_email_domains']).to eq(%w[example.com xn--bcher-kva.example])
