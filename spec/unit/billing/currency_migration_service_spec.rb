@@ -587,6 +587,17 @@ RSpec.describe Billing::CurrencyMigrationService, billing: true do
       expect(org).to have_received(:clear_currency_migration_intent!)
     end
 
+    it 'never picks up a new subscription during checkout-only preflight', :aggregate_failures do
+      allow(org).to receive(:stripe_subscription_id).and_return(nil, 'sub_123')
+      allow(Onetime.billing_config).to receive(:currency).and_return('usd')
+
+      urls   = { success_url: 'https://example.com/success', cancel_url: 'https://example.com/cancel' }
+      result = described_class.execute_immediate_migration(org, 'price_cad_456', checkout_only: true, **urls)
+
+      expect(Stripe::Subscription).not_to have_received(:cancel)
+      expect(result[:success]).to be true
+    end
+
     it 'works when org has no active subscription' do
       allow(org).to receive(:stripe_subscription_id).and_return(nil)
       allow(Onetime.billing_config).to receive(:currency).and_return('usd')

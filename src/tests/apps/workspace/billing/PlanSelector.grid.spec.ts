@@ -90,6 +90,7 @@ vi.mock('@/apps/workspace/billing/CurrencyMigrationModal.vue', () => ({
 const mockListPlans = vi.fn();
 const mockGetSubscriptionStatus = vi.fn();
 const mockCreateCheckoutSession = vi.fn();
+const mockExtractCurrencyConflict = vi.fn();
 const mockReactivateSubscription = vi.fn();
 vi.mock('@/services/billing.service', () => ({
   BillingService: {
@@ -98,7 +99,7 @@ vi.mock('@/services/billing.service', () => ({
     createCheckoutSession: (...args: unknown[]) => mockCreateCheckoutSession(...args),
     reactivateSubscription: (...args: unknown[]) => mockReactivateSubscription(...args),
   },
-  extractCurrencyConflict: () => null,
+  extractCurrencyConflict: (err: unknown) => mockExtractCurrencyConflict(err),
 }));
 
 vi.mock('@/types/billing', () => ({
@@ -248,6 +249,29 @@ const mountComponent = async (options: {
 };
 
 describe('PlanSelector — pending checkout', () => {
+  it('returns focus to the selected plan after dismissing an unavailable quote', async () => {
+    await mountComponent({ planid: 'free_v1', subscription: freeSubscription });
+    mockExtractCurrencyConflict.mockReturnValueOnce({
+      code: 'currency_conflict',
+      details: { current_plan: null, requested_plan: null },
+    });
+    mockCreateCheckoutSession.mockRejectedValueOnce(new Error('Currency conflict'));
+    const trigger = wrapper.get<HTMLButtonElement>(UPGRADE);
+    trigger.element.focus();
+    await trigger.trigger('click');
+    await flushPromises();
+
+    const dialog = wrapper.getComponent({ name: 'CurrencyMigrationModal' });
+    expect(dialog.props('open')).toBe(true);
+    // Disabling the checkout button while waiting can leave focus on the body.
+    trigger.element.blur();
+    dialog.vm.$emit('close');
+    await nextTick();
+    dialog.vm.$emit('afterLeave');
+    await nextTick();
+    expect(document.activeElement).toBe(trigger.element);
+  });
+
   it.each(['leave', 'update', 'unmount'] as const)(
     'ignores a late checkout after %s, even before a new view finishes loading',
     async (navigation) => {

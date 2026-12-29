@@ -328,6 +328,43 @@ RSpec.describe 'Billing::Controllers::BillingController - Unit Tests' do
     end
   end
 
+  describe 'POST /billing/api/org/:extid/migrate-currency' do
+    before do
+      organization.stripe_customer_id = 'cus_currency_test'
+      organization.save
+    end
+
+    def request_checkout_only
+      body = { new_price_id: 'price_test_monthly', mode: 'checkout_only' }
+      post "/billing/api/org/#{organization.extid}/migrate-currency", body.to_json, { 'CONTENT_TYPE' => 'application/json' }
+    end
+
+    it 'refuses checkout before provider calls if a subscription started since the quote', :aggregate_failures do
+      organization.stripe_subscription_id = 'sub_since_quote'
+      organization.save
+      allow(Stripe::Checkout::Session).to receive(:list)
+      allow(Stripe::Subscription).to receive(:cancel)
+
+      request_checkout_only
+
+      expect(last_response.status).to eq(409)
+      expect(JSON.parse(last_response.body)['code']).to eq('subscription_changed')
+      expect(Stripe::Checkout::Session).not_to have_received(:list)
+      expect(Stripe::Subscription).not_to have_received(:cancel)
+    end
+
+    it 'requests checkout without cancellation for a workspace with no subscription', :aggregate_failures do
+      allow(Billing::CurrencyMigrationService).to receive(:execute_immediate_migration)
+        .and_return(success: true, migration: { mode: 'immediate' })
+
+      request_checkout_only
+
+      expect(last_response.status).to eq(200)
+      expect(Billing::CurrencyMigrationService).to have_received(:execute_immediate_migration)
+        .with(anything, 'price_test_monthly', hash_including(checkout_only: true))
+    end
+  end
+
   describe 'GET /billing/api/org/:extid/invoices' do
     it 'returns empty list when organization has no Stripe customer' do
       get "/billing/api/org/#{organization.extid}/invoices"

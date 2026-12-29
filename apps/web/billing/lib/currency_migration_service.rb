@@ -24,6 +24,8 @@ module Billing
   module CurrencyMigrationService
     extend self
 
+    class SubscriptionChanged < StandardError; end
+
     # Regex to extract currencies from Stripe's currency conflict error message.
     #
     # Stripe uses two formats depending on what's locking the currency:
@@ -266,8 +268,14 @@ module Billing
     # @param new_price_id [String] Stripe price ID
     # @param success_url [String] Checkout success redirect URL
     # @param cancel_url [String] Checkout cancel redirect URL
+    # @param checkout_only [Boolean] Reject a newly attached subscription before any changes
+    # @raise [SubscriptionChanged] if checkout alone is no longer possible
     # @return [Hash] Migration result with checkout URL
-    def execute_immediate_migration(org, new_price_id, success_url:, cancel_url:)
+    def execute_immediate_migration(org, new_price_id, success_url:, cancel_url:, checkout_only: false)
+      # Check the same subscription we would cancel, before expiring any sessions.
+      subscription_id = org.stripe_subscription_id
+      raise SubscriptionChanged if checkout_only && subscription_id
+
       customer_id     = org.stripe_customer_id
       prorated_credit = 0
       credit_note     = nil
@@ -276,8 +284,8 @@ module Billing
       # Pre-flight: clean up
       expire_open_checkout_sessions(customer_id)
 
-      if org.stripe_subscription_id
-        subscription = Stripe::Subscription.retrieve(org.stripe_subscription_id)
+      if subscription_id
+        subscription = Stripe::Subscription.retrieve(subscription_id)
         old_currency = subscription.currency
 
         # Void pending invoice items in old currency

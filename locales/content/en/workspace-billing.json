@@ -983,6 +983,18 @@
     "text": "Your current subscription uses {from}. The selected plan is billed in {to}. This requires migrating your subscription to the new currency.",
     "content_hash": "f0cdf727"
   },
+  "web.billing.currency_migration.quote_unavailable": {
+    "text": "We couldn't load the plan details for this currency change. Go back and select the plan again.",
+    "content_hash": "bf0a918f"
+  },
+  "web.billing.currency_migration.subscription_changed": {
+    "text": "Your subscription changed. Reload Plans to review it before continuing.",
+    "content_hash": "f3795a42"
+  },
+  "web.billing.currency_migration.checkout_description": {
+    "text": "Your billing currency is {from}. Switch to {to} now to continue to checkout for the selected plan.",
+    "content_hash": "5bcc8ea8"
+  },
   "web.billing.currency_migration.current_plan": {
     "text": "Current plan:",
     "content_hash": "648a0ab2"
