@@ -129,7 +129,11 @@
       case 'Enter':
       case ' ':
         event.preventDefault();
-        selectJurisdiction(jurisdictions.value[activeIndex.value]);
+        if (event.currentTarget === buttonRef.value) {
+          dismissDropdown();
+        } else {
+          selectJurisdiction(jurisdictions.value[activeIndex.value]);
+        }
         break;
     }
   };

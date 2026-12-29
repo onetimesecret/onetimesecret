@@ -112,6 +112,18 @@ describe('JurisdictionToggle dismissal', () => {
       expect(navigate).toHaveBeenCalledExactlyOnceWith('https://eu.example.test/');
     });
 
+    it.each(['Enter', 'Space'])('closes with %s back on the trigger', async (key) => {
+      // Shift+Tab from the checked second region through the first option to the button.
+      wrapper.get<HTMLElement>('[aria-selected="false"]').element.focus();
+      button.focus();
+      await press(key === 'Space' ? ' ' : key);
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(button);
+    });
+
     it('switches directly when there is no one-time content', async () => {
       await wrapper.get('[aria-selected="false"]').trigger('click');
       expect(confirm).not.toHaveBeenCalled();
