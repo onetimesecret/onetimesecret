@@ -2,7 +2,8 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-  import { RouterLink, useRoute } from 'vue-router';
+  import { RouterLink, useRoute, useRouter } from 'vue-router';
+  import { pricingInterval } from '@/router/pricingInterval';
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
   import PlanCardSkeleton from '@/shared/components/billing/PlanCardSkeleton.vue';
   import PlanCard from '@/shared/components/billing/PlanCard.vue';
@@ -11,7 +12,7 @@
   import { BillingService, type Plan as BillingPlan } from '@/services/billing.service';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import type { BillingInterval } from '@/types/billing';
-  import { computed, onMounted, ref, watch } from 'vue';
+  import { computed, onMounted, ref } from 'vue';
 
   const props = withDefaults(
     defineProps<{
@@ -25,6 +26,7 @@
 
   const { t } = useI18n();
   const route = useRoute();
+  const router = useRouter();
   const bootstrapStore = useBootstrapStore();
   const { authentication } = bootstrapStore;
   const signupEnabled = computed(
@@ -34,24 +36,31 @@
     () => authentication?.enabled && authentication?.signin
   );
 
-  // Map URL interval slugs to internal billing interval
-  // Supports: month, monthly -> 'month' and year, yearly, annual -> 'year'
-  const INTERVAL_MAP: Record<string, BillingInterval> = {
-    month: 'month',
-    monthly: 'month',
-    year: 'year',
-    yearly: 'year',
-    annual: 'year',
-  };
+  const billingInterval = computed<BillingInterval>(() =>
+    pricingInterval(route) === 'yearly' ? 'year' : 'month'
+  );
 
-  // Get billing interval from URL param or default to month
-  const getInitialBillingInterval = (): BillingInterval => {
-    const intervalParam = route.params.interval as string | undefined;
-    if (intervalParam && INTERVAL_MAP[intervalParam.toLowerCase()]) {
-      return INTERVAL_MAP[intervalParam.toLowerCase()];
+  const intervalForQuery = (interval: string) => interval === 'year' ? 'yearly' : 'monthly';
+
+  function selectInterval(interval: BillingInterval) {
+    if (interval === billingInterval.value) return;
+
+    // Replace this entry so Back from signup restores the displayed prices.
+    // Keep an existing interval segment authoritative over the query string.
+    const { query, hash, params } = route;
+    if (params.interval) {
+      return router.replace({
+        name: 'PricingProductInterval',
+        params: { product: params.product, interval },
+        query: { ...query, interval: undefined },
+        hash,
+      });
     }
-    return 'month';
-  };
+    return router.replace({
+      query: { ...query, interval: intervalForQuery(interval) },
+      hash,
+    });
+  }
 
   // Get highlighted product from URL param (e.g., 'identity_plus', 'team_plus')
   // This will be matched against plan.id prefix
@@ -63,23 +72,8 @@
     return null;
   });
 
-  const billingInterval = ref<BillingInterval>(getInitialBillingInterval());
   const isLoadingPlans = ref(false);
   const error = ref('');
-
-  // Watch for route param changes to update billing interval
-  watch(
-    () => route.params.interval,
-    (newInterval) => {
-      if (newInterval && typeof newInterval === 'string') {
-        const mapped = INTERVAL_MAP[newInterval.toLowerCase()];
-        if (mapped) {
-          billingInterval.value = mapped;
-        }
-      }
-    },
-    { immediate: true }
-  );
 
   // Plans loaded from API
   const plans = ref<BillingPlan[]>([]);
@@ -126,13 +120,6 @@
   };
 
   /**
-   * Get the interval name for query params from plan interval.
-   * Uses 'monthly' or 'yearly' format for URL query params.
-   */
-  const getIntervalForQuery = (plan: BillingPlan): string =>
-    plan.interval === 'year' ? 'yearly' : 'monthly';
-
-  /**
    * Build signup URL with product and interval query params.
    * Free plans go to /signup without billing params.
    * Paid plans include product and interval for checkout flow.
@@ -143,7 +130,7 @@
     const params = new URLSearchParams();
     if (plan.tier !== 'free') {
       params.set('product', plan.id);
-      params.set('interval', getIntervalForQuery(plan));
+      params.set('interval', intervalForQuery(plan.interval));
     }
     params.set('redirect', route.fullPath);
     return `/signup?${params.toString()}`;
@@ -199,7 +186,7 @@
         :aria-label="t('web.billing.plans.billing_interval')">
         <button
           type="button"
-          @click="billingInterval = 'month'"
+          @click="selectInterval('month')"
           :aria-pressed="billingInterval === 'month'"
           :class="[
             'rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
@@ -211,7 +198,7 @@
         </button>
         <button
           type="button"
-          @click="billingInterval = 'year'"
+          @click="selectInterval('year')"
           :aria-pressed="billingInterval === 'year'"
           :class="[
             'rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
