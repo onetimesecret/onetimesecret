@@ -944,9 +944,21 @@ export const useOrganizationStore = defineStore('organization', () => {
     });
   }
 
-  function waitForList(): Promise<void> {
+  function waitForList(deadline?: number): Promise<void> {
     return new Promise((resolve) => {
-      watch(isListLoading, () => resolve(), { once: true });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const stop = watch(isListLoading, () => {
+        clearTimeout(timer);
+        resolve();
+      }, { once: true });
+      // A replacement read belongs to another page. Stop waiting for it
+      // at the original deadline without cancelling that page's request.
+      if (deadline !== undefined) {
+        timer = setTimeout(() => {
+          stop();
+          resolve();
+        }, Math.max(0, deadline - performance.now()));
+      }
     });
   }
 
@@ -955,11 +967,12 @@ export const useOrganizationStore = defineStore('organization', () => {
   async function refreshDirectory(timeout?: number): Promise<void> {
     const generation = syncGeneration;
     const revision = listRevision.value;
+    const deadline = timeout === undefined ? undefined : performance.now() + timeout;
     try {
       await fetchOrganizations(timeout);
     } catch (error) {
       if (!isCancel(error) || generation !== syncGeneration) throw error;
-      if (isListLoading.value) await waitForList();
+      if (isListLoading.value) await waitForList(deadline);
       if (generation !== syncGeneration || listRevision.value === revision) throw error;
     }
   }

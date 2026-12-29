@@ -599,6 +599,28 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
     expect(showMock).toHaveBeenCalledWith('web.organizations.make_default_changed', 'info', 'top');
   });
 
+  it('keeps a later choice of the old default when another tab saved a third one', async () => {
+    const newer = org('c');
+    await mountWith([org('a', { is_current_user_default: true }), org('b'), newer]);
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async () => {
+      await pending;
+      moveDefaultTo(newer);
+      return { organization_id: 'b', changedElsewhere: true };
+    });
+
+    await choose('b');
+    await save();
+    await choose('a');
+    finish();
+    await flushPromises();
+
+    expect(select().element.value).toBe('a');
+    expect(description()).toContain('Org c');
+    expect(saveButton().attributes('aria-disabled')).toBe('false');
+  });
+
   it('marks Save busy and ignores another press while saving', async () => {
     await mountWith([org('a', { is_current_user_default: true }), org('b')]);
     const finish = delaySave();

@@ -1868,6 +1868,49 @@ describe('Organization Store', () => {
           expect(store.defaultUnconfirmed).toBe(false);
         });
 
+        it('limits the wait for a replacement list without cancelling the other page', async () => {
+          signIn();
+          const check = gate();
+          const replacement = gate();
+          const events: string[] = [];
+          logSelections(events, Promise.resolve());
+          logDefaults(events);
+          axiosMock?.onGet('/api/organizations').replyOnce(async () => {
+            await check.opened;
+            return [200, listBefore];
+          });
+          axiosMock?.onGet('/api/organizations').replyOnce(async () => {
+            await replacement.opened;
+            return [200, listAfterThird];
+          });
+
+          vi.useFakeTimers();
+          try {
+            const switching = store.selectOrganization(third);
+            const saving = store.setDefaultOrganization(other).catch(() => 'failed');
+            await switching;
+            await vi.advanceTimersByTimeAsync(6_000);
+            expect(listLoads()).toHaveLength(1);
+            const loading = store.refreshDirectory();
+            const next = store.selectOrganization(fourth);
+            check.open();
+            await vi.advanceTimersByTimeAsync(4_001);
+
+            expect(events).toContain('sent:org-444');
+            expect(await saving).toBe('failed');
+            expect(store.defaultUnconfirmed).toBe(true);
+            expect(store.isListLoading).toBe(true);
+            replacement.open();
+            await Promise.all([loading, next]);
+            expect(defaultPosts()).toHaveLength(0);
+            expect(store.defaultOrganization?.objid).toBe(third.objid);
+            expect(store.currentOrganization?.objid).toBe(fourth.objid);
+          } finally {
+            replacement.open();
+            vi.useRealTimers();
+          }
+        });
+
         it('sends a later switch even if a queued default cannot be checked', async () => {
           signIn();
           const selection = gate();

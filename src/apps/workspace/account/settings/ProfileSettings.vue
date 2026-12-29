@@ -155,9 +155,9 @@
   watch(
     currentDefaultObjid,
     (objid, previous) => {
-      // The user may have picked the previous default again while saving.
-      // Ignore the submitted value, but still follow a later list refresh.
-      if (previous && objid === savingDefaultObjid.value) return;
+      // A user can reselect the old default while the save waits. Keep
+      // that edit even when a different workspace was saved elsewhere.
+      if (isSavingDefault.value && selectedDefaultObjid.value !== savingDefaultObjid.value) return;
       if (previous === undefined || selectedDefaultObjid.value === previous) {
         selectedDefaultObjid.value = objid;
       }
