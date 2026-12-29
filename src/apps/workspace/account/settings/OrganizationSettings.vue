@@ -51,6 +51,7 @@
   import { formatDisplayDateTime } from '@/utils/format';
   import { parseDateValue } from '@/utils/parse';
   import { useConfirmDialog, useNow } from '@vueuse/core';
+  import { isAxiosError, isCancel } from 'axios';
   import { storeToRefs } from 'pinia';
   import { SsoService } from '@/services/sso.service';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
@@ -598,9 +599,13 @@
     }
   };
 
+  const isTemporaryListFailure = (err: unknown, code: string | number | null) =>
+    (isAxiosError(err) && !err.response && !isCancel(err)) ||
+    (typeof code === 'number' && code >= 500);
+
   // A send can finish while the list fetched on returning to Members is still in flight.
   let invitationRequest = 0;
-  const loadInvitations = async () => {
+  const loadInvitations = async (retryTransient = false): Promise<void> => {
     if (!canManageInvitations.value) return;
     const request = ++invitationRequest;
     const target = orgId.value;
@@ -614,9 +619,15 @@
       }
     } catch (err) {
       if (!stillViewingInvitations(target, visit)) return;
-      if (classifyError(err).code === 403) {
+      const { code } = classifyError(err);
+      if (code === 403) {
         clearInvitationAccess(false);
       } else if (request === invitationRequest) {
+        // A confirmed resend can outlive a temporary list failure. Retry
+        // only the read, once, while this visit still owns the request.
+        if (retryTransient && isTemporaryListFailure(err, code)) {
+          return loadInvitations();
+        }
         invitations.value = [];
         console.error('[OrganizationSettings] Error loading invitations:', err);
       }
@@ -865,7 +876,7 @@
     if (action === 'revoke' && visit === invitationVisit) {
       success.value = t('web.organizations.invitations.revoke_success');
     }
-    await loadInvitations();
+    await loadInvitations(action === 'resend');
     // A newer list request can supersede this one. Don't unlock a revoked row
     // while that newer response is still pending.
     if (action === 'revoke' && stillViewing(target)) {

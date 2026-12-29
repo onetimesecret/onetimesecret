@@ -2923,38 +2923,21 @@ describe('Organization Store', () => {
         ];
       });
 
-      it('resends an invitation successfully', async () => {
-        // Mock the resend endpoint
-        axiosMock
-          ?.onPost('/api/organizations/on123abc/invitations/inv-123/resend')
-          .reply(200, {});
+      it('updates the matching invitation from the resend reply and leaves the list read to Members', async () => {
+        const record = { ...mockInvitationRaw, resend_count: 1 };
+        axiosMock?.onPost('/api/organizations/org-123/invitations/inv-123/resend').reply(200, { record });
 
-        // Mock the refresh fetch with updated resend count
-        axiosMock?.onGet('/api/organizations/on123abc/invitations').reply(200, {
-          records: [{ ...mockInvitationRaw, resend_count: 1 }],
-        });
+        await store.resendInvitation('org-123', 'inv-123');
 
-        await store.resendInvitation('on123abc', 'inv-123');
-
-        // Should have refreshed invitations
-        expect(store.invitations[0].resend_count).toBe(1);
+        expect(store.invitations[0]).toMatchObject({ resend_count: 1, invited_at: record.invited_at });
+        expect(axiosMock?.history.get).toHaveLength(0);
       });
 
-      it('does not report a successful resend as failed when the list is temporarily unavailable', async () => {
-        axiosMock?.onPost('/api/organizations/on123abc/invitations/inv-123/resend').reply(200, {
-          record: { ...mockInvitationRaw, resend_count: 1 },
-        });
-        axiosMock?.onGet('/api/organizations/on123abc/invitations').reply(503);
-        await expect(store.resendInvitation('on123abc', 'inv-123')).resolves.toBeUndefined();
-        expect(axiosMock?.history.post).toHaveLength(1);
-      });
-
-      it('still reports a refused invitation refresh after resend', async () => {
-        axiosMock?.onPost('/api/organizations/on123abc/invitations/inv-123/resend').reply(200, {});
-        axiosMock?.onGet('/api/organizations/on123abc/invitations').reply(403);
-        await expect(store.resendInvitation('on123abc', 'inv-123')).rejects.toMatchObject({
-          response: { status: 403 },
-        });
+      it('leaves other workspaces alone when a resend completes late', async () => {
+        const record = { ...mockInvitationRaw, organization_id: 'other-org', resend_count: 1 };
+        axiosMock?.onPost('/api/organizations/other-org/invitations/inv-123/resend').reply(200, { record });
+        await store.resendInvitation('other-org', 'inv-123');
+        expect(store.invitations[0].resend_count).toBe(0);
       });
 
       it('sets loading state during resend', async () => {
@@ -2969,10 +2952,6 @@ describe('Organization Store', () => {
             await requestPromise;
             return [200, {}];
           });
-
-        axiosMock?.onGet('/api/organizations/on123abc/invitations').reply(200, {
-          records: [mockInvitationRaw],
-        });
 
         const resendPromise = store.resendInvitation('on123abc', 'inv-123');
         expect(store.loading).toBe(true);

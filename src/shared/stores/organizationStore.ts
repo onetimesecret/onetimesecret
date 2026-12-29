@@ -1204,14 +1204,15 @@ export const useOrganizationStore = defineStore('organization', () => {
     loading.value = true;
 
     try {
-      await $api.post(`/api/organizations/${extid}/invitations/${id}/resend`);
+      const response = await $api.post(`/api/organizations/${extid}/invitations/${id}/resend`);
 
-      // Members also refreshes its own list. A temporary read failure after a
-      // successful POST must not prompt another send. Keep refusals intact.
-      try {
-        await fetchInvitations(extid);
-      } catch (error) {
-        if (!isAxiosError(error) || (error.response && error.response.status < 500)) throw error;
+      // Members owns the list refresh and its visit guards. Update only the
+      // matching cached row from the POST, never repopulate a cleared list.
+      const result = organizationInvitationSchema.safeParse(response.data?.record);
+      if (result.success && result.data.id === id && result.data.organization_id === extid) {
+        invitations.value = invitations.value.map(invitation =>
+          invitation.id === id && invitation.organization_id === extid ? result.data : invitation
+        );
       }
     } finally {
       loading.value = false;

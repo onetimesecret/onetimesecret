@@ -914,6 +914,56 @@ describe('OrganizationSettings', () => {
     const invitationRow = (email: string) =>
       panel().findAll('[data-testid="org-invitation-row"]').find(row => row.text().includes(email))!;
 
+    it('keeps the confirmed resend when a second list read would fail', async () => {
+      const resent = { ...pending, invited_at: pending.invited_at + 60 };
+      mockFetchInvitations.mockResolvedValueOnce([resent, second])
+        .mockRejectedValue({ response: { status: 503 } });
+      actionButton('resend').click();
+      await flushPromises();
+
+      expect(mockFetchInvitations).toHaveBeenCalledTimes(2); // initial list, then one refresh
+      const row = invitationRow(pending.email);
+      expect(row.text()).toContain(formatDisplayDateTime(new Date(resent.invited_at * 1000)));
+      expect(row.text()).toContain('web.organizations.invitations.resend_success');
+    });
+
+    it('retries a temporary list failure once without repeating the resend', async () => {
+      mockFetchInvitations.mockRejectedValueOnce({ response: { status: 503 } });
+      actionButton('resend').click();
+      await flushPromises();
+      expect(mockResendInvitation).toHaveBeenCalledOnce();
+      expect(mockFetchInvitations).toHaveBeenCalledTimes(3);
+      expect(invitationRow(pending.email).text()).toContain('web.organizations.invitations.resend_success');
+    });
+
+    it('does not retry a superseded read over a newer Members visit', async () => {
+      let fail!: () => void;
+      mockFetchInvitations.mockReturnValueOnce(new Promise((_, reject) => {
+        fail = () => reject({ response: { status: 503 } });
+      }));
+      actionButton('resend').click();
+      await flushPromises();
+      await switchToSettingsTab(wrapper);
+      mockFetchInvitations.mockResolvedValue([second]);
+      await reopenMembers();
+      fail();
+      await flushPromises();
+
+      expect(mockFetchInvitations).toHaveBeenCalledTimes(3);
+      expect(panel().text()).toContain(second.email);
+      expect(panel().text()).not.toContain(pending.email);
+      expect(panel().text()).not.toContain('web.organizations.invitations.resend_success');
+    });
+
+    it('clears the rows without retrying a refused read after resend', async () => {
+      mockFetchInvitations.mockRejectedValueOnce({ response: { status: 403 } });
+      actionButton('resend').click();
+      await flushPromises();
+      expect(mockFetchInvitations).toHaveBeenCalledTimes(2);
+      expect(panel().text()).toContain(guidance);
+      expect(panel().text()).not.toContain(pending.email);
+    });
+
     const reopenMembers = async (allowed = true) => {
       mockGetPermissions.mockResolvedValueOnce(singlePermission(allowed));
       await wrapper.get('#org-tab-members').trigger('click');
