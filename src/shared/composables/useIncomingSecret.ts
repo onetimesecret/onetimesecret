@@ -12,7 +12,7 @@ import { secretSize } from '@/shared/utils/secretSize';
 import { incomingMemoHasMarkup, incomingMemoLength } from '@/shared/utils/incomingMemo';
 import { refocus } from '@/shared/utils/refocus';
 import axios from 'axios';
-import { computed, getCurrentScope, ref, watch } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -39,6 +39,7 @@ interface ValidationErrors {
   memo?: string;
   secret?: string;
   recipientId?: string;
+  submission?: string;
 }
 
 /**
@@ -83,13 +84,18 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   // form says so until the sender starts a new secret: the corner notice hides
   // after a few seconds, and an empty form would invite them to send it again.
   const justSubmitted = ref(false);
+  let dismissSuccess: (() => void) | undefined;
+  if (scope) onScopeDispose(() => dismissSuccess?.());
   const hasDraft = computed(() =>
     Boolean(form.value.secret || form.value.memo || form.value.passphrase)
   );
   watch(
     () => hasDraft.value || (!soleRecipient.value && !!form.value.recipientId),
     (started) => {
-      if (started) justSubmitted.value = false;
+      if (!started) return;
+      justSubmitted.value = false;
+      dismissSuccess?.();
+      dismissSuccess = undefined;
     }
   );
 
@@ -190,12 +196,19 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
 
   const { wrap: wrapConfig } = useAsyncHandler(configHandlerOptions);
 
-  // Form submission: shows user notifications
+  // An earlier request can finish while a new draft or its confirmation is
+  // open. Keep errors with their form and label results that outlive it.
   const submitHandlerOptions: AsyncHandlerOptions = {
     notify: (message, severity) => {
-      // The recovery view replaces the instruction to correct the reference.
-      if (scope?.active === false || !recoveringDraft.value) {
-        notifications.show(message, severity, 'top');
+      const memoRefused = rejectedMemo.value?.value === form.value.memo;
+      if (scope?.active === false) {
+        const earlier = memoRefused
+          ? t('incoming.previous_submission_rejected')
+          : t('incoming.previous_submission_unconfirmed');
+        notifications.enqueue(earlier, severity, 'top');
+      } else if (!memoRefused) {
+        // The memo field or draft recovery view already explains a rejected reference.
+        errors.value.submission = message;
       }
     },
     setLoading: (loading) => (isSubmitting.value = loading),
@@ -298,10 +311,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       // alone keeps the memo required.
       await refreshSettings();
     }
-    if (scope?.active === false) {
-      throw createError(t('incoming.previous_submission_rejected'), 'human');
-    }
-    errors.value.memo = data.error;
+    if (scope?.active !== false) errors.value.memo = data.error;
     throw createError(data.error, 'human');
   };
 
@@ -327,11 +337,18 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     const stayed = attempt !== null && attempt === navigationAttempt(router);
     const page = { name: 'IncomingSuccess', params: { receiptKey } };
     if (stayed && (await openConfirmationPage(router, page))) return;
-    justSubmitted.value = true;
-    notifications.show(t('incoming.submitted_title'), 'success', 'top');
+    // If a pending navigation is cancelled the form still needs its status.
+    // If it completes, the labelled notice must survive the form's disposal.
+    if (scope?.active !== false) justSubmitted.value = true;
+    if (scope?.active === false || navigationAttempt(router) === null) {
+      notifications.enqueue(t('incoming.previous_submission_accepted'), 'success', 'top');
+      return;
+    }
+    dismissSuccess = notifications.show(t('incoming.submitted_title'), 'success', 'top');
   };
 
   const submit = async () => {
+    errors.value.submission = undefined;
     const focused = document.activeElement;
     const result = await wrapSubmit(async () => {
       if (!isFeatureEnabled.value) {
@@ -364,7 +381,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     // wrapSubmit has reported the failure and answers it with undefined. A
     // rejected memo can keep the submit button disabled, or be replaced by
     // the required one, so the focus then goes to the memo.
-    if (result === undefined) {
+    if (result === undefined && scope?.active !== false) {
       await refocus(recoveringDraft.value ? null : focused, options?.invalidField);
     }
     return result;
