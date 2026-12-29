@@ -109,6 +109,15 @@ function configToFormState(config: CustomDomainEmailConfig): EmailConfigFormStat
   };
 }
 
+function senderPayload(draft: EmailConfigFormState): EmailConfigFormState {
+  return {
+    from_name: draft.from_name.trim(),
+    from_address: draft.from_address.trim(),
+    reply_to: draft.reply_to.trim(),
+    enabled: draft.enabled,
+  };
+}
+
 function sameSender(a: EmailConfigFormState, b: EmailConfigFormState): boolean {
   return (
     a.from_name === b.from_name &&
@@ -146,7 +155,8 @@ export function useEmailConfig(domainExtId: string) {
   const isInitialized = ref(false);
   /** Keep writes serialized through any follow-up read. */
   const isSaving = ref(false);
-  const needsSaveCheck = ref(false);
+  const unconfirmedDraft = ref<EmailConfigFormState>();
+  const needsSaveCheck = computed(() => unconfirmedDraft.value !== undefined);
   /** Whether a DNS validation request is in flight. */
   const activeValidation = ref<symbol>();
   const isValidating = computed(() => activeValidation.value !== undefined);
@@ -279,30 +289,44 @@ export function useEmailConfig(domainExtId: string) {
       : createDefaultFormState(senderDefaults.value);
   };
 
+  const finishSave = (submitted: EmailConfigFormState) => {
+    if (!savedFormState.value || !sameSender(formState.value, submitted)) return;
+    formState.value = { ...savedFormState.value };
+    notifications.show(t('web.domains.email.update_success'), 'success', 'top');
+  };
+
   // A missing reply can follow a committed write. Never repeat the write to check it.
-  const checkSavedSender = async () => {
+  const checkSavedSender = async (submitted: EmailConfigFormState) => {
+    let config: CustomDomainEmailConfig | null;
     try {
-      const config = await domainsStore.getEmailConfig(domainExtId, { strict: true });
-      recordSender(config);
-      needsSaveCheck.value = false;
-      return config;
+      config = await domainsStore.getEmailConfig(domainExtId, { strict: true });
     } catch {
-      needsSaveCheck.value = true;
+      unconfirmedDraft.value = submitted;
       return undefined;
     }
+
+    recordSender(config);
+    unconfirmedDraft.value = undefined;
+    // Both sender endpoints collapse ASCII whitespace in the display name.
+    // Only normalize the comparison with the server, never the current draft.
+    const expected = senderPayload(submitted);
+    expected.from_name = expected.from_name.replace(/[ \t\n\r\f\v]+/g, ' ');
+    return config !== null && sameSender(configToFormState(config), expected);
   };
 
   const retrySaveCheck = async () => {
-    if (!needsSaveCheck.value || isSaving.value) return;
+    const submitted = unconfirmedDraft.value;
+    if (!submitted || isSaving.value) return;
     isSaving.value = true;
     try {
-      await checkSavedSender();
+      if (await checkSavedSender(submitted)) finishSave(submitted);
     } finally {
       isSaving.value = false;
     }
   };
 
-  const writeSender = async (payload: EmailConfigFormState) => {
+  const writeSender = async (submitted: EmailConfigFormState) => {
+    const payload = senderPayload(submitted);
     try {
       const config = isConfigured.value
         ? await domainsStore.patchEmailConfig(domainExtId, payload)
@@ -311,9 +335,9 @@ export function useEmailConfig(domainExtId: string) {
     } catch (err) {
       if (isSaveRejected(err)) throw err;
 
-      const config = await checkSavedSender();
-      if (config === undefined) return false;
-      if (!config || !sameSender(configToFormState(config), payload)) throw err;
+      const confirmed = await checkSavedSender(submitted);
+      if (confirmed === undefined) return false;
+      if (!confirmed) throw err;
     }
     return true;
   };
@@ -324,19 +348,9 @@ export function useEmailConfig(domainExtId: string) {
     error.value = null;
 
     const submitted = { ...formState.value };
-    const payload = {
-      from_name: submitted.from_name.trim(),
-      from_address: submitted.from_address.trim(),
-      reply_to: submitted.reply_to.trim(),
-      enabled: submitted.enabled,
-    };
-
     try {
-      const saved = await wrapAction(() => writeSender(payload));
-      if (saved && sameSender(formState.value, submitted) && savedFormState.value) {
-        formState.value = { ...savedFormState.value };
-        notifications.show(t('web.domains.email.update_success'), 'success', 'top');
-      }
+      const saved = await wrapAction(() => writeSender(submitted));
+      if (saved) finishSave(submitted);
     } finally {
       isSaving.value = false;
     }

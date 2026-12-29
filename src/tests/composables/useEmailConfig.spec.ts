@@ -432,6 +432,46 @@ describe('useEmailConfig', () => {
       expect(editor.formState.value.enabled).toBe(false);
     });
 
+    it('recognizes collapsed spaces in a saved name after a lost reply', async () => {
+      mockGetEmailConfig
+        .mockResolvedValueOnce(mockEmailConfigData)
+        .mockResolvedValueOnce({ ...mockEmailConfigData, from_name: 'Team News' });
+      mockPatchEmailConfig.mockRejectedValueOnce(new Error('Network error'));
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.from_name = 'Team  News';
+      await editor.saveConfig();
+
+      expect(editor.error.value).toBeNull();
+      expect(editor.formState.value.from_name).toBe('Team News');
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+    });
+
+    it.each([
+      { confirmed: true, edited: false, expected: 'Team' },
+      { confirmed: true, edited: true, expected: 'Later' },
+      { confirmed: false, edited: false, expected: ' Team ' },
+    ])('checks the submitted name on retry (confirmed $confirmed, edited $edited)', async ({
+      confirmed, edited, expected,
+    }) => {
+      const saved = { ...mockEmailConfigData, from_name: 'Team' };
+      mockGetEmailConfig
+        .mockResolvedValueOnce(mockEmailConfigData)
+        .mockRejectedValueOnce(new Error('Offline'))
+        .mockResolvedValueOnce(confirmed ? saved : mockEmailConfigData);
+      mockPatchEmailConfig.mockRejectedValueOnce(new Error('Network error'));
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.from_name = ' Team ';
+      await editor.saveConfig();
+      if (edited) editor.formState.value.from_name = 'Later';
+      await editor.retrySaveCheck();
+
+      expect(editor.formState.value.from_name).toBe(expected);
+      expect(editor.hasUnsavedChanges.value).toBe(!confirmed || edited);
+      expect(mockPatchEmailConfig).toHaveBeenCalledOnce();
+    });
+
     it.each([422, 503])('keeps an unsuccessful draft editable after HTTP %i', async (status) => {
       mockGetEmailConfig.mockResolvedValue(mockEmailConfigData);
       const failure = { response: { status }, code: status };
@@ -447,7 +487,6 @@ describe('useEmailConfig', () => {
       expect(editor.formState.value.enabled).toBe(false);
       expect(mockNotificationsShow).not.toHaveBeenCalledWith(expect.anything(), 'success', 'top');
     });
-
   });
 
   describe('saveConfig', () => {
