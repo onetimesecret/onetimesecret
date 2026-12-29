@@ -98,6 +98,8 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
         domain_id: domain.identifier, enabled: true, signin_enabled: true, sso_enabled: true,
       )
     end
+    # Only a member of the domains' organization signs in on them (ADR-055).
+    seed_membership(account_email, test_organization)
     Onetime::Application::MiddlewareStack.ip_privacy_security_config
   end
 

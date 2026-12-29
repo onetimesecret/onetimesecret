@@ -55,6 +55,11 @@
 #      SsoConfig, and resolve_signin_enabled_for_custom_domain's SSO carve-out
 #      exists for the DISPLAY surface only. See signin_allowed?.
 #
+# WHICH ACCOUNTS is a separate question, and this gate does not answer it. A
+# host that offers sign-in still admits only a member of the domain's
+# organization (ADR-055): Onetime::DomainSigninMembership, asked from
+# before_login (config/hooks/login.rb) once the credential is accepted.
+#
 # See: docs/adr/adr-024-custom-domain-auth-override-resolution.md,
 #      lib/onetime/models/custom_domain/signin_config.rb and
 #      lib/onetime/models/custom_domain/signup_config.rb (resolution is owned

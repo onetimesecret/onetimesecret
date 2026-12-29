@@ -108,6 +108,7 @@
     org_join_failed: 'web.login.errors.org_join_failed',
     account_closing: 'web.login.errors.account_closing',
     account_needs_administrator: 'web.login.errors.account_needs_administrator',
+    not_a_domain_member: 'web.login.errors.not_a_domain_member',
     account_unverified: 'web.login.errors.account_unverified',
   };
 

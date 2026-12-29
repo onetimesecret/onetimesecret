@@ -82,6 +82,76 @@ module Auth::Config::Hooks
       rodauth.send(:return_json_response)
     end
 
+    # Mirrors web.login.errors.not_a_domain_member.
+    NOT_A_DOMAIN_MEMBER = 'This account is not a member of the organization that this site belongs to. ' \
+                          'Ask an administrator of the organization for an invitation.'
+
+    # Refuse a sign-in on a custom domain to an account that is not a member
+    # of the domain's organization with access to that domain (throws :halt).
+    # ADR-055, #4138. Nothing happens on a canonical host.
+    #
+    # Asked after the credential was accepted, like the refusal above, so the
+    # answer tells nobody else anything about the account. The account can
+    # still sign in on the canonical host.
+    #
+    # A sign-in through the domain's own SSO provider is let through: the
+    # join that follows makes the account a member. That is read from the
+    # record omniauth_setup put in the env for this host's provider, which
+    # before_omniauth_callback_route validated. A platform provider on a
+    # tenant host never sets it, and neither does any other sign-in method,
+    # so those are checked.
+    #
+    # @param rodauth [Rodauth::Auth] the request's Rodauth instance
+    # @return [void]
+    # @see Onetime::DomainSigninMembership
+    def self.refuse_non_member_on_custom_domain!(rodauth)
+      env        = rodauth.request.env
+      account    = rodauth.account
+      via_sso    = rodauth.respond_to?(:omniauth_provider) && !rodauth.omniauth_provider.to_s.empty?
+      tenant_sso = via_sso ? env['onetime.tenant_sso_config'] : nil
+      customer   = Onetime::Customer.find_by_extid(account[:external_id]) ||
+                   Onetime::Customer.find_by_email(account[:email])
+
+      decision = Onetime::DomainSigninMembership.decide(
+        customer: customer,
+        env: env,
+        tenant_sso_domain_id: tenant_sso&.domain_id,
+      )
+
+      if decision.allowed?
+        return if decision.reason == :not_a_custom_domain
+
+        Auth::Logging.log_auth_event(
+          :login_domain_membership_checked,
+          level: :debug,
+          account_id: account[:id],
+          reason: decision.reason,
+          domain_id: decision.domain&.identifier,
+        )
+        return
+      end
+
+      Auth::Logging.log_auth_event(
+        :login_blocked_not_a_domain_member,
+        level: :warn,
+        log_metric: true,
+        account_id: account[:id],
+        email: OT::Utils.obscure_email(account[:email]),
+        reason: decision.reason,
+        domain_id: decision.domain&.identifier,
+        organization_id: decision.organization&.objid,
+        host: env['onetime.display_domain'],
+      )
+
+      unless rodauth.use_json?
+        rodauth.send(:redirect, '/signin?auth_error=not_a_domain_member')
+      end
+
+      rodauth.send(:set_response_error_reason_status, :not_a_domain_member, 403)
+      rodauth.send(:set_error_flash, NOT_A_DOMAIN_MEMBER)
+      rodauth.send(:return_json_response)
+    end
+
     def self.configure(auth) # rubocop:disable Metrics/PerceivedComplexity
       #
       # Hook: Before Login Attempt
@@ -151,6 +221,7 @@ module Auth::Config::Hooks
         next if respond_to?(:internal_request?, true) && internal_request?
 
         Auth::Config::Hooks::Login.refuse_account_of_removed_customer!(self)
+        Auth::Config::Hooks::Login.refuse_non_member_on_custom_domain!(self)
       end
 
       #
@@ -565,6 +636,13 @@ module Auth::Config::Hooks
                 ),
                 login_at: Time.now.utc.iso8601,
                 locale: locale,
+                # The host the sign-in was made on, for the subject and the
+                # link: a custom domain for a member of its organization, the
+                # canonical host otherwise. The same recipient-bound origin as
+                # the credential emails (overrides/public_base_url.rb), read
+                # without the raise: an alert is not worth a failed sign-in.
+                baseuri: Auth::PublicHost.credential_base_url(request.env, account),
+                display_domain: public_display_domain,
               },
               fallback: :async_thread,
             )

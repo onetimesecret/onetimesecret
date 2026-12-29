@@ -89,17 +89,43 @@ the robust fix and lives in this ADR going forward.
 These notes describe the code on the date given. They are not part of the
 decision.
 
+### Sign-in check and sign-up join (2026-12-29)
+
+The two gaps that #4138 tracked are closed. `Onetime::DomainSigninMembership`
+applies the rule once the credential is accepted and before there is a session.
+Full mode calls it from `before_login`, for every sign-in method. Simple mode
+calls it from `AuthenticateSession`. A sign-in on a canonical host is not read.
+
+- **Refusal:** an account that is not a member gets status 403 with the reason
+  `not_a_domain_member`. The answer comes after the credential check, so it
+  tells nobody else anything about the account. The account can still sign in on
+  the canonical host. No role is exempt: an operator account that is not a member
+  is refused too.
+- **The domain's own SSO:** this sign-in is let through, and the join that
+  follows creates the membership. A platform provider used on a custom domain
+  is checked like a password.
+- **Invitations:** an account with a pending invitation that is not expired is
+  let through, and the invitation stays pending until the person accepts it.
+- **Sign-up on the domain:** the account becomes a member, with access to that
+  domain alone, at its first sign-in and not when it is created. An address
+  that nobody has verified is therefore never listed as a member. The join runs
+  one time for an account (`Customer#domain_signup_joined_at`), so a member that
+  an owner removed is not added again. The default organization of the account
+  stays its own workspace.
+- **Accounts from before this change:** an account with a recorded sign-up
+  domain and the origin `domain_signup` is joined at its next sign-in on that
+  domain. Full mode recorded the domain only from #4980, so older full-mode
+  sign-ups cannot be told from other accounts. They are refused, and an owner
+  can invite them.
+- **Members without a membership record:** an account in the member set of the
+  organization that has no `OrganizationMembership` record is let through, as
+  `CustomDomain#accessible_by?` does, because the membership migration is not
+  complete.
+- **Sessions:** the rule is applied at sign-in. A session that is open on the
+  domain when the membership ends continues until it expires or is ended.
+
 ### Known gaps (2026-12-29)
 
-The code does not fully match the decision yet. These known gaps are tracked in
-#4138 as implementation work, not as an open architectural question.
-
-- An account that is not a member can still sign in on a custom domain that has
-  sign-in turned on. The sign-in gates check the domain's settings, not
-  membership.
-- Sign-up on a custom domain does not join the organization. The account gets its
-  own default workspace instead. A membership created without a domain scope
-  covers the whole organization, so the change must set the scope to the domain.
 - No operation gives a member whose membership is limited to one domain access to
   the whole organization. An owner has to remove the member and invite them
   again: an invitation to someone who is a member already is refused.
@@ -142,4 +168,6 @@ The code does not fully match the decision yet. These known gaps are tracked in
 - `apps/web/auth/operations/join_domain_organization.rb`
 - `lib/onetime/models/organization_membership.rb`
 - `lib/onetime/application/auth_strategies/basic_auth_strategy.rb`
+- `lib/onetime/domain_signin_membership.rb`
+- `apps/web/core/logic/authentication/authenticate_session.rb`
 - [Domain permissions for secret creation](../specs/domain-permissions/domain-permissions.md)
