@@ -1573,7 +1573,8 @@ module Auth::Config::Hooks
         error_class = omniauth_error&.class&.name || 'Unknown'
 
         # Debug: write to stderr so it shows in overmind/terminal
-        warn "[OmniAuth FAILURE] type=#{error_type} class=#{error_class} msg=#{error_msg} path=#{request.path}"
+        warn "[OmniAuth FAILURE] type=#{error_type} class=#{error_class} msg=#{error_msg} " \
+             "path=#{Onetime::Application::RequestLogger.redacted_path(request)}"
 
         # A TENANT flow's failure carries the domain it belongs to (validated
         # or pending id; absent on a platform flow), so the line can be tied

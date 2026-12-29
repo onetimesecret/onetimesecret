@@ -96,4 +96,17 @@ RSpec.describe Core::Controllers::Base do
 
     expect(Sentry).to have_received(:capture_exception).with(ex, level: :error)
   end
+
+  it 'logs the id of the captured event, not the event', :aggregate_failures do
+    event = Struct.new(:event_id, :request).new('0123abcd', '/secret/l1nkk3y')
+    lines = []
+    allow(Onetime::ErrorHandler).to receive(:set_diagnostics_actor).and_return(false)
+    allow(Sentry).to receive(:capture_exception).and_return(event)
+    allow(logger).to receive(:debug) { |*args| lines << args }
+
+    controller.send(:capture_error, ex)
+
+    expect(lines.to_s).to include('0123abcd')
+    expect(lines.to_s).not_to include('l1nkk3y')
+  end
 end

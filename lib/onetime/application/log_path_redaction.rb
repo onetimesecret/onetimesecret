@@ -24,7 +24,10 @@ module Onetime
       # stops at whitespace, a quote, a comma, a closing bracket or a query.
       PATH_IN_TEXT = %r{/[^\s"',)\]\}?#]+}
 
-      PAYLOAD_PATH_KEYS = %i[path path_info uri].freeze
+      # A header value that is an address: an absolute path or a URL.
+      ADDRESS = %r{\A\s*(?:/|[a-z][a-z0-9+.-]*://)}i
+
+      PAYLOAD_PATH_KEYS = %i[path path_info uri request_path request_uri].freeze
 
       module_function
 
@@ -44,6 +47,19 @@ module Onetime
         return text unless text.include?('/')
 
         text.gsub(PATH_IN_TEXT) { |path| RequestLogger.redact_path(path) }
+      end
+
+      # For a header value that a caller writes to a log line itself. A value
+      # that is an address also loses its query, which can carry a key or
+      # another address. Text that cannot be read (invalid bytes) is replaced
+      # whole, so the caller never has to handle an error for a log line.
+      def redact_header(value)
+        return value unless value.is_a?(String)
+
+        value = value.sub(/\?.*\z/m, '?[REDACTED]') if value.match?(ADDRESS)
+        redact_text(value)
+      rescue StandardError
+        '[REDACTED]'
       end
 
       def redact_payload(payload)
