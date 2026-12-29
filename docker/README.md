@@ -148,10 +148,22 @@ everyone. Compose prefers a value in your `.env`, so remove a
   `private_ranges` stands for all private
   ranges; do not use it if clients can reach Caddy, or the proxy in front of it,
   from a private address.
+- Visitors on private addresses (`10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, `fe80::/10`) still share one
+  address in the app. In its default mode the app takes a private address for a
+  proxy, so it uses Caddy's address for all of them. The rate limits in Caddy do
+  count these visitors one by one. Tailscale IPv4 addresses (`100.64.0.0/10`)
+  are not in this group: the app sees them as they are.
 - Docker can hide the address of an outside client from Caddy and show the
   gateway of its network instead: IPv6 clients of an IPv4-only network (the
   default here), Docker Desktop, rootless Docker. Those clients still share one
-  address and its limits. Enable IPv6 on `onetime-network` if you serve IPv6.
+  address and its limits, and the app cannot tell them from visitors on private
+  addresses. Enable IPv6 on `onetime-network` if you serve IPv6.
+- In a network list such as `ADMIN_ALLOWED_CIDRS`, an entry that contains
+  Caddy's Docker address admits all visitors of the two groups above, also those
+  from the internet whom Docker shows as its gateway. Other entries for private
+  ranges match nobody. An entry for `100.64.0.0/10` works.
+  Do not leave the list empty: an empty list turns the network check off.
 - `/health` answers 403 to a client on a private address that comes through
   Caddy. Health checks connect to the app directly.
 
