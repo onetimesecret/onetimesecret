@@ -232,6 +232,11 @@ describe('actual OpenAPI generator, without generated output writes', () => {
     for (const [version, path] of operations) {
       const schema = response(version, path, 'post');
       expect(schema.anyOf).toHaveLength(2);
+      // The receipt answer and the outcome each state `success`.
+      for (const branch of schema.anyOf) {
+        expect(branch.required).toContain('success');
+        expect(branch.properties.success).toEqual({ type: 'boolean' });
+      }
       expect(validatePayload(schema, outcome)).toBe(true);
       expect(validatePayload(schema, { ...outcome, memo: 'a memo' })).toBe(false);
       expect(validatePayload(schema, { success: true })).toBe(false);

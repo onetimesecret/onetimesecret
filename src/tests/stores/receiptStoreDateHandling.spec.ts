@@ -112,6 +112,7 @@ describe('Receipt Date Handling', () => {
       ...overrides,
     });
     return {
+      success: true,
       ...base,
       details: mockBurnedReceiptDetails,
     };

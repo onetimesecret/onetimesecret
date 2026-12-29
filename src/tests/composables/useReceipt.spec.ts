@@ -18,6 +18,7 @@ import {
   mockReceiptDetails,
   mockReceiptRecord,
 } from '../fixtures/receipt.fixture';
+import guestBurnReceiptRouteOff from '../contracts/fixtures/api-v3-http/guest-burn-receipt-route-off.json';
 import { captureAppLogs } from '@/tests/utils/appLogs';
 
 // Mock vue-i18n for useAsyncHandler dependency. A message with parameters
@@ -187,6 +188,19 @@ describe('useReceipt', () => {
           ts: expect.any(String),
         }),
       });
+    });
+
+    // The server gives a guest no receipt while the guest receipt route is
+    // off, and it refuses the receipt view too. The view stays where it is.
+    it('stays on the view after a burn answer with no receipt', async () => {
+      vi.mocked(useReceiptStore().burn).mockResolvedValueOnce({
+        success: true,
+        details: guestBurnReceiptRouteOff.body.details,
+      });
+
+      await useReceipt('test-key').burn();
+
+      expect(routerMock.push).not.toHaveBeenCalled();
     });
 
     it('skips the burn redirect after a cancelled navigation attempt', async () => {
@@ -409,7 +423,7 @@ describe('useReceipt', () => {
   describe('burning secrets', () => {
     it('should handle successful burn operation', async () => {
       const store = {
-        burn: vi.fn().mockResolvedValue(mockBurnedReceiptRecord),
+        burn: vi.fn().mockResolvedValue({ record: mockBurnedReceiptRecord }),
         fetch: vi.fn().mockResolvedValue(mockBurnedReceiptRecord),
         canBurn: ref(true),
         record: ref(mockReceiptRecord),

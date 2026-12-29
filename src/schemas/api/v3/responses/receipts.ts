@@ -36,9 +36,13 @@ export const receiptListResponseSchema = createApiListResponseSchema(
  * POST burn answers with the receipt, or with the outcome only: `success`
  * and `details`, and no `record`. A guest gets the outcome only while the
  * guest receipt route is off.
+ *
+ * The two answers have `success`. A burn that burned nothing can answer 200
+ * with the receipt, and `success` is the one value that tells it from a burn
+ * that destroyed the secret.
  */
 export const burnSecretResponseSchema = z.union([
-  receiptResponseSchema,
+  receiptResponseSchema.extend({ success: z.boolean() }),
   burnOutcomeResponseSchema,
 ]);
 

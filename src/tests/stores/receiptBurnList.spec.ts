@@ -34,6 +34,7 @@ const snapshot = {
   },
 };
 const burned = {
+  success: true,
   record: {
     ...mockBurnedReceiptRecordRaw,
     identifier: id,

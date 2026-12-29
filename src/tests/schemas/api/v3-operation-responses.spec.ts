@@ -63,6 +63,17 @@ describe('operation-specific V3 producer boundaries', () => {
     for (const name of ['guest-burn', 'auth-burn-true']) {
       expect(schemas.burnSecret.safeParse(body(name)).success).toBe(true);
     }
+    // `success` tells a burn that destroyed the secret from one that burned
+    // nothing. It is in the two answers, and the parsed answer keeps its value.
+    const withReceipt = body('guest-burn');
+    for (const answer of [withReceipt, outcome]) {
+      for (const success of [true, false]) {
+        expect(schemas.burnSecret.parse({ ...answer, success })).toMatchObject({ success });
+      }
+      const { success: _success, ...noSuccess } = answer;
+      expect(schemas.burnSecret.safeParse(noSuccess).success).toBe(false);
+    }
+    expect(schemas.burnSecret.parse(withReceipt)).toHaveProperty('record.identifier');
     // The outcome is closed: no part of a receipt fits in it.
     const { details } = outcome;
     for (const extra of [{ receipt: {} }, { identifier: 'abc' }, { memo: 'a memo' }]) {

@@ -82,6 +82,24 @@ function confirmsBurn(key: string, row: Receipt) {
 }
 
 /**
+ * The receipt after a burn that the server confirmed with no receipt in its
+ * answer. Only the values that a burn changes are new. The answer gives no
+ * time for the burn, so the time of the answer is used.
+ */
+function asBurned(row: Receipt): Receipt {
+  return {
+    ...row,
+    state: RECEIPT_STATUS.BURNED,
+    burned: new Date(),
+    is_burned: true,
+    is_destroyed: true,
+    secret_identifier: null,
+    share_path: null,
+    share_url: null,
+  };
+}
+
+/**
  * Reads the answer to a burn. Throws when the answer has no known form, and
  * when an answer with no receipt does not confirm the burn: such an answer
  * has only `success` to do so.
@@ -319,7 +337,8 @@ export const useReceiptStore = defineStore('receipt', () => {
    * @param passphrase - Optional passphrase required for some secrets
    * @returns The parsed response, or undefined when the burn succeeded after
    *   another fetch or reset. The response has no `record` for a guest while
-   *   the guest receipt route is off: the store then keeps no receipt.
+   *   the guest receipt route is off: the store then keeps the receipt that
+   *   it has, as burned.
    * @throws {ApplicationError} When receipt cannot be burned
    * @throws {SupersededBurnError} When the request fails after another fetch
    *   or reset. Its `cause` is the request's error.
@@ -357,14 +376,16 @@ export const useReceiptStore = defineStore('receipt', () => {
     }
 
     // The answer has no receipt for a guest while the guest receipt route is
-    // off. The secret is burned, and the receipt that this store read before
-    // is not available to the guest: the store keeps none.
+    // off. The secret is burned. The view keeps the receipt that it read
+    // before, as burned, and takes the details from the answer.
     if (!('record' in answer)) {
-      updateList();
-      if (version !== fetchVersion) return;
+      const shown = version === fetchVersion ? record.value : null;
+      const row = shown ? asBurned(shown) : undefined;
+      updateList(row);
+      if (!row) return;
 
-      record.value = null;
-      details.value = null;
+      record.value = row;
+      details.value = answer.details;
 
       return answer;
     }
