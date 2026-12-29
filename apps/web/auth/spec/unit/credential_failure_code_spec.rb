@@ -163,6 +163,11 @@ RSpec.describe Auth::CredentialFailureCode do
       expect(described_class.body_reason(:otp_locked_out)).to eq('otp_locked_out')
     end
 
+    # The sign-in link page shows its confirm step on this reason.
+    it 'names a sign-in link that needs a confirmation' do
+      expect(described_class.body_reason(:email_auth_confirmation_required)).to eq('email_auth_confirmation_required')
+    end
+
     it 'names no reason that is answered with a code, so the body never says more than the code' do
       (described_class::CREDENTIAL_REASONS.keys + described_class::SESSION_REASONS.keys).each do |reason|
         expect(described_class.body_reason(reason)).to be_nil, "#{reason} would be named in the body"

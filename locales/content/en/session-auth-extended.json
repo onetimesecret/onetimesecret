@@ -170,6 +170,11 @@
     "text": "Please wait while we verify your link",
     "content_hash": "81e4efed"
   },
+  "web.auth.magicLink.confirmTitle": {
+    "text": "Confirm your sign-in",
+    "context": "Heading shown when a sign-in link is opened in a browser that did not request it",
+    "content_hash": "PLACEHOLDER"
+  },
   "web.auth.magicLink.error": {
     "text": "Authentication Error",
     "content_hash": "797b4f03"
