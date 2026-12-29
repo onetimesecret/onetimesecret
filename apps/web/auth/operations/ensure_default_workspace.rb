@@ -675,6 +675,25 @@ module Auth
           return false
         end
 
+        # Nor can one whose plan this region does not have, in the catalog or
+        # in the config. Checked before the plan is set on the workspace, so
+        # that a later save of it cannot store the plan without its
+        # entitlements. The record stays for a later claim. The save stores the
+        # email_hash, by which the next subscription webhook finds this
+        # workspace.
+        require_relative '../../billing/operations/apply_subscription_to_org'
+        unless Billing::Operations::ApplySubscriptionToOrg.plan_available?(pending.planid)
+          auth_logger.error '[create-default-workspace] Plan of the pending federated subscription not found; leaving unclaimed',
+            {
+              org: org.extid,
+              hash_prefix: email_hash[0..7],
+              plan: pending.planid,
+              region: pending.region,
+            }
+          org.save
+          return false
+        end
+
         # Report any discrepancy between the initiating customer and the
         # verified owner identity used for this grant.
         if unverified_immediate_claim?
@@ -703,12 +722,7 @@ module Auth
         # sync marker that superseded_by? reads is set only once this
         # returns: the retry then re-applies the record instead of discarding
         # it as delivered (#4735 review, F9).
-        begin
-          require_relative '../../billing/operations/apply_subscription_to_org'
-          Billing::Operations::ApplySubscriptionToOrg.materialize_entitlements_for_org(org)
-        rescue LoadError
-          auth_logger.debug '[create-default-workspace] Billing operations not available for materialization'
-        end
+        Billing::Operations::ApplySubscriptionToOrg.materialize_entitlements_for_org(org, raise_on_miss: true)
 
         # Record which snapshot is now applied. A record written before
         # versions existed takes a fresh version, which still orders it

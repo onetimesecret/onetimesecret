@@ -35,7 +35,7 @@ module Billing
             return process_without_federation(subscription)
           end
 
-          process_with_federation(subscription, resolve_plan: false) do |org, is_owner|
+          process_with_federation(subscription, ended: true) do |org, is_owner|
             if is_owner
               org.clear_billing_fields
 

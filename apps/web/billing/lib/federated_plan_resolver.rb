@@ -21,7 +21,10 @@ module Billing
   # The price does follow every change, and it names its product. All regions
   # that federate read the same Stripe account (the webhook retrieves the
   # Stripe customer from it), so the product and its plan_id metadata, which
-  # the catalog is built from, can be read from any of them.
+  # the catalog is built from, can be read from any of them. The account can
+  # hold products of other applications too, so a product counts only when it
+  # carries this application's marker (Billing::Plan.valid_ots_product?). Its
+  # region is not compared: it is another region's by design.
   #
   # The metadata still decides WHETHER a subscription gives other regions a
   # plan; the price only decides WHICH. A subscription without a valid plan_id
@@ -39,8 +42,8 @@ module Billing
     #
     # @param subscription [Stripe::Subscription]
     # @return [String, nil] plan ID, or nil when the subscription metadata has
-    #   no canonical plan_id or the price's product has none. Callers then
-    #   apply their rule for the subscription metadata.
+    #   no canonical plan_id, or the price's product is not one of ours or
+    #   has none. Callers then apply their rule for the subscription metadata.
     # @raise [Stripe::StripeError] when the product cannot be read. Not
     #   rescued: the event is retried rather than applied with a plan that
     #   may be out of date.
@@ -70,9 +73,11 @@ module Billing
 
       product = Stripe::Product.retrieve(product_id)
       plan_id = product.metadata&.[](Billing::Metadata::FIELD_PLAN_ID).to_s.strip
-      return plan_id if Billing::PlanResolver.canonical_plan_id?(plan_id)
+      ours    = Billing::Plan.valid_ots_product?(product)
+      return plan_id if ours && Billing::PlanResolver.canonical_plan_id?(plan_id)
 
-      billing_logger.warn '[FederatedPlanResolver] Product has no canonical plan_id, using subscription metadata',
+      billing_logger.warn '[FederatedPlanResolver] Product names no plan, using subscription metadata',
+        reason: ours ? 'no canonical plan_id' : 'app is not onetimesecret',
         product_id: product_id,
         price_id: price.id,
         product_plan_id: plan_id,

@@ -127,6 +127,23 @@ module Billing
     # Subscription statuses that still deliver the plan (#active?).
     BENEFIT_STATUSES = %w[active trialing past_due].freeze
 
+    # Statuses that end or suspend a plan which was delivered before.
+    LAPSED_STATUSES = %w[unpaid paused canceled incomplete_expired].freeze
+
+    # Newest Stripe event applied per subscription (.event_superseded?).
+    # The sync order above follows the order of the writes. It cannot tell
+    # that an event which failed and is retried, or which waited on a Stripe
+    # call, describes an earlier state than one applied in the meantime.
+    LAST_EVENT_KEY_PREFIX = 'pending_fed_sub:last_event'
+
+    # Stored in place of a time once the subscription has ended. Stripe never
+    # reactivates a canceled subscription: a customer who returns gets a new
+    # one, with its own ID.
+    LAST_EVENT_ENDED = 'ended'
+
+    # Far above the days for which an event can still be retried.
+    LAST_EVENT_TTL = 90.days.to_i
+
     # Find pending subscription by email hash
     #
     # @param email_hash [String] HMAC hash of normalized email
@@ -179,6 +196,58 @@ module Billing
     def self.next_sync_version
       dbclient.incr(SYNC_VERSION_KEY)
     end
+
+    # Was a later event for this subscription already applied here?
+    #
+    # Compares the time Stripe created the events, in whole seconds. For two
+    # events of the same second the statuses decide (.earlier_in_same_second?).
+    # The answer is final only under .with_federation_lock, which every writer
+    # takes.
+    #
+    # @param subscription_id [String]
+    # @param event_created [Integer, nil] Stripe event time, epoch seconds
+    # @param status [String] subscription status in the event
+    # @return [Boolean]
+    def self.event_superseded?(subscription_id, event_created, status)
+      last = dbclient.get(last_event_key(subscription_id)).to_s
+      return true if last == LAST_EVENT_ENDED
+      return false if last.empty? || !event_created.to_i.positive?
+
+      last_created, last_status = last.split(':', 2)
+      return event_created.to_i < last_created.to_i unless event_created.to_i == last_created.to_i
+
+      earlier_in_same_second?(status.to_s, last_status.to_s)
+    end
+
+    # Which of two events of one second came first? A subscription starts as
+    # incomplete and goes on to an eligible status. It leaves an eligible
+    # status for a lapse. Going back, from a lapse to an eligible status,
+    # takes a payment or a resume, which is not in the same second.
+    def self.earlier_in_same_second?(status, last_status)
+      return BENEFIT_STATUSES.include?(last_status) if status == 'incomplete'
+
+      BENEFIT_STATUSES.include?(status) && LAPSED_STATUSES.include?(last_status)
+    end
+    private_class_method :earlier_in_same_second?
+
+    # Record the event just applied. Call it after the writes, so that an
+    # event which failed part way is applied again when it is retried.
+    #
+    # @param subscription_id [String]
+    # @param event_created [Integer, nil] Stripe event time, epoch seconds
+    # @param status [String, nil] subscription status in the event
+    # @param ended [Boolean] the event ended the subscription
+    def self.record_applied_event(subscription_id, event_created, status = nil, ended: false)
+      return unless ended || event_created.to_i.positive?
+
+      value = ended ? LAST_EVENT_ENDED : "#{event_created.to_i}:#{status}"
+      dbclient.set(last_event_key(subscription_id), value, ex: LAST_EVENT_TTL)
+    end
+
+    def self.last_event_key(subscription_id)
+      "#{LAST_EVENT_KEY_PREFIX}:#{subscription_id}"
+    end
+    private_class_method :last_event_key
 
     # @param email_hash [String]
     # @return [String] the per-hash federation lock key

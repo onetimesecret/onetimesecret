@@ -186,6 +186,14 @@ module Billing
         execute_materialize(org, plan, source)
       end
 
+      # Can entitlements be materialized for this plan in this region?
+      #
+      # @param planid [String]
+      # @return [Boolean]
+      def self.plan_available?(planid)
+        !load_plan_for_materialize(planid.to_s).first.nil?
+      end
+
       # Check if org's entitlements are already materialized and current
       def self.entitlements_fresh?(org, plan)
         org.entitlements_materialized? && !org.entitlements_stale?(plan)
