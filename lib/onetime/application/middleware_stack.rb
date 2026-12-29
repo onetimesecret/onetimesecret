@@ -689,8 +689,8 @@ module Onetime
           # must be a positive integer byte count: a non-positive value disables
           # the check, and a malformed value (e.g. "4MiB") is ignored for the
           # default so a typo cannot shrink the ceiling to a few bytes.
-          secret_max        = OT.conf.get(['site', 'secret_options', 'content', 'maximum_length'], 10_000).to_i
-          configured_cap    = OT.conf.get(['site', 'middleware', 'max_request_bytes'], nil)
+          secret_max        = OT.conf.get(%w[site secret_options content maximum_length], 10_000).to_i
+          configured_cap    = OT.conf.get(%w[site middleware max_request_bytes], nil)
           max_request_bytes = Onetime::Middleware::RequestBodyLimit.resolve_max_bytes(configured_cap, secret_max)
           unless configured_cap.nil? || configured_cap.is_a?(Integer) || configured_cap.to_s.match?(/\A-?\d+\z/)
             warn_once :invalid_max_request_bytes,

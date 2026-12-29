@@ -41,7 +41,6 @@ module Onetime
       def self.resolve_max_bytes(configured, secret_max)
         default = [DEFAULT_BODY_FLOOR, (secret_max.to_i * 6) + 65_536].max
         case configured
-        when nil         then default
         when Integer     then configured
         when /\A-?\d+\z/ then configured.to_i
         else default

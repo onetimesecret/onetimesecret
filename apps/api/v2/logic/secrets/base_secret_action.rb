@@ -208,44 +208,20 @@ module V2::Logic
       # Sanitization keeps trash out but does not validate as an email address.
       #
       def process_recipient
-        # Walk the recipient candidates, descending into nested arrays (the
-        # form `recipient[]` encoding can nest), and stop at the first
-        # non-empty address or once MAX_RECIPIENT_CANDIDATES have been
-        # examined, so an oversized list is never fully parsed. A nested array
-        # never reaches sanitize_email, and each leaf is sanitized at most once.
-        @recipient = []
-        examined   = 0
-        overflow   = false
-
-        scan = lambda do |value|
-          if value.is_a?(Array)
-            value.each { |child| scan.call(child) }
-            next
-          end
-          next if value.nil?
-
-          if examined >= MAX_RECIPIENT_CANDIDATES
-            overflow = true
-            throw :recipient_done
-          end
-          examined += 1
-
+        # Flatten nested `recipient[]` arrays and bound the candidate count so an
+        # oversized list is never fully parsed (a nested array never reaches
+        # sanitize_email). Keep the first valid address; reject rather than
+        # silently drop when a usable address could lie beyond the bound.
+        candidates      = [payload['recipient']].flatten.compact.first(MAX_RECIPIENT_CANDIDATES + 1)
+        @recipient      = candidates.take(MAX_RECIPIENT_CANDIDATES).lazy.filter_map do |value|
           sanitized = sanitize_email(value, on_error: nil)
           raise_form_error 'Invalid email address', field: 'recipient', error_type: 'invalid_email' if sanitized.nil?
-          next if sanitized.empty?
 
-          @recipient = [sanitized]
-          throw :recipient_done
-        end
-
-        catch(:recipient_done) { scan.call(payload['recipient']) }
-
-        # A usable address could lie beyond the cap we stopped at. Rather than
-        # create a secret that silently drops the recipient, reject the request.
-        if @recipient.empty? && overflow
+          sanitized unless sanitized.empty?
+        end.first(1)
+        if @recipient.empty? && candidates.size > MAX_RECIPIENT_CANDIDATES
           raise_form_error 'Too many recipient addresses', field: 'recipient', error_type: 'invalid_email'
         end
-
         @recipient_safe = recipient.collect { |r| OT::Utils.obscure_email(r) }
       end
 
