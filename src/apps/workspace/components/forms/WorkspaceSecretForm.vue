@@ -145,6 +145,9 @@
 
         operations.reset();
         clearTextarea();
+        // reset() restores the submitted domain after clearing the fields.
+        // A check may have changed the picker while the request was pending.
+        useCurrentDomain();
 
         // Restore TTL to previous value (sticky across submissions)
         operations.updateField('ttl', preservedTtl as number);

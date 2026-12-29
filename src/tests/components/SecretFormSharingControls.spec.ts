@@ -430,6 +430,42 @@ describe('dashboard link domain after a delayed check', () => {
     expect(store.conceal).toHaveBeenCalledWith(expect.objectContaining({ share_domain: site }));
   });
 
+  it('starts an empty draft on the current domain when generation finishes after a fallback', async () => {
+    const { finish, store } = await startCheck();
+    useBootstrapStore().$patch({ ui: { enabled: true, capabilities: { receipt: false } } });
+    await wrapper.get('[data-testid="split-button-dropdown-toggle"]').trigger('click');
+    await wrapper.get('[data-testid="split-button-option-generate-password"]').trigger('click');
+    await wrapper.get('#workspace-recipient').setValue('reader@example.test');
+
+    let complete!: () => void;
+    const pending = new Promise<void>(resolve => { complete = resolve; });
+    vi.mocked(store.fetchReceipt, { partial: true, deep: true }).mockResolvedValueOnce({
+      record: {}, details: { show_secret: false },
+    });
+    vi.mocked(store.generate, { partial: true, deep: true }).mockImplementationOnce(async () => {
+      await pending;
+      return {
+        record: {
+          receipt: { identifier: 'receipt1', shortid: 'r1' },
+          secret: { identifier: 'generated1', shortid: 's1', secret_ttl: 3600 },
+          share_domain: east,
+        },
+      };
+    });
+    await wrapper.get('form').trigger('submit');
+    expect(store.generate).toHaveBeenCalledWith(expect.objectContaining({ share_domain: east }));
+    await finish();
+    expect(wrapper.get(confirm).attributes('disabled')).toBeDefined();
+
+    complete();
+    await flushPromises();
+    expect(wrapper.get<HTMLInputElement>('#workspace-recipient').element.value).toBe('');
+    expect(wrapper.find(confirm).exists()).toBe(false);
+    expect(wrapper.get(submit).attributes('disabled')).toBeUndefined();
+    await wrapper.get('form').trigger('submit');
+    expect(store.generate).toHaveBeenLastCalledWith(expect.objectContaining({ share_domain: west }));
+  });
+
   it('protects a recipient alone even when only the site remains, until cleared', async () => {
     const { finish } = await startCheck();
     await wrapper.get('#workspace-recipient').setValue('reader@example.test');
