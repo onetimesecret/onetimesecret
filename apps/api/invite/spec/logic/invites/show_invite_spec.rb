@@ -15,6 +15,9 @@
 # submit 404s at the ADR-034#invite-signup-is-gated gate on
 # POST /:token/signup.
 #
+# signin_allowed is the second answer that gate needs: whether the host offers
+# password and email sign-in at all (ADR-024).
+#
 # Run: pnpm run test:rspec apps/api/invite/spec/logic/invites/show_invite_spec.rb
 
 require_relative '../../spec_helper'
@@ -86,6 +89,7 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
   end
 
   let(:resolution) { resolution_for(:unrestricted, nil, :global) }
+  let(:signin_allowed) { true }
 
   before do
     allow(Onetime::Security::InviteTokenRateLimiter).to receive(:new)
@@ -105,6 +109,10 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
     # same stub — which is what
     # makes the agreement test below meaningful rather than circular.
     allow(Auth::RestrictTo).to receive(:resolution_for).and_return(resolution)
+
+    # The same seam for the other host policy. The signup gate asks this
+    # method too, so both endpoints read this one stub.
+    allow(Auth::SigninGate).to receive(:signin_allowed?).and_return(signin_allowed)
   end
 
   def record
@@ -234,6 +242,39 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
     end
   end
 
+  # ==========================================================================
+  # signin_allowed (ADR-024, ADR-034#invite-signup-is-gated)
+  # ==========================================================================
+
+  describe 'signin_allowed' do
+    it 'reports true on a host that offers sign-in' do
+      expect(record[:signin_allowed]).to be(true)
+    end
+
+    context 'when the host does not offer sign-in' do
+      let(:signin_allowed) { false }
+
+      # Emitted off the custom-domain branch too: AUTH_SIGNIN=false turns
+      # sign-in off on the canonical host.
+      it 'reports false, also on the canonical host' do
+        expect(record[:signin_allowed]).to be(false)
+        expect(record).not_to include(:auth_methods)
+      end
+
+      it 'leaves effective_restrict_to as resolved' do
+        expect(record[:effective_restrict_to]).to eq(
+          state: 'unrestricted', restrict_to: nil, source: 'global'
+        )
+      end
+    end
+
+    it 'does not turn an unreadable policy into an answer' do
+      allow(Auth::SigninGate).to receive(:signin_allowed?).and_raise(Onetime::SigninPolicyUnavailable)
+
+      expect { record }.to raise_error(Onetime::SigninPolicyUnavailable)
+    end
+  end
+
   describe 'request-scoped custom-domain lookup [F2]' do
     let(:domain_strategy) { :custom }
     let(:display_domain) { 'signin.acme.example' }
@@ -263,6 +304,7 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
 
     before do
       allow(Auth::RestrictTo).to receive(:resolution_for).and_call_original
+      allow(Auth::SigninGate).to receive(:signin_allowed?).and_call_original
       allow(Onetime.auth_config).to receive(:restrict_to).and_return(nil)
       allow(Onetime.auth_config).to receive(:restrict_to_available?).and_return(true)
       allow(Onetime.auth_config).to receive(:email_auth_enabled?).and_return(true)
@@ -283,6 +325,7 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
         primary_color: '#123456', display_name: 'Acme', logo_url: nil, icon_url: nil
       )
       expect(payload[:auth_methods]).to eq([{ type: 'password', enabled: true }])
+      expect(payload[:signin_allowed]).to be(true)
       expect(Onetime::CustomDomain).not_to have_received(:from_display_domain)
     end
 
@@ -306,6 +349,8 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
         expect(payload[:effective_restrict_to]).to eq(
           state: 'unrestricted', restrict_to: nil, source: 'global'
         )
+        # No record means nobody turned sign-in on for this host.
+        expect(payload[:signin_allowed]).to be(false)
         expect(payload).not_to include(:branding, :auth_methods)
         expect(Onetime::CustomDomain).not_to have_received(:from_display_domain)
       end
@@ -320,7 +365,10 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
       end
 
       it 'preserves the raising loader semantics for the branding path' do
+        # Both host policies raise first on this lookup. Answer them, so the
+        # branding read is what meets the failure.
         allow(Auth::RestrictTo).to receive(:resolution_for).and_return(resolution)
+        allow(Auth::SigninGate).to receive(:signin_allowed?).and_return(true)
 
         expect { record }.to raise_error { |error| expect(error).to equal(lookup_error) }
         expect(Onetime::CustomDomain).not_to have_received(:from_display_domain)
@@ -338,6 +386,7 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
           expect(payload[:effective_restrict_to]).to eq(
             state: 'restricted', restrict_to: 'password', source: 'global'
           )
+          expect(payload[:signin_allowed]).to be(true)
           expect(payload).not_to include(:branding, :auth_methods)
           expect(Onetime::CustomDomain).not_to have_received(:from_display_domain)
         end
@@ -620,6 +669,30 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
       end
     end
 
+    # The sign-in opt-in governs password and email. SSO does not depend on it.
+    context 'when the host does not offer sign-in' do
+      let(:signin_allowed) { false }
+
+      it 'keeps sso and drops password and magic_link' do
+        expect(record[:auth_methods].map { |m| m[:type] }).to eq(['sso'])
+        expect(record[:signin_allowed]).to be(false)
+      end
+
+      it 'keeps sso on an sso-restricted host' do
+        allow(Auth::RestrictTo).to receive(:resolution_for)
+          .and_return(resolution_for(:restricted, 'sso', :domain))
+
+        expect(record[:auth_methods].map { |m| m[:type] }).to eq(['sso'])
+      end
+
+      it 'offers nothing on a host without sso' do
+        allow(Onetime::CustomDomain::SsoConfig).to receive(:tenant_sso_available_for?).and_return(false)
+        allow(Onetime::CustomDomain::SsoConfig).to receive(:sso_available_for_tenant_host?).and_return(false)
+
+        expect(record[:auth_methods]).to eq([])
+      end
+    end
+
     it 'never advertises a method the resolution disallows' do
       %w[password email_auth sso].each do |method_name|
         res = resolution_for(:restricted, method_name, :domain)
@@ -648,7 +721,9 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
   # POST /:token/signup calls
   # allows?(env, 'password'), which is resolution_for(env).allows?('password').
   # Stubbing only resolution_for means a divergence in how either side
-  # interprets the verdict shows up here.
+  # interprets the verdict shows up here. The sign-in opt-in works the same
+  # way: ShowInvite reports Auth::SigninGate.signin_allowed?(env) and the gate
+  # asks it, for that same host.
   describe 'agreement with the POST /:token/signup gate' do
     let(:domain_strategy) { :custom }
     let(:display_domain)  { 'signin.acme.example' }
@@ -704,6 +779,26 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
       )
     end
 
+    it 'asks the sign-in opt-in about that same host too' do
+      asked = []
+      allow(Auth::SigninGate).to receive(:signin_allowed?) do |env|
+        asked << env
+        true
+      end
+
+      record
+      signup_permitted?
+
+      expect(asked.length).to eq(2)
+      expect(asked).to all(
+        eq(
+          'onetime.domain_strategy' => :custom,
+          'onetime.display_domain' => 'signin.acme.example',
+          Onetime::CustomDomain::Lookup::ENV_KEY => custom_domain_lookup,
+        )
+      )
+    end
+
     # And the source of that agreement is structural, not a convention two
     # files happen to share: both endpoints inherit one implementation.
     it 'derives that host from a single inherited implementation' do
@@ -714,7 +809,8 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
         .to eq(InviteAPI::Logic::Base)
     end
 
-    # Every reachable resolution, including the two that fail closed.
+    # Every reachable resolution, including the two that fail closed, on a host
+    # that offers sign-in and on one that does not.
     {
       'unrestricted'          => [:unrestricted, nil, :global],
       'restricted/password'   => [:restricted, 'password', :domain],
@@ -723,21 +819,25 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
       'restricted/webauthn'   => [:restricted, 'webauthn', :domain],
       'unavailable/domain'    => [:unavailable, 'sso', :domain],
       'unavailable/conflict'  => [:unavailable, 'sso', :conflict],
-    }.each do |label, args|
-      context "when the host resolves #{label}" do
+    }.to_a.product([true, false]).each do |(label, args), allowed|
+      context "when the host resolves #{label} and sign-in is #{allowed ? 'on' : 'off'}" do
         let(:resolution) { resolution_for(*args) }
+        let(:signin_allowed) { allowed }
 
         it 'reports a password surface exactly when the gate opens one' do
-          reported = record[:effective_restrict_to]
+          payload  = record
+          reported = payload[:effective_restrict_to]
 
-          password_reported = case reported[:state]
+          method_reported   = case reported[:state]
                               when 'unrestricted' then true
                               when 'restricted'   then reported[:restrict_to] == 'password'
                               else false
                               end
+          password_reported = method_reported && payload[:signin_allowed]
 
           expect(password_reported).to eq(signup_permitted?),
-            "ShowInvite reported #{reported.inspect} but the gate " \
+            "ShowInvite reported #{reported.inspect} with signin_allowed " \
+            "#{payload[:signin_allowed].inspect} but the gate " \
             "#{signup_permitted? ? 'allowed' : 'refused'} signup"
         end
       end

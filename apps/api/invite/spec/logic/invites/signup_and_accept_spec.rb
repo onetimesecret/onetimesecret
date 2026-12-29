@@ -59,12 +59,22 @@ RSpec.describe InviteAPI::Logic::Invites::SignupAndAccept do
   let(:session_options) { {} }
   let(:client_ip) { '192.168.1.100' }
 
+  # The canonical host with sign-in on, which is where the link in the
+  # invitation email opens. The endpoint answers 404 on a host that is not
+  # known to offer sign-in, and metadata without a domain_strategy describes
+  # such a host. The lookup is the one a request on this host resolves to, so
+  # the host policy reads nothing from the datastore.
   let(:strategy_result) do
     build_strategy_result(
       session: session,
       user: nil,          # Not authenticated - this is signup
       authenticated: false,
-      metadata: { ip: client_ip }
+      metadata: {
+        ip: client_ip,
+        domain_strategy: :canonical,
+        display_domain: 'onetimesecret.com',
+        custom_domain_lookup: Onetime::CustomDomain::Lookup.absent('onetimesecret.com'),
+      }
     )
   end
 
@@ -104,6 +114,7 @@ RSpec.describe InviteAPI::Logic::Invites::SignupAndAccept do
     allow(OT::Utils).to receive(:obscure_email).and_return('ne***@example.com')
     allow(Auth::Database).to receive(:connection).and_return(mock_auth_db)
     allow(Onetime).to receive(:get_logger).with('Auth').and_return(auth_logger_double)
+    allow(Onetime::CustomDomain::SigninConfig).to receive(:global_signin_enabled).and_return(true)
   end
 
   describe '#process_params' do
@@ -1013,6 +1024,9 @@ RSpec.describe InviteAPI::Logic::Invites::SignupAndAccept do
       allow(Auth::RestrictTo).to receive(:allows?) do |_env, method_name|
         resolution.allows?(method_name)
       end
+      # The other host policy, covered in its own describe below. Open here,
+      # so every rejection in this group is the restriction's.
+      allow(Auth::SigninGate).to receive(:signin_allowed?).and_return(true)
 
       allow(Onetime::Security::InviteTokenRateLimiter).to receive(:new)
         .with(client_ip)
@@ -1135,6 +1149,213 @@ RSpec.describe InviteAPI::Logic::Invites::SignupAndAccept do
         expect { logic.raise_concerns }.to raise_error(Onetime::RecordNotFound)
         expect(session).to be_empty
       end
+    end
+  end
+
+  # ADR-024 / ADR-034#invite-signup-is-gated: whether the host offers sign-in at
+  # all. `restrict_to` does not answer that, and Auth::SigninGate skips the
+  # internal request that creates the account, so the endpoint asks for itself.
+  #
+  # Auth::SigninGate and the SigninConfig resolver are the real ones here; only
+  # the per-domain record is a double. Nothing restricts the method on these
+  # hosts, so every rejection below is this gate's.
+  describe 'sign-in opt-in enforcement (ADR-024)' do
+    let(:display_domain) { 'secrets.acme.example' }
+    let(:domain_strategy) { :custom }
+    let(:custom_domain) do
+      instance_double(Onetime::CustomDomain, identifier: 'domain-acme-123', display_domain: display_domain)
+    end
+    let(:custom_domain_lookup) { Onetime::CustomDomain::Lookup.found(display_domain, custom_domain) }
+    let(:signin_config) { nil }
+    let(:rate_limiter) { instance_double(Onetime::Security::InviteTokenRateLimiter) }
+
+    let(:host_strategy_result) do
+      build_strategy_result(
+        session: session,
+        user: nil,
+        authenticated: false,
+        metadata: {
+          ip: client_ip,
+          domain_strategy: domain_strategy,
+          display_domain: display_domain,
+          custom_domain_lookup: custom_domain_lookup,
+        }
+      )
+    end
+
+    subject(:logic) { described_class.new(host_strategy_result, valid_params) }
+
+    before do
+      allow(Auth::RestrictTo).to receive(:allows?).and_return(true)
+      allow(Onetime::CustomDomain::SigninConfig).to receive(:find_by_domain_id)
+        .with('domain-acme-123').and_return(signin_config)
+      allow(Onetime::Security::InviteTokenRateLimiter).to receive(:new)
+        .with(client_ip).and_return(rate_limiter)
+      allow(rate_limiter).to receive(:check!)
+      allow(rate_limiter).to receive(:record_attempt)
+      allow(Onetime::OrganizationMembership).to receive(:find_by_token)
+        .with(invite_token).and_return(invitation)
+      allow(Onetime::Customer).to receive(:email_exists?).with(normalized_email).and_return(false)
+      allow(Auth::Config).to receive(:create_account).and_return(nil)
+      allow(Auth::Logging).to receive(:log_auth_event)
+    end
+
+    def signin_config_double(enabled: true, signin_enabled: true)
+      instance_double(
+        Onetime::CustomDomain::SigninConfig,
+        domain_id: 'domain-acme-123',
+        enabled?: enabled,
+        signin_enabled?: signin_enabled
+      )
+    end
+
+    shared_examples 'a host without sign-in' do
+      it 'rejects as not-found with the body of the restrict_to gate' do
+        expect { logic.raise_concerns }.to raise_error(Onetime::RecordNotFound) do |refusal|
+          allow(Auth::RestrictTo).to receive(:allows?).and_return(false)
+          expect { described_class.new(host_strategy_result, valid_params).raise_concerns }
+            .to raise_error(Onetime::RecordNotFound) { |other| expect(refusal.to_h).to eq(other.to_h) }
+        end
+      end
+
+      it 'creates no account and no session' do
+        expect(Auth::Config).not_to receive(:create_account)
+
+        expect { logic.raise_concerns }.to raise_error(Onetime::RecordNotFound)
+        expect(session).to be_empty
+      end
+
+      it 'refuses before the rate limiter and the token are touched' do
+        expect(Onetime::Security::InviteTokenRateLimiter).not_to receive(:new)
+        expect(Onetime::OrganizationMembership).not_to receive(:find_by_token)
+
+        expect { logic.raise_concerns }.to raise_error(Onetime::RecordNotFound)
+      end
+
+      it 'logs the rejection the way the gate logs a Rodauth route, without the path' do
+        expect(Auth::Logging).to receive(:log_auth_event).with(
+          :signin_gate_route_rejected,
+          level: :info,
+          route: :invite_signup,
+          axis: :signin,
+          domain_strategy: domain_strategy,
+          host: display_domain,
+        )
+
+        expect { logic.raise_concerns }.to raise_error(Onetime::RecordNotFound)
+      end
+    end
+
+    context 'on a custom domain with no sign-in config' do
+      it_behaves_like 'a host without sign-in'
+    end
+
+    context 'on a custom domain whose config is not enabled' do
+      let(:signin_config) { signin_config_double(enabled: false) }
+
+      it_behaves_like 'a host without sign-in'
+    end
+
+    context 'on a custom domain that turned sign-in off' do
+      let(:signin_config) { signin_config_double(signin_enabled: false) }
+
+      it_behaves_like 'a host without sign-in'
+    end
+
+    context 'on a custom domain that turned sign-in on' do
+      let(:signin_config) { signin_config_double }
+
+      it 'lets signup proceed' do
+        expect { logic.raise_concerns }.not_to raise_error
+      end
+
+      # An invitation works where self-registration is closed.
+      it 'does not consult the sign-up setting' do
+        expect(Auth::SigninGate).not_to receive(:signup_allowed?)
+        expect(Onetime::CustomDomain::SignupConfig).not_to receive(:find_by_domain_id)
+
+        expect { logic.raise_concerns }.not_to raise_error
+      end
+
+      context 'when AUTH_SIGNIN is off for the install' do
+        before do
+          allow(Onetime::CustomDomain::SigninConfig).to receive(:global_signin_enabled).and_return(false)
+        end
+
+        it_behaves_like 'a host without sign-in'
+      end
+    end
+
+    context 'on the canonical host' do
+      let(:domain_strategy) { :canonical }
+      let(:display_domain) { 'onetimesecret.com' }
+      let(:custom_domain_lookup) { Onetime::CustomDomain::Lookup.absent(display_domain) }
+
+      it 'lets signup proceed when sign-in is on' do
+        expect { logic.raise_concerns }.not_to raise_error
+      end
+
+      context 'when AUTH_SIGNIN is off' do
+        before do
+          allow(Onetime::CustomDomain::SigninConfig).to receive(:global_signin_enabled).and_return(false)
+        end
+
+        it_behaves_like 'a host without sign-in'
+      end
+    end
+
+    # The middleware answers :invalid when it could not classify the host. Such
+    # a host does not get the operator's own default.
+    context 'on a host that could not be classified' do
+      let(:domain_strategy) { :invalid }
+      let(:custom_domain_lookup) { Onetime::CustomDomain::Lookup.absent(display_domain) }
+
+      it_behaves_like 'a host without sign-in'
+    end
+
+    # 503, never 404: the gate must not state an opt-out it did not read.
+    context 'when the sign-in policy cannot be read' do
+      it 'raises on a failed SigninConfig read and touches nothing' do
+        allow(Onetime::CustomDomain::SigninConfig).to receive(:find_by_domain_id)
+          .with('domain-acme-123').and_raise(Redis::CannotConnectError.new('policy read failed'))
+        expect(Onetime::OrganizationMembership).not_to receive(:find_by_token)
+        expect(Auth::Config).not_to receive(:create_account)
+
+        expect { logic.raise_concerns }.to raise_error(Onetime::SigninPolicyUnavailable)
+      end
+
+      context 'because the domain record could not be read' do
+        let(:custom_domain_lookup) do
+          Onetime::CustomDomain::Lookup.read_failed(
+            display_domain, Redis::CannotConnectError.new('identity read failed')
+          )
+        end
+
+        it 'raises' do
+          expect { logic.raise_concerns }.to raise_error(Onetime::SigninPolicyUnavailable)
+        end
+      end
+    end
+
+    it 'judges the host that the restrict_to gate judges' do
+      asked = []
+      allow(Auth::RestrictTo).to receive(:allows?) do |env, _method|
+        asked << env.dup
+        true
+      end
+      allow(Auth::SigninGate).to receive(:signin_allowed?) do |env|
+        asked << env.dup
+        true
+      end
+
+      logic.raise_concerns
+
+      expect(asked.length).to eq(2)
+      expect(asked.first).to eq(asked.last)
+      expect(asked.first).to include(
+        'onetime.domain_strategy' => :custom,
+        'onetime.display_domain' => display_domain,
+      )
     end
   end
 

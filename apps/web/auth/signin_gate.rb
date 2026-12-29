@@ -45,7 +45,13 @@
 # THIS IS NOT THE WHOLE GATE on this axis:
 #   1. Rodauth routes — here.
 #   2. Simple mode — Core::Controllers::Base#signin_enabled? / #signup_enabled?.
-#   3. SSO (OmniAuth) — deliberately NOT on this axis: tenant SSO is gated by
+#   3. Invitation signup — POST /api/invite/:token/signup is not a Rodauth
+#      route. It creates its account through an internal request, which
+#      enforce_route! skips, so InviteAPI's SignupAndAccept asks
+#      .signin_allowed? itself, and ShowInvite reports the same verdict to the
+#      invitation page. It does not ask .signup_allowed?: an invitation is
+#      meant to work where self-registration is closed.
+#   4. SSO (OmniAuth) — deliberately NOT on this axis: tenant SSO is gated by
 #      SsoConfig, and resolve_signin_enabled_for_custom_domain's SSO carve-out
 #      exists for the DISPLAY surface only. See signin_allowed?.
 #
@@ -200,7 +206,9 @@ module Auth
         # server-initiated app operations rather than a visitor signing in or up
         # on a host — e.g. invite signup autologin. Gating them would break app
         # flows for a policy about REQUEST HOSTS that an internal request does
-        # not have. handle_internal_request calls before_rodauth directly, so
+        # not have. A caller that does know the request host asks
+        # signin_allowed? before it starts one (invitation signup does).
+        # handle_internal_request calls before_rodauth directly, so
         # this guard is load-bearing. Same guard, same rationale as
         # Auth::RestrictTo.enforce_method!.
         return if rodauth.send(:internal_request?)

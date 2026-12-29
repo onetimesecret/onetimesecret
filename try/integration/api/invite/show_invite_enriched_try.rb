@@ -17,6 +17,9 @@
 #   (ADR-034#restrict-to-is-an-access-control-not-a-display-preference)
 # - effective_restrict_to is present on EVERY host, custom or not
 #   (ADR-034#invite-signup-is-gated, #4139)
+# - signin_allowed is present on EVERY host and is false on a custom domain
+#   that did not turn sign-in on (ADR-024); auth_methods then has no password
+#   and no magic_link
 # - actionable field indicates if invitation can still be acted upon
 
 require 'rack/test'
@@ -279,7 +282,9 @@ def last_response; @test.last_response; end
 true
 #=> true
 
-## GET with custom domain - auth_methods includes password
+## A custom domain that did not turn sign-in on - no password, no magic_link
+# Custom domains default to off (ADR-024). POST /:token/signup asks the same
+# question and answers 404 here, so the page must not be told otherwise.
 @custom_domain_env = {
   'HTTP_ACCEPT' => 'application/json',
   'HTTP_HOST' => @auth_test_domain.display_domain,
@@ -288,9 +293,25 @@ true
 }
 get "/api/invite/#{@auth_test_token}", {}, @custom_domain_env
 resp = JSON.parse(last_response.body)
-auth_methods = resp['record']['auth_methods']
-[last_response.status, auth_methods.any? { |m| m['type'] == 'password' }]
-#=> [200, true]
+record = resp['record']
+offered = record['auth_methods'].map { |m| m['type'] }
+[last_response.status, record['signin_allowed'], offered & %w[password magic_link]]
+#=> [200, false, []]
+
+## Setup: turn sign-in on for this domain, with no restriction on the method
+@signin_config = Onetime::CustomDomain::SigninConfig.new(domain_id: @auth_test_domain.identifier)
+@signin_config.enabled = true
+@signin_config.signin_enabled = true
+@signin_config.save
+Onetime::CustomDomain::SigninConfig.find_by_domain_id(@auth_test_domain.identifier)&.signin_enabled?
+#=> true
+
+## GET with custom domain and sign-in on - auth_methods includes password
+get "/api/invite/#{@auth_test_token}", {}, @custom_domain_env
+resp = JSON.parse(last_response.body)
+record = resp['record']
+[last_response.status, record['signin_allowed'], record['auth_methods'].any? { |m| m['type'] == 'password' }]
+#=> [200, true, true]
 
 ## Verify auth_methods is filtered by the host's restrict_to resolution
 ## (ADR-034#restrict-to-is-an-access-control-not-a-display-preference /
@@ -302,8 +323,8 @@ auth_methods = resp['record']['auth_methods']
 # kill: POST /:token/signup 404s on
 # a host that restricts password away, so a page that always advertises a
 # password method advertises a submit that cannot succeed. What holds now is
-# the conditional: password is offered iff the resolution permits it. This
-# host has no domain restriction and (in test config) no global one, so the
+# the conditional: password is offered iff the resolution permits it and the
+# host has sign-in on. This host has sign-in on, no domain restriction and (in test config) no global one, so the
 # resolution is unrestricted and password IS offered.
 resp = JSON.parse(last_response.body)
 auth_methods = resp['record']['auth_methods']
@@ -328,9 +349,6 @@ offered.sort == allowed.sort
 #=> true
 
 ## Setup: pin this domain to password-only (enabled SigninConfig, ADR-034#resolution-is-model-owned)
-@signin_config = Onetime::CustomDomain::SigninConfig.new(domain_id: @auth_test_domain.identifier)
-@signin_config.enabled = true
-@signin_config.signin_enabled = true
 @signin_config.restrict_to = 'password'
 @signin_config.save
 Onetime::CustomDomain::SigninConfig.find_by_domain_id(@auth_test_domain.identifier)&.restrict_to
@@ -362,22 +380,33 @@ record = resp['record']
 [record['effective_restrict_to'], record['auth_methods']]
 #=> [{'state' => 'unavailable', 'restrict_to' => 'webauthn', 'source' => 'domain'}, []]
 
-## Cleanup: unpin the domain so the remaining tests see inherited resolution
+## Setup: replace the config with one that has sign-in on and no restriction
 @signin_config.destroy!
-Onetime::CustomDomain::SigninConfig.find_by_domain_id(@auth_test_domain.identifier).nil?
-#=> true
+@signin_config = Onetime::CustomDomain::SigninConfig.new(domain_id: @auth_test_domain.identifier)
+@signin_config.enabled = true
+@signin_config.signin_enabled = true
+@signin_config.save
+Onetime::CustomDomain::SigninConfig.find_by_domain_id(@auth_test_domain.identifier)&.restrict_to.to_s
+#=> ''
 
 ## Verify magic_link presence depends on email_auth_enabled? config
 # This test documents the expected behavior based on current config state.
 # Re-issues the request: the restriction tests above left last_response
 # holding a filtered (empty) auth_methods list, and this assertion is about
-# the UNRESTRICTED host the domain has been unpinned back to.
+# the UNRESTRICTED host the domain is again. An enabled SigninConfig speaks for
+# magic links too (email_auth_enabled), but auth_methods reads the install
+# setting.
 get "/api/invite/#{@auth_test_token}", {}, @custom_domain_env
 resp = JSON.parse(last_response.body)
 auth_methods = resp['record']['auth_methods']
 has_magic_link = auth_methods.any? { |m| m['type'] == 'magic_link' }
 # Result should match whether email_auth is enabled in config
 has_magic_link == Onetime.auth_config.email_auth_enabled?
+#=> true
+
+## Cleanup: remove the sign-in config, so the domain is back to the default
+@signin_config.destroy!
+Onetime::CustomDomain::SigninConfig.find_by_domain_id(@auth_test_domain.identifier).nil?
 #=> true
 
 # ============================================================================
@@ -424,6 +453,14 @@ get "/api/invite/#{@token_pending_with_acct}", {}, { 'HTTP_ACCEPT' => 'applicati
 second = JSON.parse(last_response.body)['record']['effective_restrict_to']
 first == second
 #=> true
+
+## signin_allowed is a boolean on a NON-custom host and does not vary with the invitee [AZ7]
+get "/api/invite/#{@token_pending_no_acct}", {}, { 'HTTP_ACCEPT' => 'application/json' }
+first = JSON.parse(last_response.body)['record']['signin_allowed']
+get "/api/invite/#{@token_pending_with_acct}", {}, { 'HTTP_ACCEPT' => 'application/json' }
+second = JSON.parse(last_response.body)['record']['signin_allowed']
+[[true, false].include?(first), first == second]
+#=> [true, true]
 
 ## Response includes organization info
 resp = JSON.parse(last_response.body)
