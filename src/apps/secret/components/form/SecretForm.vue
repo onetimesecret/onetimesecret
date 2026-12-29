@@ -114,7 +114,7 @@
   const errorId = (field: keyof typeof form) => `${field}-error-${uniqueId.value}`;
   const advancedOptionsId = computed(() => `advanced-options-${uniqueId.value}`);
 
-  const requestError = ref<{ action: string; message: string }>();
+  const requestError = ref<{ id: string; action: string; message: string }>();
   const {
     form,
     validation,
@@ -128,7 +128,9 @@
     // Stay mode; useSecretConcealer decides what it covers (staysOnPage).
     stayOnPage: () => props.workspaceMode,
     onRequestError: (message) => {
-      requestError.value = { action: selectedAction.value, message };
+      // Each failed attempt needs a new item in the mounted alert, even
+      // when the message is identical. Leave the old one in place until then.
+      requestError.value = { id: nanoid(), action: selectedAction.value, message };
     },
     onSuccess: (response, { hasPassphrase }) => {
       if (!response) throw 'Response is missing';
@@ -180,9 +182,12 @@
     { flush: 'post' }
   );
 
-  const formErrors = computed(() =>
-    Array.from(validation.errors, ([field, message]) => ({ id: errorId(field), message }))
-  );
+  const formErrors = computed(() => {
+    const error = requestError.value;
+    if (!validation.errors.size && error?.action === selectedAction.value) return [error];
+
+    return Array.from(validation.errors, ([field, message]) => ({ id: errorId(field), message }));
+  });
 
   const {
     state,
@@ -311,9 +316,6 @@
     <BasicFormAlerts
       ref="alerts"
       role="alert"
-      :error="!formErrors.length && requestError?.action === selectedAction
-        ? requestError.message
-        : undefined"
       :errors="formErrors"
       class="sticky top-4 z-[5]"
       data-testid="secret-form-alerts" />

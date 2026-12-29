@@ -96,7 +96,8 @@ async function returnHome() {
   expect(post).toHaveBeenCalledTimes(2);
 
   const copies = () => wrapper.findAll('li button[title="web.LABELS.copy_to_clipboard"]');
-  const error = () => wrapper.get('[data-testid="secret-form-alerts"]').text();
+  const alert = wrapper.get('[data-testid="secret-form-alerts"]');
+  const error = () => alert.text();
 
   async function checkCurrent() {
     await vi.waitFor(() => expect(copies()).toHaveLength(2));
@@ -120,6 +121,7 @@ async function returnHome() {
     post,
     submit,
     copies,
+    alert,
     error,
     checkCurrent,
     confirmation: () => wrapper.find('[data-testid="created-receipt"]').exists(),
@@ -160,6 +162,32 @@ describe('Guest returns to Stay on page with the first request still pending', (
       await checkCurrent();
     }
   );
+
+  it('updates the mounted alert for a second identical failure', async () => {
+    const { first, second, alert, error, post, submit } = await returnHome();
+    first.resolve(result('first'));
+    second.reject(new Error('Unavailable'));
+    await flushPromises();
+    const message = error();
+    expect(message).toContain('web.COMMON.unexpected_error');
+    expect(alert.attributes('role')).toBe('alert');
+    const changes = vi.fn();
+    const observer = new MutationObserver(changes);
+    observer.observe(alert.element, { childList: true, characterData: true, subtree: true });
+    try {
+      const retry = request();
+      post.mockReturnValueOnce(retry.promise);
+      await submit();
+      expect(error()).toBe(message);
+      expect(changes).not.toHaveBeenCalled();
+      retry.reject(new Error('Unavailable'));
+      await flushPromises();
+      expect(error()).toBe(message);
+      expect(changes).toHaveBeenCalled();
+    } finally {
+      observer.disconnect();
+    }
+  });
 
   it('clears the request error when the sender discards the failed draft', async () => {
     const { first, second, editor, error } = await returnHome();
