@@ -65,6 +65,14 @@ function createBillingRedirect(targetPage: string) {
   };
 }
 
+// Keep the checkout marker on this navigation (redirectedFrom), out of
+// browser history. Redirect before mounting so Overview loads only once.
+function consumeCheckoutReturn(to: RouteLocationNormalized) {
+  const { upgraded, ...query } = to.query;
+  if (upgraded !== 'true') return true;
+  return { path: to.path, query, hash: to.hash };
+}
+
 const routes: Array<RouteRecordRaw> = [
   // Redirect /billing to default org's billing page
   {
@@ -87,7 +95,7 @@ const routes: Array<RouteRecordRaw> = [
   {
     path: '/billing/:extid/overview',
     name: 'Billing Overview',
-    beforeEnter: checkBillingEnabled,
+    beforeEnter: [checkBillingEnabled, consumeCheckoutReturn],
     component: () => import('@/apps/workspace/billing/BillingOverview.vue'),
     meta: {
       title: 'web.billing.overview.title',

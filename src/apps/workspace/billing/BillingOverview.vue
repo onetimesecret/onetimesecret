@@ -87,12 +87,6 @@ onBeforeUnmount(abandonPortal);
 useUnsavedRouteGuard(hasUnsavedBillingEmail, 'web.domains.unsaved_changes_confirmation');
 useUnsavedInputGuard(hasUnsavedBillingEmail);
 
-// Check for upgrade success from checkout redirect
-const showUpgradeSuccess = computed(() => route.query.upgraded === 'true');
-const successMessage = computed(() =>
-  showUpgradeSuccess.value ? t('web.billing.overview.upgrade_success') : '',
-);
-
 const organizations = computed(() => organizationStore.organizations);
 
 const {
@@ -115,6 +109,15 @@ const subscriptionStatus = computed(() => {
   if (sub.past_due) return 'past_due';
   return sub.active ? 'active' : null;
 });
+
+// Only confirm the plan shown on this visit once both reads agree.
+const overviewPlanId = ref<string>();
+const showUpgradeSuccess = computed(() =>
+  route.redirectedFrom?.query.upgraded === 'true' &&
+  route.redirectedFrom.path === route.path &&
+  subscriptionStatus.value === 'active' &&
+  overviewPlanId.value === selectedOrg.value?.planid
+);
 
 // A scheduled cancellation stays active through period_end. Overview
 // has no renewal information, so this date cannot predict a charge.
@@ -143,6 +146,7 @@ const canOpenPortal = computed(() =>
 // Extract billing overview state updates to reduce complexity
 const applyBillingOverview = (overview: BillingOverviewResponse) => {
   subscription.value = overview.subscription;
+  overviewPlanId.value = overview.plan?.id;
   planFeatures.value = overview.plan?.features || [];
   paymentMethod.value = overview.payment_method || null;
   federationNotification.value = overview.federation_notification || null;
@@ -298,7 +302,7 @@ onMounted(async () => {
             aria-hidden="true" />
           <div>
             <p class="font-medium text-green-800 dark:text-green-300">
-              {{ successMessage }}
+              {{ t('web.billing.overview.upgrade_success') }}
             </p>
             <p class="mt-1 text-sm text-green-700 dark:text-green-400">
               {{ t('web.billing.overview.upgrade_success_description') }}
