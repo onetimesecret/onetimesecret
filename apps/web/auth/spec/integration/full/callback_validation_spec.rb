@@ -875,6 +875,23 @@ RSpec.describe 'Cross-Tenant Callback Validation', type: :integration do
       expect_permitted
     end
 
+    # The sign-up's database transaction is open here, so neither the check
+    # nor the log line of an install without the rule may read every domain.
+    it 'never loads the whole domain list of the organization, with the rule on or off' do
+      mail = add_org_domain("mail-#{test_run_id}.example.net", verified: true)
+      expect_any_instance_of(Onetime::Organization).not_to receive(:list_domains)
+
+      [true, false].each do |rule|
+        require_verified_email_domain!(test_sso_config, rule)
+        enforce("user@#{mail.display_domain}")
+        expect_permitted
+      end
+
+      enforce('victim@unrelated.example.org')
+      expect(Auth::Logging).to have_received(:log_auth_event)
+        .with(:omniauth_tenant_email_domain_unverified, hash_including(outcome: :allowed))
+    end
+
     it 'refuses an address in a custom domain the organization has not verified yet' do
       pending = add_org_domain("pending-#{test_run_id}.example.net", verified: false)
 

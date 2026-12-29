@@ -155,9 +155,10 @@ module Auth
       # (Organization#proven_email_domains_through: the audited domain, while
       # its own ownership is proven, plus the organization's verified
       # domains), read on first use and kept for the run. An address is
-      # judged with Organization#owns_email_domain? over this set, which is
-      # the answer #owns_email_domain_through? gives, without reloading the
-      # organization's domain records for every row.
+      # judged with Organization#owns_email_domain? over this set. The login
+      # gate gives the same answer, except for a domain that the domain name
+      # indexes do not lead to: this set has it and the gate refuses it
+      # (Organization#verified_domains_covering).
       #
       # @return [Array<Onetime::CustomDomain>]
       def proven_email_domains

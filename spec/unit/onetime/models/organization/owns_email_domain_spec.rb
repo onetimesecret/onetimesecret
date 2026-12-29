@@ -251,16 +251,17 @@ RSpec.describe 'Onetime::Organization#owns_email_domain?', :datastore do
     end
 
     # The flow's own domain is judged from the record the caller already has;
-    # the organization's other domain records (list_domains, behind
-    # verified_domains) are loaded only when that domain does not settle the
-    # question. The answer is the one any? over proven_email_domains_through
-    # gives, whichever path is taken.
+    # the organization's other domains are looked up only when that domain
+    # does not settle the question, and never as a whole list (list_domains).
+    # For indexed domains the answer is the one any? over
+    # proven_email_domains_through gives, whichever path is taken.
     describe '#owns_email_domain_through?' do
       let(:own_host) { "sso-#{suffix}.acme-corp.example.com" }
 
       it "accepts an address at the flow's own proven domain without loading the domain list" do
         own = add_domain(own_host)
         expect(@org).not_to receive(:list_domains)
+        expect(Onetime::CustomDomain).not_to receive(:records_at_or_above)
 
         expect(@org.owns_email_domain_through?(own, own_host)).to be(true)
       end
@@ -285,7 +286,7 @@ RSpec.describe 'Onetime::Organization#owns_email_domain?', :datastore do
         it 'falls through to the verified domains, which cover an address at it when a proven domain lies above' do
           add_domain(secrets_host)
           below = add_domain("sso-#{suffix}.#{secrets_host}", verified: false)
-          expect(@org).to receive(:list_domains).once.and_call_original
+          expect(@org).not_to receive(:list_domains)
 
           expect(below.ownership_proven?).to be(false)
           expect(@org.owns_email_domain_through?(below, below.display_domain)).to be(true)
@@ -294,7 +295,7 @@ RSpec.describe 'Onetime::Organization#owns_email_domain?', :datastore do
         it 'falls through to the verified domains, which do not cover an address at it otherwise' do
           add_domain(secrets_host)
           pending = add_domain("pending-#{suffix}.acme-corp.example.com", verified: false)
-          expect(@org).to receive(:list_domains).once.and_call_original
+          expect(@org).not_to receive(:list_domains)
 
           expect(pending.ownership_proven?).to be(false)
           expect(@org.owns_email_domain_through?(pending, pending.display_domain)).to be(false)
@@ -305,7 +306,7 @@ RSpec.describe 'Onetime::Organization#owns_email_domain?', :datastore do
         it 'falls through to the verified domains and accepts an address another proven domain covers' do
           own   = add_domain(own_host)
           other = add_domain(secrets_host)
-          expect(@org).to receive(:list_domains).once.and_call_original
+          expect(@org).not_to receive(:list_domains)
 
           expect(@org.owns_email_domain_through?(own, "mail.#{other.display_domain}")).to be(true)
         end
@@ -313,7 +314,7 @@ RSpec.describe 'Onetime::Organization#owns_email_domain?', :datastore do
         it 'falls through to the verified domains and refuses an address no proven domain covers' do
           own = add_domain(own_host)
           add_domain("pending-#{suffix}.acme-corp.example.com", verified: false)
-          expect(@org).to receive(:list_domains).twice.and_call_original
+          expect(@org).not_to receive(:list_domains)
 
           expect(@org.owns_email_domain_through?(own, 'unrelated.example.org')).to be(false)
           expect(@org.owns_email_domain_through?(own, "pending-#{suffix}.acme-corp.example.com")).to be(false)
