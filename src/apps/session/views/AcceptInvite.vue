@@ -24,7 +24,8 @@
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
   import { formatDisplayDate } from '@/utils/format';
   import { hardNavigate } from '@/utils/navigation';
-  import { onMounted, ref, computed } from 'vue';
+  import { isAxiosError } from 'axios';
+  import { onMounted, ref, computed, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
 
@@ -53,6 +54,26 @@
   const error = ref('');
   const success = ref('');
   const isProcessing = ref(false);
+  const declineUnconfirmed = ref(false);
+  const declineLabel = computed(() =>
+    declineUnconfirmed.value
+      ? t('web.organizations.invitations.check_status')
+      : t('web.organizations.invitations.decline_invitation')
+  );
+  // On short screens the action row can be the last visible row.
+  const declineFeedback = ref<HTMLElement | null>(null);
+  watch(
+    [isProcessing, error],
+    () => {
+      if (isProcessing.value || error.value) {
+        declineFeedback.value?.scrollIntoView?.({ block: 'nearest' });
+      }
+    },
+    { flush: 'post' }
+  );
+
+  const resultHeading = ref<HTMLElement | null>(null);
+  watch(resultHeading, (heading) => heading?.focus());
 
   /**
    * Invite state machine
@@ -302,27 +323,22 @@
     await logout(`/invite/${token}`);
   }
 
-  onMounted(async () => {
-    const result = await wrap(async () => {
-      const response = await $api.get(`/api/invite/${invitationToken.value}`);
-      return showInviteResponseSchema.parse(response.data.record);
-    });
+  async function fetchInvitation() {
+    const response = await $api.get(`/api/invite/${invitationToken.value}`);
+    return showInviteResponseSchema.parse(response.data.record);
+  }
 
-    if (result) {
-      invitation.value = result;
-
-      // Set error messages for non-actionable states
-      if (!result.actionable) {
-        if (result.status === 'expired') {
-          error.value = t('web.organizations.invitations.expired_message');
-        } else if (result.status !== 'active') {
-          error.value = t('web.organizations.invitations.invalid_token');
-        }
-      }
-    } else {
+  function showInvitation(result: ShowInviteResponse | null) {
+    invitation.value = result;
+    if (result?.status === 'expired') {
+      error.value = t('web.organizations.invitations.expired_message');
+    } else if (!result?.actionable && result?.status !== 'active') {
       error.value = t('web.organizations.invitations.invalid_token');
     }
+  }
 
+  onMounted(async () => {
+    showInvitation((await wrap(fetchInvitation)) ?? null);
     isLoading.value = false;
   });
 
@@ -437,21 +453,51 @@
     }
   };
 
+  // A lost reply can mean the invitation is already gone. Only a confirmed
+  // decline warrants a success message. A missing link alone cannot tell us why.
+  async function checkDeclineStatus() {
+    try {
+      const current = await fetchInvitation();
+      declineUnconfirmed.value = false;
+      showInvitation(current);
+      if (current.actionable) {
+        error.value = t('web.organizations.invitations.decline_error');
+      }
+    } catch (err) {
+      if (isAxiosError(err) && err.response?.status === 404) {
+        showInvitation(null);
+      } else {
+        declineUnconfirmed.value = true;
+        error.value = t('web.organizations.invitations.decline_unconfirmed');
+      }
+    }
+  }
+
+  // The view may be gone by the time the response arrives.
+  watch(actionResult, (result, _, onCleanup) => {
+    if (result !== 'declined') return;
+    const redirect = setTimeout(() => router.push('/'), DIRECT_ACTION_REDIRECT_DELAY_MS);
+    onCleanup(() => clearTimeout(redirect));
+  });
+
   const handleDecline = async () => {
+    if (isProcessing.value || actionResult.value) return;
     isProcessing.value = true;
     error.value = '';
+    success.value = '';
 
     try {
-      await $api.post(`/api/invite/${invitationToken.value}/decline`);
-
-      actionResult.value = 'declined';
-
-      setTimeout(() => {
-        router.push('/');
-      }, DIRECT_ACTION_REDIRECT_DELAY_MS);
-    } catch (err) {
-      const classified = classifyError(err);
-      error.value = classified.message || t('web.organizations.invitations.decline_error');
+      // Once both requests fail the only available action is a read-only check.
+      if (!declineUnconfirmed.value) {
+        const response = await $api
+          .post(`/api/invite/${invitationToken.value}/decline`)
+          .catch(() => null);
+        if (response?.data?.declined === true) {
+          actionResult.value = 'declined';
+          return;
+        }
+      }
+      await checkDeclineStatus();
     } finally {
       isProcessing.value = false;
     }
@@ -472,13 +518,6 @@
   }
 
   /**
-   * Handler for auth/accept errors from inline forms.
-   */
-  function onFormError(message: string) {
-    error.value = message;
-  }
-
-  /**
    * Handler for MFA requirement during signin.
    * Redirects to MFA verification with return path to invitation.
    */
@@ -491,6 +530,7 @@
    * invitation. Updates invitation state to offer the signin flow instead.
    */
   function onSigninRequired() {
+    error.value = '';
     signinFallback.value = true;
   }
 
@@ -503,6 +543,7 @@
    * pass. The way back is offered every time for that reason.
    */
   function onRetrySignup() {
+    error.value = '';
     signinFallback.value = false;
   }
 </script>
@@ -562,9 +603,11 @@
         </h1>
       </div>
 
-      <BasicFormAlerts
-        v-if="error"
-        :error="error" />
+      <div role="alert">
+        <BasicFormAlerts
+          v-if="error"
+          :error="error" />
+      </div>
 
       <div class="mt-6 text-center">
         <router-link
@@ -621,6 +664,8 @@
     <!-- Terminal Action State (just accepted or declined in this session) -->
     <div
       v-else-if="inviteState === 'accepted' || inviteState === 'declined'"
+      role="region"
+      aria-labelledby="invite-outcome"
       :data-testid="inviteState === 'accepted' ? 'invite-accepted' : 'invite-declined'"
       :style="{ '--brand-primary': primaryColor }"
       class="rounded-lg border border-gray-200 bg-white p-8 shadow-sm dark:border-gray-700 dark:bg-gray-800">
@@ -635,23 +680,27 @@
               : 'text-gray-400 dark:text-gray-500',
           ]"
           aria-hidden="true" />
-        <p class="mt-4 text-lg font-semibold text-gray-900 dark:text-white">
+        <h1
+          id="invite-outcome"
+          ref="resultHeading"
+          tabindex="-1"
+          class="mt-4 text-lg font-semibold text-gray-900 dark:text-white">
           {{
             inviteState === 'accepted'
               ? t('web.organizations.invitations.accept_success')
               : t('web.organizations.invitations.decline_success')
           }}
-        </p>
+        </h1>
         <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
           {{ t('web.COMMON.redirecting') }}
         </p>
       </div>
     </div>
 
-    <!-- Signup Required State (new user, no account) -->
+    <!-- Both signed-out forms share the same pending action and feedback. -->
     <div
-      v-else-if="inviteState === 'signup_required'"
-      data-testid="invite-signup-required"
+      v-else-if="inviteState === 'signup_required' || inviteState === 'signin_required'"
+      :data-testid="inviteState === 'signup_required' ? 'invite-signup-required' : 'invite-signin-required'"
       :style="{ '--brand-primary': primaryColor }"
       class="rounded-lg border border-gray-200 bg-white p-8 shadow-sm dark:border-gray-700 dark:bg-gray-800">
       <!-- Header -->
@@ -696,127 +745,89 @@
         </div>
       </div>
 
-      <!-- Inline Signup Form (handles its own error display) -->
-      <InviteSignUpForm
+      <fieldset
         v-if="invitation"
-        :invited-email="invitation.email"
-        :invite-token="invitationToken"
-        :org-name="invitation.organization_name"
-        :auth-methods="invitation.auth_methods || []"
-        @success="onAuthSuccess"
-        @error="onFormError"
-        @decline="handleDecline"
-        @signin-required="onSigninRequired" />
-
-      <p
-        v-if="invitation"
-        class="mt-4 text-center text-sm text-gray-500 dark:text-gray-400">
-        {{ t('web.organizations.invitations.expires_at') }}
-        <span class="font-medium text-gray-900 dark:text-white">{{
-          formatDate(invitation.expires_at)
-        }}</span>
-      </p>
-    </div>
-
-    <!-- Signin Required State (signup reported unavailable; signin offered) -->
-    <div
-      v-else-if="inviteState === 'signin_required'"
-      data-testid="invite-signin-required"
-      :style="{ '--brand-primary': primaryColor }"
-      class="rounded-lg border border-gray-200 bg-white p-8 shadow-sm dark:border-gray-700 dark:bg-gray-800">
-      <!-- Header -->
-      <div class="mb-6 text-center">
-        <OIcon
-          collection="heroicons"
-          name="envelope"
-          class="mx-auto size-12 text-brand-600 dark:text-brand-400"
-          aria-hidden="true" />
-        <h1 class="mt-4 text-2xl font-bold text-gray-900 dark:text-white">
-          {{ t('web.organizations.invitations.accept_invitation') }}
-        </h1>
-      </div>
-
-      <BasicFormAlerts
-        v-if="success"
-        :success="success" />
-
-      <!-- Invite Context (org name, role, inviter) -->
-      <div
-        v-if="invitation"
-        data-testid="invitation-context"
-        class="space-y-4">
-        <div class="rounded-lg bg-gray-50 p-4 dark:bg-gray-700/50">
-          <p class="mb-1 text-sm text-gray-600 dark:text-gray-400">
-            {{ t('web.organizations.invitations.you_are_invited') }}
-          </p>
-          <p class="text-lg font-semibold text-gray-900 dark:text-white">
-            {{ invitation.organization_name }}
-          </p>
-          <p
-            v-if="invitation.invited_by"
-            class="mt-1 text-sm text-gray-400 dark:text-gray-500">
-            by <span class="text-gray-600 dark:text-gray-300">{{ invitation.invited_by }}</span>
-          </p>
-          <p class="text-sm text-gray-400 dark:text-gray-500">
-            as a
-            <span class="text-gray-600 dark:text-gray-300">{{
-              t(`web.organizations.invitations.roles.${invitation.role}`)
-            }}</span>.
-          </p>
-        </div>
-      </div>
-
-      <!--
-        Signup-refused notice. The page reaches this state only after a signup
-        attempt came back signup_unavailable (see signinFallback). That answer
-        does not say why, and does not confirm that the invited address has an
-        account (#3856), so the copy is conditional and one text serves every
-        cause. The control returns to the signup form (onRetrySignup).
-
-        role="alert" on the text: the notice replaces the signup form as the
-        result of a submit, so it is announced, not carried by color alone.
-      -->
-      <div class="mt-6">
-        <div
-          data-testid="sign-in-notice"
-          class="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-900/20">
-          <div class="flex">
-            <OIcon
-              collection="heroicons"
-              name="information-circle"
-              class="size-5 shrink-0 text-blue-400"
-              aria-hidden="true" />
-            <div class="ml-3">
-              <p
-                role="alert"
-                data-testid="signup-refused-message"
-                class="text-sm text-blue-800 dark:text-blue-400">
-                {{ t('web.organizations.invitations.signup_unavailable_notice') }}
-              </p>
-              <button
-                type="button"
-                data-testid="invite-signup-retry"
-                :disabled="isSigninBusy"
-                class="mt-2 text-sm font-medium text-blue-800 underline hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-blue-400 dark:hover:text-blue-300"
-                @click="onRetrySignup">
-                {{ t('web.organizations.invitations.signup_try_again') }}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Inline Sign-in Form -->
-        <InviteSignInForm
-          v-if="invitation"
-          ref="signInForm"
+        class="min-w-0"
+        :disabled="isProcessing || declineUnconfirmed">
+        <InviteSignUpForm
+          v-if="inviteState === 'signup_required'"
           :invited-email="invitation.email"
           :invite-token="invitationToken"
           :org-name="invitation.organization_name"
           :auth-methods="invitation.auth_methods || []"
           @success="onAuthSuccess"
-          @error="onFormError"
-          @mfa-required="onMfaRequired"
-          @decline="handleDecline" />
+          @decline="handleDecline"
+          @signin-required="onSigninRequired" />
+        <div
+          v-else
+          class="mt-6">
+          <!-- Signup refusal does not confirm that the address has an account. -->
+          <div
+            data-testid="sign-in-notice"
+            class="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-900/20">
+            <div class="flex">
+              <OIcon
+                collection="heroicons"
+                name="information-circle"
+                class="size-5 shrink-0 text-blue-400"
+                aria-hidden="true" />
+              <div class="ml-3">
+                <p
+                  role="alert"
+                  data-testid="signup-refused-message"
+                  class="text-sm text-blue-800 dark:text-blue-400">
+                  {{ t('web.organizations.invitations.signup_unavailable_notice') }}
+                </p>
+                <button
+                  type="button"
+                  data-testid="invite-signup-retry"
+                  :disabled="isSigninBusy"
+                  class="mt-2 text-sm font-medium text-blue-800 underline hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-blue-400 dark:hover:text-blue-300"
+                  @click="onRetrySignup">
+                  {{ t('web.organizations.invitations.signup_try_again') }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Inline Sign-in Form -->
+          <InviteSignInForm
+            ref="signInForm"
+            :invited-email="invitation.email"
+            :invite-token="invitationToken"
+            :org-name="invitation.organization_name"
+            :auth-methods="invitation.auth_methods || []"
+            @success="onAuthSuccess"
+            @mfa-required="onMfaRequired"
+            @decline="handleDecline" />
+        </div>
+      </fieldset>
+
+      <div
+        ref="declineFeedback"
+        :class="{ 'mt-3': isProcessing || error }">
+        <p
+          role="status"
+          class="text-center text-sm text-gray-700 dark:text-gray-200">
+          {{ isProcessing ? t('web.COMMON.processing') : '' }}
+        </p>
+        <p
+          v-if="error"
+          role="alert"
+          data-testid="decline-error"
+          class="text-center text-sm text-red-700 dark:text-red-300">
+          {{ error }}
+        </p>
+        <button
+          v-if="declineUnconfirmed"
+          type="button"
+          :disabled="isProcessing"
+          data-testid="check-invitation"
+          class="mx-auto mt-2 block cursor-pointer text-sm font-medium text-brand-600 underline
+                 disabled:cursor-not-allowed disabled:opacity-50 dark:text-brand-400"
+          @click="handleDecline">
+          {{ t('web.organizations.invitations.check_status') }}
+        </button>
       </div>
 
       <p
@@ -1108,7 +1119,7 @@
           <button
             type="button"
             @click="handleAccept"
-            :disabled="isProcessing"
+            :disabled="isProcessing || declineUnconfirmed"
             data-testid="accept-invitation-btn"
             class="inline-flex w-full justify-center rounded-md bg-brand-600 px-4 py-2 font-brand text-sm font-semibold text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto dark:bg-brand-500 dark:hover:bg-brand-400">
             <span v-if="!isProcessing">
@@ -1122,7 +1133,7 @@
             :disabled="isProcessing"
             data-testid="decline-invitation-btn"
             class="inline-flex w-full justify-center rounded-md bg-white px-4 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-gray-300 ring-inset hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto dark:bg-gray-700 dark:text-gray-100 dark:ring-gray-600 dark:hover:bg-gray-600">
-            {{ t('web.organizations.invitations.decline_invitation') }}
+            {{ declineLabel }}
           </button>
         </div>
 
@@ -1211,7 +1222,7 @@
                 <button
                   type="button"
                   @click="handleContinueAs"
-                  :disabled="isProcessing"
+                  :disabled="isProcessing || declineUnconfirmed"
                   data-testid="continue-as-btn"
                   class="inline-flex items-center rounded-md bg-amber-100 px-3 py-1.5 text-sm font-medium text-amber-800 hover:bg-amber-200 focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:bg-amber-800 dark:text-amber-100 dark:hover:bg-amber-700">
                   {{
@@ -1232,7 +1243,7 @@
             :disabled="isProcessing"
             data-testid="decline-invitation-btn"
             class="text-sm font-medium text-gray-500 underline hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">
-            {{ t('web.organizations.invitations.decline_invitation') }}
+            {{ declineLabel }}
           </button>
         </div>
 

@@ -647,6 +647,16 @@
     "text": "Failed to decline invitation",
     "content_hash": "2bccbd56"
   },
+  "web.organizations.invitations.decline_unconfirmed": {
+    "text": "We couldn’t confirm whether this invitation was declined.",
+    "context": "Shown when the decline reply and a follow-up status check both failed.",
+    "content_hash": "6823437f"
+  },
+  "web.organizations.invitations.check_status": {
+    "text": "Check invitation status",
+    "context": "Checks whether the invitation is still available without declining again.",
+    "content_hash": "f765c245"
+  },
   "web.organizations.invitations.expired_message": {
     "text": "This invitation has expired",
     "content_hash": "b72770d7"

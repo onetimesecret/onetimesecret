@@ -1104,6 +1104,103 @@ describe('AcceptInvite', () => {
     });
   });
 
+  describe.each(['signup', 'signin'])('signed-out decline on %s', (panel) => {
+    const url = '/api/invite/test-token-123';
+    const decline = `[data-testid="invite-${panel}-decline"]`;
+
+    async function openPanel() {
+      getGlobalAxiosMock().onGet(url).replyOnce(200, { record: mockInvitation });
+      const wrapper = await mountComponent('test-token-123', { RouterLink: RouterLinkStub });
+      if (panel === 'signin') {
+        wrapper.getComponent(InviteSignUpForm).vm.$emit('signin-required');
+        await flushPromises();
+      }
+      return wrapper;
+    }
+
+    it('blocks repeated and competing submissions, then announces failure and allows retry', async () => {
+      const wrapper = await openPanel();
+      const api = getGlobalAxiosMock();
+      let refuse!: () => void;
+      api.onPost(`${url}/decline`).replyOnce(
+        () => new Promise<[number, object]>((resolve) => {
+          refuse = () => resolve([503, {}]);
+        })
+      );
+      api.onGet(url).reply(200, { record: mockInvitation });
+
+      const button = wrapper.get(decline);
+      // Two activations before the DOM can reflect the pending state.
+      (button.element as HTMLButtonElement).click();
+      (button.element as HTMLButtonElement).click();
+      await flushPromises();
+      expect(api.history.post).toHaveLength(1);
+      expect(button.element.matches(':disabled')).toBe(true);
+      expect(wrapper.get(`[data-testid="invite-${panel}-submit"]`).element.matches(':disabled')).toBe(true);
+      if (panel === 'signin') {
+        expect(wrapper.get('[data-testid="invite-signup-retry"]').element.matches(':disabled')).toBe(true);
+      }
+      expect(wrapper.get('[role="status"]').text()).toContain('web.COMMON.processing');
+
+      refuse();
+      await flushPromises();
+      expect(wrapper.get('[data-testid="decline-error"]').attributes('role')).toBe('alert');
+      expect(wrapper.get('[data-testid="decline-error"]').text()).toContain(
+        'web.organizations.invitations.decline_error'
+      );
+      expect(button.element.matches(':disabled')).toBe(false);
+
+      api.onPost(`${url}/decline`).reply(200, { declined: true });
+      await button.trigger('click');
+      await flushPromises();
+      expect(wrapper.find('[data-testid="decline-error"]').exists()).toBe(false);
+      expect(wrapper.get('[data-testid="invite-declined"] h1').attributes('tabindex')).toBe('-1');
+      expect(api.history.post).toHaveLength(2);
+      wrapper.unmount();
+    });
+
+    it('checks a lost reply once and does not infer success from a missing invitation', async () => {
+      const wrapper = await openPanel();
+      const api = getGlobalAxiosMock();
+      api.onPost(`${url}/decline`).networkError();
+      api.onGet(url).reply(404);
+
+      await wrapper.get(decline).trigger('click');
+      await flushPromises();
+      expect(api.history.get).toHaveLength(2);
+      expect(api.history.post).toHaveLength(1);
+      expect(wrapper.get('[data-testid="invite-invalid"]').text()).toContain(
+        'web.organizations.invitations.back_to_home'
+      );
+      expect(wrapper.find('[data-testid="invite-declined"]').exists()).toBe(false);
+      expect(wrapper.find(decline).exists()).toBe(false);
+    });
+
+    it('distinguishes an unconfirmed reply and failed check from success or expiry', async () => {
+      const wrapper = await openPanel();
+      const api = getGlobalAxiosMock();
+      api.onPost(`${url}/decline`).reply(200, { error: 'Unexpected reply' });
+      api.onGet(url).networkErrorOnce();
+
+      await wrapper.get(decline).trigger('click');
+      await flushPromises();
+      expect(wrapper.get('[data-testid="decline-error"]').text()).toContain(
+        'web.organizations.invitations.decline_unconfirmed'
+      );
+      expect(wrapper.find('[data-testid="invite-invalid"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="invite-declined"]').exists()).toBe(false);
+      expect(wrapper.get(decline).element.matches(':disabled')).toBe(true);
+
+      api.onGet(url).reply(200, { record: mockInvitation });
+      await wrapper.get('[data-testid="check-invitation"]').trigger('click');
+      await flushPromises();
+      expect(api.history.post).toHaveLength(1);
+      expect(api.history.get).toHaveLength(3);
+      expect(wrapper.get(decline).element.matches(':disabled')).toBe(false);
+      expect(wrapper.find('[data-testid="check-invitation"]').exists()).toBe(false);
+    });
+  });
+
   describe('Authenticated User - Decline Flow', () => {
     beforeEach(() => {
       // isAuthenticated lives on authStore; the customer record and current
@@ -1121,7 +1218,7 @@ describe('AcceptInvite', () => {
       axiosMock.onGet('/api/invite/test-token-123').reply(200, {
         record: mockInvitation,
       });
-      axiosMock.onPost('/api/invite/test-token-123/decline').reply(200, {});
+      axiosMock.onPost('/api/invite/test-token-123/decline').reply(200, { declined: true });
 
       const wrapper = await mountComponent();
       const declineButton = wrapper
@@ -1134,6 +1231,27 @@ describe('AcceptInvite', () => {
       // Action row must be torn down once declined — prevents flicker during redirect delay
       expect(wrapper.find('[data-testid="accept-invitation-btn"]').exists()).toBe(false);
       expect(wrapper.find('[data-testid="decline-invitation-btn"]').exists()).toBe(false);
+    });
+
+    it('offers a status check instead of another decline when the result is unknown', async () => {
+      const api = getGlobalAxiosMock();
+      const url = '/api/invite/test-token-123';
+      api.onGet(url).replyOnce(200, { record: mockInvitation });
+      const wrapper = await mountComponent();
+      api.onPost(`${url}/decline`).networkError();
+      api.onGet(url).networkErrorOnce();
+      const decline = wrapper.get('[data-testid="decline-invitation-btn"]');
+      await decline.trigger('click');
+      await flushPromises();
+
+      expect(decline.text()).toBe('web.organizations.invitations.check_status');
+      expect(wrapper.get('[data-testid="accept-invitation-btn"]').element.matches(':disabled')).toBe(true);
+      api.onGet(url).reply(200, { record: mockExpiredInvitation });
+      await decline.trigger('click');
+      await flushPromises();
+
+      expect(api.history.post).toHaveLength(1);
+      expect(wrapper.text()).toContain('web.organizations.invitations.expired_message');
     });
 
     it('shows error when decline fails', async () => {
