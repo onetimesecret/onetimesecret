@@ -6,7 +6,11 @@ import OIcon from '@/shared/components/icons/OIcon.vue';
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue';
 import { BillingService } from '@/services/billing.service';
 import { classifyError } from '@/schemas/errors';
-import type { CurrencyConflictError, MigrationMode } from '@/schemas/shapes/account/billing';
+import {
+  currencyConflictErrorSchema,
+  type CurrencyConflictError,
+  type MigrationMode,
+} from '@/schemas/contracts/billing';
 import { formatDisplayDate } from '@/utils/format';
 import { computed, ref, watch } from 'vue';
 
@@ -20,6 +24,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'close'): void;
+  (e: 'afterLeave'): void;
   (e: 'graceful-confirmed', cancelAt: number): void;
   (e: 'immediate-redirect', checkoutUrl: string): void;
 }>();
@@ -44,21 +49,51 @@ watch(() => props.open, (isOpen) => {
   }
 });
 
-// Computed
-const details = computed(() => props.conflict?.details ?? null);
+// A 409 can also describe a failed assessment. Only offer a switch when
+// the owner can review the price that will be submitted.
+const details = computed(() => {
+  const result = currencyConflictErrorSchema.safeParse(props.conflict);
+  if (!result.success) return null;
 
-const formattedPeriodEnd = computed(() => {
-  if (!details.value?.current_plan?.current_period_end) return null;
-  return formatDisplayDate(new Date(details.value.current_plan.current_period_end * 1000));
+  const quote = result.data.details;
+  const target = quote.requested_plan;
+  if (!quote.existing_currency.trim() || !quote.requested_currency.trim()) return null;
+  if (!target?.price_id.trim() || !target.name.trim() || !target.price_formatted.trim()) return null;
+
+  // No subscription is valid for immediate checkout, but there is no
+  // billing period to schedule against in that case.
+  const current = quote.current_plan;
+  let periodEnd = '';
+  if (current) {
+    if (!current.name.trim() || !current.price_formatted.trim()) return null;
+    const date = new Date(current.current_period_end * 1000);
+    if (current.current_period_end <= 0 || !Number.isFinite(date.getTime())) return null;
+    periodEnd = formatDisplayDate(date);
+  }
+  return { ...quote, requested_plan: target, periodEnd };
+});
+
+const confirmLabel = computed(() => {
+  if (isMigrating.value) return t('web.COMMON.processing');
+  return details.value?.current_plan
+    ? t('web.billing.currency_migration.confirm')
+    : t('web.billing.currency_migration.immediate_title');
 });
 
 const existingCurrencyUpper = computed(() =>
   details.value?.existing_currency?.toUpperCase() ?? ''
 );
 
-const requestedCurrencyUpper = computed(() =>
-  details.value?.requested_currency?.toUpperCase() ?? ''
-);
+const description = computed(() => {
+  if (!details.value) return t('web.billing.currency_migration.quote_unavailable');
+  const currencies = {
+    from: existingCurrencyUpper.value,
+    to: details.value.requested_currency.toUpperCase(),
+  };
+  return details.value.current_plan
+    ? t('web.billing.currency_migration.description', currencies)
+    : t('web.billing.currency_migration.checkout_description', currencies);
+});
 
 const hasCreditBalance = computed(() =>
   details.value?.warnings.has_credit_balance ?? false
@@ -71,15 +106,15 @@ const hasWarnings = computed(() => {
 });
 
 async function handleConfirm() {
-  if (!details.value || !props.orgExtId) return;
+  if (!details.value || !props.orgExtId || isMigrating.value) return;
 
   isMigrating.value = true;
   error.value = '';
 
   try {
     const result = await BillingService.migrateCurrency(props.orgExtId, {
-      mode: selectedMode.value,
-      new_price_id: details.value.requested_plan?.price_id ?? '',
+      mode: details.value.current_plan ? selectedMode.value : 'immediate',
+      new_price_id: details.value.requested_plan.price_id,
     });
 
     if (result.success) {
@@ -120,7 +155,10 @@ function handleClose() {
 </script>
 
 <template>
-  <TransitionRoot as="template" :show="open">
+  <TransitionRoot
+    as="template"
+    :show="open"
+    @after-leave="emit('afterLeave')">
     <Dialog
       class="relative z-50"
       aria-describedby="currency-migration-description"
@@ -167,11 +205,12 @@ function handleClose() {
                     {{ t('web.billing.currency_migration.title') }}
                   </DialogTitle>
                   <div class="mt-2">
-                    <p id="currency-migration-description" class="text-sm text-gray-500 dark:text-gray-400">
-                      {{ t('web.billing.currency_migration.description', {
-                        from: existingCurrencyUpper,
-                        to: requestedCurrencyUpper,
-                      }) }}
+                    <p
+                      v-if="open"
+                      id="currency-migration-description"
+                      :role="details ? undefined : 'alert'"
+                      class="text-sm text-gray-600 dark:text-gray-300">
+                      {{ description }}
                     </p>
                   </div>
                 </div>
@@ -181,12 +220,12 @@ function handleClose() {
               <div v-if="details" class="mt-6">
                 <div class="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/50">
                   <div class="space-y-3 text-sm">
-                    <div class="flex justify-between">
+                    <div v-if="details.current_plan" class="flex justify-between">
                       <span class="text-gray-600 dark:text-gray-400">
                         {{ t('web.billing.currency_migration.current_plan') }}
                       </span>
                       <span class="font-medium text-gray-900 dark:text-white">
-                        {{ details.current_plan?.name }} ({{ details.current_plan?.price_formatted }})
+                        {{ details.current_plan.name }} ({{ details.current_plan.price_formatted }})
                       </span>
                     </div>
                     <div class="flex justify-between">
@@ -194,16 +233,18 @@ function handleClose() {
                         {{ t('web.billing.currency_migration.new_plan') }}
                       </span>
                       <span class="font-medium text-gray-900 dark:text-white">
-                        {{ details.requested_plan?.name }} ({{ details.requested_plan?.price_formatted }})
+                        {{ details.requested_plan.name }} ({{ details.requested_plan.price_formatted }})
                       </span>
                     </div>
-                    <div class="border-t border-gray-200 pt-3 dark:border-gray-700">
+                    <div
+                      v-if="details.current_plan"
+                      class="border-t border-gray-200 pt-3 dark:border-gray-700">
                       <div class="flex justify-between">
                         <span class="text-gray-600 dark:text-gray-400">
                           {{ t('web.billing.currency_migration.current_period_ends') }}
                         </span>
                         <span class="font-medium text-gray-900 dark:text-white">
-                          {{ formattedPeriodEnd }}
+                          {{ details.periodEnd }}
                         </span>
                       </div>
                     </div>
@@ -239,7 +280,7 @@ function handleClose() {
 
                 <!-- Migration Mode Selection (hidden once migration has run) -->
                 <fieldset
-                  v-if="!refundFailed"
+                  v-if="details.current_plan && !refundFailed"
                   class="mt-5">
                   <legend class="text-sm font-medium text-gray-900 dark:text-white">
                     {{ t('web.billing.currency_migration.choose_timing') }}
@@ -265,7 +306,7 @@ function handleClose() {
                         </span>
                         <span class="mt-1 block text-sm text-gray-500 dark:text-gray-400">
                           {{ t('web.billing.currency_migration.graceful_description', {
-                            date: formattedPeriodEnd ?? '',
+                            date: details.periodEnd,
                           }) }}
                         </span>
                       </div>
@@ -346,13 +387,13 @@ function handleClose() {
                   {{ t('web.billing.currency_migration.refund_failed_continue') }}
                 </button>
                 <button
-                  v-else
+                  v-else-if="details"
                   type="button"
-                  :disabled="isMigrating || !details"
+                  :disabled="isMigrating"
                   :class="[
                     'inline-flex w-full justify-center rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm sm:w-auto',
                     'bg-brand-600 hover:bg-brand-500 dark:bg-brand-500 dark:hover:bg-brand-400',
-                    (isMigrating || !details) && 'cursor-not-allowed opacity-50',
+                    isMigrating && 'cursor-not-allowed opacity-50',
                   ]"
                   @click="handleConfirm">
                   <OIcon
@@ -361,17 +402,14 @@ function handleClose() {
                     name="arrow-path"
                     class="mr-2 size-4 animate-spin motion-reduce:animate-none"
                     aria-hidden="true" />
-                  {{ isMigrating
-                    ? t('web.COMMON.processing')
-                    : t('web.billing.currency_migration.confirm')
-                  }}
+                  {{ confirmLabel }}
                 </button>
                 <button
                   type="button"
                   :disabled="isMigrating"
                   class="mt-3 inline-flex w-full justify-center rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-700 dark:text-white dark:ring-gray-600 dark:hover:bg-gray-600 sm:mt-0 sm:w-auto"
                   @click="handleClose">
-                  {{ t('web.COMMON.word_cancel') }}
+                  {{ details ? t('web.COMMON.word_cancel') : t('web.COMMON.back') }}
                 </button>
               </div>
             </DialogPanel>

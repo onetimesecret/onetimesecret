@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import CurrencyMigrationModal from '@/apps/workspace/billing/CurrencyMigrationModal.vue';
 import { createTestI18n } from '@tests/setup';
+import type { CurrencyConflictError } from '@/schemas/contracts/billing';
 import { createI18n } from 'vue-i18n';
 import { nextTick } from 'vue';
 
@@ -110,7 +111,7 @@ describe('CurrencyMigrationModal', () => {
   const mountComponent = async (props: Partial<{
     open: boolean;
     orgExtId: string;
-    conflict: typeof mockConflict | null;
+    conflict: CurrencyConflictError | null;
   }> = {}) => {
     const mergedProps = {
       open: true,
@@ -119,7 +120,7 @@ describe('CurrencyMigrationModal', () => {
       ...props,
     };
     const component = mount(CurrencyMigrationModal, {
-      props: mergedProps as any,
+      props: mergedProps,
       global: { plugins: [i18n, pinia] },
     });
     await nextTick();
@@ -419,12 +420,59 @@ describe('CurrencyMigrationModal', () => {
   });
 
   describe('Button States', () => {
-    it('disables confirm when no conflict', async () => {
+    const { current_plan, requested_plan } = mockConflict.details;
+
+    it.each([
+      ['failed assessment', { current_plan: null, requested_plan: null }],
+      ['missing target', { requested_plan: null }],
+      ['empty price ID', { requested_plan: { ...requested_plan, price_id: '  ' } }],
+      ['missing price', { requested_plan: { ...requested_plan, price_formatted: '' } }],
+      ['missing date', { current_plan: { ...current_plan, current_period_end: 0 } }],
+      ['empty current name', { current_plan: { ...current_plan, name: '' } }],
+    ] as const)('offers a way back instead of confirming a %s', async (_, changes) => {
+      wrapper = await mountComponent({
+        conflict: { ...mockConflict, details: { ...mockConflict.details, ...changes } },
+      });
+
+      expect(wrapper.get('[role="alert"]').text()).toContain('currency_migration.quote_unavailable');
+      expect(wrapper.text()).not.toContain('currency_migration.current_plan');
+      expect(wrapper.find('input[type="radio"]').exists()).toBe(false);
+      expect(wrapper.findAll('button')).toHaveLength(1);
+      await wrapper.get('button').trigger('click');
+      expect(wrapper.emitted('close')).toHaveLength(1);
+      expect(mockMigrateCurrency).not.toHaveBeenCalled();
+    });
+
+    it('uses the new quote after dismissing a missing conflict and reopening', async () => {
       wrapper = await mountComponent({ conflict: null });
-      const confirmBtn = wrapper.findAll('button').find(
-        btn => btn.text().includes('currency_migration.confirm')
-      );
-      expect(confirmBtn?.attributes('disabled')).toBeDefined();
+      expect(wrapper.text()).not.toContain('currency_migration.confirm');
+      await wrapper.setProps({ open: false });
+      await wrapper.setProps({ open: true, conflict: mockConflict });
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      mockMigrateCurrency.mockResolvedValueOnce({ success: false });
+      await wrapper.get('button').trigger('click');
+      expect(mockMigrateCurrency).toHaveBeenCalledExactlyOnceWith('org_123', {
+        mode: 'graceful',
+        new_price_id: requested_plan.price_id,
+      });
+    });
+
+    it('offers only immediate checkout for a quoted plan without a current subscription', async () => {
+      wrapper = await mountComponent({
+        conflict: { ...mockConflict, details: { ...mockConflict.details, current_plan: null } },
+      });
+      expect(wrapper.text()).toContain(requested_plan.name);
+      expect(wrapper.text()).not.toContain('currency_migration.current_period_ends');
+      expect(wrapper.text()).not.toContain('currency_migration.immediate_description');
+      expect(wrapper.find('input[type="radio"]').exists()).toBe(false);
+      const action = wrapper.get('button');
+      expect(action.text()).toContain('currency_migration.immediate_title');
+      mockMigrateCurrency.mockResolvedValueOnce({ success: false });
+      await action.trigger('click');
+      expect(mockMigrateCurrency).toHaveBeenCalledExactlyOnceWith('org_123', {
+        mode: 'immediate',
+        new_price_id: requested_plan.price_id,
+      });
     });
 
     it('shows processing text during migration', async () => {

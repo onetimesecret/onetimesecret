@@ -125,6 +125,8 @@ const showCancelModal = ref(false);
 // Currency migration modal state
 const showCurrencyMigrationModal = ref(false);
 const currencyConflict = ref<CurrencyConflictError | null>(null);
+let checkoutTrigger: HTMLButtonElement | null = null;
+const restoreCheckoutFocus = useRestoreFocus(() => checkoutTrigger, showCurrencyMigrationModal);
 
 // Pending migration state (from subscription status)
 const pendingMigration = computed(() => subscriptionStatus.value?.pending_currency_migration ?? null);
@@ -367,9 +369,13 @@ const handlePlanSelect = async (plan: BillingPlan) => {
       showPlanChangeModal.value = true;
       return;
 
-    case 'checkout':
+    case 'checkout': {
+      // The pending checkout disables the button before the dialog opens.
+      const trigger = document.activeElement;
+      checkoutTrigger = trigger instanceof HTMLButtonElement ? trigger : null;
       await startCheckoutSession({ source: 'card', id: plan.id, interval: plan.interval });
       return;
+    }
   }
 };
 
@@ -884,6 +890,7 @@ aria-live="polite">
       :org-ext-id="selectedOrg?.extid ?? ''"
       :conflict="currencyConflict"
       @close="handleCurrencyMigrationClose"
+      @after-leave="restoreCheckoutFocus"
       @graceful-confirmed="handleGracefulConfirmed"
       @immediate-redirect="handleImmediateRedirect"
     />
