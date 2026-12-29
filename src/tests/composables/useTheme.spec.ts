@@ -1,7 +1,7 @@
 // src/tests/composables/useTheme.spec.ts
 
 import { useTheme } from '@/shared/composables/useTheme';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { defineComponent, nextTick } from 'vue';
 import { shallowMount } from '@vue/test-utils';
 
@@ -17,6 +17,10 @@ describe('useTheme', () => {
     theme.isDarkMode.value = false;
     theme.isInitialized.value = false;
     theme.clearThemeListeners();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('initializes theme based on localStorage', async () => {
@@ -44,6 +48,86 @@ describe('useTheme', () => {
     expect(isDarkMode.value).toBe(false);
     expect(localStorage.getItem('restMode')).toBe('false');
     expect(document.documentElement.classList.contains('dark')).toBe(false);
+  });
+
+  it('applies and announces a toggle when saving fails, then saves the next choice', async () => {
+    const { initializeTheme, toggleDarkMode, onThemeChange, isDarkMode } = useTheme();
+    const listener = vi.fn();
+    onThemeChange(listener);
+    initializeTheme();
+    const setItem = vi.fn(() => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    });
+    vi.stubGlobal('localStorage', { setItem });
+
+    toggleDarkMode();
+    await nextTick();
+    expect(setItem).toHaveBeenCalledExactlyOnceWith('restMode', 'true');
+    expect(isDarkMode.value).toBe(true);
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(listener).toHaveBeenCalledExactlyOnceWith(true);
+
+    vi.unstubAllGlobals();
+    toggleDarkMode();
+    await nextTick();
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(listener).toHaveBeenLastCalledWith(false);
+    expect(localStorage.getItem('restMode')).toBe('false');
+  });
+
+  it('uses the system theme without overwriting an unreadable preference', async () => {
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new DOMException('Blocked', 'SecurityError');
+      },
+      setItem,
+    });
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { initializeTheme, toggleDarkMode, isInitialized, isDarkMode } = useTheme();
+
+    initializeTheme();
+    await nextTick();
+    expect(isInitialized.value).toBe(true);
+    expect(isDarkMode.value).toBe(true);
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(setItem).not.toHaveBeenCalled();
+
+    toggleDarkMode();
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(setItem).toHaveBeenCalledExactlyOnceWith('restMode', 'false');
+  });
+
+  it('follows system changes until a manual choice, even if the choice cannot be saved', () => {
+    const media = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal('matchMedia', () => media);
+    vi.stubGlobal('localStorage', undefined);
+    const { initializeTheme, isDarkMode, toggleDarkMode } = useTheme();
+    initializeTheme();
+
+    const changeSystemTheme = (dark: boolean) => {
+      media.matches = dark;
+      media.dispatchEvent(new Event('change'));
+    };
+    changeSystemTheme(true);
+    expect(isDarkMode.value).toBe(true);
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    toggleDarkMode();
+    changeSystemTheme(false);
+    changeSystemTheme(true);
+    expect(isDarkMode.value).toBe(false);
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+  });
+
+  it('keeps a theme selected before mount when storage is unavailable', async () => {
+    vi.stubGlobal('localStorage', undefined);
+    const { initializeTheme, setTheme, isDarkMode } = useTheme();
+    setTheme('dark');
+    initializeTheme();
+    await nextTick();
+    expect(isDarkMode.value).toBe(true);
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
 
   it('calls theme change listeners on toggle', async () => {
