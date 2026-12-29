@@ -103,6 +103,11 @@ module Onetime
         # Mailbox proof gates system roles and federation claims; an IdP stamp
         # ('sso') satisfies account_verified? but not this (#4735).
         puts format('  %-18s %s', 'mailbox_verified:', customer.mailbox_verified?)
+        # How and where the account was created. "(blank)" is what the record
+        # says: a customer that is not found or cannot be read ends the command
+        # with an error instead.
+        puts format('  %-18s %s', 'provisioning_origin:', blank_label(customer.provisioning_origin))
+        puts format('  %-18s %s', 'signup_domain_id:', signup_domain_label(customer))
         puts format('  %-18s %s', 'created:', format_timestamp(customer.created))
         puts format('  %-18s %s', 'default_org:', default_org_label(customer, orgs))
         # Only displayed in full auth mode (lookup_account_id returns nil
@@ -142,6 +147,11 @@ module Onetime
           verified: customer.account_verified?,
           verified_by: customer.verified_by,
           mailbox_verified: customer.mailbox_verified?,
+          # null is a blank field on the record. A customer that is not found
+          # or cannot be read gives an error and none of these keys.
+          provisioning_origin: presence(customer.provisioning_origin),
+          signup_domain_id: presence(customer.signup_domain_id),
+          signup_domain: signup_domain_host(customer),
           created: customer.created.to_f,
           created_formatted: format_timestamp(customer.created),
           default_org_id: customer.default_org_id,
@@ -170,6 +180,33 @@ module Onetime
 
         match = orgs.compact.find { |org| org[:objid].to_s == objid }
         match ? match[:extid] : Onetime::Organization.load(objid)&.extid
+      end
+
+      def presence(value)
+        value.to_s.empty? ? nil : value.to_s
+      end
+
+      def blank_label(value)
+        presence(value) || '(blank)'
+      end
+
+      # The stored identifier, with the hostname it names beside it: the
+      # identifier alone cannot be compared with a domain an operator knows by
+      # name.
+      def signup_domain_label(customer)
+        id = presence(customer.signup_domain_id)
+        return '(blank)' if id.nil?
+
+        "#{id} (#{signup_domain_host(customer) || 'domain not found'})"
+      end
+
+      # @return [String, nil] nil when the field is blank or the domain has
+      #   been removed since
+      def signup_domain_host(customer)
+        id = presence(customer.signup_domain_id)
+        return if id.nil?
+
+        Onetime::CustomDomain.find_by_identifier(id)&.display_domain
       end
 
       def format_timestamp(ts)
