@@ -246,6 +246,7 @@ export function useEmailConfig(domainExtId: string) {
    */
   const initialize = (defaults: EmailConfigDefaults = {}) =>
     wrap(async () => {
+      error.value = null;
       senderDefaults.value = defaults;
       const config = await domainsStore.getEmailConfig(domainExtId);
       emailConfig.value = config;
