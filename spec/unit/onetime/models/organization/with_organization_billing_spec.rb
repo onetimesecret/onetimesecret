@@ -49,6 +49,64 @@ RSpec.describe 'WithOrganizationBilling', :billing do
     end
   end
 
+  # On real records: a currency migration cancels the subscription in Stripe and
+  # then writes its intent from the organization it loaded before that.
+  describe 'currency migration intent during a cancellation', :datastore do
+    let(:suffix) { SecureRandom.hex(6) }
+    let(:owner) { Onetime::Customer.create!(email: "currency_#{suffix}@onetimesecret.com") }
+    let(:org) { Onetime::Organization.create!("Currency #{suffix}", owner) }
+
+    before do
+      org.planid                 = 'identity_plus_v1'
+      org.subscription_status    = 'active'
+      org.stripe_subscription_id = "sub_#{suffix}"
+      org.save
+    end
+
+    after do
+      membership = Onetime::OrganizationMembership.find_by_org_customer(org.objid, owner.objid)
+      membership.destroy! if membership&.exists?
+      Onetime::Organization.load(org.objid)&.destroy!
+      owner.destroy! if owner.exists?
+    end
+
+    def cancel_subscription!
+      canceled                        = Onetime::Organization.load(org.objid)
+      canceled.planid                 = 'free_v1'
+      canceled.subscription_status    = 'canceled'
+      canceled.stripe_subscription_id = nil
+      canceled.save
+    end
+
+    def expect_canceled(stored)
+      expect(stored.planid).to eq('free_v1')
+      expect(stored.subscription_status).to eq('canceled')
+      expect(stored.stripe_subscription_id.to_s).to be_empty
+    end
+
+    it 'keeps the cancellation when the intent is cleared' do
+      org.set_currency_migration_intent!('price_test', 1_900_000_000)
+      cancel_subscription!
+      org.clear_currency_migration_intent!
+
+      stored = Onetime::Organization.load(org.objid)
+      expect_canceled(stored)
+      expect(stored.pending_currency_migration?).to be(false)
+      expect(stored.migration_target_price_id.to_s).to be_empty
+    end
+
+    it 'keeps the cancellation when the intent is stored' do
+      cancel_subscription!
+      org.set_currency_migration_intent!('price_test', 1_900_000_000)
+
+      stored = Onetime::Organization.load(org.objid)
+      expect_canceled(stored)
+      expect(stored.pending_currency_migration?).to be(true)
+      expect(stored.migration_target_price_id).to eq('price_test')
+      expect(stored.migration_effective_after.to_s).to eq('1900000000')
+    end
+  end
+
   # The predicate harness: the smallest object the status predicates read.
   # Shared by #paid?, #complimentary?, #billing_live? and the divergence
   # block, so there is one definition of "an org, as far as billing status is

@@ -6,5 +6,6 @@ Fixed
   wrote back the whole organization as it was when the request started. If
   Stripe reported a cancellation in that moment, the organization kept its paid
   plan. The same correction applies to an owner transfer, an email change, a
-  billing email that comes from Stripe, and the related operator commands. This
-  affects installations with billing enabled. (!5516)
+  change of billing currency, a billing email that comes from Stripe, and the
+  related operator commands. This affects installations with billing enabled.
+  (!5516)

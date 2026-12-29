@@ -205,6 +205,9 @@ $stdout = @orig
 #=> true
 
 ## The update keeps a plan change that arrived after the organization was loaded
+@paid_org           = Onetime::Organization.load(@org1.objid)
+@paid_org.planid    = 'identity_plus_v1'
+@paid_org.save
 @stale_org          = Onetime::Organization.load(@org1.objid)
 @changed_org        = Onetime::Organization.load(@org1.objid)
 @changed_org.planid = 'free_v1'

@@ -427,7 +427,7 @@ module Onetime
             self.pending_currency_migration = 'true'
             self.migration_target_price_id  = target_price_id
             self.migration_effective_after  = effective_after.to_s
-            save
+            persist_currency_migration_intent!
           end
 
           # Clear migration intent (after migration completes or is canceled)
@@ -437,8 +437,16 @@ module Onetime
             self.pending_currency_migration = nil
             self.migration_target_price_id  = nil
             self.migration_effective_after  = nil
-            save
+            persist_currency_migration_intent!
           end
+
+          # Only the intent. The callers have just canceled the subscription in
+          # Stripe, or set it to end, so its webhook can change the plan while
+          # this instance still has the old one.
+          def persist_currency_migration_intent!
+            persist_fields!(:pending_currency_migration, :migration_target_price_id, :migration_effective_after)
+          end
+          private :persist_currency_migration_intent!
 
           # Update billing fields from Stripe subscription
           #
