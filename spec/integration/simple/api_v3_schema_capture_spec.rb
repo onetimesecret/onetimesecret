@@ -113,7 +113,7 @@ RSpec.describe 'V3 mounted producer schema captures', type: :integration do
       # field and the secret stays. The false capture is a rejected example;
       # only the true capture is a receipt.
       observe("auth-burn-#{proceed}", :post, "/api/v3/receipt/#{generated_receipt}/burn", payload: { continue: proceed },
-        response_schema: 'receipt', request_schema: 'burnSecret', status: proceed ? 200 : 422, authenticated: true)
+        response_schema: 'burnSecret', request_schema: 'burnSecret', status: proceed ? 200 : 422, authenticated: true)
     end
     expect(Onetime::Secret.load(secret)).to be_nil
     expect(Onetime::Secret.load(generated_secret)).to be_nil
@@ -136,7 +136,7 @@ RSpec.describe 'V3 mounted producer schema captures', type: :integration do
         payload: { passphrase: 'schema audit pass', continue: proceed }, response_schema: 'secret', request_schema: 'revealSecret')
     end
     observe('guest-burn', :post, "/api/v3/guest/receipt/#{generated_receipt}/burn", payload: { continue: true },
-      response_schema: 'receipt', request_schema: 'burnSecret')
+      response_schema: 'burnSecret', request_schema: 'burnSecret')
   end
 
   it 'captures the answer to a guest burn while the guest receipt route is off' do

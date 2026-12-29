@@ -11,5 +11,7 @@ Fixed
   (``API_GUEST_RECEIPT=false``) and leave ``burn`` on. A caller with an
   account, and a guest while the ``receipt`` route is on, get the same
   answer as before. The API documentation for v2 and v3 shows the two
-  answers, each with ``success``. The web app shows the secret as burned
-  and stays on its page when the answer has no receipt. (!5519)
+  answers, each with ``success``. The v2 burn schema accepts the numbers
+  and booleans in a full receipt as well as their older string forms.
+  The web app shows the secret as burned and stays on its page when the
+  answer has no receipt. (!5519)

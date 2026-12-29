@@ -27,11 +27,13 @@ const requestSchemas: Record<string, z.ZodType> = {
 };
 
 // The archived schema labels describe the broken selection on the old baseline.
-// Resolve the two corrected operations from transport metadata, not those labels.
+// Resolve corrected operations from transport metadata, not those labels.
 function responseKey(capture: HttpCapture): string {
   if (capture.method === 'GET' && /\/secret\/[^/]+\/status$/.test(capture.path))
     return 'secretStatus';
   if (capture.method === 'PATCH' && /\/receipt\/[^/]+$/.test(capture.path)) return 'updateReceipt';
+  if (!freshCaptureRun && capture.method === 'POST' && /\/receipt\/[^/]+\/burn$/.test(capture.path))
+    return 'burnSecret';
   return capture.response_schema!;
 }
 
@@ -65,6 +67,9 @@ describe('mounted Ruby HTTP captures → producer contracts', () => {
       expect(schema, `unmapped producer: ${capture.method} ${capture.path}`).toBeDefined();
       const result = schema.safeParse(capture.body);
       expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+      if (capture.request_schema === 'burnSecret' && result.success) {
+        expect(result.data).toHaveProperty('success', capture.body.success);
+      }
     });
     if (capture.request_schema) {
       it(`${capture.name}: accepted request conforms without losing submitted fields`, () => {

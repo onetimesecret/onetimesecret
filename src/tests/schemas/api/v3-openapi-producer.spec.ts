@@ -5,7 +5,13 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { generateDocument } from '../../../../tools/openapi/generate-openapi';
 import { standardErrorResponses } from '../../../../tools/openapi/route-config';
+import v2Burn from '../../contracts/fixtures/api-v2-guest-burn.json';
 import { captures } from '../../contracts/fixtures/v3-http-captures';
+import {
+  createBurnedReceipt,
+  createV2WireReceipt,
+  createV2WireReceiptDetails,
+} from '../shapes/fixtures/receipt.fixtures';
 
 const documents = { v2: generateDocument('v2'), v3: generateDocument('v3') };
 
@@ -218,25 +224,52 @@ describe('actual OpenAPI generator, without generated output writes', () => {
     ).toBe(false);
   });
 
-  it('the burn operations document the receipt answer and the outcome with no record', () => {
-    const outcome = captures.find((capture) => capture.name === 'guest-burn-receipt-route-off')!.body;
-    // One logic class gives the outcome on the V2 and the V3 routes.
+  // Captured from POST /api/v2/guest/receipt/:identifier/burn in
+  // spec/integration/simple/receipt_burn_response_spec.rb.
+  it.each([true, false])('parses the complete V2 burn receipt with success=%s', (success) => {
+    expect(v2.burnSecret.parse({ ...v2Burn, success })).toMatchObject({
+      success,
+      record: {
+        identifier: v2Burn.record.identifier,
+        is_burned: true,
+        burned: new Date(v2Burn.record.burned * 1000),
+      },
+      details: { show_receipt: true },
+    });
+  });
+
+  it('rejects a V2 burn receipt without a result', () => {
+    const { success: _success, ...missingResult } = v2Burn;
+    expect(v2.burnSecret.safeParse(missingResult).success).toBe(false);
+  });
+
+  it('still parses string-encoded V2 burn receipts', () => {
+    const answer = {
+      success: true,
+      record: createV2WireReceipt(createBurnedReceipt()),
+      details: createV2WireReceiptDetails(),
+    };
+    expect(v2.burnSecret.parse(answer)).toMatchObject({
+      success: true,
+      record: { is_burned: true, burned: expect.any(Date) },
+    });
+  });
+
+  const outcome = captures.find((capture) => capture.name === 'guest-burn-receipt-route-off')!.body;
+  it('parses the shared burn outcome without a receipt in V2', () => {
     expect(v2.burnSecret.parse(outcome)).toEqual(outcome);
-    // The V2 receipt form states `success` too, as a boolean that must be there.
-    const [v2WithReceipt] = v2.burnSecret.options;
-    for (const success of [true, false]) {
-      expect(v2WithReceipt.shape.success.parse(success)).toBe(success);
-    }
-    expect(v2WithReceipt.shape.success.safeParse(undefined).success).toBe(false);
-    expect(v2WithReceipt.shape).toHaveProperty('record');
-    const operations = [
-      ['v2', '/api/v2/receipt/{identifier}/burn'],
-      ['v2', '/api/v2/private/{identifier}/burn'],
-      ['v2', '/api/v2/guest/receipt/{identifier}/burn'],
-      ['v3', '/api/v3/receipt/{identifier}/burn'],
-      ['v3', '/api/v3/guest/receipt/{identifier}/burn'],
-    ] as const;
-    for (const [version, path] of operations) {
+  });
+
+  const burnOperations = [
+    ['v2', '/api/v2/receipt/{identifier}/burn', v2Burn],
+    ['v2', '/api/v2/private/{identifier}/burn', v2Burn],
+    ['v2', '/api/v2/guest/receipt/{identifier}/burn', v2Burn],
+    ['v3', '/api/v3/receipt/{identifier}/burn', captures.find((c) => c.name === 'auth-burn-true')!.body],
+    ['v3', '/api/v3/guest/receipt/{identifier}/burn', captures.find((c) => c.name === 'guest-burn')!.body],
+  ] as const;
+  it.each(burnOperations)(
+    '%s %s documents both the full burn receipt and the outcome without a receipt',
+    (version, path, withReceipt) => {
       const schema = response(version, path, 'post');
       expect(schema.anyOf).toHaveLength(2);
       // The receipt answer and the outcome each state `success`.
@@ -244,12 +277,16 @@ describe('actual OpenAPI generator, without generated output writes', () => {
         expect(branch.required).toContain('success');
         expect(branch.properties.success).toEqual({ type: 'boolean' });
       }
+      expect(validatePayload(schema, withReceipt)).toBe(true);
+      expect(validatePayload(schema, { ...withReceipt, success: false })).toBe(true);
+      const { success: _success, ...missingResult } = withReceipt;
+      expect(validatePayload(schema, missingResult)).toBe(false);
       expect(validatePayload(schema, outcome)).toBe(true);
       expect(validatePayload(schema, { ...outcome, memo: 'a memo' })).toBe(false);
       expect(validatePayload(schema, { success: true })).toBe(false);
       expect(validatePayload(schema, { details: outcome.details })).toBe(false);
     }
-  });
+  );
 
   for (const capture of captures.filter((capture) => capture.status === 200)) {
     it(`${capture.name}: captured HTTP response validates against its generated operation`, async () => {
