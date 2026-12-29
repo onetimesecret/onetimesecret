@@ -21,6 +21,7 @@ import {
   type EmailConfigFormState,
 } from '@/shared/composables/useEmailConfig';
 import { useEntitlements } from '@/shared/composables/useEntitlements';
+import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
 import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { ENTITLEMENTS } from '@/types/organization';
@@ -126,8 +127,8 @@ const handleBack = () => {
   router.push(`/org/${props.orgid}/domains/${props.extid}`);
 };
 
-// Unsaved changes guard
 useUnsavedRouteGuard(hasUnsavedChanges);
+useUnsavedInputGuard(hasUnsavedChanges);
 
 // ---------------------------------------------------------------------------
 // Lifecycle

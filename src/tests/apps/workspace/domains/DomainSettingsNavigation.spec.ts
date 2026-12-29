@@ -202,6 +202,25 @@ describe('domain settings unsaved edits', () => {
     }
   });
 
+  it('warns before reload only while Email Sending has unsaved changes', async () => {
+    const { wrapper } = await mountSettings('email', DomainEmail);
+    const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    try {
+      const enable = wrapper.get('#email-enabled');
+      expect(canReload()).toBe(true);
+      await enable.trigger('click');
+      expect(canReload()).toBe(false);
+      await enable.trigger('click');
+      expect(canReload()).toBe(true);
+
+      await wrapper.get('#email-from-name').setValue('New sender');
+      expect(canReload()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+    expect(canReload()).toBe(true);
+  });
+
   it.each([
     { draft: 'AABBQ0', fromDelivery: false },
     { draft: '', fromDelivery: true },
