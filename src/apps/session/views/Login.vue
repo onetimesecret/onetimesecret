@@ -4,6 +4,7 @@
   import AuthMethodSelector from '@/apps/session/components/AuthMethodSelector.vue';
   import SignInRegionPicker from '@/apps/session/components/SignInRegionPicker.vue';
   import AuthView from '@/apps/session/components/AuthView.vue';
+  import type { LinkConfirmation } from '@/apps/session/components/PasswordlessFirstSignIn.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { SIGNIN_VERIFIED_STATE_KEY } from '@/shared/constants/signin';
   import { useAuthRegions } from '@/shared/composables/useAuthRegions';
@@ -189,19 +190,11 @@
     // Footer is now consistent across modes, no need to track
   };
 
-  // A magic link was just issued: the auth section replaces its whole form with a
-  // "check your email" panel, so this page has stopped being "sign in" and become
-  // "go to your inbox". Retire both one-shot banners:
-  //   - verifiedNotice: a past-tense "you can now sign in" above a present-tense
-  //     "check your email" reads as a contradiction.
-  //   - authNotice: link_verification_sent is itself a "check your inbox" prompt,
-  //     so leaving it stacks two inbox instructions for two different emails.
-  // No route change occurs here to remount this view and clear them on its own.
-  // Deliberately one-way: "try a different email" returns the form, but both are
-  // one-shot notices that have now been superseded, so they do not come back.
-  const handleLinkSent = () => {
-    verifiedNotice.value = false;
+  // A new inbox instruction supersedes the earlier SSO prompt. The verified
+  // banner still applies while the selected sign-in form remains available.
+  const handleLinkSent = (layout: LinkConfirmation) => {
     authNotice.value = null;
+    if (layout === 'panel') verifiedNotice.value = false;
   };
 </script>
 
