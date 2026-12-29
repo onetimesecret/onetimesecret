@@ -583,6 +583,22 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
     }
   });
 
+  it('shows the newer default and keeps the queued choice available for retry', async () => {
+    await mountWith([org('a', { is_current_user_default: true }), org('b'), org('c')]);
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async () => {
+      organizationStore.organizations = [org('a'), org('b'), org('c', { is_current_user_default: true })];
+      return { organization_id: 'b', changedElsewhere: true };
+    });
+
+    await choose('b');
+    await save();
+
+    expect(description()).toContain('Org c');
+    expect(select().element.value).toBe('b');
+    expect(saveButton().attributes('aria-disabled')).toBe('false');
+    expect(showMock).toHaveBeenCalledWith('web.organizations.make_default_changed', 'info', 'top');
+  });
+
   it('marks Save busy and ignores another press while saving', async () => {
     await mountWith([org('a', { is_current_user_default: true }), org('b')]);
     const finish = delaySave();

@@ -406,6 +406,20 @@ describe('OrganizationsSettings', () => {
     errorSpy.mockRestore();
   });
 
+  it('explains when a queued change would replace a newer default', async () => {
+    getGlobalAxiosMock().onGet(LIST_URL).reply(200, { records: [own, company], count: 2 });
+    await mountPage();
+    vi.spyOn(useOrganizationStore(), 'setDefaultOrganization').mockResolvedValueOnce({
+      organization_id: company.objid, changedElsewhere: true,
+    });
+
+    await makeDefault('on_company').trigger('click');
+    await flushPromises();
+
+    expect(showMock).toHaveBeenCalledWith('web.organizations.make_default_changed', 'info', 'top');
+    expect(makeDefault('on_company').attributes('aria-disabled')).toBe('false');
+  });
+
   it('stays quiet when a sign-out cancels the change', async () => {
     const axiosMock = getGlobalAxiosMock();
     axiosMock.onGet(LIST_URL).reply(200, { records: [own, company], count: 2 });

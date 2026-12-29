@@ -135,9 +135,11 @@
     pendingDefaultObjid.value = org.objid;
     try {
       const result = await organizationStore.setDefaultOrganization(org);
-      if (result.unavailable) {
+      if (result.changedElsewhere || result.unavailable) {
         notifications.show(
-          t('web.organizations.make_default_unavailable', { name }),
+          result.changedElsewhere
+            ? t('web.organizations.make_default_changed')
+            : t('web.organizations.make_default_unavailable', { name }),
           'info',
           'top'
         );

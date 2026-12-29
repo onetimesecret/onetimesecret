@@ -319,7 +319,7 @@ export const useOrganizationStore = defineStore('organization', () => {
    * refusal. On a throw the store is left exactly as a network rejection
    * leaves it: `organizations` untouched and `isListFetched` not set.
    */
-  async function fetchOrganizations(): Promise<Organization[]> {
+  async function fetchOrganizations(timeout?: number): Promise<Organization[]> {
     abort(); // Cancel any previous list fetch (deduplication)
     const controller = new AbortController();
     const list: PendingList = { controller, records: new Map(), sharing: new Map() };
@@ -330,6 +330,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       const read = ++readSequence;
       const response = await $api.get('/api/organizations', {
         signal: controller.signal,
+        timeout,
       });
 
       const result = gracefulParse(organizationsResponseSchema, response.data, 'OrganizationsResponse');
@@ -704,9 +705,10 @@ export const useOrganizationStore = defineStore('organization', () => {
   // Counts selectOrganization calls, so a selection sent again can tell
   // whether the user has chosen since.
   let selectionsMade = 0;
-  // Counts setDefaultOrganization calls, so an earlier one answered later
-  // leaves the tab to the newer one.
-  let defaultChangesMade = 0;
+  // Each accepted change gets a distinct reference, even for the same id.
+  // A queued save can tell our own earlier change from another tab's.
+  type DefaultChange = { objid: string } | null;
+  let lastDefaultChange: DefaultChange = null;
 
   function settlePendingSelection(objid: string): void {
     // A later selection has replaced the note; that one is still unanswered.
@@ -880,34 +882,58 @@ export const useOrganizationStore = defineStore('organization', () => {
     void joinChain((ticket) => postOrganizationContexts(org, ticket, note.at));
   }
 
-  /**
-   * Send a default change as the newest write in the chain. Resolves with the
-   * reply body; rejects on a refusal, or with a CanceledError and unsent
-   * when the store was reset while it waited its turn (as an aborted request
-   * would). Either way the chain carries on to the selections made while it
-   * was on its way.
-   */
+  // Unlike defaultOrganization, this never falls back to the first membership.
+  const savedDefaultId = () =>
+    organizations.value.find((org) => org.is_current_user_default)?.objid;
+
+  type DefaultReply = UpdateDefaultOrganizationResponse | 'changed' | 'unchecked';
+  type DefaultContext = { generation: number; selections: number; edits: number };
+
+  async function sendDefault(
+    payload: UpdateDefaultOrganizationRequest,
+    generation: number,
+    queued: { expected: string | undefined; previous: DefaultChange } | null
+  ): Promise<DefaultReply> {
+    if (generation !== syncGeneration) throw new CanceledError();
+    if (queued) {
+      // A different tab may have saved while a switch was in flight. Allow
+      // changes made ahead of us in this tab, in the order they were made.
+      try {
+        await refreshDirectory(ORGANIZATION_UPDATE_TIMEOUT_MS);
+      } catch {
+        return 'unchecked';
+      }
+      if (generation !== syncGeneration) throw new CanceledError();
+      const expected = queued.previous === lastDefaultChange
+        ? queued.expected
+        : lastDefaultChange?.objid;
+      if (savedDefaultId() !== expected) return 'changed';
+    }
+    const response = await $api.post('/api/account/update-default-organization', payload);
+    const result = gracefulParse(
+      updateDefaultOrganizationResponseSchema,
+      response.data,
+      'UpdateDefaultOrganizationResponse'
+    );
+    if (!result.ok || result.data.organization_id !== payload.organization_id) {
+      throw new Error(DEFAULT_CHANGE_FAILED);
+    }
+    return result.data;
+  }
+
+  // Take a snapshot only if this write has to wait. Later selections must
+  // still go out if the default was refused or we decided not to send it.
   function postDefaultOrganization(
     payload: UpdateDefaultOrganizationRequest,
     generation: number
-  ): Promise<UpdateDefaultOrganizationResponse> {
+  ): Promise<DefaultReply> {
+    const queued = syncInFlight
+      ? { expected: savedDefaultId(), previous: lastDefaultChange }
+      : null;
     return new Promise((resolve, reject) => {
       void joinChain(async (ticket) => {
-        if (generation !== syncGeneration) {
-          reject(new CanceledError());
-          return;
-        }
         try {
-          const response = await $api.post('/api/account/update-default-organization', payload);
-          const result = gracefulParse(
-            updateDefaultOrganizationResponseSchema,
-            response.data,
-            'UpdateDefaultOrganizationResponse'
-          );
-          if (!result.ok || result.data.organization_id !== payload.organization_id) {
-            throw new Error(DEFAULT_CHANGE_FAILED);
-          }
-          resolve(result.data);
+          resolve(await sendDefault(payload, generation, queued));
         } catch (error) {
           reject(error);
         }
@@ -926,11 +952,11 @@ export const useOrganizationStore = defineStore('organization', () => {
 
   // A default save started on another page can replace the directory's
   // request. Use its result even if it finished before the cancellation.
-  async function refreshDirectory(): Promise<void> {
+  async function refreshDirectory(timeout?: number): Promise<void> {
     const generation = syncGeneration;
     const revision = listRevision.value;
     try {
-      await fetchOrganizations();
+      await fetchOrganizations(timeout);
     } catch (error) {
       if (!isCancel(error) || generation !== syncGeneration) throw error;
       if (isListLoading.value) await waitForList();
@@ -939,13 +965,16 @@ export const useOrganizationStore = defineStore('organization', () => {
   }
 
   /** Did a fresh list replace the locally updated flags after this save? */
-  async function refreshAfterDefaultChange(generation: number, changes: number): Promise<boolean> {
+  async function refreshAfterDefaultChange(
+    generation: number,
+    change: DefaultChange
+  ): Promise<boolean> {
     const localList = organizations.value;
     try {
       await fetchOrganizations();
       return true;
     } catch (error) {
-      if (generation !== syncGeneration || defaultChangesMade !== changes) return false;
+      if (generation !== syncGeneration || lastDefaultChange !== change) return false;
       if (isListLoading.value) {
         // Another page replaced this fetch. Wait for the list it requested
         // before announcing success or selecting the submitted workspace.
@@ -991,22 +1020,22 @@ export const useOrganizationStore = defineStore('organization', () => {
   async function checkDefaultAfterError(
     org: Organization,
     error: unknown,
-    { generation, selections, edits }: { generation: number; selections: number; edits: number }
+    { generation, selections, edits }: DefaultContext
   ): Promise<UpdateDefaultOrganizationResponse & { unavailable?: true }> {
     if (generation !== syncGeneration || isCancel(error)) throw new CanceledError();
     if (defaultChangeRefused(error)) throw error;
 
     const shown = currentOrganizationId.value;
-    const changes = defaultChangesMade;
-    const refreshed = await refreshAfterDefaultChange(generation, changes);
-    if (generation !== syncGeneration || changes !== defaultChangesMade) throw new CanceledError();
+    const change = lastDefaultChange;
+    const refreshed = await refreshAfterDefaultChange(generation, change);
+    if (generation !== syncGeneration || change !== lastDefaultChange) throw new CanceledError();
     defaultUnconfirmed.value = !refreshed;
     if (!refreshed) throw error;
     const saved = getOrganizationById.value(org.objid);
     if (!saved) return unavailableDefault(org);
     if (!saved.is_current_user_default) throw error;
 
-    defaultChangesMade += 1;
+    lastDefaultChange = { objid: org.objid };
     if (selectionsMade === selections) {
       writePendingSelection(null);
       if (currentOrganizationId.value === shown) followDefault(saved, edits, refreshed);
@@ -1028,25 +1057,41 @@ export const useOrganizationStore = defineStore('organization', () => {
    */
   async function setDefaultOrganization(
     org: Organization
-  ): Promise<UpdateDefaultOrganizationResponse & { unavailable?: true }> {
+  ): Promise<UpdateDefaultOrganizationResponse & { unavailable?: true; changedElsewhere?: true }> {
     const payload = updateDefaultOrganizationRequestSchema.parse({ organization_id: org.objid });
-    const generation = syncGeneration;
-    const selections = selectionsMade;
-    const edits = draftEdits;
-
-    let result: UpdateDefaultOrganizationResponse;
+    const context = { generation: syncGeneration, selections: selectionsMade, edits: draftEdits };
+    let result: DefaultReply;
     try {
-      result = await postDefaultOrganization(payload, generation);
+      result = await postDefaultOrganization(payload, context.generation);
     } catch (error) {
-      return checkDefaultAfterError(org, error, { generation, selections, edits });
+      return checkDefaultAfterError(org, error, context);
     }
+    if (typeof result !== 'string') return applyAcceptedDefault(org, result, context);
+
+    // No POST was sent. Keep the active workspace and the user's draft.
+    if (context.generation !== syncGeneration) throw new CanceledError();
+    if (result === 'unchecked') {
+      defaultUnconfirmed.value = true;
+      throw new Error(DEFAULT_CHANGE_FAILED);
+    }
+    const current = currentOrganization.value;
+    if (current) current.is_current_user_default = current.objid === savedDefaultId();
+    if (!getOrganizationById.value(org.objid)) return unavailableDefault(org);
+    return { organization_id: org.objid, changedElsewhere: true };
+  }
+
+  async function applyAcceptedDefault(
+    org: Organization,
+    result: UpdateDefaultOrganizationResponse,
+    { generation, selections, edits }: DefaultContext
+  ): Promise<UpdateDefaultOrganizationResponse & { unavailable?: true }> {
     // Logged out or switched account since: nothing here is that account's.
     if (generation !== syncGeneration) return result;
     // Counted once accepted, so a later change the server refuses can't keep
     // this one from moving the tab.
-    defaultChangesMade += 1;
+    lastDefaultChange = { objid: org.objid };
     defaultUnconfirmed.value = false;
-    const changes = defaultChangesMade;
+    const change = lastDefaultChange;
     // Earlier selections have been answered by now and may have moved the
     // tab; the server holds this choice after them.
     const shown = currentOrganizationId.value;
@@ -1059,9 +1104,9 @@ export const useOrganizationStore = defineStore('organization', () => {
     }));
     // A newer selection keeps its note; an older one is superseded.
     if (selectionsMade === selections) writePendingSelection(null);
-    const refreshed = await refreshAfterDefaultChange(generation, changes);
+    const refreshed = await refreshAfterDefaultChange(generation, change);
 
-    if (generation !== syncGeneration || defaultChangesMade !== changes) return result;
+    if (generation !== syncGeneration || lastDefaultChange !== change) return result;
 
     // Preserve a later choice or route change, unless it selected the very
     // workspace the refreshed list just ruled out.
@@ -1176,6 +1221,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   function resetSelectionSync() {
     syncGeneration += 1;
     draftEdits = 0;
+    lastDefaultChange = null;
     settingsExtid = undefined;
     queuedSelection = null;
     syncInFlight = null;

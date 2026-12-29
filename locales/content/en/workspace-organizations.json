@@ -59,6 +59,11 @@
     "text": "{name} is no longer available in your workspace list.",
     "content_hash": "9fb33a9a"
   },
+  "web.organizations.make_default_changed": {
+    "text": "Your default workspace changed elsewhere. We kept that change.",
+    "context": "Shown instead of saving over a newer default while waiting for a workspace switch.",
+    "content_hash": "c305ce1c"
+  },
   "web.organizations.make_default_unconfirmed": {
     "text": "We couldn’t confirm your default workspace. Choose the one you want and save it again.",
     "content_hash": "dd1f0e26"
