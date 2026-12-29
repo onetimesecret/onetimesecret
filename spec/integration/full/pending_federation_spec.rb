@@ -22,6 +22,7 @@ require_relative '../../../apps/web/billing/models/pending_federated_subscriptio
 
 RSpec.describe 'Pending Federation: Account Claim Flow', :full_auth_mode, type: :integration do
   include_context 'auth_rack_test'
+  include_context 'region has plans', 'pro_monthly'
 
   let(:test_email) { "pending-claim-#{SecureRandom.hex(8)}@example.com" }
   let(:valid_password) { 'SecureP@ss123!' }
