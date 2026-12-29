@@ -290,6 +290,15 @@ module Billing
             return
           end
 
+          unless plan.for_sale?(price_id)
+            billing_logger.info '[CatalogUpdated] Complimentary price deleted, plan unchanged',
+              {
+                plan_id: plan.plan_id,
+                price_id: price_id,
+              }
+            return
+          end
+
           plan.active         = 'false'
           plan.last_synced_at = Time.now.to_i.to_s
           plan.save
