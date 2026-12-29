@@ -196,6 +196,11 @@ module V2::Logic
         @passphrase = payload.key?('passphrase') ? payload['passphrase'].to_s : nil
       end
 
+      # Upper bound on recipient candidates examined. The contract keeps only
+      # the first non-empty address (see #process_recipient), so a longer list
+      # contributes nothing more.
+      MAX_RECIPIENT_CANDIDATES = 10
+
       # Our recipient contract: a list holding at most one sanitized string.
       # A legacy list contributes its first non-empty sanitized address; the
       # rest are ignored, so validation, the receipt and delivery agree.
@@ -204,7 +209,7 @@ module V2::Logic
       #
       def process_recipient
         # Make sure we're dealing with a list.
-        recipient_list  = [payload['recipient']].flatten.compact.uniq
+        recipient_list  = [payload['recipient']].flatten.compact.first(MAX_RECIPIENT_CANDIDATES).uniq
         @recipient      = recipient_list.lazy.filter_map do |email_address|
           sanitized = sanitize_email(email_address, on_error: nil)
           raise_form_error 'Invalid email address', field: 'recipient', error_type: 'invalid_email' if sanitized.nil?

@@ -123,6 +123,29 @@ RSpec.describe 'V2 BaseSecretAction config path bug' do
       subject.process_params
       expect(subject.recipient).to eq(['first@example.com'])
     end
+
+    # The candidate list is bounded (MAX_RECIPIENT_CANDIDATES). The kept
+    # address is unchanged for ordinary input: still the first non-empty
+    # within the cap.
+    it 'keeps a valid address within the candidate cap' do
+      cap = V2::Logic::Secrets::BaseSecretAction::MAX_RECIPIENT_CANDIDATES
+      base_params['secret']['recipient'] = Array.new(cap - 1) { |i| "<a#{i}>" } + ['late@example.com']
+      subject.process_params
+      expect(subject.recipient).to eq(['late@example.com'])
+    end
+
+    it 'ignores candidates past the cap, bounding an oversized list' do
+      cap = V2::Logic::Secrets::BaseSecretAction::MAX_RECIPIENT_CANDIDATES
+      base_params['secret']['recipient'] = Array.new(cap) { |i| "<a#{i}>" } + ['beyond@example.com']
+      subject.process_params
+      expect(subject.recipient).to eq([])
+    end
+
+    it 'bounds a pathological list without raising' do
+      base_params['secret']['recipient'] = Array.new(50_000) { |i| "<a#{i}>" }
+      expect { subject.process_params }.not_to raise_error
+      expect(subject.recipient).to eq([])
+    end
   end
 
   # Puts the process in the state an operator actually gets by setting

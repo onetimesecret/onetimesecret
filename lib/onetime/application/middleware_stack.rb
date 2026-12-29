@@ -28,6 +28,7 @@ require_relative '../middleware/json_number_range'
 require_relative '../middleware/membership_snapshot_context'
 require_relative '../middleware/session_skip'
 require_relative '../middleware/saml_callback_transport'
+require_relative '../middleware/request_body_limit'
 require 'otto'
 
 module Onetime
@@ -675,6 +676,20 @@ module Onetime
           # repair) and before Rack::Parser/session/locale.
           # Bound SAML bodies before any parser and isolate POST from cookies.
           builder.use Onetime::Middleware::SamlCallbackTransport::Boundary
+
+          # Refuse an oversized request body before any parser buffers it.
+          # SAML callbacks are emptied by the Boundary above, so their larger
+          # bodies are not seen here. The ceiling scales with the configured
+          # secret size so a legitimate secret is never refused, on a floor that
+          # clears the largest legitimate upload: a 2 MiB custom domain image
+          # plus multipart overhead (see update_domain_image.rb MAX_IMAGE_BYTES).
+          # Operators who raise the secret ceiling far beyond the default can
+          # override site.middleware.max_request_bytes.
+          secret_max        = OT.conf.get(['site', 'secret_options', 'content', 'maximum_length'], 10_000).to_i
+          default_body_cap  = [4_194_304, (secret_max * 4) + 65_536].max
+          max_request_bytes = OT.conf.get(['site', 'middleware', 'max_request_bytes'], default_body_cap).to_i
+          builder.use Onetime::Middleware::RequestBodyLimit, max_bytes: max_request_bytes
+
           builder.use Onetime::Middleware::ValidateMultipart
           builder.use Rack::Parser, parsers: @parsers
 
