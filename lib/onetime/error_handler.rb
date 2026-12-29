@@ -87,6 +87,9 @@ module Onetime
     # `rescue false` guards against non-String keys — Rack's spec says keys
     # are Strings, but this debug path must never raise.
     #
+    # A header can also carry a page address (Referer, or the original
+    # address that a proxy adds), so its query and link keys are redacted too.
+    #
     # @param env [Hash] Rack request env
     # @return [Hash] subset of env whose keys start with "HTTP_", with
     #   sensitive values redacted
@@ -95,8 +98,24 @@ module Onetime
 
       headers = env.select { |k, _v| k.is_a?(String) && k.start_with?('HTTP_') }
       headers.each_with_object({}) do |(k, v), result|
-        result[k] = SENSITIVE_HEADER_KEYS.include?(k) ? '[FILTERED]' : v
+        result[k] = if SENSITIVE_HEADER_KEYS.include?(k)
+          '[FILTERED]'
+        else
+          Onetime::Application::LogPathRedaction.redact_header(v)
+        end
       end
+    end
+
+    # The id of a captured Sentry event, for log lines.
+    #
+    # Sentry.capture_exception returns the whole event, not its id. An event
+    # inspects as everything in it, the request address and stack frame
+    # values included, so a log line takes the id from here.
+    #
+    # @param event [Sentry::Event, nil] nil when the event was dropped
+    # @return [String, nil]
+    def self.sentry_event_id(event)
+      event.event_id if event.respond_to?(:event_id)
     end
 
     # Opt-in allowlist of request field names (params or header names) that

@@ -321,7 +321,7 @@ module V1
       end
 
       # Capture exception with request context for debugging in Sentry
-      event_id = Sentry.capture_exception(error, level: level) do |scope|
+      event = Sentry.capture_exception(error, level: level) do |scope|
         # Pseudonymous "users affected" attribution. Opaque keyed ref only —
         # never the email, custid, session id or IP. Anonymous requests and
         # unkeyed deployments set no user at all. This block scope is
@@ -368,7 +368,7 @@ module V1
         # Allow caller to add additional context via block
         block&.call(scope)
       end
-      OT.ld "[sentry] api capture_error returned event_id=#{event_id.inspect} exception=#{error.class}"
+      OT.ld "[sentry] api capture_error returned event_id=#{Onetime::ErrorHandler.sentry_event_id(event).inspect} exception=#{error.class}"
     rescue NoMethodError => ex
       raise unless ex.message.include?('start_with?')
 
