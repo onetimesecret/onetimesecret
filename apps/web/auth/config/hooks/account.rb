@@ -7,6 +7,7 @@
 # explicitly (mirroring the colonel logic classes) so the constant is loaded when
 # these hooks fire, rather than relying on ambient load order.
 require 'onetime/operations/sessions/revoke_all_for_customer_except_current'
+require 'onetime/session/csrf_token'
 require 'auth/account_statuses'
 require 'auth/account_email_verification'
 require 'auth/operations/discard_unproven_api_key'

@@ -25,6 +25,7 @@ RSpec.describe Onetime::Session do
     activity: 'Activity',
     auth_status: 'AuthStatus',
     codec: 'Codec',
+    csrf_token: 'CsrfToken',
     customer_session_evaluator: 'CustomerSessionEvaluator',
     ended: 'Ended',
     failure_code: 'FailureCode',

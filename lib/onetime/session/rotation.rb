@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require_relative '../session'
+require_relative 'csrf_token'
 require_relative 'ended'
 require_relative 'sidecar'
 
