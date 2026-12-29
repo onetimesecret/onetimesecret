@@ -30,6 +30,9 @@
 #     --detach \
 #     onetime-caddy:v2.11.4
 #
+#   # Start the application with TRUSTED_PROXY_ENABLED=true and do not publish
+#   # its port. Without the variable it sees Caddy's address for all visitors.
+#
 #   # Double-check the persistent storage
 #   $ docker exec onetime-proxy ls -la /data/caddy
 #

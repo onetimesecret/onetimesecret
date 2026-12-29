@@ -87,6 +87,12 @@ services:
       # synchronously from the web process. true: the app publishes jobs
       # to RabbitMQ and worker-email consumes them. See docker/README.md.
       - JOBS_ENABLED=${JOBS_ENABLED:-false}
+      # Every request comes through the proxy service, which overwrites
+      # X-Forwarded-For with the client address. Without this the app sees
+      # the proxy's address for all visitors, and each limit per IP address
+      # is one limit for the whole site. Do not publish the app's port 3000
+      # while this is on: a direct client could then choose its address.
+      - TRUSTED_PROXY_ENABLED=${TRUSTED_PROXY_ENABLED:-true}
     entrypoint: ['./bin/entrypoint.sh']
     stdin_open: true
     tty: true

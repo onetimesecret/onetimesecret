@@ -45,7 +45,8 @@ identifier to a party that should not hold it are in scope.
 Every part of an HTTP request: path, query, body, cookies, and headers including `Host`, `Origin`, `Referer`,
 `Forwarded` and `X-Forwarded-*`. `Host` selects the tenant on custom domains (`lib/middleware/detect_host.rb`,
 `lib/onetime/middleware/domain_strategy.rb`). Forwarded headers are attacker-controlled unless the immediate peer is a
-configured trusted proxy, and trusted-proxy handling is off by default (`TRUSTED_PROXY_ENABLED`).
+configured trusted proxy. Trusted-proxy handling (`TRUSTED_PROXY_ENABLED`) is off by default, except in the full Docker
+Compose stack, where the bundled Caddy is the only way in.
 
 Also untrusted:
 - tenant-supplied branding and settings: logos, icons, colours, text, SSO configuration;

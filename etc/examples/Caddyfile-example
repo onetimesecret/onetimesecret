@@ -66,12 +66,26 @@
 		# Protect against slow DoS attacks
 		protocols h1 h2 h3
 
-		# If we're behind a proxy, this tells caddy that it's not unsafe
-		# to trust the client IP address(es) in the forwarded-for
-		# header. It's a security measure to prevent someone from
-		# spoofing a different IP address than their own.
-		trusted_proxies static private_ranges
-		client_ip_headers X-Forwarded-For X-Real-IP
+		# Which peers may tell Caddy the address of the client. From any other
+		# peer the client is the peer itself, and its X-Forwarded-For is
+		# ignored. The default is loopback only: Caddy is the edge.
+		#
+		# Is there a load balancer, CDN or tunnel in front of Caddy? Set
+		# CADDY_TRUSTED_PROXIES to its address ranges, separated by spaces, not
+		# commas (`private_ranges` stands for all private ones). List every hop.
+		# The proxy has to send X-Forwarded-For; X-Real-IP is not read.
+		#
+		# Do not list private_ranges when clients can connect to Caddy, or to
+		# the proxy in front of it, from a private address: each of them could
+		# then choose its own address. That is a LAN or a VPN, and also Docker,
+		# which can present an outside client as the gateway of its bridge
+		# network (IPv6 clients of an IPv4-only network, Docker Desktop,
+		# rootless Docker).
+		trusted_proxies static {$CADDY_TRUSTED_PROXIES:127.0.0.1/32 ::1/128}
+		# Read the chain from the right and stop at the first address that is
+		# not listed. What the client wrote stands to the left of it.
+		trusted_proxies_strict
+		client_ip_headers X-Forwarded-For
 	}
 
 	# On-demand TLS for customer domains (validation_strategy
@@ -173,10 +187,14 @@
 	#   30r/s => 108,000
 	#   99r/s => 356,400
 	#
+	# The key is the address of the client, resolved as described at
+	# trusted_proxies above. Use a placeholder that Caddy knows: it takes any
+	# other text as it stands, and then all clients share one limit.
+	#
 	# General traffic - applies to all non-matched paths
 	rate_limit {
 		zone general {
-			key {remote_ip}
+			key {client_ip}
 			events 20
 			window 1s
 		}
@@ -188,7 +206,7 @@
 	}
 	rate_limit @api_paths {
 		zone api {
-			key {remote_ip}
+			key {client_ip}
 			events 30
 			window 1s
 		}
@@ -201,7 +219,7 @@
 	}
 	rate_limit @auth_mutations {
 		zone auth_mutations {
-			key {remote_ip}
+			key {client_ip}
 			events 5
 			window 1m
 		}
@@ -213,7 +231,7 @@
 	}
 	rate_limit @auth_reads {
 		zone auth_reads {
-			key {remote_ip}
+			key {client_ip}
 			events 10
 			window 1s
 		}
@@ -225,7 +243,7 @@
 	}
 	rate_limit @static {
 		zone static {
-			key {remote_ip}
+			key {client_ip}
 			events 99
 			window 1s
 		}
@@ -331,6 +349,44 @@
 		# treatment: match its source range, and copy the header it uses into
 		# ots_public_host.
 
+		# A header name with an underscore reaches the application as the same
+		# variable as the name with a hyphen (X_Forwarded_Port and
+		# X-Forwarded-Port are both HTTP_X_FORWARDED_PORT), so it would pass by
+		# each rule below that removes a header. Drop them all, as nginx does
+		# by default. Caddy does it by itself from 2.11.4, not before.
+		request_header -*_*
+
+		# Country headers are set by a CDN. With TRUSTED_PROXY_ENABLED=true and
+		# TRUSTED_PROXY_MODE=filter the application believes the ones Caddy
+		# sends, so accept them only from a proxy that Caddy trusts
+		# (CADDY_TRUSTED_PROXIES, see trusted_proxies above). Add the header
+		# that GEO_HEADER names if it is not in this list.
+		@not_from_trusted_proxy not remote_ip {$CADDY_TRUSTED_PROXIES:127.0.0.1/32 ::1/128}
+		request_header @not_from_trusted_proxy -CF-IPCountry
+		request_header @not_from_trusted_proxy -CloudFront-Viewer-Country
+		request_header @not_from_trusted_proxy -Country-Code
+		request_header @not_from_trusted_proxy -Fastly-Client-IP-Country
+		request_header @not_from_trusted_proxy -Fastly-Geo-Country
+		request_header @not_from_trusted_proxy -O-Geo-Country
+		request_header @not_from_trusted_proxy -X-Akamai-Edgescape
+		request_header @not_from_trusted_proxy -X-Azure-ClientIP-Country
+		request_header @not_from_trusted_proxy -X-Country-Code
+		request_header @not_from_trusted_proxy -X-Geo-Country
+		request_header @not_from_trusted_proxy -X-Vercel-IP-Country
+
+		# The application answers /health for clients on private addresses. With
+		# TRUSTED_PROXY_ENABLED=true that includes the ones that come through
+		# Caddy, so refuse them here. Health checks connect to the application
+		# directly. A client with a public address is judged by the application
+		# (HEALTH_TRUSTED_CIDR). The second half of the pattern refuses a path
+		# that is still encoded after one round or has a NUL byte in it, because
+		# the application would read those as /health too.
+		@health_from_private_address {
+			client_ip private_ranges 169.254.0.0/16 fc00::/7 fe80::/10 ::ffff:0:0/96
+			path_regexp (?i)(^|[/\\])health([/\\]|$)|[%\x00]
+		}
+		respond @health_from_private_address 403
+
 		# Forward all other requests to backend
 		reverse_proxy {
 			# Rack::RequestId preserves this ID and returns it as x-request-id.
@@ -390,10 +446,10 @@
 			# empty entry out of it (such an entry would leave the request with no
 			# client IP).
 			#
-			# {client_ip} honours Caddy's own `trusted_proxies` setting: with none
-			# configured it equals the direct peer ({remote_host}); with a CDN's ranges
-			# declared there it resolves to the real visitor. If Caddy sits behind
-			# another proxy, declare that proxy in `trusted_proxies` or this writes the
+			# {client_ip} honours Caddy's own `trusted_proxies` setting: by default
+			# it equals the direct peer ({remote_host}); with a CDN's ranges declared
+			# there it resolves to the real visitor. If Caddy sits behind another
+			# proxy, declare that proxy in CADDY_TRUSTED_PROXIES or this writes the
 			# upstream's address as the client IP.
 			#
 			# Correct for filter mode AND for TRUSTED_PROXY_MODE=depth with
