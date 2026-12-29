@@ -144,8 +144,49 @@ call_private(:gc_pending_invitations, @redis, true, 500)
 [@found&.objid == @live.objid, @found&.revoke!, @membership_class.find_by_token(@live.token)]
 #=> [true, true, nil]
 
+## Setup: an expired invitation that is resent after the job loaded it
+@resent = @membership_class.create_invitation!(
+  organization: @org, email: generate_unique_test_email('gc_resent'), inviter: @owner,
+)
+@resent.invited_at = Familia.now.to_f - @membership_class::INVITATION_TTL_SECONDS - 60
+@resent.save
+@stale_copy = @membership_class.load(@resent.objid)
+@resent.rotate_token!(resend: true)
+@stale_copy.expired?
+#=> true
+
+## A run that acts on the earlier copy keeps the resent invitation and its new link
+membership_class = @membership_class
+resent_id        = @resent.objid
+stale_copy       = @stale_copy
+membership_class.define_singleton_method(:load) { |id, *rest| id == resent_id ? stale_copy : super(id, *rest) }
+begin
+  @report = call_private(:gc_pending_invitations, @redis, true, 500)
+ensure
+  membership_class.singleton_class.send(:remove_method, :load)
+end
+[
+  @report[:errors],
+  @org.pending_invitations.to_a == [@resent.objid],
+  @membership_class.find_by_token(@resent.token)&.objid == @resent.objid,
+]
+#=> [0, true, true]
+
+## delete_expired! deletes nothing for a declined invitation
+@declined = @membership_class.create_invitation!(
+  organization: @org, email: generate_unique_test_email('gc_declined'), inviter: @owner,
+)
+@declined.invited_at = 1.0
+@declined.save
+@declined_copy = @membership_class.load(@declined.objid)
+@declined.decline!
+[@declined_copy.delete_expired!, @redis.exists?(@declined.dbkey)]
+#=> [false, true]
+
 # TEARDOWN
 
+@declined&.destroy!
+@org&.pending_invitations&.clear
 @org&.destroy!
 @owner&.destroy!
 @cleanup_keys.each do |key|

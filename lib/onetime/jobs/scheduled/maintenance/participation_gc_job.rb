@@ -125,10 +125,10 @@ module Onetime
                   # Check if the membership record is expired
                   begin
                     membership         = Onetime::OrganizationMembership.load(membership_id)
-                    if membership&.expired?
+                    # delete_expired! is false for one that was resent since the load.
+                    if membership&.expired? && (!repair || membership.delete_expired!)
                       expired += 1
                       stale_members << member
-                      membership.destroy_with_index_cleanup! if repair
                     end
                     consecutive_errors = 0
                   rescue StandardError => ex
@@ -145,7 +145,7 @@ module Onetime
                 end
 
                 if repair && stale_members.any?
-                  # Remove orphaned entries (expired ones already cleaned up via destroy_with_index_cleanup!)
+                  # Remove orphaned entries (expired ones already cleaned up via delete_expired!)
                   orphaned_members = stale_members.reject do |m|
                     redis.exists?(backing_key('org_membership', member_identifier(m)))
                   end

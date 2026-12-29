@@ -567,6 +567,24 @@ module Onetime
       revoked
     end
 
+    # Delete a pending invitation whose period has ended.
+    #
+    # The stored record decides, in the same step as the delete: a resend
+    # (#rotate_token!) restarts the period, and an invitation that was resent
+    # since this copy was loaded stays with its new link.
+    #
+    # @return [Boolean] false when the stored invitation is not expired, no
+    #   longer pending or gone; nothing was deleted
+    def delete_expired!(ttl_seconds = INVITATION_TTL_SECONDS)
+      cutoff  = Familia.now.to_f - ttl_seconds
+      deleted = dbclient.eval(DELETE_EXPIRED_SCRIPT, keys: [dbkey], argv: [cutoff.to_s])
+      return false unless deleted.to_i.positive?
+
+      # What is left of it: the token, the staging set entry and the indexes.
+      destroy_with_index_cleanup!
+      true
+    end
+
     # Destroy the membership with proper index cleanup
     #
     # Member removal must cascade all derived state in a single operation:
