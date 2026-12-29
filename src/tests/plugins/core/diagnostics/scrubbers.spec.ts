@@ -305,6 +305,13 @@ describe('scrubQueryStringValues (A4)', () => {
     expect(scrubQueryStringValues(`ref=${ID_VECTORS.id62}`)).toBe('ref=[REDACTED]');
   });
 
+  it.each([
+    ['?redirect=/invite/ab-cd_ef&x=1', '?redirect=/invite/[REDACTED]&x=1'],
+    ['?redirect=%2Finvite%2Fab-cd_ef&x=1', '?redirect=%2Finvite%2F[REDACTED]&x=1'],
+  ])('redacts a token in a path inside a param value: %s', (query, expected) => {
+    expect(scrubQueryStringValues(query)).toBe(expected);
+  });
+
   it('handles null/undefined/empty gracefully', () => {
     expect(scrubQueryStringValues(null)).toBe(null);
     expect(scrubQueryStringValues(undefined)).toBe(undefined);

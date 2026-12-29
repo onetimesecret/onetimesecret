@@ -174,6 +174,142 @@
         "/invite/:token"
       ],
       "probes": "The same guard on the arm this corpus was written for, so a future widening of the invite value class cannot quietly start eating invite route templates."
+    },
+    {
+      "id": "invite-token-in-encoded-redirect-query",
+      "input": "/signin?redirect=%2Finvite%2FxK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "kind": "redacted",
+      "secret": "xK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "must_survive": [
+        "/signin",
+        "redirect=",
+        "invite"
+      ],
+      "probes": "The invitation page links to sign-in with its own path passed through encodeURIComponent, so the slashes are '%2F'. A pattern with literal slashes only does not see the path at all."
+    },
+    {
+      "id": "invite-token-in-lowercase-encoded-query",
+      "input": "/signin?redirect=%2finvite%2fxK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "kind": "redacted",
+      "secret": "xK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "must_survive": [
+        "/signin",
+        "redirect="
+      ],
+      "probes": "The hex digits of a percent escape can be written in either case."
+    },
+    {
+      "id": "invite-token-in-double-encoded-query",
+      "input": "/signin?redirect=%252Finvite%252FxK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "kind": "redacted",
+      "secret": "xK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "must_survive": [
+        "/signin",
+        "redirect="
+      ],
+      "probes": "An address that is carried in a second redirect is encoded again: '%2F' becomes '%252F'."
+    },
+    {
+      "id": "invite-token-encoded-dash-after-29",
+      "input": "/signin?redirect=%2Finvite%2FA1b2C3d4E5f6G7h8I9j0K1l2M3n4O-tail_Zy9Xw8Vu",
+      "kind": "redacted",
+      "secret": "tail_Zy9Xw8Vu",
+      "must_survive": [
+        "/signin",
+        "redirect=%2Finvite%2F"
+      ],
+      "probes": "PASS ORDER. '2F' and the 29 characters before the first '-' are together a 31-character identifier shape. An identifier net that runs before the path patterns consumes half of the encoded slash, and the tail of the token stays."
+    },
+    {
+      "id": "confirm-token-in-encoded-redirect-query",
+      "input": "/signin?redirect=%2Faccount%2Femail%2Fconfirm%2FxK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "kind": "redacted",
+      "secret": "xK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "must_survive": [
+        "/signin",
+        "%2Faccount%2Femail%2Fconfirm%2F"
+      ],
+      "probes": "The encoded separator on the confirmation arm. The segments before the token stay readable."
+    },
+    {
+      "id": "secret-key-in-encoded-redirect-query",
+      "input": "/signin?redirect=%2Fsecret%2Faaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbzq",
+      "kind": "redacted",
+      "secret": "zq",
+      "must_survive": [
+        "/signin",
+        "redirect="
+      ],
+      "probes": "The encoded separator on the identifier arm. `secret` is the TAIL: the identifier net alone starts its 62 characters at the '2F' of the slash and leaves the last two of the key."
+    },
+    {
+      "id": "legacy-secret-key-in-encoded-redirect-query",
+      "input": "/signin?redirect=%2Fsecret%2Faaaaaaaaaaaaaaaabbbbbbbbbbbbbbb",
+      "kind": "redacted",
+      "secret": "aaaaaaaaaaaaaaaabbbbbbbbbbbbbbb",
+      "must_survive": [
+        "/signin",
+        "redirect="
+      ],
+      "probes": "A 31-character identifier. The identifier net needs a word boundary for this length, and the 'F' of '%2F' is a word character, so only the path pattern catches it."
+    },
+    {
+      "id": "sso-link-confirm-token-path",
+      "input": "/sso-link-confirm/xK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "kind": "redacted",
+      "secret": "xK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "must_survive": [
+        "/sso-link-confirm/"
+      ],
+      "probes": "The token from the emailed link that connects an SSO identity to an account. The page and its API call (/auth/sso-link-confirm/<token>) have it in the path."
+    },
+    {
+      "id": "sso-link-confirm-token-api-path",
+      "input": "https://example.com/auth/sso-link-confirm/xK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "kind": "redacted",
+      "secret": "xK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "must_survive": [
+        "https://example.com/auth/sso-link-confirm/"
+      ],
+      "probes": "The API call that the page above makes."
+    },
+    {
+      "id": "link-sso-token-path",
+      "input": "/link-sso/xK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "kind": "redacted",
+      "secret": "xK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "must_survive": [
+        "/link-sso/"
+      ],
+      "probes": "The token of the page that asks for the password before it connects an SSO identity."
+    },
+    {
+      "id": "link-sso-token-api-path",
+      "input": "https://example.com/auth/link-sso/xK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "kind": "redacted",
+      "secret": "xK3-9_aBcDeFgHiJkLmNoPqRsTuVwXyZ01234567_ab",
+      "must_survive": [
+        "https://example.com/auth/link-sso/"
+      ],
+      "probes": "The API call that the page above makes."
+    },
+    {
+      "id": "parameterized-sso-link-route-name-survives",
+      "input": "/sso-link-confirm/:token",
+      "kind": "preserved",
+      "must_survive": [
+        "/sso-link-confirm/:token"
+      ],
+      "probes": "A route template names a group and carries no data."
+    },
+    {
+      "id": "encoded-ordinary-redirect-survives",
+      "input": "/signin?redirect=%2Faccount%2Fsettings%2Fprofile",
+      "kind": "preserved",
+      "must_survive": [
+        "/signin?redirect=%2Faccount%2Fsettings%2Fprofile"
+      ],
+      "probes": "An encoded path without a credential. An encoded slash alone must not redact anything."
     }
   ]
 }
