@@ -4,6 +4,7 @@ import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import PlanChangeModal from '@/apps/workspace/billing/PlanChangeModal.vue';
+import { formatDisplayDate } from '@/utils/format';
 import { createTestI18n } from '@tests/setup';
 import { nextTick } from 'vue';
 
@@ -611,6 +612,26 @@ describe('PlanChangeModal', () => {
       expect(wrapper.get('button').text()).toBe('web.billing.plans.confirm_upgrade');
       expect(wrapper.findAll('dd').map(dd => dd.text().replace(/[^0-9.-]/g, ''))).toEqual(amounts);
       expect(wrapper.text()).not.toContain('web.billing.plans.due_today');
+    });
+
+    it('shows when the balance after partial credit is due', async () => {
+      const date = new Date('2027-01-15T12:00:00Z');
+      mockPreviewPlanChange.mockResolvedValueOnce({
+        ...basePreviewWithNewFields,
+        current_plan: { ...mockPreviewResponse.current_plan, amount: 34800, interval: 'year' },
+        credit_applied: 5000,
+        immediate_amount: -3900,
+        next_period_amount: 9900,
+        actual_next_billing_due: 6000,
+        next_billing_date: date.getTime() / 1000,
+      });
+      wrapper = await mountComponent({ currentPlan: null });
+
+      const due = wrapper.get('dl').findAll('div').find(row =>
+        row.text().includes('web.billing.plans.amount_due_next_billing')
+      );
+      expect(due?.text()).toContain('60.00');
+      expect(due?.text()).toContain(formatDisplayDate(date));
     });
 
     it('keeps a positive charge visible even when unused time exceeds the next bill', async () => {

@@ -357,6 +357,11 @@ aria-live="polite">
                         <div class="flex justify-between">
                           <dt class="font-medium text-gray-900 dark:text-white">
                             {{ t('web.billing.plans.amount_due_next_billing') }}
+                            <span
+                              v-if="formattedNextBillingDate"
+                              class="block font-normal">
+                              {{ formattedNextBillingDate }}
+                            </span>
                           </dt>
                           <dd :class="[
                             'font-bold',
