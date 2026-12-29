@@ -290,6 +290,15 @@ RSpec.describe 'CSRF Enforcement', type: :integration do
       end
     end
 
+    describe 'emailed sign-in link route' do
+      it 'requires the token' do
+        allow_if = Onetime::Middleware::Security.middleware_components['AuthenticityToken'][:options][:allow_if]
+        env      = { 'PATH_INFO' => '/auth/email-login', 'REQUEST_METHOD' => 'POST' }
+
+        expect(allow_if.call(env)).to be false
+      end
+    end
+
     describe 'SSO routes bypass CSRF' do
       it 'bypasses CSRF for /auth/sso/* paths' do
         middleware_config = Onetime::Middleware::Security.middleware_components['AuthenticityToken']

@@ -5,6 +5,7 @@
 require 'onetime/security/no_client_ip'
 require 'onetime/security/reset_request_rate_limiter'
 require_relative '../../lib/public_host'
+require_relative 'email_auth'
 
 #
 # Email-Login-Request Preflight (rate limiting, RISK-2026-08-14-M04)
@@ -86,6 +87,8 @@ module Auth::Config::Hooks
           Auth::Config::Hooks::EmailLoginRequest.charge!(self)
           # Account-independent host preflight (see header).
           Auth::PublicHost.required_base_url!(request.env)
+          # Lets the link sign in directly in this browser (hooks/email_auth.rb).
+          Auth::Config::Hooks::EmailAuth.remember_request!(self)
         end
       end
     end
@@ -105,6 +108,7 @@ module Auth::Config::Hooks
       return if rodauth.send(:internal_request?)
 
       charge!(rodauth)
+      Auth::Config::Hooks::EmailAuth.remember_request!(rodauth)
     end
 
     # One charge per client IP, then per submitted login (header: CLIENT IP).
