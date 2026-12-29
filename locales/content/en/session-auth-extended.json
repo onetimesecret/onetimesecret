@@ -173,7 +173,17 @@
   "web.auth.magicLink.confirmTitle": {
     "text": "Confirm your sign-in",
     "context": "Heading shown when a sign-in link is opened in a browser that did not request it",
-    "content_hash": "PLACEHOLDER"
+    "content_hash": "1269ec96"
+  },
+  "web.auth.magicLink.confirmPrompt": {
+    "text": "This link signs you in as {email}. We could not confirm that it was requested in this browser. Continue only if this is your account.",
+    "context": "{email} is the address of the account the link signs in to",
+    "content_hash": "3ab80203"
+  },
+  "web.auth.magicLink.confirmSubmit": {
+    "text": "Sign in",
+    "context": "Button that confirms the sign-in",
+    "content_hash": "bfd402b2"
   },
   "web.auth.magicLink.error": {
     "text": "Authentication Error",

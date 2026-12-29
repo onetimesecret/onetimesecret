@@ -3,16 +3,17 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
 import { useMagicLink } from '@/shared/composables/useMagicLink';
-import { onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 
 const { t } = useI18n();
 const route = useRoute();
-const { verifyMagicLink, isLoading, error } = useMagicLink();
+const { verifyMagicLink, isLoading, error, confirmEmail } = useMagicLink();
 
 const hasError = ref(false);
+const confirmHeadingRef = ref<HTMLElement | null>(null);
 
-onMounted(async () => {
+async function signIn(confirmed = false) {
   const key = route.query.key as string;
 
   if (!key) {
@@ -20,11 +21,21 @@ onMounted(async () => {
     return;
   }
 
-  const success = await verifyMagicLink(key);
-  if (!success) {
-    hasError.value = true;
+  hasError.value = false;
+  const success = await verifyMagicLink(key, confirmed);
+  if (success) return;
+
+  if (confirmEmail.value) {
+    // The confirm step replaces the spinner in place: move focus to its
+    // heading so that it is announced.
+    await nextTick();
+    confirmHeadingRef.value?.focus();
+    return;
   }
-});
+  hasError.value = true;
+}
+
+onMounted(() => signIn());
 </script>
 
 <template>

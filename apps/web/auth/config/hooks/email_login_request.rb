@@ -5,6 +5,7 @@
 require 'onetime/security/no_client_ip'
 require 'onetime/security/reset_request_rate_limiter'
 require_relative '../../lib/public_host'
+require_relative 'email_auth'
 
 #
 # Email-Login-Request Preflight (rate limiting, RISK-2026-08-14-M04)

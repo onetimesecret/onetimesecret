@@ -81,14 +81,33 @@ export function useMagicLink() {
     }
   }
 
-  async function verifyMagicLink(key: string): Promise<boolean> {
+  async function postKey(key: string, confirmed: boolean) {
+    const send = () =>
+      $api.post<MagicLinkResponse>('/auth/email-login', {
+        key,
+        shrimp: csrfStore.shrimp,
+        ...(confirmed ? { confirm: true } : {}),
+      });
+    try {
+      return await send();
+    } catch (err: unknown) {
+      // The CSRF middleware refuses before the route runs, so the single-use
+      // key is untouched and one retry with the refreshed token is safe.
+      if (!isCsrfRejection(err)) throw err;
+      return send();
+    }
+  }
+
+  /**
+   * Signs in with an emailed key. Returns false with `confirmEmail` set, and no
+   * `error`, when the server asks the person to confirm the account first; call
+   * again with `confirmed` once they have.
+   */
+  async function verifyMagicLink(key: string, confirmed = false): Promise<boolean> {
     clearState();
     isLoading.value = true;
     try {
-      const response = await $api.post<MagicLinkResponse>(
-        '/auth/email-login',
-        { key, shrimp: csrfStore.shrimp }
-      );
+      const response = await postKey(key, confirmed);
       if (isError(response.data)) {
         error.value = response.data.error;
         fieldError.value = response.data['field-error'] || null;

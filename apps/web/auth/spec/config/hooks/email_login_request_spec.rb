@@ -27,14 +27,18 @@ RSpec.describe Auth::Config::Hooks::EmailLoginRequest, :aggregate_failures do
     end
   end
   let(:auth) { auth_class.allocate }
+  let(:session) { {} }
+  let(:marker) { Auth::Config::Hooks::EmailAuth::REQUESTED_LOGIN_KEY }
   let(:request) { instance_double(Rack::Request, post?: true, env: { 'otto.client_ip' => '203.0.113.0' }) }
 
   describe 'registered POST preflight' do
     before do
       allow(auth).to receive_messages(
         request: request,
+        session: session,
         login_param: 'login',
         param_or_nil: 'target@example.org',
+        normalize_login: 'target@example.org',
       )
       allow(auth).to receive(:enforce_email_login_request_rate_limit!).and_return(nil)
       allow(Auth::PublicHost).to receive(:required_base_url!).and_return('https://operator.example.org')
