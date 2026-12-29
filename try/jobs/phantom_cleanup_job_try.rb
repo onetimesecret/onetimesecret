@@ -142,6 +142,17 @@ call_private(:scan_participation_phantoms, @redis, @repair_part_key, true, 500)
 @redis.zscore(@repair_part_key, @repair_part_phantom).nil?
 #=> true
 
+## scan_participation_phantoms keeps a live member that is stored JSON-quoted
+@quoted_part_key = "organization:quoted_#{SecureRandom.hex(4)}:members"
+@quoted_cust_id = "quoted_#{SecureRandom.hex(4)}"
+@quoted_cust_key = "customer:#{@quoted_cust_id}:object"
+@cleanup_keys.push(@quoted_part_key, @quoted_cust_key)
+@redis.hset(@quoted_cust_key, 'objid', @quoted_cust_id)
+@redis.zadd(@quoted_part_key, [[1.0, "\"#{@quoted_cust_id}\""], [2.0, '"quoted_gone"']])
+result = call_private(:scan_participation_phantoms, @redis, @quoted_part_key, true, 500)
+[result[:removed], @redis.zrange(@quoted_part_key, 0, -1) == ["\"#{@quoted_cust_id}\""]]
+#=> [1, true]
+
 # TEARDOWN
 
 @cleanup_keys.each do |key|

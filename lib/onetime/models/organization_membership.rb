@@ -105,6 +105,24 @@ module Onetime
       return resends
     LUA
 
+    # Deletes a stored invitation only while it is pending and was last sent
+    # before the cutoff; see #delete_expired!. KEYS: the record. ARGV: the
+    # cutoff in epoch seconds. Returns the number of records deleted.
+    DELETE_EXPIRED_SCRIPT = <<~LUA
+      local function field(name)
+        local raw = redis.call('HGET', KEYS[1], name)
+        if not raw then return nil end
+        local ok, value = pcall(cjson.decode, raw)
+        if ok then return value end
+        return raw
+      end
+
+      if field('status') ~= 'pending' then return 0 end
+      local sent_at = tonumber(field('invited_at'))
+      if not sent_at or sent_at >= tonumber(ARGV[1]) then return 0 end
+      return redis.call('DEL', KEYS[1])
+    LUA
+
     # Role -> Entitlement Templates (ADR-012 Stage 3)
     #
     # Defines which entitlements each role template permits. The hierarchy
@@ -547,6 +565,24 @@ module Onetime
       destroy!
 
       revoked
+    end
+
+    # Delete a pending invitation whose period has ended.
+    #
+    # The stored record decides, in the same step as the delete: a resend
+    # (#rotate_token!) restarts the period, and an invitation that was resent
+    # since this copy was loaded stays with its new link.
+    #
+    # @return [Boolean] false when the stored invitation is not expired, no
+    #   longer pending or gone; nothing was deleted
+    def delete_expired!(ttl_seconds = INVITATION_TTL_SECONDS)
+      cutoff  = Familia.now.to_f - ttl_seconds
+      deleted = dbclient.eval(DELETE_EXPIRED_SCRIPT, keys: [dbkey], argv: [cutoff.to_s])
+      return false unless deleted.to_i.positive?
+
+      # What is left of it: the token, the staging set entry and the indexes.
+      destroy_with_index_cleanup!
+      true
     end
 
     # Destroy the membership with proper index cleanup
