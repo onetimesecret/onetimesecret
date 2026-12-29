@@ -10,6 +10,7 @@
 
 import MarkdownRenderer from '@/shared/components/ui/MarkdownRenderer.vue';
 import { captureAppLogs, type AppLogs } from '@/tests/utils/appLogs';
+import { failedChunk } from '@/tests/utils/failedChunk';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -67,6 +68,43 @@ describe('MarkdownRenderer', () => {
 
       expect(await renderedHtml(wrapper)).toContain('<p>hello</p>');
       expect(logs.error).not.toHaveBeenCalled();
+    },
+    TEST_MS
+  );
+
+  it.each(['open', 'closed'])(
+    'keeps the page when the Markdown chunk fails with the preview %s',
+    async (state) => {
+      const reload = vi.fn();
+      const fail = failedChunk(reload);
+      const started = vi.fn();
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => (release = resolve));
+      vi.doMock(CHUNK, async () => {
+        started();
+        await pending;
+        return fail();
+      });
+
+      const wrapper = mount(MarkdownRenderer, { props: { source: 'first' } });
+      await vi.waitFor(() => expect(started).toHaveBeenCalled(), { timeout: SETTLE_MS });
+      // Submitting with Stay on page closes the preview. The next draft
+      // can have a recipient but no message when Vite reports the failure.
+      if (state === 'closed') wrapper.unmount();
+      release();
+      await vi.dynamicImportSettled();
+
+      expect(reload).not.toHaveBeenCalled();
+      if (state === 'open') {
+        expect(await fallbackText(wrapper)).toBe('first');
+        wrapper.unmount();
+      } else {
+        expect(logs.error).not.toHaveBeenCalled();
+      }
+
+      // An unrelated load can still recover once the import settles.
+      await expect(fail()).rejects.toThrow();
+      expect(reload).toHaveBeenCalledTimes(1);
     },
     TEST_MS
   );
