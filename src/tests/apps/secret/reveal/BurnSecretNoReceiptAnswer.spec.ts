@@ -6,7 +6,9 @@
 // an operator switched the route off. The view, the composable, the store
 // and the English copy are the real ones; only the responses are mocked.
 
+import StatusBadge from '@/apps/secret/components/receipt/StatusBadge.vue';
 import BurnSecret from '@/apps/secret/reveal/BurnSecret.vue';
+import { useReceiptStore } from '@/shared/stores/receiptStore';
 import guestBurnReceiptRouteOff from '@/tests/contracts/fixtures/api-v3-http/guest-burn-receipt-route-off.json';
 import {
   mockBurnedReceiptDetailsRaw,
@@ -41,9 +43,12 @@ describe('BurnSecret: a burn answered with no receipt', () => {
     api = setup.api;
     axiosMock = setup.axiosMock as AxiosMockAdapter;
     pinia = setup.pinia;
-    axiosMock
-      .onGet(ENDPOINT)
-      .reply(200, { record: mockReceiptRecordRaw, details: mockReceiptDetailsRaw });
+    // The receipt of a live secret has the state of that secret, as the
+    // server sends it.
+    axiosMock.onGet(ENDPOINT).reply(200, {
+      record: { ...mockReceiptRecordRaw, secret_state: 'new' },
+      details: mockReceiptDetailsRaw,
+    });
   });
 
   /** Opens the burn page and confirms the burn. The server gives `answer`. */
@@ -73,6 +78,20 @@ describe('BurnSecret: a burn answered with no receipt', () => {
     // not go there and does not read the receipt again.
     expect(getRouter().push).not.toHaveBeenCalled();
     expect(axiosMock.history.get).toHaveLength(1);
+  });
+
+  it('gives the status badge a burned receipt', async () => {
+    await confirmBurn(guestBurnReceiptRouteOff.body);
+
+    const badge = mount(StatusBadge, {
+      props: { record: useReceiptStore().record! },
+      global: {
+        plugins: [pinia, createRealI18n({ en: english })],
+        stubs: { OIcon: true },
+      },
+    });
+
+    expect(badge.text().trim()).toBe('Burned');
   });
 
   it('goes to the receipt page after an answer with the receipt', async () => {

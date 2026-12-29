@@ -894,7 +894,13 @@ describe('receiptStore', () => {
 
       it('burn() takes the answer as a burn and keeps its receipt as burned', async () => {
         const testKey = mockReceiptRecord.key;
-        const liveRecord = { ...mockReceiptRecord, burned: null, state: 'new' as const };
+        // The receipt of a live secret has the state of that secret too.
+        const liveRecord = {
+          ...mockReceiptRecord,
+          burned: null,
+          state: 'new' as const,
+          secret_state: 'new' as const,
+        };
         store.setApiMode('public');
         store.record = liveRecord;
         store.details = mockReceiptDetails;
@@ -910,6 +916,7 @@ describe('receiptStore', () => {
         expect(store.record).toEqual({
           ...liveRecord,
           state: 'burned',
+          secret_state: null,
           burned: expect.any(Date),
           is_burned: true,
           is_destroyed: true,
@@ -921,8 +928,9 @@ describe('receiptStore', () => {
         expect(store.canBurn).toBe(false);
       });
 
-      it('burn() changes no other view when the answer comes after a reset', async () => {
+      it('burn() changes no other receipt when the answer comes late', async () => {
         const testKey = mockReceiptRecord.key;
+        const other = { ...mockReceiptRecordRaw, key: 'other', identifier: 'other' };
         store.setApiMode('public');
         store.record = { ...mockReceiptRecord, burned: null, state: 'new' };
         const markReceiptBurned = vi.spyOn(useLocalReceiptStore(), 'markReceiptBurned');
@@ -931,15 +939,21 @@ describe('receiptStore', () => {
           finish = resolve;
         });
         axiosMock?.onPost(`/api/v3/guest/receipt/${testKey}/burn`).reply(() => pending);
+        axiosMock
+          ?.onGet('/api/v3/guest/receipt/other')
+          .reply(200, { record: other, details: mockReceiptDetailsRaw });
 
+        // The view goes to another receipt while the request is open.
         const request = store.burn(testKey);
         store.$reset();
+        await store.fetch('other');
         finish([200, outcome]);
 
         await expect(request).resolves.toBeUndefined();
         expect(markReceiptBurned).toHaveBeenCalledWith(testKey);
-        expect(store.record).toBeNull();
-        expect(store.details).toBeNull();
+        expect(store.record).toMatchObject({ identifier: 'other', state: 'new', is_burned: false });
+        expect(store.record?.burned).toBeNull();
+        expect(store.details).not.toEqual(outcome.details);
       });
 
       it('burn() rejects the answer when it reports no burn', async () => {

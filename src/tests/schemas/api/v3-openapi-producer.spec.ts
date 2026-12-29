@@ -222,6 +222,13 @@ describe('actual OpenAPI generator, without generated output writes', () => {
     const outcome = captures.find((capture) => capture.name === 'guest-burn-receipt-route-off')!.body;
     // One logic class gives the outcome on the V2 and the V3 routes.
     expect(v2.burnSecret.parse(outcome)).toEqual(outcome);
+    // The V2 receipt form states `success` too, as a boolean that must be there.
+    const [v2WithReceipt] = v2.burnSecret.options;
+    for (const success of [true, false]) {
+      expect(v2WithReceipt.shape.success.parse(success)).toBe(success);
+    }
+    expect(v2WithReceipt.shape.success.safeParse(undefined).success).toBe(false);
+    expect(v2WithReceipt.shape).toHaveProperty('record');
     const operations = [
       ['v2', '/api/v2/receipt/{identifier}/burn'],
       ['v2', '/api/v2/private/{identifier}/burn'],

@@ -90,6 +90,9 @@ function asBurned(row: Receipt): Receipt {
   return {
     ...row,
     state: RECEIPT_STATUS.BURNED,
+    // The receipt of a live secret has the state of that secret. The status
+    // badge reads it before `state`.
+    secret_state: null,
     burned: new Date(),
     is_burned: true,
     is_destroyed: true,
