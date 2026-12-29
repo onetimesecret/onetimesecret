@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'digest'
 require 'familia'
 require 'rack/constants'
 
@@ -18,8 +19,8 @@ module Onetime
     # preview without a session parameter. Consumers become preview-aware by
     # construction rather than by opt-in. The keys apply only while the
     # session's account is a colonel (see #colonel_session?). A preview that
-    # ends because the account is not a colonel gets one audit event, on the
-    # request that saves the session without the keys (see #end_preview).
+    # ends because the account is not a colonel gets one audit event (see
+    # #end_preview).
     #
     # Must be mounted after session middleware (reads env['rack.session']).
     #
@@ -48,6 +49,13 @@ module Onetime
       ENDED_BY_ACCOUNT_MISSING    = 'account_missing'    # the named account does not exist
       ENDED_BY_ROLE_REMOVED       = 'role_removed'       # the account does not have the colonel role
       ENDED_BY_MAILBOX_UNVERIFIED = 'mailbox_unverified' # a colonel, mailbox not verified
+
+      # The one-time claim on the end of a preview (see #claim_end?). The
+      # time is in seconds: longer than requests that are in flight together
+      # take, and short, so that the end of a later preview in the same
+      # session is recorded too.
+      END_CLAIM_PREFIX = 'entitlement_preview:end'
+      END_CLAIM_TTL    = 60
 
       def initialize(app)
         @app = app
@@ -125,21 +133,28 @@ module Onetime
       # Ends the preview in the session, then records the end.
       #
       # The keys go first, so a failed audit write cannot keep a preview
-      # active. The event is written when the stored session loses the keys
-      # with this request: the next request of the session then has no
-      # preview key, does not come here, and writes nothing.
+      # active. The end is recorded one time:
+      #
+      # - The next request of the session has no preview key, does not come
+      #   here, and writes nothing.
+      # - Requests that are in flight together each have the keys. One of
+      #   them takes the claim and writes the event (see #claim_end?).
       #
       # Two requests leave the keys in the stored session, and record
-      # nothing. The request that removes them from the stored session
-      # records the end.
+      # nothing. A later request of the session records the end.
       #
       # - The session cannot remove its keys. Each request gets an error
       #   line.
-      # - The request does not save the session (a probe path,
+      # - The request is marked not to save the session (a probe path,
       #   Onetime::Middleware::SessionSkip). The preview is not applied, and
       #   the override sets are deleted.
+      #
+      # The event is written before the session is saved. If the stored
+      # session has the keys again later (the save failed, or a request that
+      # loaded the session earlier saved it afterwards), a request after the
+      # time of the claim records the end again.
       def end_preview(env, session, extid, ended_by)
-        planid = session[:entitlement_preview_planid].to_s
+        preview = Onetime::EntitlementPreview::SESSION_MARKER_KEYS.to_h { |key| [key, session[key].to_s] }
         Onetime::EntitlementPreview.clear_session!(session)
 
         if preview_keys?(session)
@@ -153,7 +168,7 @@ module Onetime
           OT.info '[entitlement_preview] preview ended: the session account is not a colonel',
             extid: extid,
             ended_by: ended_by
-          record_end(extid, planid, ended_by)
+          record_end(extid, preview, ended_by)
         end
       end
 
@@ -161,8 +176,8 @@ module Onetime
         Onetime::EntitlementPreview::SESSION_MARKER_KEYS.any? { |key| !session[key].to_s.empty? }
       end
 
-      # True when rack-session does not save the session of this request
-      # (its :skip option). Read-only: never sets :skip.
+      # True when the request is marked not to save its session (the :skip
+      # option of rack-session). Read-only: never sets :skip.
       def session_skipped?(env)
         options = env[Rack::RACK_SESSION_OPTIONS]
         options.respond_to?(:[]) && options[:skip] == true
@@ -187,9 +202,11 @@ module Onetime
       #
       # The write is fail-open: the preview is already ended, and an audit
       # failure must not stop the request.
-      def record_end(extid, planid, ended_by)
+      def record_end(extid, preview, ended_by)
         return if extid.empty?
+        return unless claim_end?(extid, preview)
 
+        planid = preview[:entitlement_preview_planid]
         Onetime::ColonelAuditEvent.record_security(
           actor: extid,
           verb: AUDIT_VERB_END,
@@ -199,6 +216,28 @@ module Onetime
         )
       rescue StandardError => ex
         OT.le "[entitlement_preview] end audit failed: #{ex.class}: #{ex.message}"
+      end
+
+      # True for the one request that records the end of this preview.
+      #
+      # The claim is one atomic SET NX on a key made from the account and the
+      # three session values of the preview. The first request gets it, and a
+      # request that comes while the claim lasts (END_CLAIM_TTL) does not.
+      # The names of the override sets contain the session's id, so each
+      # session of an account has its own claim. A preview with a plan id
+      # only has one claim for the account and the plan. The key is a digest:
+      # the session's id is not in its name.
+      #
+      # Only a refused SET NX stops the event. A datastore error is not a
+      # refusal: the end is recorded.
+      def claim_end?(extid, preview)
+        parts  = [extid, *preview.values]
+        digest = Digest::SHA256.hexdigest(parts.map { |part| "#{part.bytesize}:#{part}" }.join('|'))
+
+        Familia.dbclient.set("#{END_CLAIM_PREFIX}:#{digest}", '1', nx: true, ex: END_CLAIM_TTL) != false
+      rescue StandardError => ex
+        OT.le "[entitlement_preview] end claim failed, end recorded without it: #{ex.class}: #{ex.message}"
+        true
       end
     end
   end

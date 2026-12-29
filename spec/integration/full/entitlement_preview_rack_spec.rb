@@ -268,6 +268,36 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
         expect(session['entitlement_preview_planid']).to be_nil
         expect(preview_end_events.size).to eq(1)
       end
+
+      # Requests that are in flight together each load the stored session
+      # before one of them saves it, so each has the preview keys. Here each
+      # request gets the session with the keys.
+      it 'records one event when two requests of the session have the preview keys' do
+        2.times { get '/api/organizations' }
+
+        expect(last_response.status).to eq(200)
+        expect(preview_end_events.size).to eq(1)
+      end
+
+      # The store of the security trail fails inside the audit writer. The
+      # second request has no injected session: its session comes from the
+      # store.
+      it 'serves the request and ends the preview when the audit store fails' do
+        failing_trail = double('security_events')
+        allow(failing_trail).to receive(:add).and_raise(Redis::CannotConnectError, 'datastore down')
+        allow(Onetime::ColonelAuditEvent).to receive(:security_events).and_return(failing_trail)
+
+        get '/api/organizations'
+        first_status = last_response.status
+        env 'rack.session', nil
+        get '/api/organizations'
+
+        expect(failing_trail).to have_received(:add).once
+        expect([first_status, last_response.status]).to eq([200, 200])
+        session = last_request.env['rack.session']
+        expect(session['external_id']).to eq(colonel.extid)
+        expect(session['entitlement_preview_planid']).to be_nil
+      end
     end
 
     # A probe path does not save the session (Onetime::Middleware::SessionSkip),
@@ -292,6 +322,22 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
       expect(last_request.env['rack.session']['entitlement_preview_planid']).to be_nil
       expect(preview_end_events.size).to eq(1)
       expect(operator_trail_end_events).to be_empty
+    end
+
+    # A request on which the system roles are not in force ends nothing:
+    # the preview is not applied, and the session keeps it.
+    it 'records nothing and keeps the preview when the system roles are not in force' do
+      seed_preview_sets(grants: identity_entitlements, revokes: free_entitlements)
+      colonel.role = 'customer'
+      colonel.save
+      env 'rack.session', preview_session(planid: 'identity_v1')
+
+      Onetime::AdminReach.without_system_roles(:network_not_allowed) { get '/api/organizations' }
+
+      expect(last_response.status).to eq(200)
+      expect(last_request.env['rack.session']['entitlement_preview_planid']).to eq('identity_v1')
+      expect(Familia.dbclient.exists(grants_key, revokes_key)).to eq(2)
+      expect(preview_end_events).to be_empty
     end
 
     it 'records the reason when the colonel account is not mailbox-verified' do

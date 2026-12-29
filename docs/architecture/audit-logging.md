@@ -712,11 +712,22 @@ verbs together.
   carries the `planid` of the preview and `ended_by`: `role_removed`,
   `mailbox_unverified` or `account_missing`. It carries no session
   identifier, no key name of an override set and no email address.
-- **One event for each ended preview.** The request that saves the session
-  without the preview keys writes it, so the next request of the session
-  writes nothing. A request that does not save the session (a probe path,
+- **One event for each ended preview.** The middleware removes the preview
+  keys from the session, then writes the event. The next request of the
+  session has no preview key and writes nothing. Requests that are in flight
+  together each have the keys: one atomic claim (`SET NX`, 60 seconds, key
+  `entitlement_preview:end:<digest>`) lets one of them write the event. A
+  request that is marked not to save the session (a probe path,
   `Onetime::Middleware::SessionSkip`) leaves the keys in the stored session
   and writes no event.
+- **Where the event can repeat, or be absent.** The event is written before
+  the session is saved. If the stored session has the keys again after the
+  60 seconds (the save failed, or a request that loaded the session earlier
+  saved it afterwards), a later request records the end again. A datastore
+  error on the claim does not stop the event, so requests in flight together
+  can then each write one. A preview with a plan id only has one claim for
+  the account and the plan: a second end of that preview in the 60 seconds
+  is not recorded.
 - **A session that names no account writes a log line and no event.** There
   is no account to record as actor or target.
 - **Nothing is recorded where nothing ends**: a request on which the system
