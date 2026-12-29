@@ -78,6 +78,13 @@ module Onetime
     # Marks an A-label ("xn--bcher-kva"), the ASCII form of a Unicode label.
     IDN_ACE_PREFIX = 'xn--' unless defined?(IDN_ACE_PREFIX)
 
+    # What the person who typed a name reads when it is refused
+    # (invalid_name_message).
+    unless defined?(INVALID_NAME_MESSAGE)
+      INVALID_NAME_MESSAGE       = 'Not a valid public domain'
+      INVALID_CHARACTERS_MESSAGE = 'Domain contains characters that are not allowed in a domain name'
+    end
+
     using Familia::Refinements::TimeLiterals
 
     prefix :custom_domain
