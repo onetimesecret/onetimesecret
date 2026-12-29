@@ -179,6 +179,7 @@ RSpec.describe Auth::Config::Hooks::EmailLoginRequest, :aggregate_failures do
       allow(auth).to receive(:enforce_email_login_request_rate_limit!).and_raise(Onetime::LimitExceeded.new('throttled'))
 
       expect { described_class.charge_login_dispatch!(auth) }.to raise_error(Onetime::LimitExceeded)
+      expect(session).to be_empty
     end
 
     it 'does not charge the dedicated route a second time' do

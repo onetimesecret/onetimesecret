@@ -137,6 +137,11 @@ export function useMagicLink() {
       await navigateAfterAuth();
       return true;
     } catch (err: unknown) {
+      const email = emailToConfirm(err);
+      if (email) {
+        confirmEmail.value = email;
+        return false;
+      }
       const [errMsg, fieldErr] = extractError(err, t, 'web.auth.magicLink.loginFailed');
       error.value = errMsg;
       fieldError.value = fieldErr;
@@ -151,6 +156,7 @@ export function useMagicLink() {
     error,
     fieldError,
     sent,
+    confirmEmail,
     requestMagicLink,
     verifyMagicLink,
     clearState,
