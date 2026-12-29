@@ -105,6 +105,24 @@ module Onetime
       return resends
     LUA
 
+    # Deletes a stored invitation only while it is pending and was last sent
+    # before the cutoff; see #delete_expired!. KEYS: the record. ARGV: the
+    # cutoff in epoch seconds. Returns the number of records deleted.
+    DELETE_EXPIRED_SCRIPT = <<~LUA
+      local function field(name)
+        local raw = redis.call('HGET', KEYS[1], name)
+        if not raw then return nil end
+        local ok, value = pcall(cjson.decode, raw)
+        if ok then return value end
+        return raw
+      end
+
+      if field('status') ~= 'pending' then return 0 end
+      local sent_at = tonumber(field('invited_at'))
+      if not sent_at or sent_at >= tonumber(ARGV[1]) then return 0 end
+      return redis.call('DEL', KEYS[1])
+    LUA
+
     # Role -> Entitlement Templates (ADR-012 Stage 3)
     #
     # Defines which entitlements each role template permits. The hierarchy
