@@ -168,6 +168,78 @@ RSpec.describe 'Onetime::Organization#owns_email_domain?', :datastore do
         expect(@org.owns_email_domain?('   ')).to be(false)
       end
 
+      it 'finds a verified domain that is indexed in Unicode, below other labels' do
+        unicode = add_domain("bücher-#{suffix}.acme-corp.example.com")
+        a_label = Onetime::DomainValidation::AsciiHostname.call(unicode.display_domain)
+        # A record from before the ASCII index has its typed name as its only key.
+        Onetime::CustomDomain.ascii_display_domain_index.remove_field(a_label)
+
+        expect(@org.owns_email_domain?("mail.#{a_label}")).to be(true)
+        # A label that does not decode hides none of the names above it.
+        expect(@org.owns_email_domain?("xn--99999999.#{a_label}")).to be(true)
+      end
+
+      it 'does not count a verified domain of another organization' do
+        other = Onetime::Organization.new(display_name: "Other #{suffix}")
+        other.save
+
+        expect(other.owns_email_domain?(secrets_host)).to be(false)
+        expect(other.owns_email_domain?("mail.#{secrets_host}")).to be(false)
+      ensure
+        other&.destroy!
+      end
+
+      it 'does not follow an index entry to a record that has another name' do
+        elsewhere = "elsewhere-#{suffix}.example.org"
+        Onetime::CustomDomain.display_domain_index[elsewhere] = @domains.first.identifier
+
+        expect(@org.owns_email_domain?(elsewhere)).to be(false)
+      ensure
+        Onetime::CustomDomain.display_domain_index.remove_field(elsewhere)
+      end
+
+      it 'loads only the records that can cover the address, however many domains there are' do
+        10.times { |index| add_domain("n#{index}-#{suffix}.acme-corp.example.com") }
+        loaded = []
+        allow(Onetime::CustomDomain).to receive(:load_multi).and_wrap_original do |original, ids|
+          loaded.concat(ids)
+          original.call(ids)
+        end
+
+        expect(@org.owns_email_domain?("mail.#{secrets_host}")).to be(true)
+        expect(loaded).to eq([@domains.first.identifier])
+
+        loaded.clear
+        expect(@org.owns_email_domain?('unrelated.example.org')).to be(false)
+        expect(loaded).to be_empty
+      end
+
+      # As for every lookup by name. IndexRebuildJob and `bin/ots domains
+      # doctor` report index entries that are missing or name another record.
+      it 'does not find a verified domain that no index entry leads to' do
+        domain = add_domain("unindexed-#{suffix}.acme-corp.example.com")
+        Onetime::CustomDomain.display_domain_index.remove_field(domain.display_domain)
+        Onetime::CustomDomain.ascii_display_domain_index.remove_field(domain.display_domain)
+
+        expect(@org.verified_domains.map(&:identifier)).to include(domain.identifier)
+        expect(@org.owns_email_domain?(domain.display_domain)).to be(false)
+      end
+
+      it 'skips an index entry whose record is gone' do
+        gone = "gone-#{suffix}.#{secrets_host}"
+        Onetime::CustomDomain.display_domain_index[gone] = "missing-#{suffix}"
+
+        expect(@org.owns_email_domain?(gone)).to be(true) # secrets_host is above it
+      ensure
+        Onetime::CustomDomain.display_domain_index.remove_field(gone)
+      end
+
+      it 'refuses a name that is too long for DNS without a lookup' do
+        expect(Onetime::CustomDomain).not_to receive(:load_multi)
+
+        expect(@org.owns_email_domain?("#{'a.' * 5_000}#{secrets_host}")).to be(false)
+      end
+
       it 'judges against a caller-supplied set instead of loading one' do
         stranger = Onetime::CustomDomain.parse("stranger-#{suffix}.example.net", @org.objid)
         stranger.ownership_verified    = true

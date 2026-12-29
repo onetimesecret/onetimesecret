@@ -380,9 +380,27 @@ module Onetime
       list_domains.select(&:ownership_proven?)
     end
 
+    # The members of #verified_domains that equal `name` or lie above it:
+    # the only ones that can cover an address at `name`.
+    #
+    # Reads the domain name indexes for `name` and the names above it
+    # (CustomDomain.records_at_or_above) and never the organization's whole
+    # list. The number of labels in a DNS name limits the work. A record whose
+    # name has no index entry is not found, as in every lookup by name.
+    #
+    # @param name [String] a hostname, such as the part of an address after
+    #   its `@`
+    # @return [Array<Onetime::CustomDomain>]
+    def verified_domains_covering(name)
+      CustomDomain.records_at_or_above(name).select do |domain|
+        domain.ownership_proven? && domain?(domain)
+      end
+    end
+
     # Whether an email domain lies inside a namespace this organization has
     # proven it owns: it equals, or is below, one of `domains`
-    # (verified_domains by default).
+    # (#verified_domains_covering by default, so the cost does not depend on
+    # how many domains the organization has).
     #
     # The TXT challenge for a custom domain is placed under the name as
     # entered (`_onetime-challenge-<id>.<trd>` beneath the registrable
@@ -397,12 +415,13 @@ module Onetime
     # proven namespace (RISK-2026-10-10-01, #4734).
     #
     # @param email_domain [String] the part of an address after its `@`
-    # @param domains [Array<Onetime::CustomDomain>] the proven set, when the
-    #   caller has already loaded it
+    # @param domains [Array<Onetime::CustomDomain>, nil] the proven set, when
+    #   the caller has already loaded it
     # @return [Boolean]
-    def owns_email_domain?(email_domain, domains: verified_domains)
+    def owns_email_domain?(email_domain, domains: nil)
       return false if email_domain.to_s.strip.empty?
 
+      domains ||= verified_domains_covering(email_domain)
       domains.any? do |domain|
         Onetime::DomainValidation::AsciiHostname.within?(email_domain.to_s, domain.display_domain.to_s)
       end
@@ -417,15 +436,11 @@ module Onetime
     # (Auth::Operations::AuditTenantEmailDomains).
     #
     # The flow's own domain is judged first, from the record the caller
-    # already has, and the rest of the proven set (#verified_domains, one
-    # load of every domain record of the organization) is read only when
-    # that domain does not settle the question. The answer equals any? over
-    # #proven_email_domains_through(custom_domain) for every input: that set
-    # is the union of the flow's domain, when proven, with verified_domains,
-    # and any? over a union is the or of any? over each part, which is what
-    # the body spells out (the uniq in that set drops repeats of one record,
-    # which changes no any? answer). A blank address is false under both
-    # readings.
+    # already has. The organization's other domains are consulted only when
+    # that domain does not settle the question, and then only those that can
+    # cover the address (#verified_domains_covering). A sign-up asks this
+    # while it has a write lock on the auth database, so the cost must not
+    # grow with the number of domains.
     #
     # @param custom_domain [Onetime::CustomDomain] the flow's domain
     # @param email_domain [String] the part of an address after its `@`
@@ -434,7 +449,7 @@ module Onetime
       return false if email_domain.to_s.strip.empty?
 
       own = custom_domain.ownership_proven? ? [custom_domain] : []
-      owns_email_domain?(email_domain, domains: own) || owns_email_domain?(email_domain, domains: verified_domains)
+      owns_email_domain?(email_domain, domains: own) || owns_email_domain?(email_domain)
     end
 
     # The proven set as a tenant SSO flow on `custom_domain` sees it: that
