@@ -24,10 +24,16 @@ enableAutoUnmount(afterEach);
 const blank = { render: () => null };
 
 /** `confirmation` is the component of the confirmation page. */
-async function openForm({ confirmation = blank as RouteComponent } = {}) {
+async function openForm({ confirmation = blank as RouteComponent, single = false } = {}) {
   const { pinia, api, axiosMock } = await setupTestPinia({ mountApp: false });
   axiosMock!.onGet('/api/incoming/config').reply(200, {
-    config: { enabled: true, recipients: [{ digest: 'abc', display_name: 'Support' }] },
+    config: {
+      enabled: true,
+      recipients: [
+        { digest: 'abc', display_name: 'Support' },
+        ...(single ? [] : [{ digest: 'def', display_name: 'Billing' }]),
+      ],
+    },
   });
   let respond!: () => void;
   let fail!: () => void;
@@ -72,7 +78,7 @@ async function openForm({ confirmation = blank as RouteComponent } = {}) {
     await wrapper.get('#incoming-recipient').trigger('click');
     await wrapper.get('[role="option"]').trigger('click');
   };
-  await chooseRecipient();
+  if (!single) await chooseRecipient();
   await wrapper.get('textarea').setValue('synthetic draft');
 
   return {
@@ -250,8 +256,9 @@ describe('IncomingForm when the response arrives', () => {
   // The corner notice hides after a few seconds. A sender who missed it would
   // see an empty form and could send the secret again.
   describe('and the confirmation page cannot open', () => {
-    async function submitWithoutPage() {
+    async function submitWithoutPage(single = false) {
       const form = await openForm({
+        single,
         confirmation: () => Promise.reject(new Error('Synthetic load failure')),
       });
       // A status region is announced when its text changes, so it has to be
@@ -284,6 +291,15 @@ describe('IncomingForm when the response arrives', () => {
         expect(status().text()).toBe('');
       }
     );
+
+    it('keeps the sole recipient and clears the message on the next draft', async () => {
+      const { wrapper, status, canSubmit } = await submitWithoutPage(true);
+      expect(wrapper.get('#incoming-recipient').text()).toBe('Support');
+      expect(status().text()).toBe('incoming.submitted_title');
+      await wrapper.get('textarea').setValue('another draft');
+      expect(status().text()).toBe('');
+      expect(canSubmit()).toBe(true);
+    });
 
     it('keeps the message when the sender clears the empty form', async () => {
       const { wrapper, status } = await submitWithoutPage();

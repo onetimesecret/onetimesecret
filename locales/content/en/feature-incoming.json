@@ -54,6 +54,14 @@
     "text": "Send to",
     "content_hash": "9bcbb3bc"
   },
+  "incoming.unnamed_recipient": {
+    "text": "Unnamed recipient",
+    "content_hash": "632e816e"
+  },
+  "incoming.confirm_new_recipient": {
+    "text": "Confirm new recipient",
+    "content_hash": "770247e0"
+  },
   "incoming.recipient_placeholder": {
     "text": "Select a recipient",
     "content_hash": "4eb1ed54"
