@@ -39,11 +39,16 @@ sign-in is for. It does not by itself entitle an account to sign in there.
   domain's organization with access to that domain. In code, that is an active
   `OrganizationMembership` for which `can_access_domain?` is true. The host the
   account was created on does not matter.
-- Signing in through the domain's own SSO provider creates that membership.
-- Someone with a pending invitation from that organization may sign in on the
-  domain to accept it.
+- Signing in through the domain's own SSO provider creates that membership for
+  an account that is not yet a member of the organization.
+- Someone with an invitation from that organization may sign in on the domain to
+  accept it. The invitation must be pending and not expired, and it must be for
+  the account's email address.
 - Sign-up on a custom domain, where the owner enables it, makes the new account
-  a member of the domain's organization.
+  a member of the domain's organization with access to that domain alone. Access
+  to the organization's other domains is a separate decision of the
+  organization. The account also keeps a workspace of its own, so that it still
+  has one if the membership ends.
 - Neither SSO nor sign-up requires a verified email domain, meaning proof that
   the organization owns the domain part of the person's email address. For
   accounts that SSO creates, an organization can turn on such a rule for its
@@ -53,8 +58,9 @@ sign-in is for. It does not by itself entitle an account to sign in there.
 
 ### API keys {#api-keys-belong-to-the-account}
 
-- An API key belongs to the account and works on any host the deployment
-  serves. A custom domain's sign-in setting does not apply to it.
+- An API key belongs to the account and not to a host. Where a route accepts
+  Basic authentication, the key works on any host the deployment serves. A custom
+  domain's sign-in setting does not apply to it.
 - Creating a secret on a custom domain still requires membership in the
   domain's organization.
 
@@ -92,19 +98,34 @@ The code does not fully match the decision yet. These known gaps are tracked in
   sign-in turned on. The sign-in gates check the domain's settings, not
   membership.
 - Sign-up on a custom domain does not join the organization. The account gets its
-  own default workspace instead.
+  own default workspace instead. A membership created without a domain scope
+  covers the whole organization, so the change must set the scope to the domain.
+- No operation gives a member whose membership is limited to one domain access to
+  the whole organization. An owner has to remove the member and invite them
+  again: an invitation to someone who is a member already is refused.
+- `SsoOnlyGating` reads the restriction of the whole install
+  (`AuthConfig#sso_only_enabled?`). It does not read a policy of the owning
+  organization, and a domain's own `restrict_to` does not reach it.
 
 ### What the code does (2026-12-29)
 
 - **SSO:** a sign-in through the domain's own provider adds an account that is
   not yet a member of the organization. The membership covers that domain, or the
   whole organization when the domain's SSO settings grant it. A pending
-  invitation for the address is used, with its own role and scope, unless there
-  is reason to doubt the address.
+  invitation for the address is used, with its own role and scope, unless it has
+  expired or there is reason to doubt the address. The account then joins as any
+  other SSO member does, without the invitation's role and scope.
+- **SSO and existing accounts:** the domain's SSO does not link an existing
+  account by its email address. That sign-in is refused until the person
+  connects the provider from their account. An account that is a member already
+  keeps its membership as it is, so signing in does not add access for a member
+  whose membership is limited to a sibling domain.
 - **Invitations:** accepting one needs a signed-in account whose email address
-  matches the invited address.
+  matches the invited address. An expired invitation is refused, although its
+  status can still be pending.
 - **API keys:** Basic authentication checks the key and whether the account is
-  suspended. It does not read the domain's sign-in settings.
+  suspended. It does not read the domain's sign-in settings. When the install has
+  accounts or the API turned off, a valid key is refused on every host.
 - **Bearer tokens:** the opt-in tokens for the v3 API also name an account and
   are not tied to a host. See
   [API bearer tokens](../authentication/api-bearer-tokens.md).
