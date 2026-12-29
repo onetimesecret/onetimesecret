@@ -144,6 +144,7 @@ module Auth::Config::Hooks
   require_relative 'hooks/restrict_to'
   require_relative 'hooks/email_auth'
   require_relative 'hooks/two_factor'
+  require_relative 'hooks/unlock_account_request'
   require_relative 'hooks/verify_account_resend'
   require_relative 'hooks/webauthn'
 end

@@ -442,6 +442,19 @@ module Onetime
         enforce_reset_request_rate_limit!(client_ip, login, scope: :verification_resend)
       end
 
+      # The :unlock_account_request scope of the same limiter, for POST
+      # /auth/unlock-account-request. Same contract as
+      # {#enforce_reset_request_rate_limit!}: call it before any account
+      # lookup.
+      #
+      # @param client_ip [String, nil] The caller's edge-masked client IP.
+      # @param login [String, nil] The submitted login, verbatim.
+      # @raise [Onetime::LimitExceeded] If either tier's limit is exceeded.
+      # @return [void]
+      def enforce_unlock_account_request_rate_limit!(client_ip, login = nil)
+        enforce_reset_request_rate_limit!(client_ip, login, scope: :unlock_account_request)
+      end
+
       private
 
       # Atomically check-and-record one tier via CHECK_AND_RECORD_SCRIPT.

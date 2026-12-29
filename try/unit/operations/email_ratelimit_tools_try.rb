@@ -182,6 +182,12 @@ Onetime::Operations::RateLimit::Registry.keys_for('email_login_request_email', '
 end
 #=> ["verification_resend:attempts:ip:203.0.113.0", "verification_resend:locked:ip:203.0.113.0", "verification_resend:attempts:email:user@example.com", "verification_resend:locked:email:user@example.com"]
 
+## the unlock-account-request scope derives its own pair for each tier
+%w[unlock_account_request_ip unlock_account_request_email].zip(['203.0.113.0', 'user@example.com']).flat_map do |kind, subject|
+  Onetime::Operations::RateLimit::Registry.keys_for(kind, subject)
+end
+#=> ["unlock_account_request:attempts:ip:203.0.113.0", "unlock_account_request:locked:ip:203.0.113.0", "unlock_account_request:attempts:email:user@example.com", "unlock_account_request:locked:email:user@example.com"]
+
 ## the anonymous secret-creation limiter (F-02) keys on the MASKED client IP
 ## — the stored form the limiter writes, so operator clears actually hit
 Onetime::Operations::RateLimit::Registry.keys_for('create_secret', '203.0.113.0')
