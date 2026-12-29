@@ -14,7 +14,7 @@
 # on the canonical host and one with an invitation leave it blank.
 #
 # Drives POST /auth/create-account through the mounted application, so the
-# domain comes from the Host header and the lookup DomainStrategy publishes.
+# domain comes from the Host header and DomainStrategy's classification.
 # The readers of the value are covered in backfill_tenant_issuer_spec.rb and
 # audit_tenant_email_domains_spec.rb.
 #
@@ -86,6 +86,23 @@ RSpec.describe 'signup_domain_id after a full-mode password sign-up (#4980)', ty
 
   it 'leaves it blank for a sign-up on the canonical host', :aggregate_failures do
     customer = sign_up_on(canonical_host)
+
+    expect(customer.provisioning_origin).to eq('canonical_signup')
+    expect(customer.signup_domain_id.to_s).to eq('')
+  end
+
+  # An operator can point the default or a link host at a domain that is
+  # registered already. Boot only warns, the record stays, and the host is
+  # canonical from then on.
+  it 'leaves it blank on a canonical host that has a custom domain record', :aggregate_failures do
+    host = custom_domain.display_domain
+    # Undone by the shared context, which sets the domains config again before
+    # each example and puts the original back after the last one.
+    OT.conf.get('features')['domains'] = OT.conf.get('features.domains').merge('default' => host)
+    Onetime::Middleware::DomainStrategy.initialize_from_config
+    expect(Onetime::CustomDomain.from_display_domain(host)&.identifier).to eq(custom_domain.identifier)
+
+    customer = sign_up_on(host)
 
     expect(customer.provisioning_origin).to eq('canonical_signup')
     expect(customer.signup_domain_id.to_s).to eq('')
