@@ -28,7 +28,7 @@ Support burden: per-account classification by hand, plus writing the owner a lis
 Three parts, each independently useful:
 
 1. **Classifier** `Auth::Operations::Customers::TenantSsoCohort` (name open): given a domain D and an account, returns one of
-   - **A captive**: no password, no WebAuthn; `signup_domain_id == D`; every identity row's `(provider, issuer)` equals D's previous key and none is still accepted on another accessible domain, including same-org siblings; memberships: D's organization only
+   - **A captive**: no password, no WebAuthn; `signup_domain_id == D`, with `provisioning_origin` not `domain_signup` or `invite` (a password sign-up on D records the same value, #4980); every identity row's `(provider, issuer)` equals D's previous key and none is still accepted on another accessible domain, including same-org siblings; memberships: D's organization only
    - **B credentialed**: has a password or WebAuthn (self-service Connect; no operator action)
    - **C global**: anything else, with a reason code (`foreign_membership`, `identity_elsewhere`, `identity_still_live_elsewhere`, `provenance_other`, `provenance_blank`, `platform_minted`)
    plus `email_verified` so the C route (self-service reset vs. operator `verify` first) is visible. Extracted from `backfill_tenant_issuer.rb` gates and the decision doc's gates 5-9 so both consumers share one definition.

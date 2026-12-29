@@ -354,7 +354,9 @@ module Onetime
 
     # CustomDomain identifier at signup time.
     # Captured for re-verification and background job context where
-    # request domain context is not available.
+    # request domain context is not available. Set by a password sign-up on
+    # the domain and by the domain's SSO alike, so it does not say which of
+    # the two created the account: read provisioning_origin with it.
     field :signup_domain_id
 
     # How this customer was provisioned. One of PROVISIONING_ORIGINS.

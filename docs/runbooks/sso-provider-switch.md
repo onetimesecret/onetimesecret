@@ -34,9 +34,10 @@ bin/ots customers show <email>         # role, verified, memberships
 ```
 
 Record per account: `has_password`, WebAuthn present, identity rows
-(provider/issuer), `verified`, `signup_domain_id`, org owner yes/no, any
-membership in another org, and whether an old identity is still accepted on any
-other accessible domain (including a sibling domain in this org).
+(provider/issuer), `verified`, `signup_domain_id`, `provisioning_origin`, org
+owner yes/no, any membership in another org, and whether an old identity is
+still accepted on any other accessible domain (including a sibling domain in
+this org).
 
 In Colonel, on the domain: current `provider_type`, `allowed_domains`,
 `restrict_to`, last completed sign-in (who, and whether it was a new JIT).
@@ -46,8 +47,12 @@ Classify:
 | Cohort | Test | Route |
 |---|---|---|
 | **B** credentialed | has password or WebAuthn | self-service Connect, no operator action |
-| **A** captive | no credential, `signup_domain_id` = this domain, identity rows only under the old key, none still accepted on another accessible domain, memberships in this org only, not owner | purge (today) or re-link (when built) |
-| **C** anything else | foreign membership, platform-minted, provenance blank, identity elsewhere, `identity_still_live_elsewhere` | individual: see below |
+| **A** captive | no credential, `signup_domain_id` = this domain, `provisioning_origin` not `domain_signup` or `invite`, identity rows only under the old key, none still accepted on another accessible domain, memberships in this org only, not owner | purge (today) or re-link (when built) |
+| **C** anything else | foreign membership, platform-minted, password sign-up, provenance blank, identity elsewhere, `identity_still_live_elsewhere` | individual: see below |
+
+A password sign-up on the domain records `signup_domain_id` too (#4980), so a
+matching value alone does not show that the domain's SSO created the account.
+A blank `provisioning_origin` is an older account and does not exclude it.
 
 An org-scoped membership can authorize sibling domains without a second
 membership. If a sibling still accepts the old shared Entra/OIDC row, classify

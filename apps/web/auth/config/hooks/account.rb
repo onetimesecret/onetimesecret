@@ -376,12 +376,19 @@ module Auth::Config::Hooks
         # rodauth.params, not the Rack request body).
         hook_invite_token = param_or_nil('invite_token').to_s.strip
 
+        # The custom domain this sign-up was made on, from the request's own
+        # lookup. nil on the canonical host, when the lookup found nothing or
+        # failed, and for an invitation, which names an organization and not
+        # a domain.
+        signup_domain = if hook_invite_token.empty? && request.env['onetime.display_domain']
+                          Onetime::CustomDomain::Lookup.for(request.env).record
+                        end
+
         # Determine the provisioning origin from request context. This is
         # metadata only — capabilities are governed by org/team role.
         provisioning_origin = if hook_invite_token != ''
                                 'invite'
-                              elsif request.env['onetime.display_domain'] &&
-                                    Onetime::CustomDomain::Lookup.for(request.env).record
+                              elsif signup_domain
                                 'domain_signup'
                               else
                                 'canonical_signup'
@@ -398,6 +405,9 @@ module Auth::Config::Hooks
           account: account,
           db: Auth::Database.connection,
           provisioning_origin: provisioning_origin,
+          # Written with the record or not at all: nothing stored later says
+          # which domain the sign-up was made on (#4980).
+          signup_domain_id: signup_domain&.identifier,
         )
         customer        = Onetime::ErrorHandler.safe_execute('create_customer', account_id: account_id) do
           ensure_customer.call

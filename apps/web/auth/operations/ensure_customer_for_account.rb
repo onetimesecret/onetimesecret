@@ -116,7 +116,8 @@ module Auth
       # @param provisioning_origin [String, nil] One of Onetime::Customer::PROVISIONING_ORIGINS.
       #   Set on newly-created Customer records as lifecycle/audit metadata.
       #   Ignored when the customer already exists (we don't rewrite history).
-      # @param signup_domain_id [String, nil] CustomDomain identifier captured at signup.
+      # @param signup_domain_id [String, nil] CustomDomain identifier captured at signup,
+      #   by password or SSO alike; provisioning_origin says which.
       #   Set on newly-created Customer records. Ignored for existing customers to
       #   preserve original signup context (same "don't rewrite history" rule as
       #   provisioning_origin).
