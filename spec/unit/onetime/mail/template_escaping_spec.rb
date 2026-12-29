@@ -18,14 +18,17 @@ RSpec.describe 'HTML email templates' do
   #   t(...)       a translation, as long as it interpolates nothing unescaped
   plain_translation = /\At\('[^']+'(?:, \w+: (?:h\(\w+\)|expires_in_(?:hours|days)))*\)\z/
 
+  # One h() call around a name, or around a translation, and nothing after it.
+  escaped = /\Ah\((?:\w+|(?:\w+ \|\| )?t\('[^']+'(?:, \w+: \w+)*\))\)\z/
+
   it 'has templates to read' do
     expect(template_files).not_to be_empty
   end
 
   template_files.each do |file|
     it "escapes every value in #{File.basename(file)}" do
-      unescaped = File.read(file).scan(/<%=-?\s*(.+?)\s*-?%>/).flatten.reject do |code|
-        code.start_with?('h(') || %w[content brand_color].include?(code) || code.match?(plain_translation)
+      unescaped = File.read(file).scan(/<%=-?\s*(.+?)\s*-?%>/m).flatten.reject do |code|
+        code.match?(escaped) || %w[content brand_color].include?(code) || code.match?(plain_translation)
       end
 
       expect(unescaped).to be_empty
