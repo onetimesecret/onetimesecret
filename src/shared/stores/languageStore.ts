@@ -481,7 +481,9 @@ export const useLanguageStore = defineStore('language', () => {
     accountExtid: string | null,
     request: number
   ): Promise<void> {
-    if (request !== activePreferenceRequest || !sameAccount(accountExtid)) return;
+    if (request !== activePreferenceRequest || !sameAccount(accountExtid)) {
+      return;
+    }
     try {
       await $api.post(
         '/api/account/update-locale',
