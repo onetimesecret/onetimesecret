@@ -220,6 +220,7 @@ const providerDisplayName = computed(() => {
         <input
           id="email-from-name"
           v-model="fromName"
+          :disabled="isDeleting"
           type="text"
           required
           maxlength="100"
@@ -241,6 +242,7 @@ const providerDisplayName = computed(() => {
           <input
             id="email-from-address"
             :value="splitAddress"
+            :disabled="isDeleting"
             :aria-invalid="showAddressError || undefined"
             :aria-describedby="addressDescription"
             :class="showSuffix ? 'rounded-l-md' : 'rounded-md'"
@@ -249,8 +251,8 @@ const providerDisplayName = computed(() => {
             autocomplete="off"
             :placeholder="t('web.domains.email.from_address_local_placeholder')"
             class="block w-full min-w-0 flex-1 border-gray-300 shadow-sm
-              focus:border-brand-500 focus:ring-brand-500 sm:text-sm
-              dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400"
+              focus:border-brand-500 focus:ring-brand-500 disabled:cursor-not-allowed disabled:bg-gray-100 sm:text-sm
+              dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400 dark:disabled:bg-gray-800"
             @input="splitAddress = ($event.target as HTMLInputElement).value"
             @blur="editingFullAddress = false" />
           <span
@@ -266,6 +268,7 @@ const providerDisplayName = computed(() => {
           v-else
           id="email-from-address"
           :value="fromAddress"
+          :disabled="isDeleting"
           type="email"
           required
           autocomplete="off"
@@ -291,6 +294,7 @@ const providerDisplayName = computed(() => {
         <input
           id="email-reply-to"
           :value="replyTo"
+          :disabled="isDeleting"
           type="email"
           autocomplete="off"
           :placeholder="t('web.domains.email.reply_to_placeholder')"
@@ -417,11 +421,12 @@ const providerDisplayName = computed(() => {
         id="email-enabled"
         type="button"
         role="switch"
+        :disabled="isDeleting"
         :aria-checked="localForm.enabled"
         aria-describedby="email-enabled-hint"
         @click="updateField('enabled', !localForm.enabled)"
         :class="[
-          'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800',
+          'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-gray-800',
           localForm.enabled ? 'bg-brand-600' : 'bg-gray-200 dark:bg-gray-600',
         ]">
         <span class="sr-only">{{ t('web.domains.enabled') }}</span>
@@ -481,7 +486,7 @@ const providerDisplayName = computed(() => {
             name="trash"
             class="size-4"
             aria-hidden="true" />
-          {{ t('web.COMMON.remove') }}
+          {{ isDeleting ? t('web.COMMON.processing') : t('web.COMMON.remove') }}
         </button>
       </template>
 
@@ -495,7 +500,7 @@ const providerDisplayName = computed(() => {
           @click="handleDelete"
           :disabled="actionsDisabled"
           class="inline-flex items-center rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400">
-          {{ isDeleting ? t('web.COMMON.processing') : t('web.COMMON.yes_delete') }}
+          {{ t('web.COMMON.yes_delete') }}
         </button>
         <button
           type="button"

@@ -495,6 +495,36 @@ describe('DomainEmailConfigForm', () => {
       expect(wrapper.emitted('delete')).toBeUndefined();
     });
 
+    it.each([false, true])(
+      'locks sender edits only during removal (flexible From address: %s)',
+      async (flexibleFromDomain) => {
+        wrapper = mountComponent({
+          formState: configuredFormState,
+          isConfigured: true,
+          displayDomain: 'acme.com',
+          flexibleFromDomain,
+        });
+        const fields = ['#email-from-name', '#email-from-address', '#email-reply-to', '#email-enabled'];
+        const expectLocked = (locked: boolean) => {
+          for (const field of fields) {
+            expect(wrapper.get(field).element.matches(':disabled'), field).toBe(locked);
+          }
+        };
+
+        await action('remove').trigger('click');
+        expectLocked(false);
+        await action('yes_delete').trigger('click');
+        await wrapper.setProps({ isDeleting: true });
+        expectLocked(true);
+        expect(action('processing').attributes('disabled')).toBeDefined();
+
+        await wrapper.setProps({ isDeleting: false });
+        expectLocked(false);
+        await wrapper.setProps({ isSaving: true });
+        expectLocked(false);
+      }
+    );
+
     it('ignores form submission while removal is pending', async () => {
       wrapper = mountComponent({
         formState: configuredFormState,
