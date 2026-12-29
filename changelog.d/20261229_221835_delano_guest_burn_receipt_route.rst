@@ -9,4 +9,4 @@ Fixed
   affects installations that set
   ``site.interface.api.guest_routes.receipt`` to false and leave ``burn``
   on. A caller with an account, and a guest while the ``receipt`` route
-  is on, get the same answer as before.
+  is on, get the same answer as before. (!5519)
