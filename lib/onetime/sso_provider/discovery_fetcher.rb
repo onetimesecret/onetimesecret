@@ -7,6 +7,7 @@ require 'openssl'
 require 'uri'
 require 'timeout'
 require_relative '../http/guard'
+require_relative '../http/header_limit'
 
 module Onetime
   module SsoProvider
@@ -35,7 +36,12 @@ module Onetime
     #     the whole exchange — connect, status line, headers and body — so a
     #     slow drip anywhere cannot pin the calling thread past it.
     #   - Body size cap enforced on the declared Content-Length AND during the
-    #     streamed read.
+    #     streamed read. The request asks for an unencoded body: Net::HTTP
+    #     keeps what follows the end of a gzip stream in memory and does not
+    #     pass it to the streamed read, so the cap would not see it.
+    #   - The status line and headers have their own cap
+    #     (Onetime::Http::HeaderLimit), because Net::HTTP reads them before
+    #     the body cap can apply. Over it, the status is :error.
     #
     # #fetch never raises for network/HTTP/guard outcomes. It returns a
     # Result whose #status the caller maps to its own error vocabulary:
@@ -131,9 +137,10 @@ module Onetime
       # normalization, and a query string (Entra's per-application metadata
       # URL carries ?appid=...) is forwarded unchanged.
       def perform(uri, url)
-        request               = Net::HTTP::Get.new(uri.request_uri)
-        request['Accept']     = accept
-        request['User-Agent'] = user_agent
+        request                    = Net::HTTP::Get.new(uri.request_uri)
+        request['Accept']          = accept
+        request['Accept-Encoding'] = 'identity' # also turns off decoding
+        request['User-Agent']      = user_agent
 
         Onetime::Http::Guard.try_each_address!(uri.host) do |pinned_ip|
           http              = Net::HTTP.new(uri.host, uri.port, nil)
@@ -142,6 +149,7 @@ module Onetime
           http.open_timeout = open_timeout
           http.read_timeout = read_timeout
           http.verify_mode  = OpenSSL::SSL::VERIFY_PEER
+          Onetime::Http::HeaderLimit.apply(http)
 
           request_once(http, request, url)
         end
