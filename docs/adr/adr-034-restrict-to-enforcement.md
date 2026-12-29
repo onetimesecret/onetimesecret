@@ -176,3 +176,5 @@ The endpoint now also asks `Auth::SigninGate.signin_allowed?`, right after the
   `signin_allowed`, from the same two calls. It leaves `password` and
   `magic_link` out of `auth_methods` when sign-in is off. SSO does not depend
   on the sign-in opt-in, so a host with SSO keeps it in `auth_methods`.
+  `auth_methods` is sent for custom domains only. On the main site the invite
+  page takes the SSO providers from the bootstrap payload.

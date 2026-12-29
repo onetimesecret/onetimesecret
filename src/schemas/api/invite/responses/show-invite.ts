@@ -152,7 +152,7 @@ export const showInviteResponseSchema = z.object({
    * render when this is false.
    *
    * Says nothing about SSO: a host with this false can still have SSO entries
-   * in `auth_methods`.
+   * in `auth_methods`, or, on the main site, in the bootstrap payload.
    *
    * Emitted on every host. Optional because an older backend does not send it;
    * absent is read as allowed, so the page behaves there as it did before.

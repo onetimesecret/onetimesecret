@@ -7,7 +7,6 @@
   import { acceptInviteResponseSchema } from '@/schemas/api/invite/responses/accept-invite';
   import {
     showInviteResponseSchema,
-    type AuthMethod,
     type ShowInviteResponse,
   } from '@/schemas/api/invite/responses/show-invite';
   import type { SigninRestrictTo } from '@/schemas/contracts/custom-domain/signin-config';
@@ -22,6 +21,7 @@
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useCsrfStore } from '@/shared/stores/csrfStore';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
+  import { getSsoProviders } from '@/utils/features';
   import { formatDisplayDate } from '@/utils/format';
   import { hardNavigate } from '@/utils/navigation';
   import { isAxiosError } from 'axios';
@@ -243,17 +243,38 @@
     return method ? t(METHOD_LABEL_KEYS[method]) : null;
   });
 
-  type RoutableSsoMethod = Extract<AuthMethod, { type: 'sso' }> & {
-    platform_route_name: string;
-  };
+  interface SsoOption {
+    routeName: string;
+    displayName?: string;
+  }
 
-  /** Routable tenant or platform-fallback SSO methods reported for this host. */
-  const ssoMethods = computed(() =>
-    (invitation.value?.auth_methods ?? []).filter(
-      (entry): entry is RoutableSsoMethod =>
-        entry.type === 'sso' && Boolean(entry.platform_route_name)
-    )
-  );
+  /**
+   * SSO providers this host can use, tenant or platform.
+   *
+   * The API lists auth_methods for custom domains only, and that list is final
+   * there: an empty one means no provider. On the main site the key is absent,
+   * so the providers come from the bootstrap payload, which the server
+   * resolves for the request host.
+   */
+  const ssoMethods = computed<SsoOption[]>(() => {
+    const methods = invitation.value?.auth_methods;
+    if (!methods) {
+      return getSsoProviders().map((provider) => ({
+        routeName: provider.route_name,
+        displayName: provider.display_name,
+      }));
+    }
+    return methods.flatMap((entry) =>
+      entry.type === 'sso' && entry.platform_route_name
+        ? [
+            {
+              routeName: entry.platform_route_name,
+              displayName: entry.display_name ?? undefined,
+            },
+          ]
+        : []
+    );
+  });
 
   /**
    * Whether the host's single permitted method is SSO — the one restricted
@@ -266,7 +287,7 @@
 
   /**
    * Whether SSO is the method to offer in place of the signup form: the host
-   * is restricted to it, or sign-in is off and the API still lists an SSO
+   * is restricted to it, or sign-in is off and the host still has an SSO
    * provider. SSO does not depend on the sign-in setting.
    */
   const ssoOffered = computed(
@@ -975,22 +996,22 @@
         </div>
       </div>
 
-      <!-- SSO: route directly when the API supplied usable provider metadata. -->
+      <!-- SSO: go straight to the provider when this host has a usable one. -->
       <div
         v-if="ssoOffered && ssoMethods.length > 0"
         class="mt-6 space-y-3">
         <SsoButton
           v-for="method in ssoMethods"
-          :key="method.platform_route_name"
-          :route-name="method.platform_route_name!"
-          :display-name="method.display_name ?? undefined"
+          :key="method.routeName"
+          :route-name="method.routeName"
+          :display-name="method.displayName"
           :redirect="`/invite/${invitationToken}`" />
       </div>
 
       <!--
-        Canonical SSO and restricted email-auth/webauthn are completed by the
-        sign-in page. Preserve the invite return path so this handoff cannot
-        loop back to the same unauthenticated static invite state.
+        Restricted email-auth/webauthn, and SSO without provider metadata, are
+        completed by the sign-in page. Preserve the invite return path so this
+        handoff cannot loop back to the same unauthenticated static invite state.
       -->
       <router-link
         v-else

@@ -8,4 +8,5 @@ Security
   until its owner turns it on. The invitation stays valid, and the invitation
   page offers SSO if the domain has it, or says that sign-in is not available.
   With ``AUTH_SIGNIN=false``, the main site also refuses sign-up from an
-  invitation. The sign-up setting does not affect invitations. (!5491)
+  invitation, and the page offers the platform's SSO if it is set up. The
+  sign-up setting does not affect invitations. (!5491)

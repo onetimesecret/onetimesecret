@@ -837,6 +837,75 @@ describe('AcceptInvite', () => {
         expect(wrapper.find('[data-testid="restricted-signin-link"]').exists()).toBe(false);
       });
 
+      // The API lists auth_methods for custom domains only. On the main site
+      // the page takes the providers from the bootstrap payload instead.
+      describe('main site with platform SSO', () => {
+        const withPlatformSso = (domain_strategy: 'canonical' | 'custom') =>
+          applyBootstrap(bootstrapStore, anonymousBootstrap, {
+            domain_strategy,
+            features: {
+              ...anonymousBootstrap.features,
+              signin: false,
+              sso: {
+                enabled: true,
+                providers: [
+                  { route_name: 'oidc', display_name: 'Platform SSO' },
+                  { route_name: 'github', display_name: 'GitHub' },
+                ],
+              },
+            },
+          });
+
+        it('offers each provider when sign-in is off', async () => {
+          withPlatformSso('canonical');
+          replyWith(signinOffInvitation);
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.find('[data-testid="invite-restricted-host"]').exists()).toBe(true);
+          expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(false);
+          expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(false);
+          const buttons = wrapper.findAllComponents({ name: 'SsoButton' });
+          expect(buttons.map((b) => b.props('routeName'))).toEqual(['oidc', 'github']);
+          expect(buttons.map((b) => b.props('displayName'))).toEqual(['Platform SSO', 'GitHub']);
+          expect(buttons.map((b) => b.props('redirect'))).toEqual([
+            '/invite/test-token-123',
+            '/invite/test-token-123',
+          ]);
+        });
+
+        // With sign-in off, /signin says that sign-in is not available, so a
+        // link there would be a second dead end.
+        it('offers the providers, not the sign-in page, when restricted to SSO', async () => {
+          withPlatformSso('canonical');
+          replyWith({ ...signinOffInvitation, effective_restrict_to: restrictedTo('sso') });
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.findAllComponents({ name: 'SsoButton' })).toHaveLength(2);
+          expect(wrapper.find('[data-testid="restricted-signin-link"]').exists()).toBe(false);
+        });
+
+        it('keeps the signup form when sign-in is on', async () => {
+          withPlatformSso('canonical');
+          replyWith({ ...signinOffInvitation, signin_allowed: true });
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
+        });
+
+        it('goes by the API on a custom domain, also when its list is empty', async () => {
+          withPlatformSso('custom');
+          replyWith({ ...signinOffInvitation, auth_methods: [] });
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+          expect(wrapper.findComponent({ name: 'SsoButton' }).exists()).toBe(false);
+        });
+      });
+
       it('leaves an SSO-restricted host as it is', async () => {
         replyWith({
           ...mockInvitation,
