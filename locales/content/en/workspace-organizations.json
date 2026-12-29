@@ -1819,6 +1819,16 @@
     "context": "Shown when a domain's sign-in restriction and the site-wide restriction name different methods, so neither can apply. {method} is the site-wide method name.",
     "content_hash": "54cdfd61"
   },
+  "web.organizations.invitations.signup_unavailable_notice": {
+    "text": "We could not complete the sign-up for this invitation. If you already have an account, sign in to continue. If you do not, you can try the sign-up again.",
+    "context": "Notice above the sign-in form on the invitation page, shown after an account could not be created. Security-sensitive: keep the text conditional. Do not state or imply that an account exists for the invited email address, and do not give a reason for the failure.",
+    "content_hash": "ae90a8f4"
+  },
+  "web.organizations.invitations.signup_try_again": {
+    "text": "Try the sign-up again",
+    "context": "Control inside the notice shown on the invitation page after an account could not be created. It returns the user to the account creation form.",
+    "content_hash": "14a96bba"
+  },
   "web.organizations.invitations.join_organization": {
     "text": "Join {orgName}",
     "context": "Dynamic page title for signup flow",

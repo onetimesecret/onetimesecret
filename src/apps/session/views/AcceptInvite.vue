@@ -63,7 +63,8 @@
    *   reveal whether an account exists — see show-invite schema note)
    * - signin_required: Unauthenticated, signup reported unavailable for this
    *   invitation (generic signup_unavailable error, #3856) — signin is the
-   *   fallback path
+   *   fallback path. A notice says the signup was not completed and gives
+   *   a way back to signup_required
    * - direct_accept: Authenticated with correct email, can accept immediately
    * - wrong_email: Authenticated but with different email than invitation
    * - already_accepted: Invitation was already accepted (status: active)
@@ -96,11 +97,19 @@
   // the action row from re-rendering during the redirect delay window.
   const actionResult = ref<'accepted' | 'declined' | null>(null);
 
-  // Whether a signup attempt came back signup_unavailable, meaning signin is
-  // the remaining path. Neither the show endpoint nor the signup endpoint
-  // confirms account existence (AZ7 / #3856), so signup is the default entry
-  // path and this flag only flips on that generic backend signal.
+  // Whether a signup attempt came back signup_unavailable, so the page offers
+  // signin. Neither the show endpoint nor the signup endpoint confirms
+  // account existence (AZ7 / #3856), so signup is the default entry path and
+  // this flag is set only by that generic backend signal (onSigninRequired).
+  // It is the only way into signin_required, and it is cleared when the user
+  // returns to the signup form (onRetrySignup).
   const signinFallback = ref(false);
+
+  // The signin form is unmounted by onRetrySignup, and an unmounted form cannot
+  // report mfa_required to this view. The way back is disabled while a signin
+  // request is pending. The ref is null when the form is not mounted.
+  const signInForm = ref<InstanceType<typeof InviteSignInForm> | null>(null);
+  const isSigninBusy = computed(() => signInForm.value?.isBusy ?? false);
 
   const inviteState = computed<InviteState>(() => {
     if (isLoading.value) return 'loading';
@@ -484,6 +493,18 @@
   function onSigninRequired() {
     signinFallback.value = true;
   }
+
+  /**
+   * Handler for the "try again" control in the signup-refused notice.
+   * Returns to the signup form without a page reload.
+   *
+   * The signup_unavailable answer is the same for every cause, so the client
+   * cannot tell if signin is the only path or if a second signup attempt can
+   * pass. The way back is offered every time for that reason.
+   */
+  function onRetrySignup() {
+    signinFallback.value = false;
+  }
 </script>
 
 <template>
@@ -697,7 +718,7 @@
       </p>
     </div>
 
-    <!-- Signin Required State (existing user, must authenticate) -->
+    <!-- Signin Required State (signup reported unavailable; signin offered) -->
     <div
       v-else-if="inviteState === 'signin_required'"
       data-testid="invite-signin-required"
@@ -745,7 +766,16 @@
         </div>
       </div>
 
-      <!-- Sign-in Notice -->
+      <!--
+        Signup-refused notice. The page reaches this state only after a signup
+        attempt came back signup_unavailable (see signinFallback). That answer
+        does not say why, and does not confirm that the invited address has an
+        account (#3856), so the copy is conditional and one text serves every
+        cause. The control returns to the signup form (onRetrySignup).
+
+        role="alert" on the text: the notice replaces the signup form as the
+        result of a submit, so it is announced, not carried by color alone.
+      -->
       <div class="mt-6">
         <div
           data-testid="sign-in-notice"
@@ -754,12 +784,23 @@
             <OIcon
               collection="heroicons"
               name="information-circle"
-              class="size-5 text-blue-400"
+              class="size-5 shrink-0 text-blue-400"
               aria-hidden="true" />
             <div class="ml-3">
-              <p class="text-sm text-blue-800 dark:text-blue-400">
-                {{ t('web.organizations.invitations.must_sign_in') }}
+              <p
+                role="alert"
+                data-testid="signup-refused-message"
+                class="text-sm text-blue-800 dark:text-blue-400">
+                {{ t('web.organizations.invitations.signup_unavailable_notice') }}
               </p>
+              <button
+                type="button"
+                data-testid="invite-signup-retry"
+                :disabled="isSigninBusy"
+                class="mt-2 text-sm font-medium text-blue-800 underline hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-blue-400 dark:hover:text-blue-300"
+                @click="onRetrySignup">
+                {{ t('web.organizations.invitations.signup_try_again') }}
+              </button>
             </div>
           </div>
         </div>
@@ -767,6 +808,7 @@
         <!-- Inline Sign-in Form -->
         <InviteSignInForm
           v-if="invitation"
+          ref="signInForm"
           :invited-email="invitation.email"
           :invite-token="invitationToken"
           :org-name="invitation.organization_name"

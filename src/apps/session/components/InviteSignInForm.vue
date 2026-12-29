@@ -64,6 +64,14 @@ const showPassword = ref(false);
 const isSubmitting = ref(false);
 
 /**
+ * Whether a sign-in request is pending. The parent reads this to keep the form
+ * mounted until the answer arrives: Vue drops events from an unmounted
+ * component, so an mfaRequired answer would be lost.
+ */
+const isBusy = computed(() => isSubmitting.value || isLoading.value || isMagicLinkLoading.value);
+defineExpose({ isBusy });
+
+/**
  * SSO auth method if available.
  */
 const ssoMethod = computed(() =>
