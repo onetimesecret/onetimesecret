@@ -103,6 +103,18 @@ module Onetime
             keys: ['verification_resend:attempts:email:%s', 'verification_resend:locked:email:%s'],
             dbclient: -> { Onetime::Customer.dbclient },
           },
+          # The same limiter's :unlock_account_request scope (POST
+          # /auth/unlock-account-request, full mode).
+          'unlock_account_request_ip' => {
+            subject: 'masked client IP (/24 IPv4, /48 IPv6), or no-client-ip',
+            keys: ['unlock_account_request:attempts:ip:%s', 'unlock_account_request:locked:ip:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
+          'unlock_account_request_email' => {
+            subject: 'normalized email (strip + NFC + case-fold)',
+            keys: ['unlock_account_request:attempts:email:%s', 'unlock_account_request:locked:email:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
           # Single-tier IP limiter on unauthenticated account creation. SUBJECT
           # IS THE STORED FORM: the privacy-masked IP (/24 IPv4, /48 IPv6), not
           # the raw address and not the /16-obscured form the lockout log line

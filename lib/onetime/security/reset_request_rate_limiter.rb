@@ -275,6 +275,9 @@ module Onetime
       # Audit verb for the :verification_resend scope. Same trail and bound.
       VERIFICATION_RESEND_AUDIT_VERB = 'auth.verification_resend_throttled'
 
+      # Audit verb for the :unlock_account_request scope. Same trail and bound.
+      UNLOCK_ACCOUNT_REQUEST_AUDIT_VERB = 'auth.unlock_account_request_throttled'
+
       # Everything that differs between the routes this limiter guards. See
       # SCOPES in the module header.
       #
@@ -325,6 +328,16 @@ module Onetime
           message: 'Too many verification email requests. Please try again later.',
           log_tag: 'ResetRequestRateLimiter:verification_resend',
           max_per_ip_env: 'VERIFICATION_RESEND_RATE_LIMIT_MAX_PER_IP',
+          default_max_per_ip: DEFAULT_MAX_PER_IP,
+          default_max_per_email: DEFAULT_MAX_PER_EMAIL,
+        ),
+        unlock_account_request: LimiterScope.new(
+          key_prefix: 'unlock_account_request',
+          config_key: 'unlock_account_request_rate_limit',
+          audit_verb: UNLOCK_ACCOUNT_REQUEST_AUDIT_VERB,
+          message: 'Too many account unlock requests. Please try again later.',
+          log_tag: 'ResetRequestRateLimiter:unlock_account_request',
+          max_per_ip_env: 'UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_MAX_PER_IP',
           default_max_per_ip: DEFAULT_MAX_PER_IP,
           default_max_per_email: DEFAULT_MAX_PER_EMAIL,
         ),
