@@ -592,6 +592,43 @@ describe('PlanChangeModal', () => {
       actual_next_billing_due: 3500,
     };
 
+    it.each([
+      [-17400, 0, 7500, ['99.00', '-99.00', '0.00', '75.00']],
+      [-9900, 0, 0, ['99.00', '-99.00', '0.00']],
+      [-3900, 6000, 0, ['99.00', '-39.00', '60.00']],
+    ] as const)('shows the net credit on an upgrade with %i in prorations', async (net, due, remaining, amounts) => {
+      mockPreviewPlanChange.mockResolvedValueOnce({
+        ...basePreviewWithNewFields,
+        current_plan: { ...mockPreviewResponse.current_plan, amount: 34800, interval: 'year' },
+        credit_applied: 17400,
+        immediate_amount: net,
+        next_period_amount: 9900,
+        actual_next_billing_due: due,
+        remaining_credit: remaining,
+      });
+      wrapper = await mountComponent({ currentPlan: null });
+
+      expect(wrapper.get('button').text()).toBe('web.billing.plans.confirm_upgrade');
+      expect(wrapper.findAll('dd').map(dd => dd.text().replace(/[^0-9.-]/g, ''))).toEqual(amounts);
+      expect(wrapper.text()).not.toContain('web.billing.plans.due_today');
+    });
+
+    it('keeps a positive charge visible even when unused time exceeds the next bill', async () => {
+      mockPreviewPlanChange.mockResolvedValueOnce({
+        ...basePreviewWithNewFields,
+        current_plan: { ...mockPreviewResponse.current_plan, amount: 34800, interval: 'year' },
+        credit_applied: 17400,
+        immediate_amount: 2100,
+        next_period_amount: 9900,
+        actual_next_billing_due: 9900,
+      });
+      wrapper = await mountComponent({ currentPlan: null });
+
+      expect(wrapper.find('dl').exists()).toBe(false);
+      expect(wrapper.text()).toContain('web.billing.plans.due_today');
+      expect(wrapper.text()).toContain('21.00');
+    });
+
     it('shows zero due today for downgrades with remaining credit', async () => {
       const downgradePlan = { ...mockTargetPlan, amount: 3500, display_order: 5 };
       const preview = {

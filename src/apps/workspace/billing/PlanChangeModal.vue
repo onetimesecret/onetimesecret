@@ -90,64 +90,34 @@ const hasNewProrationFields = computed(() => {
   return preview.value.immediate_amount !== undefined && preview.value.next_period_amount !== undefined;
 });
 
-// Determine if this is a downgrade with significant credit that exceeds or equals next bill
-const showCreditBreakdown = computed(() => {
-  if (!preview.value || direction.value === 'upgrade') return false;
+const nextBill = computed(() => preview.value?.next_period_amount ?? preview.value?.new_plan.amount ?? 0);
 
-  // Show breakdown when there's credit being applied
-  const credit = preview.value.credit_applied ?? 0;
-  const nextBill = preview.value.next_period_amount ?? preview.value.new_plan.amount;
+const billingCredit = computed(() => {
+  const quote = preview.value;
+  if (!quote) return 0;
 
-  return credit > 0 && credit >= nextBill;
+  // Unused time is a gross credit. Only the net credit after proration
+  // reduces the next bill, even when the recurring rate goes up.
+  if (quote.immediate_amount !== undefined) return Math.max(0, -quote.immediate_amount);
+
+  // Older previews lack net proration. Keep their original full-credit
+  // fallback when the current price is unlisted or this is a downgrade.
+  if (props.currentPlan && direction.value === 'upgrade') return 0;
+  return quote.credit_applied >= nextBill.value ? quote.credit_applied : 0;
 });
 
-// Calculate remaining credit after next bill is covered
 const remainingCreditAfterBill = computed(() => {
-  if (!preview.value) return 0;
-
-  // Use API-provided remaining_credit if available
-  if (preview.value.remaining_credit !== undefined) {
-    return preview.value.remaining_credit;
-  }
-
-  // Calculate from ending_balance (negative = credit)
-  if (preview.value.ending_balance !== undefined && preview.value.ending_balance < 0) {
-    return Math.abs(preview.value.ending_balance);
-  }
-
-  // Fallback calculation: credit - next bill amount
-  const credit = preview.value.credit_applied ?? 0;
-  const nextBill = preview.value.next_period_amount ?? preview.value.new_plan.amount;
-  const remaining = credit - nextBill;
-
-  return remaining > 0 ? remaining : 0;
+  const quote = preview.value;
+  if (quote?.remaining_credit !== undefined) return quote.remaining_credit;
+  if (quote?.ending_balance !== undefined && quote.ending_balance < 0) return -quote.ending_balance;
+  return Math.max(0, billingCredit.value - nextBill.value);
 });
 
-// Credit amount applied to next bill (capped at bill amount)
-const creditAppliedToBill = computed(() => {
-  if (!preview.value) return 0;
+const creditAppliedToBill = computed(() => Math.min(billingCredit.value, nextBill.value));
 
-  const credit = preview.value.credit_applied ?? 0;
-  const nextBill = preview.value.next_period_amount ?? preview.value.new_plan.amount;
-
-  return Math.min(credit, nextBill);
-});
-
-// Amount actually due at next billing (after credit applied)
-const amountDueAtNextBilling = computed(() => {
-  if (!preview.value) return 0;
-
-  // Use API-provided value if available
-  if (preview.value.actual_next_billing_due !== undefined) {
-    return preview.value.actual_next_billing_due;
-  }
-
-  const credit = preview.value.credit_applied ?? 0;
-  const nextBill = preview.value.next_period_amount ?? preview.value.new_plan.amount;
-  const due = nextBill - credit;
-
-  return due > 0 ? due : 0;
-});
+const amountDueAtNextBilling = computed(() =>
+  preview.value?.actual_next_billing_due ?? Math.max(0, nextBill.value - billingCredit.value)
+);
 
 // A canceled request can finish after the dialog reopens, even for the same price.
 watch(
@@ -343,7 +313,7 @@ aria-live="polite">
                       </span>
                     </div>
 
-                    <!-- Credit from unused time (shown for downgrades) -->
+                    <!-- Credit from unused time -->
                     <div v-if="preview.credit_applied > 0" class="flex justify-between border-t border-gray-200 pt-3 dark:border-gray-700">
                       <span class="text-gray-600 dark:text-gray-400">{{ t('web.billing.plans.credit_label') }}</span>
                       <span class="font-medium text-green-600 dark:text-green-400">
@@ -354,8 +324,8 @@ aria-live="polite">
                     <!-- Divider -->
                     <div class="border-t border-gray-300 dark:border-gray-600"></div>
 
-                    <!-- Credit breakdown for downgrades with significant credit -->
-                    <template v-if="showCreditBreakdown">
+                    <!-- Net credit applied to the next bill -->
+                    <template v-if="billingCredit > 0">
                       <!-- Section heading -->
                       <h4 class="pt-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                         {{ t('web.billing.plans.credit_applies_heading') }}
@@ -369,7 +339,7 @@ aria-live="polite">
                             {{ t('web.billing.plans.next_bill_amount') }}
                           </dt>
                           <dd class="font-medium text-gray-900 dark:text-white">
-                            {{ formatCurrency(preview.next_period_amount ?? preview.new_plan.amount, preview.currency) }}
+                            {{ formatCurrency(nextBill, preview.currency) }}
                           </dd>
                         </div>
 
@@ -415,7 +385,7 @@ aria-live="polite">
                       </p>
                     </template>
 
-                    <!-- Standard proration breakdown (upgrades or credit < next bill) -->
+                    <!-- Standard proration breakdown -->
                     <template v-else-if="hasNewProrationFields">
                       <!-- Due Today (only show if > 0) -->
                       <div v-if="preview.immediate_amount && preview.immediate_amount > 0" class="flex justify-between">
