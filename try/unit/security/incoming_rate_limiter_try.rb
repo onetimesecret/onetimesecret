@@ -5,7 +5,7 @@
 # AZ9: IncomingRateLimiter throttles anonymous incoming-secret submissions.
 # Two tiers, mirroring the login/passphrase limiters:
 #   1. Per-IP tier   - the tight gate (max_per_ip per window).
-#   2. Per-recipient - a higher backstop keyed on the client-supplied hash.
+#   2. Per-recipient - a higher backstop keyed on the configured recipient's hash.
 #
 # We test:
 # 1. Under-limit submissions are allowed
