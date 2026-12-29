@@ -206,6 +206,19 @@ module Onetime
     #     - audit verb auth.verification_resend_throttled
     #     - ratelimit kinds verification_resend_ip / verification_resend_email
     #
+    # A fourth scope guards the request for an account-unlock link. Rodauth
+    # sends one unlock mail per locked account per resend window, which does
+    # not limit one source that names account after account.
+    #
+    #   scope :unlock_account_request (full mode, lockout enabled; enforced from
+    #   apps/web/auth/config/hooks/unlock_account_request.rb):
+    #     - unlock_account_request:{attempts,locked}:ip:{ip}
+    #     - unlock_account_request:{attempts,locked}:email:{email}
+    #     - config site.authentication.unlock_account_request_rate_limit
+    #     - audit verb auth.unlock_account_request_throttled
+    #     - ratelimit kinds unlock_account_request_ip /
+    #       unlock_account_request_email
+    #
     # Usage:
     #   include Onetime::Security::ResetRequestRateLimiter
     #   enforce_reset_request_rate_limit!(client_ip, login) # before any
@@ -214,6 +227,8 @@ module Onetime
     #                                                              # :email_login_request
     #   enforce_verification_resend_rate_limit!(client_ip, login) # same, scope
     #                                                              # :verification_resend
+    #   enforce_unlock_account_request_rate_limit!(client_ip, login) # same, scope
+    #                                                                 # :unlock_account_request
     module ResetRequestRateLimiter
       # Default requests permitted per window from a single client IP. The
       # tight gate: far above any legitimate per-user need (Rodauth sends at

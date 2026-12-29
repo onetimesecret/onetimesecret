@@ -80,6 +80,9 @@
 #   verify_account_resend.rb  before_verify_account_resend_route (rate limiting
 #                       per client IP + per submitted login, before account
 #                       lookup; registered only when verify_account is enabled)
+#   unlock_account_request.rb  before_unlock_account_request_route (rate
+#                       limiting per client IP + per submitted login, before
+#                       account lookup; registered only when lockout is enabled)
 #   restrict_to.rb      before_rodauth (restrict_to enforcement — 404s a sign-in
 #                       method the request host restricts away; fires for
 #                       EVERY route, so it is the one hook that must stay cheap
