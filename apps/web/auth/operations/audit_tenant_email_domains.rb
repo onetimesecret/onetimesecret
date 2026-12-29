@@ -31,8 +31,8 @@ module Auth
     # issuer-exact: rows that BackfillTenantIssuer stamped through its issuer
     # override are read only when the same value is given as issuer_override,
     # which replaces the derived issuer and nothing else. For each row the
-    # account's address is compared with the proven set exactly as the login
-    # gate compares it (Organization#owns_email_domain_through?). The proven
+    # account's address is compared with the proven set by the rule that the
+    # login gate uses (Organization#owns_email_domain_through?). The proven
     # set is read once per run (#proven_email_domains), so every row of a run
     # is judged against the same set and the organization's domain records
     # are loaded once rather than once per row.
