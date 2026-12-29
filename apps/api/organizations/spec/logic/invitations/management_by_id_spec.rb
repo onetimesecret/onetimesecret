@@ -124,4 +124,45 @@ RSpec.describe 'Invitation management by id' do
       )
     end
   end
+
+  # As above: the invitation is accepted between the check and the revocation.
+  describe 'a revocation of an invitation that is accepted after the check', :datastore do
+    let(:suffix) { SecureRandom.hex(6) }
+    let(:owner) { Onetime::Customer.create!(email: "revoke-owner-#{suffix}@onetimesecret.com") }
+    let(:recipient) { Onetime::Customer.create!(email: "revoke-recipient-#{suffix}@onetimesecret.com") }
+    let(:organization) { Onetime::Organization.create!("Revoke #{suffix}", owner) }
+    let(:customer) { owner }
+    let(:invitation) do
+      Onetime::OrganizationMembership.create_invitation!(
+        organization: organization, email: recipient.email, inviter: owner,
+      )
+    end
+    let(:logic) do
+      OrganizationAPI::Logic::Invitations::RevokeInvitation.new(
+        strategy_result, { 'extid' => organization.extid, 'id' => invitation.objid }
+      )
+    end
+
+    before do
+      allow(logic).to receive(:verify_authenticated!)
+      allow(logic).to receive(:require_capability_in!)
+      logic.raise_concerns
+    end
+
+    after { [organization, recipient, owner].each(&:destroy!) }
+
+    it 'revokes one that is still pending' do
+      expect(logic.process).to include(revoked: true)
+      expect(Onetime::OrganizationMembership.load(invitation.objid)).to be_nil
+    end
+
+    it 'does not report an accepted one as revoked' do
+      Onetime::OrganizationMembership.load(invitation.objid).accept!(recipient)
+
+      expect { logic.process }.to raise_error(OT::FormError) { |ex|
+        expect(ex.error_key).to eq('api.organizations.invitations.errors.revoke_only_pending')
+      }
+      expect(organization.member?(recipient)).to be(true)
+    end
+  end
 end

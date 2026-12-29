@@ -94,7 +94,13 @@ module InviteAPI::Logic
         # Accept the invitation (updates membership status and adds to org).
         # provisioning_source: 'invited' attributes lifecycle to the invitation
         # flow, distinct from SSO JIT provisioning. See OrganizationMembership.
-        @invitation.accept!(cust, provisioning_source: 'invited')
+        begin
+          @invitation.accept!(cust, provisioning_source: 'invited')
+        rescue Onetime::OrganizationMembership::InvitationNotPending
+          # Revoked or declined since raise_concerns: the same answer as for a
+          # request that comes in now.
+          raise_already_processed(load_invitation(@token))
+        end
 
         @organization_selected = select_joined_organization
 
