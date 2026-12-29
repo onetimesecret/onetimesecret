@@ -13,12 +13,14 @@ module Onetime
   # login clears the hash before calling this module. No renewal is needed for
   # capability loss or a transition any holder of the current ID can already make.
   #
-  # Hash data carries over, including the Rodauth join key, surface, CSRF token,
-  # and merged sidecar values. The active-session row is independent of the
-  # Rack ID. Explicit-use sidecars, metadata, and the snapshot counter stay
-  # behind; renewal starts a new snapshot epoch (ADR-046). Consume hand-off
-  # state before renewal or record it fresh afterward. Name completed fields
-  # via `completed:` to avoid false in-flight warnings during destroy.
+  # Hash data carries over, including the Rodauth join key, surface, and merged
+  # sidecar values. The CSRF secrets do not: they belong to the old ID
+  # (Session::CsrfToken), and the response carries a token for the new one. The
+  # active-session row is independent of the Rack ID. Explicit-use sidecars,
+  # metadata, and the snapshot counter stay behind; renewal starts a new
+  # snapshot epoch (ADR-046). Consume hand-off state before renewal or record
+  # it fresh afterward. Name completed fields via `completed:` to avoid false
+  # in-flight warnings during destroy.
   #
   # Mark the old ID before touching hand-off fields. Completion requires a new
   # ID, a confirmed marker, and no old blob. On an incomplete result, restore

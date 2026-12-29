@@ -161,6 +161,21 @@ RSpec.describe 'Session-id rotation on second-factor completion (#4466)', :full_
     expect(current_sid).not_to eq(pending_sid)
   end
 
+  it 'refuses a CSRF token issued before the second factor and accepts the one on its response', :aggregate_failures do
+    password_step
+    pending_token = fetch_csrf_token
+    otp_step
+    new_token = last_response.headers['X-CSRF-Token']
+
+    [[pending_token, 403], [new_token, 200]].each do |token, status|
+      header 'Content-Type', 'application/json'
+      header 'Accept', 'application/json'
+      header 'X-CSRF-Token', token
+      post '/auth/logout', '{}'
+      expect(last_response.status).to eq(status), last_response.body
+    end
+  end
+
   # Fail closed (PR #4600 review): the store's destroy keeps the blob but
   # purges the sidecars when the ended marker cannot be written, which would
   # leave a Rodauth-logged-in blob without awaiting_mfa, the shape the /auth

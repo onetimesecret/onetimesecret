@@ -14,8 +14,8 @@
 #   - the id before and after the ceremony differ, and the proof is under
 #     the new id only;
 #   - the old id's blob is gone and its marker is set;
-#   - the account data, the surface marker, the CSRF token and the
-#     active-session join key survive;
+#   - the account data, the surface marker and the active-session join key
+#     survive, and the CSRF secret does not;
 #   - a request that presents the old id is refused;
 #   - a ceremony that stops at the second-factor prompt keeps the id;
 #   - when the old id cannot be ended, no proof is recorded and the session

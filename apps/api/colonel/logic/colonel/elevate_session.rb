@@ -133,8 +133,8 @@ module ColonelAPI
         private
 
         # Move the session to a new id before the window is written (#4466,
-        # see the class header). Nothing is removed from the session: the
-        # operator stays signed in.
+        # see the class header). Only the CSRF secrets are removed from the
+        # session: the operator stays signed in.
         #
         # A nil result is a session that is not a Rack session-store session
         # (a bare Hash, as in the unit specs): it has no server-side id that

@@ -634,7 +634,9 @@ RSpec.describe InviteAPI::Logic::Invites::SignupAndAccept do
       end
 
       it 'sets up the session for auto-login' do
+        session['csrf'] = 'issued-before-signup'
         logic.process
+        expect(session).not_to have_key('csrf')
         expect(session_options[:renew]).to be true
         expect(session['authenticated']).to be true
         expect(session['external_id']).to eq('ext-new-123')
