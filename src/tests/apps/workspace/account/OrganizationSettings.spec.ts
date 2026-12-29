@@ -1,6 +1,7 @@
 // src/tests/apps/workspace/account/OrganizationSettings.spec.ts
 
 import OrganizationSettings from '@/apps/workspace/account/settings/OrganizationSettings.vue';
+import { formatDisplayDateTime } from '@/utils/format';
 import { captureConsole } from '@/tests/utils/appLogs';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
@@ -878,7 +879,8 @@ describe('OrganizationSettings', () => {
 
       fail();
       await flushPromises();
-      expect(panel().text()).toContain('web.organizations.invitations.resend_error');
+      expect(invitationRow(pending.email).text()).toContain('web.organizations.invitations.resend_error');
+      expect(invitationRow(second.email).text()).toContain('web.organizations.invitations.resend_success');
       actionButton('resend').click();
       await flushPromises();
       expect(mockResendInvitation).toHaveBeenCalledTimes(3);
@@ -907,6 +909,154 @@ describe('OrganizationSettings', () => {
       secondRead([]);
       await flushPromises();
       expect(panel().find('[data-testid="org-invitation-row"]').exists()).toBe(false);
+    });
+
+    const invitationRow = (email: string) =>
+      panel().findAll('[data-testid="org-invitation-row"]').find(row => row.text().includes(email))!;
+
+    it('keeps the confirmed resend when a second list read would fail', async () => {
+      const resent = { ...pending, invited_at: pending.invited_at + 60 };
+      mockFetchInvitations.mockResolvedValueOnce([resent, second])
+        .mockRejectedValue({ response: { status: 503 } });
+      actionButton('resend').click();
+      await flushPromises();
+
+      expect(mockFetchInvitations).toHaveBeenCalledTimes(2); // initial list, then one refresh
+      const row = invitationRow(pending.email);
+      expect(row.text()).toContain(formatDisplayDateTime(new Date(resent.invited_at * 1000)));
+      expect(row.text()).toContain('web.organizations.invitations.resend_success');
+    });
+
+    it('retries a temporary list failure once without repeating the resend', async () => {
+      mockFetchInvitations.mockRejectedValueOnce({ response: { status: 503 } });
+      actionButton('resend').click();
+      await flushPromises();
+      expect(mockResendInvitation).toHaveBeenCalledOnce();
+      expect(mockFetchInvitations).toHaveBeenCalledTimes(3);
+      expect(invitationRow(pending.email).text()).toContain('web.organizations.invitations.resend_success');
+    });
+
+    it('does not retry a superseded read over a newer Members visit', async () => {
+      let fail!: () => void;
+      mockFetchInvitations.mockReturnValueOnce(new Promise((_, reject) => {
+        fail = () => reject({ response: { status: 503 } });
+      }));
+      actionButton('resend').click();
+      await flushPromises();
+      await switchToSettingsTab(wrapper);
+      mockFetchInvitations.mockResolvedValue([second]);
+      await reopenMembers();
+      fail();
+      await flushPromises();
+
+      expect(mockFetchInvitations).toHaveBeenCalledTimes(3);
+      expect(panel().text()).toContain(second.email);
+      expect(panel().text()).not.toContain(pending.email);
+      expect(panel().text()).not.toContain('web.organizations.invitations.resend_success');
+    });
+
+    it('clears the rows without retrying a refused read after resend', async () => {
+      mockFetchInvitations.mockRejectedValueOnce({ response: { status: 403 } });
+      actionButton('resend').click();
+      await flushPromises();
+      expect(mockFetchInvitations).toHaveBeenCalledTimes(2);
+      expect(panel().text()).toContain(guidance);
+      expect(panel().text()).not.toContain(pending.email);
+    });
+
+    const reopenMembers = async (allowed = true) => {
+      mockGetPermissions.mockResolvedValueOnce(singlePermission(allowed));
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
+    };
+
+    it.each([
+      { result: 'success', beforeReturn: false },
+      { result: 'error', beforeReturn: false },
+      { result: 'success', beforeReturn: true },
+      { result: 'error', beforeReturn: true },
+    ])('keeps resend $result on the right row across Settings (finished before return: $beforeReturn)', async ({ result, beforeReturn }) => {
+      const resent = { ...pending, invited_at: pending.invited_at + 60 };
+      let finish!: () => void;
+      mockResendInvitation.mockReturnValueOnce(new Promise<void>((resolve, reject) => {
+        finish = () => {
+          if (result === 'error') return reject({ response: { status: 503 } });
+          mockFetchInvitations.mockResolvedValue([second, resent]);
+          resolve();
+        };
+      }));
+
+      actionButton('resend').click();
+      await switchToSettingsTab(wrapper);
+      mockFetchInvitations.mockResolvedValue([second, pending]);
+      if (beforeReturn) {
+        finish();
+        await flushPromises();
+        expect(wrapper.text()).not.toContain('web.organizations.invitations.resend_');
+      }
+      await reopenMembers();
+      if (!beforeReturn) {
+        expect(actionButton('resend', 1).getAttribute('aria-disabled')).toBe('true');
+        actionButton('revoke', 1).click();
+        finish();
+        await flushPromises();
+      }
+
+      const message = `web.organizations.invitations.resend_${result}`;
+      const row = invitationRow(pending.email);
+      expect(row.get(result === 'success' ? '[role="status"]' : '[role="alert"]').text()).toContain(message);
+      const timestamp = result === 'success' ? resent.invited_at : pending.invited_at;
+      expect(row.text()).toContain(formatDisplayDateTime(new Date(timestamp * 1000)));
+      expect(invitationRow(second.email).text()).not.toContain(message);
+      expect(mockResendInvitation).toHaveBeenCalledOnce();
+      expect(mockRevokeInvitation).not.toHaveBeenCalled();
+
+      await switchToSettingsTab(wrapper);
+      await reopenMembers();
+      expect(invitationRow(pending.email).text()).toContain(message);
+      if (result === 'error') {
+        actionButton('resend', 1).click();
+        await flushPromises();
+        expect(invitationRow(pending.email).text()).not.toContain(message);
+        expect(invitationRow(pending.email).text()).toContain('web.organizations.invitations.resend_success');
+      }
+    });
+
+    it('does not show a late resend when the reopened tab no longer allows invitations', async () => {
+      let finish!: () => void;
+      mockResendInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      actionButton('resend').click();
+      await switchToSettingsTab(wrapper);
+      await reopenMembers(false);
+      finish();
+      await flushPromises();
+      expect(panel().text()).toContain(guidance);
+      expect(panel().text()).not.toContain(pending.email);
+      expect(mockFetchInvitations).toHaveBeenCalledOnce();
+      await switchToSettingsTab(wrapper);
+      await reopenMembers();
+      expect(panel().text()).not.toContain('web.organizations.invitations.resend_success');
+    });
+
+    it('does not attach an earlier workspace’s resend result to a replacement row', async () => {
+      let finish!: () => void;
+      mockResendInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      actionButton('resend').click();
+      const next = { ...pending, email: 'next@example.com' };
+      mockGetPermissions.mockResolvedValue({
+        data: { organizations: [permissionRecord(true, 'admin', 'next-org')] },
+      });
+      mockFetchOrganization.mockResolvedValue({ ...mockOrganization, extid: 'next-org' });
+      mockFetchInvitations.mockResolvedValue([next]);
+      mockRouteParams.extid = 'next-org';
+      await flushPromises();
+      finish();
+      await flushPromises();
+
+      expect(panel().text()).toContain(next.email);
+      expect(panel().text()).not.toContain(pending.email);
+      expect(panel().text()).not.toContain('web.organizations.invitations.resend_success');
+      expect(actionButton('resend').getAttribute('aria-disabled')).toBe('false');
     });
 
     it('keeps a revoke pending across tab switches and refreshes the reopened list', async () => {
