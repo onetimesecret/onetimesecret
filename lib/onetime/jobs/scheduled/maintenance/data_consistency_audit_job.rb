@@ -80,7 +80,8 @@ module Onetime
 
               Array(redis.zrandmember(dbkey, samples)).compact.uniq.each do |member|
                 sampled  += 1
-                redis_key = backing_key(prefix, member)
+                objid     = member_identifier(member)
+                redis_key = backing_key(prefix, objid)
 
                 unless redis.exists?(redis_key)
                   phantoms_found += 1
@@ -89,7 +90,7 @@ module Onetime
 
                 # Verify objid field matches the identifier (Familia stores values as JSON)
                 stored_objid = parse_redis_value(redis.hget(redis_key, 'objid'))
-                if stored_objid && stored_objid != member
+                if stored_objid && stored_objid != objid
                   objid_mismatches += 1
                 end
               end
@@ -115,7 +116,7 @@ module Onetime
                 redis.scan_each(match: pattern, count: MaintenanceJob::SCAN_COUNT) do |key|
                   sets_checked += 1
                   Array(redis.zrandmember(key, [samples, 10].min)).compact.uniq.each do |member|
-                    redis_key   = backing_key(member_prefix, member)
+                    redis_key   = backing_key(member_prefix, member_identifier(member))
                     stale_refs += 1 unless redis.exists?(redis_key)
                   end
                 end
@@ -160,7 +161,7 @@ module Onetime
                 cursor, entries = redis.hscan(index_key, cursor, count: samples)
                 entries.each do |_field, value|
                   sampled   += 1
-                  target_key = backing_key(target_prefix, value)
+                  target_key = backing_key(target_prefix, member_identifier(value))
                   stale     += 1 unless redis.exists?(target_key)
                   break if sampled >= samples
                 end

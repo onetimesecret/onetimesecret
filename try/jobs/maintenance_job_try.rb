@@ -148,6 +148,10 @@ call_private(:extract_identifier, 'org_membership', 'org_membership:organization
 call_private(:extract_identifier, 'customer', 'organization:abc123:object')
 #=> nil
 
+## member_identifier returns the identifier of a raw and of a JSON-quoted member
+['abc123', '"abc123"', '"organization:o1:customer:c1:org_membership"'].map { |m| call_private(:member_identifier, m) }
+#=> ['abc123', 'abc123', 'organization:o1:customer:c1:org_membership']
+
 # TEARDOWN
 
 @cleanup_keys.each do |key|

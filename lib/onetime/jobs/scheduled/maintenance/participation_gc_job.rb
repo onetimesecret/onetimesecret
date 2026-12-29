@@ -82,7 +82,7 @@ module Onetime
                 stale_members = []
 
                 zscan_each(redis, key) do |member|
-                  redis_key = backing_key(member_prefix, member)
+                  redis_key = backing_key(member_prefix, member_identifier(member))
                   stale_members << member unless redis.exists?(redis_key)
                   break if stale_members.size >= limit
                 end
@@ -112,7 +112,8 @@ module Onetime
                 stale_members = []
 
                 zscan_each(redis, key) do |member|
-                  membership_key = backing_key('org_membership', member)
+                  membership_id  = member_identifier(member)
+                  membership_key = backing_key('org_membership', membership_id)
 
                   unless redis.exists?(membership_key)
                     orphaned          += 1
@@ -123,7 +124,7 @@ module Onetime
 
                   # Check if the membership record is expired
                   begin
-                    membership         = Onetime::OrganizationMembership.load(member)
+                    membership         = Onetime::OrganizationMembership.load(membership_id)
                     if membership&.expired?
                       expired += 1
                       stale_members << member
@@ -133,7 +134,7 @@ module Onetime
                   rescue StandardError => ex
                     errors             += 1
                     consecutive_errors += 1
-                    scheduler_logger.warn "[ParticipationGCJob] Error checking membership #{member}: #{ex.message}"
+                    scheduler_logger.warn "[ParticipationGCJob] Error checking membership #{membership_id}: #{ex.message}"
                     if consecutive_errors >= MAX_CONSECUTIVE_ERRORS
                       scheduler_logger.error "[ParticipationGCJob] #{consecutive_errors} consecutive errors — aborting key #{key}"
                       break
@@ -145,7 +146,9 @@ module Onetime
 
                 if repair && stale_members.any?
                   # Remove orphaned entries (expired ones already cleaned up via destroy_with_index_cleanup!)
-                  orphaned_members = stale_members.reject { |m| redis.exists?(backing_key('org_membership', m)) }
+                  orphaned_members = stale_members.reject do |m|
+                    redis.exists?(backing_key('org_membership', member_identifier(m)))
+                  end
                   redis.zrem(key, orphaned_members) if orphaned_members.any?
                   removed         += stale_members.size
                 end

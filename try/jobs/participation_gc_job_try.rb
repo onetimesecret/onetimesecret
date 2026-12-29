@@ -10,6 +10,8 @@
 #   - INVITATION_PATTERN constant
 #   - JOB_KEY constant
 #   - participation_member_prefix mapping
+#   - JSON-quoted members are matched to their record
+#   - gc_pending_invitations keeps live invitations, deletes expired ones
 
 require_relative '../support/test_helpers'
 
@@ -94,8 +96,58 @@ result = call_private(:gc_pending_invitations, @redis, false, 500)
 result[:errors]
 #=> 0
 
+## gc_pattern keeps a live member that is stored JSON-quoted
+@quoted_key = "organization:gc_quoted_#{SecureRandom.hex(4)}:members"
+@cleanup_keys << @quoted_key
+@redis.zadd(@quoted_key, 1.0, "\"#{@valid_cust_id}\"")
+result = call_private(:gc_pattern, @redis, @quoted_key, true, 500)
+[result[:stale], @redis.zcard(@quoted_key)]
+#=> [0, 1]
+
+## gc_pattern removes a quoted member whose record is gone
+@redis.zadd(@quoted_key, 2.0, "\"gone_#{SecureRandom.hex(4)}\"")
+call_private(:gc_pattern, @redis, @quoted_key, true, 500)
+@redis.zrange(@quoted_key, 0, -1) == ["\"#{@valid_cust_id}\""]
+#=> true
+
+## Setup: an organization with a live, an expired and an orphaned invitation
+@membership_class = Onetime::OrganizationMembership
+@owner = Onetime::Customer.create!(email: generate_unique_test_email('gc_owner'))
+@org   = Onetime::Organization.create!('GC Invitations', @owner, generate_unique_test_email('gc_contact'))
+@live, @expired, @orphan = %w[live expired orphan].map do |name|
+  @membership_class.create_invitation!(
+    organization: @org, email: generate_unique_test_email("gc_#{name}"), inviter: @owner,
+  )
+end
+@expired.invited_at = Familia.now.to_f - @membership_class::INVITATION_TTL_SECONDS - 60
+@expired.save
+@redis.del(@orphan.dbkey)
+@org.pending_invitations.size
+#=> 3
+
+## A run without repair counts the expired and orphaned ones and changes nothing
+@report = call_private(:gc_pending_invitations, @redis, false, 500)
+[@org.pending_invitations.size, @redis.exists?(@expired.dbkey), @report[:expired] >= 1, @report[:orphaned] >= 1]
+#=> [3, true, true, true]
+
+## A run with repair leaves the live invitation listed, and only that one
+call_private(:gc_pending_invitations, @redis, true, 500)
+@org.pending_invitations.to_a == [@live.objid]
+#=> true
+
+## The expired invitation is deleted with its token
+[@redis.exists?(@expired.dbkey), @membership_class.find_by_token(@expired.token)]
+#=> [false, nil]
+
+## The live invitation is still found, so that it can be revoked
+@found = @org.list_pending_invitations.first
+[@found&.objid == @live.objid, @found&.revoke!, @membership_class.find_by_token(@live.token)]
+#=> [true, true, nil]
+
 # TEARDOWN
 
+@org&.destroy!
+@owner&.destroy!
 @cleanup_keys.each do |key|
   Familia.dbclient.del(key)
 end

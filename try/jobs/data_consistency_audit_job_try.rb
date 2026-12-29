@@ -82,6 +82,28 @@ Array(["member1", "member2"]).compact.uniq
 Array([nil, "member1", nil]).compact.uniq
 #=> ["member1"]
 
+## audit_hash_index does not count a JSON-quoted entry with a live record as stale
+quoted_index = "audit_test_idx:#{SecureRandom.hex(4)}"
+quoted_objid = "obj_#{SecureRandom.hex(4)}"
+quoted_obj_key = "#{@audit_target_prefix}:#{quoted_objid}:object"
+@cleanup_keys.push(quoted_index, quoted_obj_key)
+@redis.hset(quoted_obj_key, 'objid', quoted_objid)
+@redis.hset(quoted_index, 'quoted@example.com', "\"#{quoted_objid}\"")
+call_private(:audit_hash_index, @redis, quoted_index, @audit_target_prefix, 100)[:stale]
+#=> 0
+
+## audit_model reads a JSON-quoted member as the record it names
+AuditModelStub = Struct.new(:instances) unless defined?(AuditModelStub)
+quoted_instances = Familia::SortedSet.new("audit_test_instances:#{SecureRandom.hex(4)}")
+quoted_objid = "obj_#{SecureRandom.hex(4)}"
+quoted_obj_key = "#{@audit_target_prefix}:#{quoted_objid}:object"
+@cleanup_keys.push(quoted_instances.dbkey, quoted_obj_key)
+@redis.hset(quoted_obj_key, 'objid', quoted_objid)
+@redis.zadd(quoted_instances.dbkey, 1.0, "\"#{quoted_objid}\"")
+result = call_private(:audit_model, @redis, AuditModelStub.new(quoted_instances), @audit_target_prefix, 10)
+[result[:phantoms_found], result[:objid_mismatches]]
+#=> [0, 0]
+
 # TEARDOWN
 
 @cleanup_keys.each do |key|
