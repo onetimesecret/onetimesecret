@@ -85,6 +85,16 @@
     }
   };
 
+  // Outside markers can extend past the scroll box and lose their leading
+  // digits. Keep the hanging indent and size it for the last number, plus
+  // the period and space. Short lists keep the typography plugin's spacing.
+  const vListIndent = (body: HTMLElement) => {
+    for (const list of body.querySelectorAll('ol')) {
+      const digits = String(list.start + list.childElementCount - 1).length;
+      if (digits > 2) list.style.paddingInlineStart = `${digits + 2}ch`;
+    }
+  };
+
   watchDebounced(
     () => props.source,
     (source) => {
@@ -119,6 +129,7 @@
     <!-- prettier-ignore-attribute class -->
     <div
       v-else
+      v-list-indent
       class="markdown-body prose prose-sm max-w-none wrap-break-word contain-inline-size
         sm:prose-base dark:prose-invert"
       data-testid="markdown-rendered"
