@@ -677,17 +677,31 @@ module Onetime
           # Bound SAML bodies before any parser and isolate POST from cookies.
           builder.use Onetime::Middleware::SamlCallbackTransport::Boundary
 
-          # Refuse an oversized request body before any parser buffers it.
-          # SAML callbacks are emptied by the Boundary above, so their larger
-          # bodies are not seen here. The ceiling scales with the configured
-          # secret size so a legitimate secret is never refused, on a floor that
-          # clears the largest legitimate upload: a 2 MiB custom domain image
-          # plus multipart overhead (see update_domain_image.rb MAX_IMAGE_BYTES).
-          # Operators who raise the secret ceiling far beyond the default can
-          # override site.middleware.max_request_bytes.
+          # Refuse an oversized request body before any parser buffers it, in
+          # BYTES of the raw request body (request headers and the URL are
+          # separate; SAML callbacks are emptied by the Boundary above and not
+          # seen here). The default ceiling scales with the configured secret
+          # size on a floor that clears the largest legitimate upload: a 2 MiB
+          # custom domain image plus multipart overhead (update_domain_image.rb
+          # MAX_IMAGE_BYTES). The x6 factor covers JSON's worst-case six-byte
+          # \uXXXX escapes, so a maximum-length secret is never refused on the
+          # wire. site.middleware.max_request_bytes overrides the ceiling and
+          # must be a positive integer byte count: a non-positive value disables
+          # the check, and a malformed value (e.g. "4MiB") is ignored for the
+          # default so a typo cannot shrink the ceiling to a few bytes.
           secret_max        = OT.conf.get(['site', 'secret_options', 'content', 'maximum_length'], 10_000).to_i
-          default_body_cap  = [4_194_304, (secret_max * 4) + 65_536].max
-          max_request_bytes = OT.conf.get(['site', 'middleware', 'max_request_bytes'], default_body_cap).to_i
+          default_body_cap  = [4_194_304, (secret_max * 6) + 65_536].max
+          configured_cap    = OT.conf.get(['site', 'middleware', 'max_request_bytes'], nil)
+          max_request_bytes =
+            case configured_cap
+            when nil         then default_body_cap
+            when Integer     then configured_cap
+            when /\A-?\d+\z/ then configured_cap.to_i
+            else
+              warn_once :invalid_max_request_bytes,
+                "[Security] Ignoring invalid site.middleware.max_request_bytes=#{configured_cap.inspect}; using #{default_body_cap}"
+              default_body_cap
+            end
           builder.use Onetime::Middleware::RequestBodyLimit, max_bytes: max_request_bytes
 
           builder.use Onetime::Middleware::ValidateMultipart

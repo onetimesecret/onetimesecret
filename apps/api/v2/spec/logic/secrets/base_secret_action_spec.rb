@@ -124,9 +124,10 @@ RSpec.describe 'V2 BaseSecretAction config path bug' do
       expect(subject.recipient).to eq(['first@example.com'])
     end
 
-    # The candidate list is bounded (MAX_RECIPIENT_CANDIDATES). The kept
-    # address is unchanged for ordinary input: still the first non-empty
-    # within the cap.
+    # The candidate list is bounded (MAX_RECIPIENT_CANDIDATES): the scan stops
+    # at the first non-empty address or the cap. The kept address is unchanged
+    # for ordinary input, and a list whose only usable address could lie beyond
+    # the cap is rejected rather than creating a secret with no recipient.
     it 'keeps a valid address within the candidate cap' do
       cap = V2::Logic::Secrets::BaseSecretAction::MAX_RECIPIENT_CANDIDATES
       base_params['secret']['recipient'] = Array.new(cap - 1) { |i| "<a#{i}>" } + ['late@example.com']
@@ -134,17 +135,32 @@ RSpec.describe 'V2 BaseSecretAction config path bug' do
       expect(subject.recipient).to eq(['late@example.com'])
     end
 
-    it 'ignores candidates past the cap, bounding an oversized list' do
+    it 'stops scanning after the first non-empty address' do
+      base_params['secret']['recipient'] = ['first@example.com'] + Array.new(50) { |i| "<a#{i}>" }
+      allow(subject).to receive(:sanitize_email).and_call_original
+      subject.process_params
+      expect(subject.recipient).to eq(['first@example.com'])
+      expect(subject).to have_received(:sanitize_email).once
+    end
+
+    it 'treats a short all-blank list as no recipient, without raising' do
       cap = V2::Logic::Secrets::BaseSecretAction::MAX_RECIPIENT_CANDIDATES
-      base_params['secret']['recipient'] = Array.new(cap) { |i| "<a#{i}>" } + ['beyond@example.com']
+      base_params['secret']['recipient'] = Array.new(cap) { '' }
       subject.process_params
       expect(subject.recipient).to eq([])
     end
 
-    it 'bounds a pathological list without raising' do
+    it 'rejects when the cap is reached and a usable address could lie beyond it' do
+      cap = V2::Logic::Secrets::BaseSecretAction::MAX_RECIPIENT_CANDIDATES
+      base_params['secret']['recipient'] = Array.new(cap) { |i| "<a#{i}>" } + ['beyond@example.com']
+      expect { subject.process_params }.to raise_error(OT::FormError) do |error|
+        expect(error.field).to eq('recipient')
+      end
+    end
+
+    it 'rejects an oversized all-blank list rather than dropping the recipient' do
       base_params['secret']['recipient'] = Array.new(50_000) { |i| "<a#{i}>" }
-      expect { subject.process_params }.not_to raise_error
-      expect(subject.recipient).to eq([])
+      expect { subject.process_params }.to raise_error(OT::FormError)
     end
   end
 

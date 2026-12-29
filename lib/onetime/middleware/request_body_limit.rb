@@ -24,9 +24,10 @@ module Onetime
         'cache-control' => 'no-store',
       }.freeze
 
-      # Methods that carry a request body. A GET/HEAD/DELETE with no body does
+      # Methods that may carry a request body. Some clients send a JSON body
+      # with DELETE, so it is bounded too; a GET/HEAD/OPTIONS with no body does
       # no bounded read, so its rack.input is left untouched.
-      BODY_METHODS = %w[POST PUT PATCH].freeze
+      BODY_METHODS = %w[POST PUT PATCH DELETE].freeze
 
       def initialize(app, max_bytes:)
         @app       = app
