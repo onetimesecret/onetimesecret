@@ -22,6 +22,7 @@ interface Props {
   formState: EmailConfigFormState;
   isConfigured: boolean;
   isSaving: boolean;
+  needsSaveCheck?: boolean;
   isDeleting: boolean;
   isTesting: boolean;
   hasUnsavedChanges: boolean;
@@ -38,6 +39,7 @@ const props = defineProps<Props>();
 const emit = defineEmits<{
   (e: 'update:formState', value: EmailConfigFormState): void;
   (e: 'save'): void;
+  (e: 'retry-save-check'): void;
   (e: 'discard'): void;
   (e: 'delete'): void;
   (e: 'test'): void;
@@ -137,9 +139,9 @@ const isFormValid = computed(() => {
 const showDeleteConfirm = ref(false);
 
 // The header Update button and form submission must agree during removal.
-const isWriting = computed(() => props.isSaving || props.isDeleting);
+const actionsDisabled = computed(() => props.isSaving || props.isDeleting || props.needsSaveCheck);
 const canSave = computed(
-  () => isFormValid.value && props.hasUnsavedChanges && !showDeleteConfirm.value && !isWriting.value
+  () => isFormValid.value && props.hasUnsavedChanges && !showDeleteConfirm.value && !actionsDisabled.value
 );
 watch(canSave, (value) => emit('can-save', value), { immediate: true });
 
@@ -149,19 +151,19 @@ const handleSave = () => {
 };
 
 const handleDelete = () => {
-  if (!showDeleteConfirm.value || isWriting.value) return;
+  if (!showDeleteConfirm.value || actionsDisabled.value) return;
   emit('delete');
   showDeleteConfirm.value = false;
 };
 
 const handleTestEmail = () => {
-  if (props.isTesting || props.isSaving) return;
+  if (!canTestEmail.value) return;
   emit('test');
 };
 
 /** Test email requires a saved config but not form validity or unsaved changes. */
 const canTestEmail = computed(() =>
-  props.isConfigured && !props.isTesting && !props.isSaving && !props.isDeleting
+  props.isConfigured && !props.isTesting && !actionsDisabled.value
 );
 
 const providerDisplayName = computed(() => {
@@ -185,8 +187,24 @@ const providerDisplayName = computed(() => {
     @submit.prevent="handleSave"
     class="space-y-6">
     <!-- Alerts -->
+    <div
+      v-if="needsSaveCheck"
+      class="rounded-md bg-amber-50 p-4 text-sm text-amber-900
+        dark:bg-amber-900/30 dark:text-amber-100">
+      <p id="sender-save-status" role="alert">
+        {{ t('web.domains.email.save_unconfirmed') }}
+      </p>
+      <button
+        type="button"
+        aria-describedby="sender-save-status"
+        :disabled="isSaving"
+        class="mt-2 font-semibold underline disabled:opacity-50"
+        @click="emit('retry-save-check')">
+        {{ t('web.domains.email.check_saved_settings') }}
+      </button>
+    </div>
     <BasicFormAlerts
-      v-if="error"
+      v-else-if="error"
       :error="error" />
 
     <!-- Form Fields Container -->
@@ -456,7 +474,7 @@ const providerDisplayName = computed(() => {
         <button
           type="button"
           @click="showDeleteConfirm = true"
-          :disabled="isWriting"
+          :disabled="actionsDisabled"
           class="inline-flex items-center gap-2 rounded-md bg-white px-3 py-2 text-sm font-semibold text-red-600 shadow-sm ring-1 ring-inset ring-red-300 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-700 dark:text-red-400 dark:ring-red-700 dark:hover:bg-red-900/20">
           <OIcon
             collection="heroicons"
@@ -475,7 +493,7 @@ const providerDisplayName = computed(() => {
         <button
           type="button"
           @click="handleDelete"
-          :disabled="isWriting"
+          :disabled="actionsDisabled"
           class="inline-flex items-center rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400">
           {{ isDeleting ? t('web.COMMON.processing') : t('web.COMMON.yes_delete') }}
         </button>
@@ -493,7 +511,7 @@ const providerDisplayName = computed(() => {
         v-if="hasUnsavedChanges && !showDeleteConfirm"
         type="button"
         @click="emit('discard')"
-        :disabled="isSaving"
+        :disabled="actionsDisabled"
         class="inline-flex items-center gap-2 rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-700 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-700 dark:text-gray-200 dark:ring-gray-600 dark:hover:bg-gray-600">
         {{ t('web.domains.email.discard_changes') }}
       </button>

@@ -127,6 +127,25 @@ describe('DomainEmailConfigForm', () => {
   // Sender identity fields
   // ─────────────────────────────────────────────────────────────────────────
 
+  it('offers a read-only retry instead of acting on an unconfirmed sender', async () => {
+    wrapper = mountComponent({
+      formState: configuredFormState,
+      isConfigured: true,
+      hasUnsavedChanges: true,
+    });
+    await wrapper.setProps({ needsSaveCheck: true });
+    expect(lastCanSave(wrapper)).toBe(false);
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('save')).toBeUndefined();
+    const retry = wrapper.get('button[aria-describedby="sender-save-status"]');
+    await retry.trigger('click');
+    expect(wrapper.emitted('retry-save-check')).toHaveLength(1);
+    await wrapper.setProps({ isSaving: true });
+    expect(retry.attributes('disabled')).toBeDefined();
+    await wrapper.setProps({ isSaving: false, needsSaveCheck: false });
+    expect(lastCanSave(wrapper)).toBe(true);
+  });
+
   describe('Sender identity fields', () => {
     it('renders all sender identity fields', () => {
       wrapper = mountComponent();

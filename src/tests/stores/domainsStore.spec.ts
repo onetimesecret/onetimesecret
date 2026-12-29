@@ -32,6 +32,13 @@ describe('domainsStore', () => {
     vi.clearAllMocks();
   });
 
+  it('distinguishes a malformed sender confirmation from an absent configuration', async () => {
+    const url = '/api/domains/dm-ext-123/email-config';
+    axiosMock.onGet(url).replyOnce(200, { record: {} }).onGet(url).replyOnce(404);
+    await expect(store.getEmailConfig('dm-ext-123', { strict: true })).rejects.toThrow();
+    await expect(store.getEmailConfig('dm-ext-123', { strict: true })).resolves.toBeNull();
+  });
+
   describe('Initialization', () => {
     // V3 wire format: Unix epoch seconds for timestamps
     const mockNewDomainRaw = {
