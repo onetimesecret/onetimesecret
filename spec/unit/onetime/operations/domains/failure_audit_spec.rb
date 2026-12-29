@@ -66,6 +66,13 @@ RSpec.describe 'domain operations failure auditing' do
       )
     end
 
+    it 'gives the reason when the name has characters no domain name has' do
+      result = build(domain: 'shop/one.example.com').call
+
+      expect([result.status, result.message])
+        .to eq([:invalid, 'Domain contains characters that are not allowed in a domain name'])
+    end
+
     it 'bounds the failure target so raw operator input cannot write an unbounded string' do
       overlong = "#{'a' * 400}.example.com"
       allow(Onetime::CustomDomain).to receive(:valid?).with(overlong).and_return(false)
