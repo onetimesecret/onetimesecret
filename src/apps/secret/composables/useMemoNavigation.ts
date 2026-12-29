@@ -13,6 +13,7 @@ export function useMemoNavigation() {
   // Only a table mounted under RouterView can register route guards.
   if (inject(matchedRouteKey, null)?.value) useUnsavedRouteGuard(unsaved);
   useUnsavedInputGuard(unsaved);
+  return { editingMemo: computed(() => editors.size > 0) };
 }
 
 export function trackUnsavedMemo(hasDraft: () => boolean) {
