@@ -1,22 +1,22 @@
 <!-- src/apps/secret/reveal/ShowReceipt.vue -->
 
 <script setup lang="ts">
-  import { useI18n } from 'vue-i18n';
-  import ReceiptSkeleton from '@/shared/components/closet/ReceiptSkeleton.vue';
-  import CopyButton from '@/shared/components/ui/CopyButton.vue';
-  import OIcon from '@/shared/components/icons/OIcon.vue';
-  import NeedHelpModal from '@/shared/components/modals/NeedHelpModal.vue';
   import BurnButtonForm from '@/apps/secret/components/receipt/BurnButtonForm.vue';
   import ReceiptFAQ from '@/apps/secret/components/receipt/ReceiptFAQ.vue';
   import SecretLink from '@/apps/secret/components/receipt/SecretLink.vue';
   import StatusBadge from '@/apps/secret/components/receipt/StatusBadge.vue';
   import TimelineDisplay from '@/apps/secret/components/receipt/TimelineDisplay.vue';
+  import ReceiptSkeleton from '@/shared/components/closet/ReceiptSkeleton.vue';
+  import OIcon from '@/shared/components/icons/OIcon.vue';
+  import NeedHelpModal from '@/shared/components/modals/NeedHelpModal.vue';
+  import CopyButton from '@/shared/components/ui/CopyButton.vue';
   import { useReceipt } from '@/shared/composables/useReceipt';
   import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useUnrecoverableContent } from '@/shared/composables/useUnrecoverableContent';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { storeToRefs } from 'pinia';
-  import { onMounted, onUnmounted, computed, ref } from 'vue';
+  import { onMounted, onUnmounted, computed, nextTick, ref } from 'vue';
+  import { useI18n } from 'vue-i18n';
 
   import UnknownReceipt from './UnknownReceipt.vue';
 
@@ -31,6 +31,23 @@
   // State for delayed warning message
   const showWarning = ref(false);
   const warningMessage = ref<HTMLElement | null>(null);
+
+  const passwordField = ref<HTMLTextAreaElement>();
+  const manualCopyMessage = ref<HTMLElement>();
+  const showManualCopy = ref(false);
+
+  const offerManualCopy = async (focusUnchanged: boolean) => {
+    showManualCopy.value = true;
+    if (!focusUnchanged || !passwordField.value) return;
+
+    passwordField.value.focus();
+    passwordField.value.select();
+    // A tap near the bottom of a phone screen can leave the new message below it.
+    await nextTick();
+    if (document.activeElement === passwordField.value) {
+      manualCopyMessage.value?.scrollIntoView?.({ block: 'nearest' });
+    }
+  };
 
   // A failed request can leave a previous receipt in the shared store.
   // Only an explicit missing or gone response (isUnavailable) warrants the
@@ -253,7 +270,9 @@
             dark:border-gray-700/60 dark:bg-gray-800/60">
             <!-- prettier-ignore-attribute class -->
             <textarea
+              ref="passwordField"
               readonly
+              :aria-label="t('web.secrets.generated_password_label')"
               :value="details.secret_value"
               :rows="details.display_lines || 3"
               class="w-full resize-none whitespace-pre
@@ -276,10 +295,22 @@
                 {{ t('web.receipt.only_see_once') }}
               </p>
               <CopyButton
-                v-if="details.secret_value"
                 class="ml-auto"
-                :text="details.secret_value" />
+                :text="details.secret_value"
+                :label-context="t('web.secrets.generated_password_label')"
+                @copy-failed="offerManualCopy"
+                @copied="showManualCopy = false" />
             </div>
+            <p
+              ref="manualCopyMessage"
+              role="status"
+              class="text-sm text-gray-700 dark:text-gray-300">
+              <span
+                v-if="showManualCopy"
+                class="mt-3 block">
+                {{ t('web.receipt.copy_password_manually') }}
+              </span>
+            </p>
           </section>
 
           <!-- Encrypted Content Placeholder -->

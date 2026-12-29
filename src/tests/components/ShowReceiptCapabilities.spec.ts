@@ -1,9 +1,10 @@
 // src/tests/components/ShowReceiptCapabilities.spec.ts
 
-import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { nextTick, ref } from 'vue';
+import CopyButton from '@/shared/components/ui/CopyButton.vue';
 import ShowReceipt from '@/apps/secret/reveal/ShowReceipt.vue';
 import BurnButtonForm from '@/apps/secret/components/receipt/BurnButtonForm.vue';
 import { hasUnrecoverableContent } from '@/utils/unrecoverableContent';
@@ -71,6 +72,7 @@ const mountReceipt = (
   const capabilities = burnCapability === undefined ? {} : { burn: burnCapability };
 
   return mount(ShowReceipt, {
+    attachTo: document.body,
     props: { receiptIdentifier: 'testkey' },
     global: {
       plugins: [
@@ -88,7 +90,6 @@ const mountReceipt = (
       // internals (which call useReceipt and run timers).
       stubs: {
         BurnButtonForm: true,
-        SecretLink: true,
         StatusBadge: true,
         TimelineDisplay: true,
         ReceiptFAQ: true,
@@ -96,7 +97,6 @@ const mountReceipt = (
         OIcon: true,
         ReceiptSkeleton: true,
         UnknownReceipt: true,
-        CopyButton: true,
       },
     },
   });
@@ -142,6 +142,84 @@ describe('ShowReceipt - burn capability gating', () => {
 describe('ShowReceipt while the one-time generated value is on screen', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('copying the generated password', () => {
+    const password = 'sample-generated-password';
+    const link = 'https://example.test/secret/sample';
+    const manualCopy = 'web.receipt.copy_password_manually';
+
+    afterEach(() => vi.restoreAllMocks());
+
+    const showPassword = async (clipboard?: { writeText: (text: string) => Promise<void> }) => {
+      vi.spyOn(window, 'navigator', 'get').mockReturnValue({ clipboard } as unknown as Navigator);
+      const wrapper = mountReceipt(false, { ...availableRecord(), share_url: link });
+      detailsRef.value = { ...baseDetails(), show_secret: true, secret_value: password };
+      await nextTick();
+      const [linkButton, passwordButton] = wrapper.findAllComponents(CopyButton);
+      const [linkField, passwordField] = wrapper.findAll('textarea');
+      return {
+        wrapper,
+        linkButton: linkButton.get('button'),
+        button: passwordButton.get('button'),
+        linkField: linkField.element,
+        field: passwordField.element,
+      };
+    };
+
+    it('selects the password and announces manual copy without the clipboard API', async () => {
+      const { wrapper, field, button } = await showPassword();
+      await button.trigger('click');
+      await flushPromises();
+
+      expect(wrapper.text()).toContain(manualCopy);
+      expect(document.activeElement).toBe(field);
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, password.length]);
+      expect(field.getAttribute('aria-label')).toBe('web.secrets.generated_password_label');
+    });
+
+    it('reports a refused password copy after copying the link and clears it on retry', async () => {
+      const writeText = vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'))
+        .mockResolvedValueOnce(undefined);
+      const { wrapper, linkButton, button, field } = await showPassword({ writeText });
+      await linkButton.trigger('click');
+      await flushPromises();
+      await button.trigger('click');
+      await flushPromises();
+
+      expect(wrapper.findAll('[role="status"]').some((el) => el.text() === manualCopy)).toBe(true);
+      expect(button.attributes('aria-label')).not.toContain('web.STATUS.copied');
+      expect(document.activeElement).toBe(field);
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, password.length]);
+
+      await button.trigger('click');
+      await flushPromises();
+
+      expect(writeText.mock.calls).toEqual([[link], [password], [password]]);
+      expect(wrapper.text()).not.toContain(manualCopy);
+      expect(button.attributes('aria-label')).toContain('web.STATUS.copied');
+    });
+
+    it('preserves a later selection in the link when the password write fails', async () => {
+      let rejectWrite!: (reason: Error) => void;
+      const pending = new Promise<void>((_, reject) => {
+        rejectWrite = reject;
+      });
+      const { wrapper, button, linkField } = await showPassword({ writeText: () => pending });
+      button.element.focus();
+      await button.trigger('click');
+      linkField.focus();
+      linkField.setSelectionRange(1, 5);
+      rejectWrite(new DOMException('Denied', 'NotAllowedError'));
+      await flushPromises();
+
+      expect(wrapper.text()).toContain(manualCopy);
+      expect(document.activeElement).toBe(linkField);
+      expect([linkField.selectionStart, linkField.selectionEnd]).toEqual([1, 5]);
+    });
   });
 
   // The server consumes the display of a generated value once, so an automatic
