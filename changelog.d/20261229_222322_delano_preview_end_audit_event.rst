@@ -8,4 +8,4 @@ Fixed
   ``account_missing``). Before, only a log line recorded it. The event is in
   the security trail of the audit log, which keeps the newest 1,000 events
   for 7 days. The ``entitlement_preview`` filter of the admin console shows
-  it with the set and clear events.
+  it with the set and clear events. (!5521)
