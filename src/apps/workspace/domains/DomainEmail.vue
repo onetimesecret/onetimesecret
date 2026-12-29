@@ -81,6 +81,7 @@ const {
   isLoading: emailLoading,
   isInitialized,
   isSaving,
+  needsSaveCheck,
   isValidating,
   isDeleting,
   isTesting,
@@ -100,6 +101,7 @@ const {
   hasUnsavedChanges,
   initialize: initializeEmailConfig,
   saveConfig,
+  retrySaveCheck,
   deleteConfig,
   validateDomain,
   sendTestEmail,
@@ -236,6 +238,7 @@ watch(
                 :form-state="formState"
                 :is-configured="isConfigured"
                 :is-saving="isSaving"
+                :needs-save-check="needsSaveCheck"
                 :is-deleting="isDeleting"
                 :is-testing="isTesting"
                 :has-unsaved-changes="hasUnsavedChanges"
@@ -247,6 +250,7 @@ watch(
                 :flexible-from-domain="hasFlexibleFromDomain"
                 @update:form-state="handleFormStateUpdate"
                 @save="saveConfig"
+                @retry-save-check="retrySaveCheck"
                 @discard="discardChanges"
                 @delete="deleteConfig"
                 @test="sendTestEmail"

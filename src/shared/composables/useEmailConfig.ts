@@ -14,10 +14,6 @@
  * @param domainExtId - Domain external ID for API calls
  */
 
-import type {
-  PatchEmailConfigRequest,
-  PutEmailConfigRequest,
-} from '@/schemas/api/domains/requests/email-config';
 import type { TestEmailConfigResponse } from '@/schemas/api/domains/responses/test-email-config';
 import type { ApplicationError } from '@/schemas/errors';
 import type { CustomDomainEmailConfig } from '@/schemas/shapes/domains/email-config';
@@ -113,6 +109,23 @@ function configToFormState(config: CustomDomainEmailConfig): EmailConfigFormStat
   };
 }
 
+function sameSender(a: EmailConfigFormState, b: EmailConfigFormState): boolean {
+  return (
+    a.from_name === b.from_name &&
+    a.from_address === b.from_address &&
+    a.reply_to === b.reply_to &&
+    a.enabled === b.enabled
+  );
+}
+
+// Preserve explicit client errors, including the missing-domain redirect.
+// Timeouts, server errors and unreadable responses leave the outcome uncertain.
+function isSaveRejected(error: unknown): boolean {
+  const failure = error as { response?: { status?: number }; status?: number; code?: unknown };
+  const status = failure?.response?.status ?? failure?.status ?? failure?.code;
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408;
+}
+
 /* eslint max-lines-per-function: off */
 export function useEmailConfig(domainExtId: string) {
   const domainsStore = useDomainsStore();
@@ -131,8 +144,9 @@ export function useEmailConfig(domainExtId: string) {
   const isLoading = ref(false);
   /** Whether `initialize` has completed at least once. */
   const isInitialized = ref(false);
-  /** Whether a save (PUT/PATCH) request is in flight. */
+  /** Keep writes serialized through any follow-up read. */
   const isSaving = ref(false);
+  const needsSaveCheck = ref(false);
   /** Whether a DNS validation request is in flight. */
   const activeValidation = ref<symbol>();
   const isValidating = computed(() => activeValidation.value !== undefined);
@@ -223,18 +237,13 @@ export function useEmailConfig(domainExtId: string) {
     () => emailConfig.value?.last_check_inconclusive ?? false
   );
 
-  /** Whether the form has been modified since last save/load. */
-  const hasUnsavedChanges = computed(() => {
-    if (!savedFormState.value) return false;
-    const current = formState.value;
-    const saved = savedFormState.value;
-    return (
-      current.from_name !== saved.from_name ||
-      current.from_address !== saved.from_address ||
-      current.reply_to !== saved.reply_to ||
-      current.enabled !== saved.enabled
-    );
-  });
+  // Reverting the draft during a save can still leave a change to submit.
+  const hasUnsavedChanges = computed(
+    () =>
+      isSaving.value ||
+      needsSaveCheck.value ||
+      (savedFormState.value !== null && !sameSender(formState.value, savedFormState.value))
+  );
 
   // ---------------------------------------------------------------------------
   // Actions
@@ -259,41 +268,73 @@ export function useEmailConfig(domainExtId: string) {
       isInitialized.value = true;
     });
 
-  /**
-   * Save the current form state.
-   * Auto-selects PUT (new config) vs PATCH (update existing).
-   */
+  // Update the comparison and Discard target independently of the editable draft.
+  const recordSender = (config: CustomDomainEmailConfig | null) => {
+    if (config?.from_address !== emailConfig.value?.from_address) {
+      activeValidation.value = undefined;
+    }
+    emailConfig.value = config;
+    savedFormState.value = config
+      ? configToFormState(config)
+      : createDefaultFormState(senderDefaults.value);
+  };
+
+  // A missing reply can follow a committed write. Never repeat the write to check it.
+  const checkSavedSender = async () => {
+    try {
+      const config = await domainsStore.getEmailConfig(domainExtId, { strict: true });
+      recordSender(config);
+      needsSaveCheck.value = false;
+      return config;
+    } catch {
+      needsSaveCheck.value = true;
+      return undefined;
+    }
+  };
+
+  const retrySaveCheck = async () => {
+    if (!needsSaveCheck.value || isSaving.value) return;
+    isSaving.value = true;
+    try {
+      await checkSavedSender();
+    } finally {
+      isSaving.value = false;
+    }
+  };
+
+  const writeSender = async (payload: EmailConfigFormState) => {
+    try {
+      const config = isConfigured.value
+        ? await domainsStore.patchEmailConfig(domainExtId, payload)
+        : await domainsStore.putEmailConfig(domainExtId, payload);
+      recordSender(config);
+    } catch (err) {
+      if (isSaveRejected(err)) throw err;
+
+      const config = await checkSavedSender();
+      if (config === undefined) return false;
+      if (!config || !sameSender(configToFormState(config), payload)) throw err;
+    }
+    return true;
+  };
+
   const saveConfig = async () => {
-    if (isSaving.value || isDeleting.value) return;
+    if (isSaving.value || isDeleting.value || needsSaveCheck.value) return;
     isSaving.value = true;
     error.value = null;
 
+    const submitted = { ...formState.value };
+    const payload = {
+      from_name: submitted.from_name.trim(),
+      from_address: submitted.from_address.trim(),
+      reply_to: submitted.reply_to.trim(),
+      enabled: submitted.enabled,
+    };
+
     try {
-      const result = await wrapAction(async () => {
-        // Sender identity payload (no provider or api_key - uses installation defaults)
-        const payload: PatchEmailConfigRequest = {
-          from_name: formState.value.from_name.trim(),
-          from_address: formState.value.from_address.trim(),
-          reply_to: formState.value.reply_to.trim(),
-          enabled: formState.value.enabled,
-        };
-
-        if (isConfigured.value) {
-          return await domainsStore.patchEmailConfig(domainExtId, payload);
-        } else {
-          return await domainsStore.putEmailConfig(domainExtId, payload as PutEmailConfigRequest);
-        }
-      });
-
-      if (result) {
-        // A save may still carry timestamps from the previous check.
-        // Keep checking unless the owner changed the From address.
-        if (result.from_address !== emailConfig.value?.from_address) {
-          activeValidation.value = undefined;
-        }
-        emailConfig.value = result;
-        formState.value = configToFormState(result);
-        savedFormState.value = { ...formState.value };
+      const saved = await wrapAction(() => writeSender(payload));
+      if (saved && sameSender(formState.value, submitted) && savedFormState.value) {
+        formState.value = { ...savedFormState.value };
         notifications.show(t('web.domains.email.update_success'), 'success', 'top');
       }
     } finally {
@@ -305,7 +346,7 @@ export function useEmailConfig(domainExtId: string) {
    * Delete the email config, reverting to the global sender.
    */
   const deleteConfig = async () => {
-    if (isSaving.value || isDeleting.value) return;
+    if (isSaving.value || isDeleting.value || needsSaveCheck.value) return;
     isDeleting.value = true;
     error.value = null;
 
@@ -382,8 +423,7 @@ export function useEmailConfig(domainExtId: string) {
   const readValidation = async (isCurrent: () => boolean) => {
     const sender = emailConfig.value;
     const config = await domainsStore.getEmailConfig(domainExtId);
-    // After a failed save this result is still valid. A successful save
-    // replaces the sender snapshot and requires a new read.
+    // A save or its confirmation read can supersede this snapshot.
     if (isSaving.value) await until(isSaving).toBe(false);
     if (!isCurrent()) return 'done';
     if (!canApplyValidation(sender)) return 'superseded';
@@ -463,7 +503,7 @@ export function useEmailConfig(domainExtId: string) {
    * Reset form to last-saved state.
    */
   const discardChanges = () => {
-    if (savedFormState.value) {
+    if (!isSaving.value && !needsSaveCheck.value && savedFormState.value) {
       formState.value = { ...savedFormState.value };
     }
   };
@@ -473,6 +513,7 @@ export function useEmailConfig(domainExtId: string) {
     isLoading,
     isInitialized,
     isSaving,
+    needsSaveCheck,
     isValidating,
     isDeleting,
     isTesting,
@@ -498,6 +539,7 @@ export function useEmailConfig(domainExtId: string) {
     // Actions
     initialize,
     saveConfig,
+    retrySaveCheck,
     deleteConfig,
     validateDomain,
     sendTestEmail,

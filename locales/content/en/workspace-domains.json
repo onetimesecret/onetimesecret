@@ -1156,6 +1156,14 @@
     "text": "You don't have permission to manage email settings for this domain. Contact your organization administrator.",
     "content_hash": "32049ff0"
   },
+  "web.domains.email.save_unconfirmed": {
+    "text": "We couldn’t confirm which sender settings were saved. Check again before updating or discarding your edits.",
+    "content_hash": "34897b66"
+  },
+  "web.domains.email.check_saved_settings": {
+    "text": "Check saved settings",
+    "content_hash": "6e578503"
+  },
   "web.domains.email.update_success": {
     "text": "Email configuration saved successfully",
     "content_hash": "dd3607fc"

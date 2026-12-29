@@ -162,9 +162,9 @@ describe('useEmailConfig', () => {
     vi.clearAllMocks();
 
     // Default: no existing config (unconfigured)
-    mockGetEmailConfig.mockResolvedValue(null);
-    mockPutEmailConfig.mockResolvedValue(mockEmailConfigData);
-    mockPatchEmailConfig.mockResolvedValue(mockEmailConfigData);
+    mockGetEmailConfig.mockReset().mockResolvedValue(null);
+    mockPutEmailConfig.mockReset().mockResolvedValue(mockEmailConfigData);
+    mockPatchEmailConfig.mockReset().mockResolvedValue(mockEmailConfigData);
     mockDeleteEmailConfig.mockResolvedValue({ success: true });
     mockValidateEmailConfig.mockResolvedValue({ record: mockEmailConfigData });
   });
@@ -334,6 +334,121 @@ describe('useEmailConfig', () => {
   // ─────────────────────────────────────────────────────────────────────────
   // saveConfig
   // ─────────────────────────────────────────────────────────────────────────
+
+  describe('save confirmation', () => {
+    it('compares restored edits and Discard with the sender saved before a lost reply', async () => {
+      mockGetEmailConfig
+        .mockResolvedValueOnce(mockEmailConfigData)
+        .mockResolvedValueOnce(mockDisabledConfig);
+      mockPatchEmailConfig.mockRejectedValueOnce(new Error('Network error'));
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.enabled = false;
+      await editor.saveConfig();
+
+      expect(editor.usesFallbackSender.value).toBe(true);
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+      expect(editor.error.value).toBeNull();
+      editor.formState.value.enabled = true;
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      editor.discardChanges();
+      expect(editor.formState.value.enabled).toBe(false);
+      expect(mockPatchEmailConfig).toHaveBeenCalledOnce();
+    });
+
+    it('keeps edits made during the confirmation read and uses PATCH after a saved PUT', async () => {
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value = {
+        from_name: mockEmailConfigData.from_name,
+        from_address: mockEmailConfigData.from_address,
+        reply_to: mockEmailConfigData.reply_to ?? '',
+        enabled: true,
+      };
+      mockPutEmailConfig.mockRejectedValueOnce({ response: { status: 502 } });
+      let finish!: (record: CustomDomainEmailConfig) => void;
+      mockGetEmailConfig.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      const save = editor.saveConfig();
+      await flushPromises();
+      editor.formState.value.from_address = 'team@example.com';
+      expect(editor.isSaving.value).toBe(true);
+      finish(mockEmailConfigData);
+      await save;
+
+      expect(editor.formState.value.from_address).toBe('team@example.com');
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      await editor.saveConfig();
+      expect(mockPutEmailConfig).toHaveBeenCalledOnce();
+      expect(mockPatchEmailConfig).toHaveBeenCalledWith(
+        'dm-ext-123',
+        expect.objectContaining({ from_address: 'team@example.com' })
+      );
+    });
+
+    it('keeps a newer draft when an ordinary save finishes', async () => {
+      mockGetEmailConfig.mockResolvedValue(mockEmailConfigData);
+      mockPatchEmailConfig.mockResolvedValueOnce(mockDisabledConfig);
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.enabled = false;
+      const saving = editor.saveConfig();
+      editor.formState.value.enabled = true;
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      await saving;
+
+      expect(editor.formState.value.enabled).toBe(true);
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      editor.discardChanges();
+      expect(editor.formState.value.enabled).toBe(false);
+      expect(mockGetEmailConfig).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the draft pending if confirmation fails and retries just the read', async () => {
+      mockGetEmailConfig
+        .mockResolvedValueOnce(mockEmailConfigData)
+        .mockRejectedValueOnce(new Error('Offline'))
+        .mockResolvedValueOnce(mockDisabledConfig);
+      mockPatchEmailConfig.mockRejectedValueOnce(new Error('Network error'));
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.enabled = false;
+      await editor.saveConfig();
+      editor.formState.value.enabled = true;
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      expect(editor.needsSaveCheck.value).toBe(true);
+      editor.formState.value.from_name = 'New draft';
+      editor.discardChanges();
+      await editor.saveConfig();
+      await editor.deleteConfig();
+      await Promise.all([editor.retrySaveCheck(), editor.retrySaveCheck()]);
+
+      expect(mockGetEmailConfig).toHaveBeenCalledTimes(3);
+      expect(mockPatchEmailConfig).toHaveBeenCalledOnce();
+      expect(mockDeleteEmailConfig).not.toHaveBeenCalled();
+      expect(editor.needsSaveCheck.value).toBe(false);
+      expect(editor.formState.value.from_name).toBe('New draft');
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      editor.discardChanges();
+      expect(editor.formState.value.enabled).toBe(false);
+    });
+
+    it.each([422, 503])('keeps an unsuccessful draft editable after HTTP %i', async (status) => {
+      mockGetEmailConfig.mockResolvedValue(mockEmailConfigData);
+      const failure = { response: { status }, code: status };
+      mockPatchEmailConfig.mockRejectedValueOnce(failure);
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.enabled = false;
+      await editor.saveConfig();
+
+      expect(mockGetEmailConfig).toHaveBeenCalledTimes(status === 422 ? 1 : 2);
+      expect(editor.error.value).toEqual(failure);
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      expect(editor.formState.value.enabled).toBe(false);
+      expect(mockNotificationsShow).not.toHaveBeenCalledWith(expect.anything(), 'success', 'top');
+    });
+
+  });
 
   describe('saveConfig', () => {
     it.each(['saveConfig', 'deleteConfig'] as const)(
@@ -988,14 +1103,16 @@ describe('useEmailConfig', () => {
       });
     });
 
-    it('continues validation and keeps the draft when a save fails', async () => {
+    it.each([422, 503])('continues validation and keeps the draft after HTTP %i', async (status) => {
       const { sender, release, check } = await delayValidation('poll');
       sender.formState.value.reply_to = 'draft@example.com';
-      mockPatchEmailConfig.mockRejectedValueOnce(new Error('Save failed'));
+      mockPatchEmailConfig.mockRejectedValueOnce({ response: { status } });
       await sender.saveConfig();
       expect(sender.isValidating.value).toBe(true);
 
       release();
+      // An uncertain save refreshes the sender and supersedes the delayed poll.
+      await vi.advanceTimersByTimeAsync(3000);
       await check;
       expect(sender.isVerified.value).toBe(true);
       expect(sender.formState.value.reply_to).toBe('draft@example.com');
@@ -1112,7 +1229,7 @@ describe('useEmailConfig', () => {
         const saved = { ...mockPendingConfig, reply_to: sender.formState.value.reply_to };
         let finishSave!: () => void;
         mockPatchEmailConfig.mockReturnValueOnce(new Promise((resolve, reject) => {
-          finishSave = () => succeeds ? resolve(saved) : reject(new Error('Save failed'));
+          finishSave = () => succeeds ? resolve(saved) : reject({ response: { status: 422 } });
         }));
         const save = sender.saveConfig();
         finishRead();

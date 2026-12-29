@@ -112,7 +112,10 @@ export type DomainsStore = {
   putHomepageConfig: (extid: string, enabled: boolean) => Promise<HomepageConfigResponse>;
 
   // Email config
-  getEmailConfig: (extid: string) => Promise<CustomDomainEmailConfig | null>;
+  getEmailConfig: (
+    extid: string,
+    options?: { strict?: boolean }
+  ) => Promise<CustomDomainEmailConfig | null>;
   putEmailConfig: (
     extid: string,
     payload: PutEmailConfigRequest
@@ -502,9 +505,14 @@ export const useDomainsStore = defineStore('domains', () => {
    * Returns null when no email config exists (404 from API).
    * This is a valid "unconfigured" state, not an error.
    */
-  async function getEmailConfig(extid: string): Promise<CustomDomainEmailConfig | null> {
+  async function getEmailConfig(
+    extid: string,
+    options: { strict?: boolean } = {}
+  ): Promise<CustomDomainEmailConfig | null> {
     try {
       const response = await $api.get(`/api/domains/${extid}/email-config`);
+      // A malformed confirmation cannot establish that no sender exists.
+      if (options.strict) return strictParse(getEmailConfigResponseSchema, response.data).record;
       const result = gracefulParse(
         getEmailConfigResponseSchema,
         response.data,
