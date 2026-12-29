@@ -27,6 +27,8 @@ module Billing
     # Complimentary subscription marker — lives on Stripe subscription
     # metadata and is cached locally on org.complimentary by webhooks.
     # Stripe is the source of truth; the local field is read-only.
+    # On a Stripe price it marks a price that is not for sale: see
+    # complimentary_price?.
     FIELD_COMPLIMENTARY      = 'complimentary'
 
     # Optional metadata fields
