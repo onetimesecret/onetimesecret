@@ -2940,6 +2940,23 @@ describe('Organization Store', () => {
         expect(store.invitations[0].resend_count).toBe(1);
       });
 
+      it('does not report a successful resend as failed when the list is temporarily unavailable', async () => {
+        axiosMock?.onPost('/api/organizations/on123abc/invitations/inv-123/resend').reply(200, {
+          record: { ...mockInvitationRaw, resend_count: 1 },
+        });
+        axiosMock?.onGet('/api/organizations/on123abc/invitations').reply(503);
+        await expect(store.resendInvitation('on123abc', 'inv-123')).resolves.toBeUndefined();
+        expect(axiosMock?.history.post).toHaveLength(1);
+      });
+
+      it('still reports a refused invitation refresh after resend', async () => {
+        axiosMock?.onPost('/api/organizations/on123abc/invitations/inv-123/resend').reply(200, {});
+        axiosMock?.onGet('/api/organizations/on123abc/invitations').reply(403);
+        await expect(store.resendInvitation('on123abc', 'inv-123')).rejects.toMatchObject({
+          response: { status: 403 },
+        });
+      });
+
       it('sets loading state during resend', async () => {
         let resolveRequest: (value: unknown) => void;
         const requestPromise = new Promise((resolve) => {

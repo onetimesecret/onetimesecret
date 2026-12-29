@@ -1206,8 +1206,13 @@ export const useOrganizationStore = defineStore('organization', () => {
     try {
       await $api.post(`/api/organizations/${extid}/invitations/${id}/resend`);
 
-      // Refresh invitations to get updated resend count
-      await fetchInvitations(extid);
+      // Members also refreshes its own list. A temporary read failure after a
+      // successful POST must not prompt another send. Keep refusals intact.
+      try {
+        await fetchInvitations(extid);
+      } catch (error) {
+        if (!isAxiosError(error) || (error.response && error.response.status < 500)) throw error;
+      }
     } finally {
       loading.value = false;
     }

@@ -48,7 +48,7 @@
     invitationStatusLabelKey,
   } from '@/types/organization';
   import { isOrgsAuditLogsEnabled, isOrgsSsoEnabled } from '@/utils/features';
-  import { formatDisplayDate } from '@/utils/format';
+  import { formatDisplayDateTime } from '@/utils/format';
   import { parseDateValue } from '@/utils/parse';
   import { useConfirmDialog, useNow } from '@vueuse/core';
   import { storeToRefs } from 'pinia';
@@ -202,6 +202,13 @@
   const fetchOrganizationPermissions = useOrganizationPermissionLookup();
   // Undefined while loading; null when the server could not confirm access.
   const canManageInvitations = ref<boolean | null>();
+  // A tab switch rebuilds the list, but the outcome belongs to the invitation.
+  // Replace the map on loss of access so in-flight callbacks can only update
+  // the old map. Only the freshly authorized rows supply addresses and times.
+  const resendResults = ref(new Map<string, 'success' | 'error'>());
+  watch(canManageInvitations, (allowed) => {
+    if (allowed === false || allowed === null) resendResults.value = new Map();
+  });
   let invitationVisit = 0;
   const clearInvitationAccess = (permission?: false) => {
     invitationVisit++;
@@ -854,9 +861,9 @@
     { target, visit }: { target: string; visit: number }
   ) => {
     if (!stillViewing(target) || activeTab.value !== 'members') return;
-    // Refresh a reopened list without showing the previous visit's message.
-    if (visit === invitationVisit) {
-      success.value = t(`web.organizations.invitations.${action}_success`);
+    // A revoked invitation no longer has a row for its confirmation.
+    if (action === 'revoke' && visit === invitationVisit) {
+      success.value = t('web.organizations.invitations.revoke_success');
     }
     await loadInvitations();
     // A newer list request can supersede this one. Don't unlock a revoked row
@@ -871,20 +878,29 @@
     const key = invitationActionKey(id);
     if (!canManageInvitations.value || pendingInvitationActions.value.has(key)) return;
     pendingInvitationActions.value.add(key);
+    const results = resendResults.value;
+    results.delete(id);
     const target = orgId.value;
     const visit = invitationVisit;
     inviteGeneralError.value = '';
     success.value = '';
     try {
-      if (action === 'resend') await organizationStore.resendInvitation(target, id);
-      else await organizationStore.revokeInvitation(target, id);
+      if (action === 'resend') {
+        await organizationStore.resendInvitation(target, id);
+        results.set(id, 'success');
+      } else {
+        await organizationStore.revokeInvitation(target, id);
+      }
       await handleInvitationUpdated(action, id, { target, visit });
     } catch (err) {
-      if (!stillViewingInvitations(target, visit)) return;
+      if (!stillViewing(target) || results !== resendResults.value) return;
+      if (action === 'revoke' && visit !== invitationVisit) return;
       if (classifyError(err).code === 403) {
         clearInvitationAccess(false);
+      } else if (action === 'resend') {
+        results.set(id, 'error');
       } else {
-        inviteGeneralError.value = t(`web.organizations.invitations.${action}_error`);
+        inviteGeneralError.value = t('web.organizations.invitations.revoke_error');
       }
     } finally {
       pendingInvitationActions.value.delete(key);
@@ -946,6 +962,7 @@
         statusLabel: labelKey ? t(labelKey) : status,
         statusBadgeClass: invitationStatusBadgeClass(status),
         timeRemaining: formatTimeRemaining(invitation.expires_at, nowMs),
+        resendResult: resendResults.value.get(invitation.id),
         updating: pendingInvitationActions.value.has(invitationActionKey(invitation.id)),
       };
     });
@@ -1054,6 +1071,7 @@
   watch(orgId, (newOrgId, oldOrgId) => {
     if (newOrgId && newOrgId !== oldOrgId) {
       clearInvitationAccess();
+      resendResults.value = new Map();
       resetInviteForm();
       ssoVisit++;
       targetPermissions.value = null;
@@ -1860,35 +1878,55 @@
                     statusLabel,
                     statusBadgeClass,
                     timeRemaining,
+                    resendResult,
                     updating,
                   } in decoratedInvitations"
                   :key="invitation.id"
                   data-testid="org-invitation-row"
                   :aria-busy="updating"
-                  class="flex items-center justify-between rounded-md bg-gray-50 px-4 py-3 dark:bg-gray-700/50">
-                  <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
-                    <span class="text-sm font-medium text-gray-900 dark:text-white">{{
+                  class="flex flex-col gap-2 rounded-md bg-gray-50 px-4 py-3
+                         sm:flex-row sm:items-center dark:bg-gray-700/50">
+                  <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:flex-1">
+                    <span class="text-sm font-medium wrap-anywhere text-gray-900 dark:text-white">{{
                       invitation.email
                     }}</span>
-                    <div class="flex items-center gap-2">
+                    <div class="order-last flex flex-wrap items-center gap-2 sm:order-0">
                       <span
                         :class="statusBadgeClass"
-                        class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium">
+                        class="inline-flex items-center rounded-full px-2 py-0.5
+                               text-xs font-medium">
                         {{ statusLabel }}
                       </span>
                       <span class="text-xs text-gray-500 dark:text-gray-400">
                         {{ t('web.organizations.invitations.invited_at') }}
-                        {{ formatDisplayDate(new Date(invitation.invited_at * 1000)) }}
+                        {{ formatDisplayDateTime(new Date(invitation.invited_at * 1000)) }}
                       </span>
                       <span class="text-xs text-gray-500 dark:text-gray-400">·</span>
                       <span class="text-xs text-gray-500 dark:text-gray-400">
                         {{ timeRemaining }}
                       </span>
                     </div>
+                    <div
+                      role="status"
+                      class="basis-full text-sm wrap-anywhere empty:sr-only">
+                      <p
+                        v-if="resendResult === 'success'"
+                        class="text-green-700 dark:text-green-300">
+                        <span class="sr-only">{{ invitation.email }} </span>
+                        {{ t('web.organizations.invitations.resend_success') }}
+                      </p>
+                    </div>
+                    <p
+                      v-if="resendResult === 'error'"
+                      role="alert"
+                      class="basis-full text-sm wrap-anywhere text-red-700 dark:text-red-300">
+                      <span class="sr-only">{{ invitation.email }} </span>
+                      {{ t('web.organizations.invitations.resend_error') }}
+                    </p>
                   </div>
                   <div
                     v-if="invitation.status === 'pending'"
-                    class="flex gap-2">
+                    class="flex shrink-0 gap-2">
                     <button
                       type="button"
                       :aria-disabled="updating"
