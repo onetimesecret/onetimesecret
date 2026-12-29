@@ -107,6 +107,7 @@ RSpec.describe Auth::Config::Hooks::EmailLoginRequest, :aggregate_failures do
 
       expect { auth.send(:before_email_auth_request_route) }.to raise_error(Onetime::LimitExceeded)
       expect(Auth::PublicHost).not_to have_received(:required_base_url!)
+      expect(session).to be_empty
     end
 
     it 'does not run either POST check for a GET' do
