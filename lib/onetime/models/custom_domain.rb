@@ -78,6 +78,13 @@ module Onetime
     # Marks an A-label ("xn--bcher-kva"), the ASCII form of a Unicode label.
     IDN_ACE_PREFIX = 'xn--' unless defined?(IDN_ACE_PREFIX)
 
+    # What the person who typed a name reads when it is refused
+    # (invalid_name_message).
+    unless defined?(INVALID_NAME_MESSAGE)
+      INVALID_NAME_MESSAGE       = 'Not a valid public domain'
+      INVALID_CHARACTERS_MESSAGE = 'Domain contains characters that are not allowed in a domain name'
+    end
+
     using Familia::Refinements::TimeLiterals
 
     prefix :custom_domain
@@ -1093,9 +1100,52 @@ module Onetime
       # @return [Array(String, Symbol, String)] ASCII key and :created,
       #   :owned, or the conflicting identifier
       def claim_ascii_display_domain(domain_name, identifier)
-        ascii_name = ascii_display_domain(domain_name)
+        ascii_name = registrable_ascii_name(domain_name)
         [ascii_name, ascii_display_domain_index.claim_field(ascii_name, identifier)]
       end
+
+      # ascii_display_domain for a name that is about to be registered or
+      # offered as a share domain. A domain name ends up in links and email,
+      # and PublicSuffix reads only the labels of the public suffix, so a
+      # quote, a colon or an "@" elsewhere in the name passes it.
+      #
+      # Both forms are checked. The name as given is the one that is stored
+      # and shown. In the wire form, the IDNA mapping turns look-alikes (a
+      # fullwidth colon) into ASCII. Underscores are not hostname characters,
+      # but DNS has them, and a record stored with one keeps working.
+      #
+      # Only for names on their way in. ascii_display_domain stays the way to
+      # find, lock or remove a record that was stored before this check.
+      #
+      # @param domain_name [String, #to_s]
+      # @return [String] lower-case A-label form
+      # @raise [Onetime::DomainValidation::AsciiHostname::ConversionError]
+      def registrable_ascii_name(domain_name)
+        ascii_name = ascii_display_domain(domain_name)
+        return ascii_name if name_characters?(domain_name) && name_characters?(ascii_name)
+
+        raise Onetime::DomainValidation::AsciiHostname::ConversionError, INVALID_CHARACTERS_MESSAGE
+      end
+
+      # Why valid? turned a name down, for the person who typed it.
+      #
+      # @param input [String]
+      # @return [String]
+      def invalid_name_message(input)
+        text = input.to_s
+        return INVALID_NAME_MESSAGE unless text.valid_encoding?
+        return INVALID_NAME_MESSAGE if name_characters?(text) && name_characters?(wire_form(text) || text)
+
+        INVALID_CHARACTERS_MESSAGE
+      end
+
+      # Whether every ASCII character of the name, without the space around
+      # it, is one a domain name has. Characters of other scripts are judged
+      # by their wire form.
+      def name_characters?(name)
+        name.to_s.strip.match?(/\A(?:[A-Za-z0-9._-]|[^\x00-\x7F])+\z/)
+      end
+      private :name_characters?
 
       # Index keys to try for a name, in order: the name as given
       # (lower-case), then its A-label form, then its Unicode (NFC) form when
@@ -1712,9 +1762,10 @@ module Onetime
         raise Onetime::Problem, "Domain too long (max: #{MAX_TOTAL_LENGTH})" if input.length > MAX_TOTAL_LENGTH
 
         display_domain      = self.display_domain(input)
-        # Reject wire-length failures before constructing or claiming a record.
+        # Reject a name that does not fit the wire, or has characters no domain
+        # name has, before constructing or claiming a record.
         begin
-          ascii_display_domain(display_domain)
+          registrable_ascii_name(display_domain)
         rescue Onetime::DomainValidation::AsciiHostname::ConversionError => ex
           raise Onetime::Problem, ex.message
         end
@@ -1782,14 +1833,15 @@ module Onetime
         raise Onetime::Problem, ex.message
       end
 
-      # Checks both the public suffix and the DNS wire-format length limits.
+      # Checks the public suffix, the DNS wire-format length limits and the
+      # characters of the name.
       def valid?(input)
         return false if exceeds_total_length?(input)
         return false if contains_control_chars?(input)
 
         return false unless PublicSuffix.valid?(input, default_rule: nil)
 
-        ascii_display_domain(input)
+        registrable_ascii_name(input)
         true
       rescue Onetime::DomainValidation::AsciiHostname::ConversionError
         false

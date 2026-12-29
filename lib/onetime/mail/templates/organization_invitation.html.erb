@@ -9,14 +9,14 @@
   <p><%= h(t('email.organization_invitation.body', inviter_email: inviter_email, organization_name: organization_name, role_description: role_description)) %></p>
 
   <div style="margin: 24px 0;">
-    <a href="<%= baseuri %><%= invite_uri %>" style="display: inline-block; padding: 12px 24px; background-color: <%= brand_color %>; color: #ffffff; text-decoration: none; border-radius: 4px; font-weight: bold;" rel="noopener noreferrer">
+    <a href="<%= h(baseuri) %><%= h(invite_uri) %>" style="display: inline-block; padding: 12px 24px; background-color: <%= brand_color %>; color: #ffffff; text-decoration: none; border-radius: 4px; font-weight: bold;" rel="noopener noreferrer">
       <%= t('email.organization_invitation.accept_button') %>
     </a>
   </div>
 
   <p style="color: #666666; font-size: 12px;">
     <%= t('email.organization_invitation.link_instruction') %><br />
-    <a href="<%= baseuri %><%= invite_uri %>" style="color: <%= brand_color %>; word-break: break-all;"><%= baseuri %><%= invite_uri %></a>
+    <a href="<%= h(baseuri) %><%= h(invite_uri) %>" style="color: <%= brand_color %>; word-break: break-all;"><%= h(baseuri) %><%= h(invite_uri) %></a>
   </p>
 
   <p style="color: #666666; font-size: 13px; margin-top: 16px;">
