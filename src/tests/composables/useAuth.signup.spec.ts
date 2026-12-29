@@ -15,8 +15,10 @@
 import { useAuth } from '@/shared/composables/useAuth';
 import { CHECK_EMAIL_STATE_KEY } from '@/shared/constants/checkEmail';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import type AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { effectScope } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getRouter } from 'vue-router-mock';
 import { setupTestPinia } from '../setup';
@@ -135,6 +137,48 @@ describe('useAuth - signup sends the redirect to the backend', () => {
       })
     );
   });
+
+  it.each(['verify_email', 'sign_in'])(
+    'ignores a late %s reply after the guest starts over',
+    async (nextAction) => {
+      const notice = vi.spyOn(useNotificationsStore(), 'show');
+      const first = effectScope();
+      const original = first.run(useAuth)!;
+      axiosMock.resetHandlers();
+      let finish!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      axiosMock.onPost('/auth/create-account').replyOnce(async () => {
+        await pending;
+        return [200, { success: 'First signup', next_action: nextAction }];
+      });
+      axiosMock.onPost('/auth/create-account').reply(200, {
+        success: 'Second signup',
+        next_action: 'verify_email',
+      });
+
+      mockRoute.query = { product: 'identity_plus_v1', interval: 'monthly' };
+      const firstRequest = original.signup('first@example.com', '');
+      await vi.waitFor(() => expect(axiosMock.history.post).toHaveLength(1));
+      first.stop();
+
+      mockRoute.query = { product: 'team_plus_v1', interval: 'yearly' };
+      const current = useAuth();
+      await current.signup('corrected@example.com', '');
+      finish();
+      await firstRequest;
+
+      expect(router.push).toHaveBeenCalledTimes(1);
+      expect(router.push).toHaveBeenCalledWith({
+        path: '/check-email',
+        query: { product: 'team_plus_v1', interval: 'yearly' },
+        state: { [CHECK_EMAIL_STATE_KEY]: 'corrected@example.com' },
+      });
+      expect(notice).toHaveBeenCalledTimes(1);
+      expect(notice).toHaveBeenCalledWith('Second signup', 'success', 'top');
+    }
+  );
 
   it('routes verification-disabled signup to sign-in', async () => {
     axiosMock.resetHandlers();

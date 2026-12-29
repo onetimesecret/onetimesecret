@@ -46,7 +46,7 @@ import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import type { LockoutStatus } from '@/types/auth';
 import { isValidInternalPath } from '@/utils/redirect';
 import { startRegistration } from '@simplewebauthn/browser';
-import { ref } from 'vue';
+import { getCurrentScope, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -96,6 +96,7 @@ import { useRouter } from 'vue-router';
  */
 /* eslint-disable max-lines-per-function */
 export function useAuth() {
+  const scope = getCurrentScope();
   const $api = useApi();
   const router = useRouter();
   const { locale, t } = useI18n();
@@ -325,6 +326,10 @@ export function useAuth() {
           'field-error': validated['field-error'],
         });
       }
+
+      // The request succeeded, but a guest who left this form may already be
+      // writing a draft or verifying a different address.
+      if (scope?.active === false) return true;
 
       // Account creation does not authenticate a standard signup. The server
       // names the next usable step (/signin or /check-email) because
