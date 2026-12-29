@@ -897,6 +897,32 @@ describe('AcceptInvite', () => {
           expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
         });
 
+        it.each(['password', 'email_auth', 'webauthn', 'future_method'])(
+          'does not offer bootstrap SSO when the host is restricted to %s',
+          async (method) => {
+            withPlatformSso('canonical');
+            replyWith({
+              ...signinOffInvitation,
+              effective_restrict_to: restrictedTo(method),
+            });
+
+            const wrapper = await mountComponent();
+
+            expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+            expect(wrapper.findComponent({ name: 'SsoButton' }).exists()).toBe(false);
+            expect(wrapper.find('[data-testid="restricted-signin-link"]').exists()).toBe(false);
+          }
+        );
+
+        it('keeps bootstrap SSO available when an older response omits the restriction', async () => {
+          withPlatformSso('canonical');
+          replyWith({ ...signinOffInvitation, effective_restrict_to: undefined });
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.findAllComponents({ name: 'SsoButton' })).toHaveLength(2);
+        });
+
         it('goes by the API on a custom domain, also when its list is empty', async () => {
           withPlatformSso('custom');
           replyWith({ ...signinOffInvitation, auth_methods: [] });

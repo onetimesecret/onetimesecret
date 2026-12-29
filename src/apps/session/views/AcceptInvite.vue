@@ -259,6 +259,15 @@
   const ssoMethods = computed<SsoOption[]>(() => {
     const methods = invitation.value?.auth_methods;
     if (!methods) {
+      // Bootstrap lists configured providers. The host's resolved method
+      // restriction still decides whether SSO may be offered (ADR-034).
+      const resolution = restrictToResolution.value;
+      if (
+        resolution?.state === 'unavailable' ||
+        (resolution?.state === 'restricted' && resolution.restrict_to !== 'sso')
+      ) {
+        return [];
+      }
       return getSsoProviders().map((provider) => ({
         routeName: provider.route_name,
         displayName: provider.display_name,
