@@ -89,6 +89,7 @@ RSpec.describe Billing::Operations::Catalog::DataExtractor, :billing do
       unit_amount: 1999,
       billing_scheme: 'per_unit',
       nickname: 'Monthly',
+      metadata: {},
       recurring: recurring,
     }
 
@@ -110,7 +111,7 @@ RSpec.describe Billing::Operations::Catalog::DataExtractor, :billing do
         plan_id stripe_product_id stripe_updated_at name tier currency
         region tenancy display_order show_on_plans_page description
         plan_code is_popular plan_name_label includes_plan active
-        entitlements features limits stripe_snapshot prices
+        entitlements features limits stripe_snapshot prices complimentary_prices
       ]
 
       expect(result.keys).to match_array(expected_keys)

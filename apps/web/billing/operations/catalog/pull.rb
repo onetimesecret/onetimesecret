@@ -278,9 +278,11 @@ module Billing
 
               if plan_data_by_family.key?(plan_id)
                 # Merge this interval's price data into existing plan entry
-                existing          = plan_data_by_family[plan_id]
-                existing[:prices] = existing[:prices].merge(plan_data[:prices])
-                existing[:active] = 'true' if plan_data[:active] == 'true'
+                existing                        = plan_data_by_family[plan_id]
+                existing[:prices]               = existing[:prices].merge(plan_data[:prices])
+                existing[:complimentary_prices] =
+                  existing[:complimentary_prices].to_h.merge(plan_data[:complimentary_prices].to_h)
+                existing[:active]               = 'true' if plan_data[:active] == 'true'
 
                 # Merge stripe_snapshot prices
                 existing[:stripe_snapshot][:prices] =

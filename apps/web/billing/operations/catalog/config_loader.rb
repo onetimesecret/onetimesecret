@@ -240,15 +240,16 @@ module Billing
           end
 
           # Build nested prices hash from all intervals (if provided)
-          prices_data     = {}
-          family_currency = currency_override || OT.billing_config.currency
+          prices_data        = {}
+          complimentary_data = {}
+          family_currency    = currency_override || OT.billing_config.currency
 
           if prices_list && !prices_list.empty?
             prices_list.each do |price|
               interval       = price['interval'].to_sym # :month or :year
               plan_currency  = price['currency'] || currency_override || OT.billing_config.currency
 
-              prices_data[interval] = {
+              price_data = {
                 stripe_price_id: price['price_id'],
                 amount: price['amount'].to_s,
                 currency: plan_currency,
@@ -258,6 +259,13 @@ module Billing
                 nickname: nil,
                 active: 'true',
               }
+
+              # Not for sale, and must not take the interval of the price that is
+              if Billing::Metadata.complimentary_price?(price['amount'], price['metadata'])
+                complimentary_data[price['price_id']] = price_data if price['price_id']
+              else
+                prices_data[interval] = price_data
+              end
             end
             # No caller combines an override with price rows today
             # (upsert_config_only_plans only handles `prices: []`, and
@@ -328,6 +336,8 @@ module Billing
               plan.prices[interval.to_s] = price_data.to_json
             end
           end
+          complimentary_data.each { |price_id, price_data| plan.complimentary_prices[price_id] = price_data.to_json }
+          plan.clear_prices_memo
 
           # No stripe_data_snapshot for config-based plans
           plan.stripe_data_snapshot.value = nil
