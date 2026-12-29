@@ -87,8 +87,9 @@ verified is served, and the auth-link helpers require the verified flag. Keep
 per-consumer auth URL helpers as authorization boundaries. The authorization
 basis accepted in [ADR-049](adr-049-operator-managed-domain-authorization.md)
 remains separate.
-Account scope still follows owning domain/org policy, not the request host,
-under accepted [ADR-035](adr-035-tenant-identity-auth-policy-scope.md).
+Account scope still follows organization membership and the owning org's
+policy, not the request host, under accepted
+[ADR-035](adr-035-tenant-identity-auth-policy-scope.md).
 
 ### Sanitize independently of rewriting
 

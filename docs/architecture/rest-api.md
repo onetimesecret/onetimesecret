@@ -22,6 +22,8 @@ The username is **not** the organization ID (`on…` prefix) or the UUIDv7 `owne
 curl -u 'user@example.com:APITOKEN' https://us.onetimesecret.com/api/v2/receipt/recent
 ```
 
+An API key belongs to the account, not to a host. It works on every host the deployment serves, custom domains included, and a custom domain's sign-in setting does not apply to it. To create a secret on a custom domain, the account must still be a member of the domain's organization with access to that domain, whichever host receives the request. See [ADR-035](../adr/adr-035-tenant-identity-auth-policy-scope.md#api-keys-belong-to-the-account).
+
 The standard v3 secret and receipt paths require a browser session. Some routes in every version allow anonymous access, including the versioned guest routes. Check the endpoint reference before choosing an authentication method.
 
 ### v3 bearer tokens (opt-in)
