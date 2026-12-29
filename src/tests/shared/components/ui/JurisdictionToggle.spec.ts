@@ -1,9 +1,10 @@
 // src/tests/shared/components/ui/JurisdictionToggle.spec.ts
 
 import JurisdictionToggle from '@/shared/components/ui/JurisdictionToggle.vue';
+import { markUnrecoverableContent } from '@/utils/unrecoverableContent';
 import { createTestI18n } from '@tests/setup';
 import { mount, type VueWrapper } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
 
 vi.mock('@/shared/stores/jurisdictionStore', () => ({
@@ -48,6 +49,74 @@ describe('JurisdictionToggle dismissal', () => {
   afterEach(() => {
     wrapper.unmount();
     vi.useRealTimers();
+  });
+
+  describe('selecting a region', () => {
+    const navigate = vi.fn();
+    const confirm = vi.fn();
+
+    beforeEach(() => {
+      vi.stubGlobal('location', {
+        set href(url: string) {
+          navigate(url);
+        },
+      });
+      vi.stubGlobal('confirm', confirm.mockReturnValue(false));
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      navigate.mockClear();
+      confirm.mockClear();
+    });
+
+    it.each(['click', 'Enter', 'Space'])('stays on the current region with %s', async (action) => {
+      onTestFinished(markUnrecoverableContent());
+      if (action === 'click') {
+        await wrapper.get('[aria-selected="true"]').trigger('click');
+      } else {
+        await press(action === 'Space' ? ' ' : action);
+      }
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('dismisses the current region before a reveal without navigating', async () => {
+      await press('Enter');
+      expect(navigate).not.toHaveBeenCalled();
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('asks once and stays when a region change is cancelled during a reveal', async () => {
+      onTestFinished(markUnrecoverableContent());
+      await press('ArrowDown');
+      await press('Enter');
+
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('switches once when the user confirms a change after tabbing to another option', async () => {
+      onTestFinished(markUnrecoverableContent());
+      confirm.mockReturnValue(true);
+      wrapper.get<HTMLElement>('[aria-selected="false"]').element.focus();
+      await press(' ');
+
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('https://eu.example.test/');
+    });
+
+    it('switches directly when there is no one-time content', async () => {
+      await wrapper.get('[aria-selected="false"]').trigger('click');
+      expect(confirm).not.toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('https://eu.example.test/');
+    });
   });
 
   it.each(['current', 'next'])('returns focus on Escape from the %s region', async (choice) => {

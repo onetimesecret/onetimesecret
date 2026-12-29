@@ -1,16 +1,17 @@
 <!-- src/shared/components/ui/JurisdictionToggle.vue -->
 
 <script setup lang="ts">
-  import { useI18n } from 'vue-i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useClickOutside } from '@/shared/composables/useClickOutside';
-    import {
+  import {
     useJurisdictionDisplayNames,
     type JurisdictionWithDisplayName,
   } from '@/shared/stores/jurisdictionStore';
+  import { hasUnrecoverableContent } from '@/utils/unrecoverableContent';
   import { ref } from 'vue';
+  import { useI18n } from 'vue-i18n';
 
-const { t } = useI18n();
+  const { t } = useI18n();
   const {
     currentJurisdictionWithDisplayName,
     jurisdictionsWithDisplayName,
@@ -70,8 +71,24 @@ const { t } = useI18n();
     }
   };
 
-  // Navigate to the appropriate jurisdiction URL
-  const navigateToJurisdiction = (jurisdiction: JurisdictionWithDisplayName) => {
+  const dismissDropdown = () => {
+    closeDropdown();
+    // Move focus before the leaving option can receive another key press.
+    buttonRef.value?.focus();
+  };
+
+  const selectJurisdiction = (jurisdiction: JurisdictionWithDisplayName) => {
+    if (jurisdiction.identifier === currentJurisdiction.value?.identifier) {
+      dismissDropdown();
+      return;
+    }
+
+    // A one-time response may still be on its way to this page.
+    if (hasUnrecoverableContent() && !window.confirm(t('web.regions.confirm_leave'))) {
+      dismissDropdown();
+      return;
+    }
+
     window.location.href = `https://${jurisdiction.domain}/`;
   };
 
@@ -87,9 +104,7 @@ const { t } = useI18n();
     switch (event.key) {
       case 'Escape':
         event.preventDefault();
-        closeDropdown();
-        // Move focus before the leaving option can receive another key press.
-        buttonRef.value?.focus();
+        dismissDropdown();
         break;
       case 'ArrowDown':
         event.preventDefault();
@@ -113,17 +128,10 @@ const { t } = useI18n();
         break;
       case 'Enter':
       case ' ':
-        // Critical fix: activate the option when Enter or Space is pressed
         event.preventDefault();
-        navigateToJurisdiction(jurisdictions.value[activeIndex.value]);
+        selectJurisdiction(jurisdictions.value[activeIndex.value]);
         break;
     }
-  };
-
-  // Handle option item activation via keyboard or click
-  const handleOptionActivation = (jurisdiction: JurisdictionWithDisplayName, index: number) => {
-    activeIndex.value = index;
-    navigateToJurisdiction(jurisdiction);
   };
 
   useClickOutside(dropdownRef, closeDropdown);
@@ -212,9 +220,8 @@ const { t } = useI18n();
           tabindex="0"
           :aria-selected="currentJurisdiction?.identifier === jurisdiction.identifier"
           :id="`jurisdiction-option-${index}`"
-          @click="handleOptionActivation(jurisdiction, index)"
-          @keydown.enter.prevent="handleOptionActivation(jurisdiction, index)"
-          @keydown.space.prevent="handleOptionActivation(jurisdiction, index)">
+          @focus="activeIndex = index"
+          @click="selectJurisdiction(jurisdiction)">
           <span class="flex items-center">
             <OIcon
               :collection="getIconCollection(jurisdiction)"
