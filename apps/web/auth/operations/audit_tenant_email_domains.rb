@@ -31,8 +31,8 @@ module Auth
     # issuer-exact: rows that BackfillTenantIssuer stamped through its issuer
     # override are read only when the same value is given as issuer_override,
     # which replaces the derived issuer and nothing else. For each row the
-    # account's address is compared with the proven set exactly as the login
-    # gate compares it (Organization#owns_email_domain_through?). The proven
+    # account's address is compared with the proven set by the rule that the
+    # login gate uses (Organization#owns_email_domain_through?). The proven
     # set is read once per run (#proven_email_domains), so every row of a run
     # is judged against the same set and the organization's domain records
     # are loaded once rather than once per row.
@@ -155,9 +155,10 @@ module Auth
       # (Organization#proven_email_domains_through: the audited domain, while
       # its own ownership is proven, plus the organization's verified
       # domains), read on first use and kept for the run. An address is
-      # judged with Organization#owns_email_domain? over this set, which is
-      # the answer #owns_email_domain_through? gives, without reloading the
-      # organization's domain records for every row.
+      # judged with Organization#owns_email_domain? over this set. The login
+      # gate gives the same answer, except for a domain that the domain name
+      # indexes do not lead to: this set has it and the gate refuses it
+      # (Organization#verified_domains_covering).
       #
       # @return [Array<Onetime::CustomDomain>]
       def proven_email_domains

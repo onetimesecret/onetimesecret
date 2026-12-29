@@ -104,10 +104,12 @@ module DomainsAPI
         # creates no new accounts. With the rule off the two arrays are
         # still served and decide nothing; they show what turning the rule
         # on would admit. The proven set is
-        # the one the create-path gate uses
-        # (Organization#proven_email_domains_through: the config's own domain
+        # Organization#proven_email_domains_through: the config's own domain
         # plus the organization's verified domains, each counted only while
-        # CustomDomain#ownership_proven?).
+        # CustomDomain#ownership_proven?. The create-path gate applies the same
+        # rule, but finds a domain through the domain name indexes, so it
+        # refuses one that has no index entry
+        # (Organization#verified_domains_covering).
         # Entries are judged by Organization#owns_email_domain? (A-label,
         # label boundary), so IDN spellings agree with the gate; the entry is
         # reported as stored.

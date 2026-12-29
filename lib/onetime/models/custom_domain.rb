@@ -982,6 +982,72 @@ module Onetime
         nil
       end
 
+      # The records stored for a name and for every name above it, whichever
+      # organization has them. For "mail.acme.example": the records of
+      # "mail.acme.example" and "acme.example".
+      #
+      # Two index reads and one bulk load, for any number of registered
+      # domains. The name is limited to MAX_NAME_BYTES, which limits the
+      # names above it. Asks every index entry of a name, as
+      # other_record_for_name does, because the Unicode and the A-label
+      # spelling can be separate records.
+      #
+      # @param domain_name [String, #to_s]
+      # @return [Array<CustomDomain>] empty for a name that has no comparison
+      #   key (AsciiHostname.comparison_key) or is too long for DNS
+      # @raise [Redis::BaseError] if reading an index or a record fails
+      def records_at_or_above(domain_name)
+        ascii_names, unicode_names = names_at_or_above(domain_name)
+        return [] if ascii_names.empty?
+
+        ids  = display_domain_index.values_at(*(ascii_names | unicode_names))
+        ids += ascii_display_domain_index.values_at(*ascii_names)
+        ids  = ids.compact.uniq
+        return [] if ids.empty?
+
+        load_multi(ids).compact.select do |record|
+          Onetime::DomainValidation::AsciiHostname.within?(domain_name.to_s, record.display_domain.to_s)
+        end
+      end
+
+      # The name and each name above it that has at least two labels (a
+      # registered domain always does), as index keys: in A-label form, and in
+      # Unicode form where that differs. A Unicode key can belong to another
+      # name (decoding is lossy, see idn_forms), so the caller compares the
+      # name of each record it finds.
+      #
+      # @return [Array(Array<String>, Array<String>)]
+      def names_at_or_above(domain_name)
+        hostname = Onetime::DomainValidation::AsciiHostname
+        key      = hostname.comparison_key(domain_name).to_s
+        return [[], []] if key.empty? || key.bytesize > hostname::MAX_NAME_BYTES
+
+        return [label_suffixes(key), []] unless key.include?(IDN_ACE_PREFIX)
+
+        [label_suffixes(key), label_suffixes(unicode_name(key))]
+      end
+      private :names_at_or_above
+
+      # @return [Array<String>] "a.b.c" gives "a.b.c" and "b.c"
+      def label_suffixes(name)
+        labels = name.split('.')
+        (0..(labels.size - 2)).map { |index| labels.drop(index).join('.') }
+      end
+      private :label_suffixes
+
+      # @param ascii_name [String] a name in A-label form
+      # @return [String] its Unicode (NFC) form. A label that does not decode
+      #   stays as it is, so the labels beside it still count.
+      def unicode_name(ascii_name)
+        labels = ascii_name.split('.').map do |label|
+          SimpleIDN.to_unicode(label).unicode_normalize(:nfc)
+        rescue StandardError
+          label
+        end
+        labels.join('.')
+      end
+      private :unicode_name
+
       # Another stored record of the same DNS name, or nil. Two records can
       # share a name when they were registered before the ASCII index
       # existed, under one spelling or under the Unicode and the A-label
