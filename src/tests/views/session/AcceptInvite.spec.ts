@@ -1244,15 +1244,48 @@ describe('AcceptInvite', () => {
       await decline.trigger('click');
       await flushPromises();
 
-      expect(decline.text()).toBe('web.organizations.invitations.check_status');
+      expect(decline.element.matches(':disabled')).toBe(true);
       expect(wrapper.get('[data-testid="accept-invitation-btn"]').element.matches(':disabled')).toBe(true);
       api.onGet(url).reply(200, { record: mockExpiredInvitation });
-      await decline.trigger('click');
+      await wrapper.get('[data-testid="check-invitation"]').trigger('click');
       await flushPromises();
 
       expect(api.history.post).toHaveLength(1);
       expect(wrapper.text()).toContain('web.organizations.invitations.expired_message');
     });
+
+    it.each(['direct', 'wrong email'])(
+      'never turns the status check into a decline after a fast pending reply (%s)',
+      async (account) => {
+        const api = getGlobalAxiosMock();
+        const url = '/api/invite/test-token-123';
+        const record = account === 'direct'
+          ? mockInvitation
+          : { ...mockInvitation, email: 'other@example.com' };
+        api.onGet(url).replyOnce(200, { record });
+        api.onPost(`${url}/decline`).networkError();
+        const wrapper = await mountComponent();
+        const decline = wrapper.get('[data-testid="decline-invitation-btn"]');
+        api.onGet(url).networkErrorOnce();
+        await decline.trigger('click');
+        await flushPromises();
+
+        const check = wrapper.findAll('button').find((button) =>
+          button.text().includes('web.organizations.invitations.check_status')
+        )!;
+        api.onGet(url).reply(200, { record });
+        await check.trigger('click');
+        await flushPromises();
+        // A second activation of the same control must not submit a decline.
+        await check.trigger('click');
+        await flushPromises();
+
+        expect(api.history.post).toHaveLength(1);
+        expect(api.history.get).toHaveLength(3);
+        expect(wrapper.element.contains(check.element)).toBe(false);
+        expect(decline.element.matches(':disabled')).toBe(false);
+      }
+    );
 
     it('shows error when decline fails', async () => {
       const axiosMock = getGlobalAxiosMock();

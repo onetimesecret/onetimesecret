@@ -55,11 +55,6 @@
   const success = ref('');
   const isProcessing = ref(false);
   const declineUnconfirmed = ref(false);
-  const declineLabel = computed(() =>
-    declineUnconfirmed.value
-      ? t('web.organizations.invitations.check_status')
-      : t('web.organizations.invitations.decline_invitation')
-  );
   // On short screens the action row can be the last visible row.
   const declineFeedback = ref<HTMLElement | null>(null);
   watch(
@@ -71,6 +66,9 @@
     },
     { flush: 'post' }
   );
+
+  const statusCheck = ref<HTMLButtonElement | null>(null);
+  watch(statusCheck, (button) => button?.scrollIntoView?.({ block: 'nearest' }));
 
   const resultHeading = ref<HTMLElement | null>(null);
   watch(resultHeading, (heading) => heading?.focus());
@@ -465,6 +463,7 @@
       }
     } catch (err) {
       if (isAxiosError(err) && err.response?.status === 404) {
+        declineUnconfirmed.value = false;
         showInvitation(null);
       } else {
         declineUnconfirmed.value = true;
@@ -480,15 +479,17 @@
     onCleanup(() => clearTimeout(redirect));
   });
 
-  const handleDecline = async () => {
+  // Keep the read-only check on a separate control. A fast pending reply
+  // must never turn a second activation of that control into a decline.
+  async function handleDecline(action: 'decline' | 'check') {
     if (isProcessing.value || actionResult.value) return;
+    if ((action === 'check') !== declineUnconfirmed.value) return;
     isProcessing.value = true;
     error.value = '';
     success.value = '';
 
     try {
-      // Once both requests fail the only available action is a read-only check.
-      if (!declineUnconfirmed.value) {
+      if (action === 'decline') {
         const response = await $api
           .post(`/api/invite/${invitationToken.value}/decline`)
           .catch(() => null);
@@ -501,7 +502,7 @@
     } finally {
       isProcessing.value = false;
     }
-  };
+  }
 
   const formatDate = (timestamp: number): string => formatDisplayDate(new Date(timestamp * 1000));
 
@@ -756,7 +757,7 @@
           :org-name="invitation.organization_name"
           :auth-methods="invitation.auth_methods || []"
           @success="onAuthSuccess"
-          @decline="handleDecline"
+          @decline="handleDecline('decline')"
           @signin-required="onSigninRequired" />
         <div
           v-else
@@ -799,7 +800,7 @@
             :auth-methods="invitation.auth_methods || []"
             @success="onAuthSuccess"
             @mfa-required="onMfaRequired"
-            @decline="handleDecline" />
+            @decline="handleDecline('decline')" />
         </div>
       </fieldset>
 
@@ -825,7 +826,7 @@
           data-testid="check-invitation"
           class="mx-auto mt-2 block cursor-pointer text-sm font-medium text-brand-600 underline
                  disabled:cursor-not-allowed disabled:opacity-50 dark:text-brand-400"
-          @click="handleDecline">
+          @click="handleDecline('check')">
           {{ t('web.organizations.invitations.check_status') }}
         </button>
       </div>
@@ -1129,11 +1130,11 @@
           </button>
           <button
             type="button"
-            @click="handleDecline"
-            :disabled="isProcessing"
+            @click="handleDecline('decline')"
+            :disabled="isProcessing || declineUnconfirmed"
             data-testid="decline-invitation-btn"
             class="inline-flex w-full justify-center rounded-md bg-white px-4 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-gray-300 ring-inset hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto dark:bg-gray-700 dark:text-gray-100 dark:ring-gray-600 dark:hover:bg-gray-600">
-            {{ declineLabel }}
+            {{ t('web.organizations.invitations.decline_invitation') }}
           </button>
         </div>
 
@@ -1239,11 +1240,11 @@
         <div class="mt-6 text-center">
           <button
             type="button"
-            @click="handleDecline"
-            :disabled="isProcessing"
+            @click="handleDecline('decline')"
+            :disabled="isProcessing || declineUnconfirmed"
             data-testid="decline-invitation-btn"
             class="text-sm font-medium text-gray-500 underline hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">
-            {{ declineLabel }}
+            {{ t('web.organizations.invitations.decline_invitation') }}
           </button>
         </div>
 
@@ -1255,5 +1256,17 @@
         </p>
       </div>
     </div>
+
+    <button
+      v-if="declineUnconfirmed && (inviteState === 'direct_accept' || inviteState === 'wrong_email')"
+      ref="statusCheck"
+      type="button"
+      :disabled="isProcessing"
+      data-testid="check-invitation"
+      class="mx-auto mt-4 block cursor-pointer rounded-md bg-brand-600 px-4 py-2 text-sm
+             font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+      @click="handleDecline('check')">
+      {{ t('web.organizations.invitations.check_status') }}
+    </button>
   </div>
 </template>
