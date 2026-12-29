@@ -360,7 +360,7 @@ module Onetime
                   context[:external_id] || context[:customer_id]
         context = context.except(:email, :cust, :customer, :extid, :external_id, :customer_id)
 
-        event_id = Sentry.capture_exception(ex) do |scope|
+        event = Sentry.capture_exception(ex) do |scope|
           # Event-scoped: capture_exception's block scope is per-event, so
           # this cannot bleed onto a later event on the same thread.
           Onetime::ErrorHandler.set_diagnostics_actor(scope, subject)
@@ -371,7 +371,7 @@ module Onetime
         app_logger.debug '[sentry] error_handler capture_error returned',
           {
             operation: operation,
-            event_id: event_id,
+            event_id: sentry_event_id(event),
             exception_class: ex.class.name,
           }
       rescue StandardError => ex

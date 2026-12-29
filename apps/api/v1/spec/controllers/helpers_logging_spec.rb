@@ -108,4 +108,34 @@ RSpec.describe V1::ControllerHelpers, 'request path logging' do
       expect(lines.join).to include('GET /api/v1/receipt/[REDACTED]')
     end
   end
+
+  describe 'debug lines' do
+    let(:lines) { [] }
+
+    before { allow(OT).to receive(:ld) { |line| lines << line } }
+
+    it 'redacts the key when a form error is logged', :aggregate_failures do
+      # handle_form_error is on the concrete v1 controller base.
+      form_class = Class.new(controller_class) { def handle_form_error(_error) = :handled }
+      controller = form_class.new(request: request_for(method: 'POST', path_info: "/secret/#{receipt_key}"))
+      allow(controller).to receive_messages(add_response_headers: nil, capture_message: nil)
+
+      controller.carefully { raise OT::FormError, 'Invalid passphrase' }
+
+      expect(lines.join).to include('FormError: Invalid passphrase (/api/v1/secret/[REDACTED])')
+      expect(lines.join).not_to include(receipt_key)
+    end
+
+    it 'names a captured Sentry event by its id and does not print the event', :aggregate_failures do
+      controller = controller_class.new(request: request_for(method: 'GET', path_info: "/secret/#{receipt_key}"))
+      event      = Struct.new(:event_id, :request).new('0123abcd', "/secret/#{receipt_key}")
+      stub_const('Sentry', double('Sentry', initialized?: true, capture_exception: event))
+      allow(OT).to receive(:d9s_enabled).and_return(true)
+
+      controller.capture_error(StandardError.new('boom'))
+
+      expect(lines.join).to include('event_id="0123abcd"')
+      expect(lines.join).not_to include(receipt_key)
+    end
+  end
 end

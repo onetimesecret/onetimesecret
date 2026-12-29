@@ -58,3 +58,13 @@ rack_headers = Rack::Headers.new
 rack_headers['Set-Cookie'] = 'sid=abc'
 @middleware.send(:redact_headers, rack_headers)['set-cookie']
 #=> "[REDACTED]"
+
+## The line that starts a debugged request shows no link key
+@lines = []
+collector = Object.new
+lines = @lines
+[:debug, :info, :warn, :error].each { |level| collector.define_singleton_method(level) { |*args| lines << args } }
+@middleware.define_singleton_method(:logger) { collector }
+@middleware.send(:debug_request, Rack::MockRequest.env_for('/secret/l1nkk3y0123456789'))
+[@lines.first.last[:path], @lines.to_s.include?('l1nkk3y0123456789')]
+#=> ["/secret/[REDACTED]", false]
