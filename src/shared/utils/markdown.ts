@@ -171,6 +171,11 @@ function createMarked(): Marked {
     }),
     {
       renderer: {
+        // Marked normally emits an input, which the sanitizer removes.
+        // Keep the task state as text in both preview and reveal.
+        checkbox({ checked }) {
+          return checked ? '[x] ' : '[ ] ';
+        },
         link(token) {
           return inertLink(this.parser.parseInline(token.tokens), token);
         },
