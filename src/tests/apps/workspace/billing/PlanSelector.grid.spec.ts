@@ -68,7 +68,7 @@ vi.mock('@/apps/workspace/billing/PlanChangeModal.vue', () => ({
   default: {
     name: 'PlanChangeModal',
     template: '<div class="plan-change-modal" />',
-    props: ['open', 'orgExtId', 'currentPlan', 'targetPlan'],
+    props: ['open', 'orgExtId', 'currentPlan', 'currentPlanName', 'targetPlan'],
   },
 }));
 vi.mock('@/apps/workspace/billing/CancelSubscriptionModal.vue', () => ({
@@ -747,6 +747,16 @@ describe('PlanSelector — authenticated grid', () => {
 
       expect(wrapper.get(PAID_CARD).text()).not.toContain('web.billing.plans.current_badge');
       expect(wrapper.find(PAID_BUTTON).exists()).toBe(false);
+    });
+
+    it('passes the plan name without substituting a replacement price for a retired one', async () => {
+      await mountComponent({ subscription: makeSubscription({ current_price_id: 'price_retired' }) });
+      expect(wrapper.get(UPGRADE).text()).toContain('web.billing.plans.upgrade');
+      await wrapper.get(UPGRADE).trigger('click');
+
+      const modal = wrapper.getComponent({ name: 'PlanChangeModal' });
+      expect(modal.props('currentPlan')).toBeNull();
+      expect(modal.props('currentPlanName')).toBe('Identity Plus');
     });
 
     it('does not mark a replacement price as current when the old price is absent', async () => {
