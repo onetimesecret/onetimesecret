@@ -88,3 +88,15 @@ it.each([
   expect(page.text()).toContain('web.billing.overview.current_plan');
   expect(page.text()).not.toContain(confirmation);
 });
+
+it('retires the confirmation when Back restores the page from the browser cache', async () => {
+  const { page } = await checkout(mockOverviewResponses.active);
+  window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
+  await flushPromises();
+  expect(page.text()).toContain(confirmation);
+
+  window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  await flushPromises();
+  expect(page.text()).not.toContain(confirmation);
+  expect(page.text()).toContain('Identity Plus');
+});

@@ -26,7 +26,7 @@ import type { Organization } from '@/types/organization';
 import { formatDisplayDate } from '@/utils/format';
 import { parseDateValue } from '@/utils/parse';
 import { isAllowedBillingPortalUrl } from '@/utils/redirect';
-import { useNow } from '@vueuse/core';
+import { useEventListener, useNow } from '@vueuse/core';
 import { computed, getCurrentScope, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const { t } = useI18n();
@@ -110,11 +110,18 @@ const subscriptionStatus = computed(() => {
   return sub.active ? 'active' : null;
 });
 
+// Back from the portal can restore this document without a router navigation.
+const checkoutReturn = ref(
+  route.redirectedFrom?.query.upgraded === 'true' && route.redirectedFrom.path === route.path
+);
+useEventListener(window, 'pageshow', (event) => {
+  if (event.persisted) checkoutReturn.value = false;
+});
+
 // Only confirm the plan shown on this visit once both reads agree.
 const overviewPlanId = ref<string>();
 const showUpgradeSuccess = computed(() =>
-  route.redirectedFrom?.query.upgraded === 'true' &&
-  route.redirectedFrom.path === route.path &&
+  checkoutReturn.value &&
   subscriptionStatus.value === 'active' &&
   overviewPlanId.value === selectedOrg.value?.planid
 );
