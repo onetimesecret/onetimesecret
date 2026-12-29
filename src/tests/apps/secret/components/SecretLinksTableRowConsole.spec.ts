@@ -156,7 +156,7 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
       try {
         await vi.dynamicImportSettled();
         await wrapper.get('button[class~="group/memo"]').trigger('click');
-        const selector = 'input[maxlength="100"]';
+        const selector = 'input[type="text"]';
         const editor = wrapper.get<HTMLInputElement>(selector);
         await editor.setValue('memo');
         editor.element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
@@ -733,7 +733,7 @@ describe.each([
   ['Timeline', SecretLinksTableRowTimeline],
 ] as const)('%s row memo editor', (_name, component) => {
   const memoButton = 'button[class~="group/memo"]';
-  const memoInput = 'input[maxlength="100"]';
+  const memoInput = 'input[type="text"]';
 
   beforeEach(() => {
     vi.stubGlobal(
