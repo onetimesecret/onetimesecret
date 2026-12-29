@@ -26,8 +26,10 @@ RSpec.describe Onetime::Http::HeaderLimit do
   flood_bytes = 8 * 1024 * 1024
   # The limit, one 16 KiB read, and what the kernel's socket buffers take.
   # The server's send buffer can take a few MiB on loopback, so it is made
-  # small below.
-  sent_at_most = 1024 * 1024
+  # small below. The client's receive buffer grows while it reads, and more on
+  # a busy host: CI measured up to 1.6 MB here. So the bound is half the flood,
+  # which a client without the limit still exceeds.
+  sent_at_most = flood_bytes / 2
 
   host = 'fetch.example.com'
 
