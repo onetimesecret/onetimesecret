@@ -23,7 +23,7 @@
   import { type LocalReceipt } from '@/types/ui/local-receipt';
   import { nanoid } from 'nanoid';
   import { storeToRefs } from 'pinia';
-  import { computed, nextTick, ref, watch } from 'vue';
+  import { computed, getCurrentScope, nextTick, ref, watch } from 'vue';
   import { useElementSize, useMediaQuery } from '@vueuse/core';
 
   const { t } = useI18n();
@@ -62,10 +62,12 @@
   });
 
   const emit = defineEmits<{
+    (e: 'submitting'): void;
     /** Emitted after successful secret creation with the response data */
     (e: 'created', response: LocalReceipt): void;
   }>();
 
+  const scope = getCurrentScope();
   const localReceiptStore = useLocalReceiptStore();
   const showProTip = ref(props.withAsterisk);
 
@@ -112,6 +114,7 @@
   const errorId = (field: keyof typeof form) => `${field}-error-${uniqueId.value}`;
   const advancedOptionsId = computed(() => `advanced-options-${uniqueId.value}`);
 
+  const requestError = ref<{ action: string; message: string }>();
   const {
     form,
     validation,
@@ -124,10 +127,14 @@
     shareDomain: () => effectiveShareDomain.value,
     // Stay mode; useSecretConcealer decides what it covers (staysOnPage).
     stayOnPage: () => props.workspaceMode,
+    onRequestError: (message) => {
+      requestError.value = { action: selectedAction.value, message };
+    },
     onSuccess: (response, { hasPassphrase }) => {
       if (!response) throw 'Response is missing';
       const newMessage: LocalReceipt = {
         id: nanoid(),
+        fromEarlierForm: scope?.active === false,
         receiptExtid: response.record.receipt.identifier,
         receiptShortid: response.record.receipt.shortid,
         secretExtid: response.record.secret.identifier,
@@ -139,6 +146,7 @@
       };
       // Add the message to the store
       localReceiptStore.addReceipt(newMessage);
+      requestError.value = undefined;
       operations.reset(); // Back to defaults, plain text included, like the TTL
       secretContentInput.value?.clearTextarea(); // Clear textarea
 
@@ -210,6 +218,11 @@
   // Compute whether the form has content or not
   const hasContent = computed(() => !!form.secret && (form.secret as string).trim().length > 0);
 
+  // Keep the failure through an edit or retry, but not after discarding the draft.
+  watch(hasContent, () => {
+    requestError.value = undefined;
+  });
+
   // Unsubmitted secret content: ask before the page unloads (reload, tab
   // close, hard navigation, or a forced page load, ADR-046). The listener
   // exists only while there is content; operations.reset() on success removes
@@ -219,13 +232,10 @@
 
   // Form submission handlers
   const handleSubmit = () => {
-    // Use appropriate submission type based on selected action
-    if (selectedAction.value === 'generate-password') {
-      if (hasContent.value) return;
-      return submit('generate');
-    }
-    if (secretContentInput.value?.overLimit) return;
-    return submit('conceal');
+    const generate = selectedAction.value === 'generate-password';
+    if (generate ? hasContent.value : secretContentInput.value?.overLimit) return;
+    emit('submitting');
+    return submit(generate ? 'generate' : 'conceal');
   };
   const secretContentInput = ref<InstanceType<typeof SecretContentInputArea> | null>(null);
   // The action the submit button runs. This form owns it: the fields shown
@@ -300,6 +310,10 @@
     -->
     <BasicFormAlerts
       ref="alerts"
+      role="alert"
+      :error="!formErrors.length && requestError?.action === selectedAction
+        ? requestError.message
+        : undefined"
       :errors="formErrors"
       class="sticky top-4 z-[5]"
       data-testid="secret-form-alerts" />

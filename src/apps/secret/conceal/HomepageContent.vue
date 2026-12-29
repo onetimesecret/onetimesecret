@@ -8,6 +8,7 @@
   import { useProductIdentity } from '@/shared/stores/identityStore';
   import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
   import { storeToRefs } from 'pinia';
+  import { ref } from 'vue';
 
   const bootstrapStore = useBootstrapStore();
   const { authenticated, ui } = storeToRefs(bootstrapStore);
@@ -20,6 +21,8 @@
   const { primaryColor } = storeToRefs(identityStore);
 
   const localReceiptStore = useLocalReceiptStore();
+  // Only this form can confirm its submission. Older requests can still add rows.
+  const createdReceiptId = ref<string>();
 </script>
 
 <template>
@@ -35,11 +38,13 @@
       :with-asterisk="true"
       :with-generate="true"
       :primary-color="primaryColor"
-      :workspace-mode="localReceiptStore.workspaceMode" />
+      :workspace-mode="localReceiptStore.workspaceMode"
+      @submitting="createdReceiptId = undefined"
+      @created="createdReceiptId = $event.receiptExtid" />
 
     <!-- Space divider -->
     <div class="mb-6"></div>
 
-    <RecentSecretsTable />
+    <RecentSecretsTable :created-receipt-id="createdReceiptId" />
   </div>
 </template>

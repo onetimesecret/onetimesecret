@@ -41,6 +41,7 @@ export interface RecentSecretRecord {
   extid?: string;
   /** Guest list number assigned when the receipt was added. */
   guestReceiptNumber?: number;
+  fromEarlierForm?: boolean;
   /** Receipt label for account rows and guests awaiting saved numbers. */
   receiptReference?: string;
   /** Short ID for display (truncated version) */
@@ -166,6 +167,7 @@ function transformLocalRecord(receipt: LocalReceipt, now: number): RecentSecretR
     id: receipt.id,
     extid: receipt.receiptExtid,
     guestReceiptNumber: receipt.receiptNumber,
+    fromEarlierForm: receipt.fromEarlierForm,
     // Display uses secretShortid (the secret's ID) for user-facing links,
     // while receiptExtid (the receipt's ID) is used for API lookups.
     // This intentional mismatch allows showing the secret link while tracking via receipt.

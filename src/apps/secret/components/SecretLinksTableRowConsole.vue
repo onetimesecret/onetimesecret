@@ -37,7 +37,7 @@
   import { shareLinkFor } from '@/shared/utils/receiptShareLink';
   import { ttlPercentage } from '@/utils/ttlUrgency';
   import { useRouter } from 'vue-router';
-  import { ref, computed, onMounted } from 'vue';
+  import { ref, computed, onMounted, useId } from 'vue';
 
   const router = useRouter();
 
@@ -56,6 +56,7 @@
     isLast?: boolean;
   }>();
 
+  const earlierId = useId();
   const reference = computed(() => props.record.receiptReference ?? props.index);
 
   const emit = defineEmits<{
@@ -265,6 +266,13 @@
         </span>
       </div>
 
+      <p
+        v-if="record.fromEarlierForm"
+        :id="earlierId"
+        class="relative mb-1 font-sans text-sm text-gray-700 dark:text-gray-200">
+        {{ t('web.receipt.earlier_created') }}
+      </p>
+
       <!-- Header line: #reference  🔒  SYMBOL STATUS  Memo/ID -->
       <div class="relative flex flex-wrap items-start gap-2">
         <!-- Receipt reference -->
@@ -377,7 +385,7 @@
             <button
               type="button"
               @click="handleCopy"
-              :aria-describedby="copyDescriptionId"
+              :aria-describedby="record.fromEarlierForm ? earlierId : copyDescriptionId"
               :class="[
                 'rounded border transition-colors',
                 'p-1.5 sm:px-2 sm:py-0.5',
