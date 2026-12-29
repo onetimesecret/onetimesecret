@@ -124,6 +124,23 @@ module Billing
       UNLIMITED_VALUES.include?(value.to_s.downcase)
     end
 
+    # Is this a complimentary price, one that customers cannot buy?
+    #
+    # An operator attaches a $0 price to a subscription by hand in the Stripe
+    # Dashboard. It shares its product and interval with the price that is for
+    # sale. The amount alone decides, because `bin/ots billing catalog push`
+    # does not send the price's metadata to Stripe; the metadata marker covers
+    # a price with an amount.
+    #
+    # A nil or blank amount (tiered or metered pricing) is not zero.
+    #
+    # @param amount [Integer, String, nil] Unit amount in the smallest currency unit
+    # @param metadata [Hash, Stripe::StripeObject, nil] Price metadata
+    # @return [Boolean] True if the price is complimentary
+    def self.complimentary_price?(amount, metadata = nil)
+      amount.to_s == '0' || (metadata && metadata[FIELD_COMPLIMENTARY].to_s == 'true') || false
+    end
+
     # Normalize unlimited value to Ruby's Float::INFINITY
     #
     # @param value [String, Integer] Value to normalize

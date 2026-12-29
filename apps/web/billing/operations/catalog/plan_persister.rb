@@ -74,11 +74,15 @@ module Billing
             if same_product && incoming_updated > 0 && existing_updated > 0 && incoming_updated <= existing_updated
               OT.ld "[PlanPersister] Skipping stale update for #{plan_id} " \
                     "(same_product: #{same_product}, incoming: #{incoming_updated}, existing: #{existing_updated})"
+              # The timestamp is the product's. Stripe does not change it when a
+              # price is added, so an interval without a price is still filled.
+              store_prices(existing, plan_data, only_missing: true)
               return existing
             end
           end
 
-          plan = existing || Billing::Plan.new(plan_id: plan_id)
+          plan             = existing || Billing::Plan.new(plan_id: plan_id)
+          previous_product = existing&.stripe_product_id
 
           # Apply family-level scalar fields from plan_data
           plan.stripe_product_id  = plan_data[:stripe_product_id]
@@ -94,11 +98,20 @@ module Billing
           plan.is_popular         = plan_data[:is_popular]
           plan.plan_name_label    = plan_data[:plan_name_label]
           plan.includes_plan      = plan_data[:includes_plan]
-          plan.active             = plan_data[:active]
+          # A complimentary price says nothing about whether the plan is for sale
+          complimentary           = complimentary_only?(plan_data)
+          plan.active             = plan_data[:active] unless existing && complimentary
           plan.last_synced_at     = Time.now.to_i.to_s
 
-          # Store stripe_updated_at for future stale update comparison
-          plan.stripe_updated_at  = plan_data[:stripe_updated_at] || Time.now.to_i.to_s
+          # Store stripe_updated_at for future stale update comparison. Not for a
+          # complimentary price: the price that is for sale can follow with the
+          # same product timestamp, and must not count as stale. The timestamp of
+          # another product says nothing about this one, so it is reset.
+          if !complimentary
+            plan.stripe_updated_at = plan_data[:stripe_updated_at] || Time.now.to_i.to_s
+          elsif previous_product != plan_data[:stripe_product_id]
+            plan.stripe_updated_at = '0'
+          end
 
           # Save scalar fields before writing collections (sets, hashkeys)
           # which write directly to Redis and expect the parent to exist.
@@ -127,12 +140,7 @@ module Billing
 
           # Merge prices into hashkey (interval => JSON price data)
           # For updates, merge new intervals with existing; for new plans, set all
-          plan_data[:prices]&.each do |interval, price_data|
-            plan.prices[interval.to_s] = price_data.to_json
-          end
-
-          # Clear memoization cache so prices_hash reflects new data
-          plan.instance_variable_set(:@prices_hash, nil)
+          store_prices(plan, plan_data)
 
           # Store Stripe data snapshot for recovery
           if plan_data[:stripe_snapshot]
@@ -145,6 +153,68 @@ module Billing
           plan
         end
         # rubocop:enable Metrics/PerceivedComplexity
+
+        # Write the prices of plan_data to the plan
+        #
+        # Prices for sale are kept per interval in `prices`. Complimentary
+        # prices are kept by price ID in `complimentary_prices`, so that a
+        # subscription on one still resolves to its plan while checkout never
+        # selects it.
+        #
+        # Catalogs cached by earlier releases can have a complimentary price in
+        # `prices`. It is moved first, which frees the interval.
+        #
+        # @param plan [Billing::Plan] Persisted plan
+        # @param plan_data [Hash] Plan data with :prices and :complimentary_prices
+        # @param only_missing [Boolean] Leave intervals that have a price as they
+        #   are, and add only active prices in the plan's currency
+        # @return [void]
+        def store_prices(plan, plan_data, only_missing: false)
+          complimentary = plan_data[:complimentary_prices] || {}
+
+          plan.raw_prices_hash.each do |interval, price_data|
+            price_id = price_data['stripe_price_id']
+            next unless complimentary.key?(price_id) || Billing::Plan.complimentary_price_data?(price_data)
+
+            plan.complimentary_prices[price_id] = price_data.to_json if price_id
+            plan.prices.remove(interval)
+          end
+          plan.clear_prices_memo
+
+          complimentary.each do |price_id, price_data|
+            plan.complimentary_prices[price_id] = price_data.to_json
+          end
+
+          plan_data[:prices]&.each do |interval, price_data|
+            next if only_missing && !fills_gap?(plan, interval, price_data)
+
+            plan.prices[interval.to_s] = price_data.to_json
+            # The marker can be taken off a price in Stripe
+            plan.complimentary_prices.remove(price_data[:stripe_price_id]) if price_data[:stripe_price_id]
+          end
+
+          # Clear memoization cache so prices_hash reflects new data
+          plan.clear_prices_memo
+        end
+
+        def fills_gap?(plan, interval, price_data)
+          return false if plan.price_for(interval) || price_data[:active].to_s != 'true'
+          return true if plan.currency.to_s.empty? || price_data[:currency].to_s.casecmp?(plan.currency.to_s)
+
+          OT.lw '[PlanPersister] Price not added: its currency is not the currency of the plan',
+            {
+              plan_id: plan.plan_id,
+              interval: interval,
+              stripe_price_id: price_data[:stripe_price_id],
+              price_currency: price_data[:currency],
+              plan_currency: plan.currency,
+            }
+          false
+        end
+
+        def complimentary_only?(plan_data)
+          plan_data[:prices].to_h.empty? && plan_data[:complimentary_prices].to_h.any?
+        end
 
         # Remove plans not in current Stripe catalog
         #
