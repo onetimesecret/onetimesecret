@@ -108,3 +108,33 @@ it.each([
   expect(save).toHaveBeenCalledExactlyOnceWith(record.id, reference);
   expect(canUnload()).toBe(true);
 });
+
+it.each(['correct', 'cancel'])('guards a memo across validation errors until %s', async (action) => {
+  const { wrapper, router, record, input, save, confirm, canUnload } = await openMemo('api');
+  const prefix = 'x'.repeat(490);
+  for (const draft of [prefix + 'x<CASE-246>', prefix + '<CASE-246>']) {
+    await input.setValue(draft);
+    await input.trigger('keydown', { key: 'Enter' });
+    await input.trigger('blur');
+    expect(save).not.toHaveBeenCalled();
+    expect(canUnload()).toBe(false);
+    await router.push('/next');
+    expect(router.currentRoute.value.path).toBe('/');
+    expect(input.element.value).toBe(draft);
+  }
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(wrapper.get('[role="alert"]').text()).toBe('incoming.validation_reference_plain_text');
+
+  if (action === 'cancel') {
+    await input.trigger('keydown', { key: 'Escape' });
+    expect(save).not.toHaveBeenCalled();
+  } else {
+    await input.setValue(prefix + 'CASE-246');
+    await input.trigger('blur');
+    expect(save).toHaveBeenCalledExactlyOnceWith(record.id, prefix + 'CASE-246');
+  }
+  expect(canUnload()).toBe(true);
+  await router.push('/next');
+  expect(router.currentRoute.value.path).toBe('/next');
+  expect(confirm).toHaveBeenCalledTimes(2);
+});

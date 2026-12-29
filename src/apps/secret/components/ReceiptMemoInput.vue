@@ -29,7 +29,7 @@
   const editVersion = ref(0);
   defineExpose({ input, editVersion });
 
-  trackUnsavedMemo(() => props.conflict !== undefined || props.error?.kind === 'too-long');
+  trackUnsavedMemo(() => props.conflict !== undefined || props.error !== undefined);
 
   // A refresh hides the decision buttons. Move focus before removing one.
   watch(
