@@ -53,6 +53,10 @@ module Onetime
 
     INVITATION_TTL_SECONDS = 7.days.to_i
 
+    # The stored role is not the one the caller's copy was loaded with; see
+    # #change_role!. Load the membership and check it again before a retry.
+    class RoleChanged < Onetime::Problem; end
+
     # Replaces the token of a stored, pending invitation; see #rotate_token!.
     # KEYS: the record, its organization's staging set, the token index.
     # ARGV: the invitation's objid as the index stores it (plain) and as the
