@@ -87,6 +87,9 @@
 #     email_auth_confirmation_required and the account's address, and the key
 #     is not consumed. The page shows the address and posts again with
 #     `confirm` once the person agrees.
+#   - The session is per host. A link requested on a custom domain that opens
+#     on the canonical host (Auth::PublicHost) is asked for there too, also in
+#     the same browser.
 # Same consent step as the SSO linking page (routes/sso_link_confirm.rb).
 #
 # ==============================================================================
