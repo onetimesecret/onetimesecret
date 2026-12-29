@@ -15,6 +15,21 @@
     "text": "Get started by creating your first secret.",
     "content_hash": "e96db24d"
   },
+  "web.dashboard.link_domain_unavailable": {
+    "text": "{domain} is no longer available. Choose a link domain to continue.",
+    "context": "Shown above Create Link or Generate Password when a domain check removes the domain selected for a draft. The placeholder is the previous hostname.",
+    "content_hash": "3a0e705e"
+  },
+  "web.dashboard.no_link_domain": {
+    "text": "No link domain is available for this draft. Check your workspace domains before trying again.",
+    "context": "Shown if the draft domain is unavailable and the picker has no replacement to offer.",
+    "content_hash": "44b207f6"
+  },
+  "web.dashboard.use_link_domain": {
+    "text": "Use {domain}",
+    "context": "Button to accept the suggested replacement hostname for this draft. A separate action sends the request.",
+    "content_hash": "fa02525a"
+  },
   "web.dashboard.fetch_error_title": {
     "text": "Unable to load data",
     "content_hash": "ba7df1be"
