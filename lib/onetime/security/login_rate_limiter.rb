@@ -49,6 +49,10 @@ module Onetime
     # 'login' entry's :scan_keys), NOT by the static-key `bin/ots ratelimit
     # keys` output. Keep these templates byte-identical with that registry entry.
     #
+    # {email} is the login as submitted, before anything checked that it is an
+    # address, so the keys and the log lines take its first MAX_EMAIL_KEY_LENGTH
+    # characters only.
+    #
     # Usage:
     #   include Onetime::Security::LoginRateLimiter
     #
@@ -72,6 +76,12 @@ module Onetime
 
       # Lockout duration after exceeding a tier's limit (30 minutes)
       LOCKOUT_DURATION = 1800
+
+      # Longest login a key is built from. A longer one is cut, not skipped, so
+      # it is still counted but cannot create a key of any length. 320 covers
+      # the longest legal address (64 local + '@' + 255 domain). Same limit as
+      # ResetRequestRateLimiter::MAX_EMAIL_KEY_LENGTH.
+      MAX_EMAIL_KEY_LENGTH = 320
 
       # Lua script to atomically increment attempts and handle expiration/lockout
       RECORD_ATTEMPT_SCRIPT = <<~LUA
@@ -106,7 +116,8 @@ module Onetime
       # @raise [Onetime::LimitExceeded] If either tier's rate limit is exceeded
       # @return [void]
       def check_login_rate_limit!(email, client_ip = nil)
-        return if email.to_s.empty?
+        email = login_subject(email)
+        return if email.empty?
 
         # Tight per-email+IP tier first: the real gate, checked before the looser
         # global backstop so an attacker origin is stopped at MAX_ATTEMPTS.
@@ -133,7 +144,8 @@ module Onetime
       #   applied (the per-IP count when an IP was supplied, else the global
       #   count) -- suitable for surfacing in caller logs.
       def record_failed_login_attempt!(email, client_ip = nil)
-        return 0 if email.to_s.empty?
+        email = login_subject(email)
+        return 0 if email.empty?
 
         # Always increment the per-email global backstop.
         global_count = record_login_tier!(
@@ -167,7 +179,8 @@ module Onetime
       # @param client_ip [String, nil] The caller's (edge-masked) client IP
       # @return [void]
       def clear_login_rate_limit!(email, client_ip = nil)
-        return if email.to_s.empty?
+        email = login_subject(email)
+        return if email.empty?
 
         keys        = [
           login_attempts_key(email),
@@ -181,6 +194,11 @@ module Onetime
       end
 
       private
+
+      # The part of a submitted login that keys and log lines are built from.
+      def login_subject(email)
+        email.to_s[0, MAX_EMAIL_KEY_LENGTH]
+      end
 
       # Enforce a single tier's lockout: raise LimitExceeded if the tier is
       # locked, otherwise log when it is one attempt short of its threshold.

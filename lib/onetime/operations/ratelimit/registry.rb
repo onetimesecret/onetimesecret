@@ -49,6 +49,8 @@ module Onetime
             keys: ['invite_attempts:%s', 'invite_locked:%s'],
             dbclient: -> { Onetime::Secret.dbclient },
           },
+          # The limiter keys on the first 320 characters of the submitted login
+          # (LoginRateLimiter::MAX_EMAIL_KEY_LENGTH). No legal address is longer.
           'login' => {
             subject: 'email',
             keys: ['login:attempts:%s', 'login:locked:%s'],
