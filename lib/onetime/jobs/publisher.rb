@@ -4,6 +4,7 @@
 
 require 'securerandom'
 require 'time'
+require 'onetime/security/notice_email_limit'
 require_relative 'queues/config'
 require_relative 'trace_propagation'
 

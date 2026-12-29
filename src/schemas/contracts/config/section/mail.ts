@@ -30,6 +30,14 @@ const emailerSchema = z.object({
   tls: z.boolean().nullable().optional(),
   ssl: z.boolean().nullable().optional(), // implicit TLS (SMTPS)
   show_logo: z.boolean().optional(),
+  notice_limit: z
+    .object({
+      enabled: z.boolean().optional(),
+      max_account_notices: z.number().optional(),
+      max_reveal_notices: z.number().optional(),
+      window: z.number().optional(),
+    })
+    .optional(),
 });
 
 /**

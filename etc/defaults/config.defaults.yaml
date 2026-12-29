@@ -1675,6 +1675,19 @@ emailer:
   # Set to true only when recipients can reach the app's base URI to
   # load the image; otherwise a broken image looks less trustworthy.
   show_logo: <%= ENV['EMAILER_SHOW_LOGO'] == 'true' %>  # Since v0.25.6
+  # Most notices one address can receive. A notice tells a person what
+  # happened on their account; the action itself is never refused. Counted
+  # for each kind of notice and address. A number that is not a positive
+  # integer means the default. See lib/onetime/security/notice_email_limit.rb.
+  notice_limit:
+    enabled: <%= ENV['NOTICE_EMAIL_LIMIT_ENABLED'] != 'false' %>  # Since v0.27.0
+    # Password changed, new sign-in, two-factor on or off, role changed,
+    # removed from an organization.
+    max_account_notices: <%= ENV['NOTICE_EMAIL_LIMIT_MAX_ACCOUNT_NOTICES'] || 10 %>  # Since v0.27.0
+    # Secret revealed.
+    max_reveal_notices: <%= ENV['NOTICE_EMAIL_LIMIT_MAX_REVEAL_NOTICES'] || 30 %>  # Since v0.27.0
+    # Counting window in seconds (1 hour).
+    window: <%= ENV['NOTICE_EMAIL_LIMIT_WINDOW'] || 3600 %>  # Since v0.27.0
 
 # Email Provider DNS Validation Settings
 # --------------------------------------
