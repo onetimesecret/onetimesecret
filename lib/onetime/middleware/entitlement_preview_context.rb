@@ -2,8 +2,12 @@
 #
 # frozen_string_literal: true
 
+require 'familia'
+require 'rack/constants'
+
 require_relative '../admin_reach'
 require_relative '../entitlement_preview'
+require_relative '../models/colonel_audit_event'
 
 module Onetime
   module Middleware
@@ -13,7 +17,9 @@ module Onetime
     # per request so the entitlement/limit chokepoints can consult the
     # preview without a session parameter. Consumers become preview-aware by
     # construction rather than by opt-in. The keys apply only while the
-    # session's account is a colonel (see #colonel_session?).
+    # session's account is a colonel (see #colonel_session?). A preview that
+    # ends because the account is not a colonel gets one audit event, on the
+    # request that saves the session without the keys (see #end_preview).
     #
     # Must be mounted after session middleware (reads env['rack.session']).
     #
@@ -28,6 +34,21 @@ module Onetime
     # lazy body ever consumes entitlements during server-side body iteration,
     # the clear must move to Rack::BodyProxy#on_close.
     class EntitlementPreviewContext
+      # The preview ended because the session's account is not a colonel.
+      # This middleware is the only emitter. The operator's own set and clear
+      # are `entitlement_preview.set` and `entitlement_preview.clear`
+      # (ColonelAPI::Logic::Colonel::SetEntitlementPreview). The three share
+      # the `entitlement_preview` prefix that the audit reader filters on;
+      # this one is in the security trail (see #record_end).
+      AUDIT_VERB_END = 'entitlement_preview.end'
+
+      # Why the preview ended. Each value comes from the account that the
+      # colonel check loaded, with no further read.
+      ENDED_BY_NO_ACCOUNT         = 'no_account'         # the session names no account
+      ENDED_BY_ACCOUNT_MISSING    = 'account_missing'    # the named account does not exist
+      ENDED_BY_ROLE_REMOVED       = 'role_removed'       # the account does not have the colonel role
+      ENDED_BY_MAILBOX_UNVERIFIED = 'mailbox_unverified' # a colonel, mailbox not verified
+
       def initialize(app)
         @app = app
       end
@@ -43,7 +64,7 @@ module Onetime
           grants_key  = session[:entitlement_preview_grants_key]
           revokes_key = session[:entitlement_preview_revokes_key]
 
-          if [planid, grants_key, revokes_key].any? { |val| !val.to_s.empty? } && colonel_session?(session)
+          if [planid, grants_key, revokes_key].any? { |val| !val.to_s.empty? } && colonel_session?(env, session)
             Onetime::EntitlementPreview.set(
               planid: planid,
               grants_key: grants_key,
@@ -71,25 +92,113 @@ module Onetime
       # (Onetime::Session::CustomerSessionEvaluator#resolve_customer).
       #
       # An account that is not a colonel ends the preview in the session too
-      # (keys and override sets), as a demotion ends an impersonation. A load
-      # that raises says nothing about the role: the preview is not applied
-      # to this request, the keys stay, and the request is served.
+      # (keys and override sets), as a demotion ends an impersonation, and
+      # the end is recorded (see #end_preview). A load that raises says
+      # nothing about the role: the preview is not applied to this request,
+      # the keys stay, nothing is recorded, and the request is served.
       #
       # On a request where the system roles are not in force
-      # (Onetime::AdminReach) the preview is not applied and the keys stay.
-      def colonel_session?(session)
+      # (Onetime::AdminReach) the preview is not applied, the keys stay and
+      # nothing is recorded.
+      def colonel_session?(env, session)
         return false unless Onetime::AdminReach.system_roles_in_force?
 
         extid     = session['external_id'].to_s
         principal = extid.empty? ? nil : Onetime::Customer.find_by_extid(extid)
         return true if principal&.role?('colonel') && principal.mailbox_verified?
 
-        Onetime::EntitlementPreview.clear_session!(session)
-        OT.info '[entitlement_preview] preview ended: the session account is not a colonel', extid: extid
+        end_preview(env, session, extid, ended_by(extid, principal))
         false
       rescue StandardError => ex
         OT.le "[entitlement_preview] colonel check failed, preview not applied: #{ex.class}: #{ex.message}"
         false
+      end
+
+      def ended_by(extid, principal)
+        return ENDED_BY_NO_ACCOUNT if extid.empty?
+        return ENDED_BY_ACCOUNT_MISSING if principal.nil?
+        return ENDED_BY_ROLE_REMOVED unless principal.role?('colonel')
+
+        ENDED_BY_MAILBOX_UNVERIFIED
+      end
+
+      # Ends the preview in the session, then records the end.
+      #
+      # The keys go first, so a failed audit write cannot keep a preview
+      # active. The event is written when the stored session loses the keys
+      # with this request: the next request of the session then has no
+      # preview key, does not come here, and writes nothing.
+      #
+      # Two requests leave the keys in the stored session, and record
+      # nothing. The request that removes them from the stored session
+      # records the end.
+      #
+      # - The session cannot remove its keys. Each request gets an error
+      #   line.
+      # - The request does not save the session (a probe path,
+      #   Onetime::Middleware::SessionSkip). The preview is not applied, and
+      #   the override sets are deleted.
+      def end_preview(env, session, extid, ended_by)
+        planid = session[:entitlement_preview_planid].to_s
+        Onetime::EntitlementPreview.clear_session!(session)
+
+        if preview_keys?(session)
+          OT.le '[entitlement_preview] preview keys stay in the session, end not recorded', extid: extid
+        elsif session_skipped?(env)
+          OT.info '[entitlement_preview] preview not applied: the session account is not a colonel. ' \
+                  'This request does not save the session, end not recorded',
+            extid: extid,
+            ended_by: ended_by
+        else
+          OT.info '[entitlement_preview] preview ended: the session account is not a colonel',
+            extid: extid,
+            ended_by: ended_by
+          record_end(extid, planid, ended_by)
+        end
+      end
+
+      def preview_keys?(session)
+        Onetime::EntitlementPreview::SESSION_MARKER_KEYS.any? { |key| !session[key].to_s.empty? }
+      end
+
+      # True when rack-session does not save the session of this request
+      # (its :skip option). Read-only: never sets :skip.
+      def session_skipped?(env)
+        options = env[Rack::RACK_SESSION_OPTIONS]
+        options.respond_to?(:[]) && options[:skip] == true
+      end
+
+      # One event in the security trail of the colonel audit log
+      # (ColonelAuditEvent.record_security), under the verb prefix of the
+      # `entitlement_preview.set` event in the operator trail. The request
+      # that ends a preview comes from an account that is not an operator,
+      # and the operator trail takes operator activity only (the
+      # write-frequency invariant on Onetime::ColonelAuditEvent). In the
+      # security trail a repeat of this event cannot push an operator record
+      # out.
+      #
+      # The account is actor and target, as in the set event. The detail is
+      # the plan id and the reason: no session identifier, no key name of an
+      # override set (the name contains the session's id), no email address.
+      #
+      # A session that names no account gets the log line only. An event
+      # with no actor and no target does not tell an operator whose preview
+      # ended, and the session's identifier does not go into an event.
+      #
+      # The write is fail-open: the preview is already ended, and an audit
+      # failure must not stop the request.
+      def record_end(extid, planid, ended_by)
+        return if extid.empty?
+
+        Onetime::ColonelAuditEvent.record_security(
+          actor: extid,
+          verb: AUDIT_VERB_END,
+          target: extid,
+          result: :success,
+          detail: { planid: planid.empty? ? nil : planid, ended_by: ended_by },
+        )
+      rescue StandardError => ex
+        OT.le "[entitlement_preview] end audit failed: #{ex.class}: #{ex.message}"
       end
     end
   end

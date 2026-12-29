@@ -267,7 +267,10 @@ module Onetime
     #      docs/architecture/audit-logging.md), goes to `security_events` via
     #      {.record_security}, under MAX_SECURITY_EVENTS +
     #      SECURITY_EVENT_RETENTION. Flooding it evicts only other events in
-    #      that trail, never an operator record.
+    #      that trail, never an operator record. The end of a plan preview
+    #      whose account is not a colonel goes there too
+    #      (Onetime::Middleware::EntitlementPreviewContext): the request that
+    #      ends it comes from an account that is not an operator.
     #   3. Failure auditing ({Onetime::AuditedFailure}) still excludes bare
     #      authorization/authentication rejections outright — see
     #      AuditedFailure.authorization_rejection?, which also bars the

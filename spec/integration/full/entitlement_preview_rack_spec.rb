@@ -154,6 +154,19 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
     )
   end
 
+  # The events for a preview that the middleware ended in a session of this
+  # colonel account. They are in the security trail of the colonel audit log.
+  def preview_end_events(trail = Onetime::ColonelAuditEvent.recent_security(200))
+    trail.select do |event|
+      event['verb'] == 'entitlement_preview.end' && event['target'] == colonel.extid
+    end
+  end
+
+  # The same events in the operator trail, where the middleware writes none.
+  def operator_trail_end_events
+    preview_end_events(Onetime::ColonelAuditEvent.recent(200))
+  end
+
   after do
     Onetime::EntitlementPreview.clear
     Familia.dbclient.del(grants_key, revokes_key)
@@ -189,6 +202,7 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
       expect(record).not_to be_nil
       expect(record['entitlements']).to match_array(identity_entitlements)
       expect(record['limits']['teams']).to eq(1)
+      expect(preview_end_events).to be_empty
     end
 
     # The preview is a colonel tool. The role is read on each request that
@@ -224,6 +238,73 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
         ).to all(be_nil)
         expect(Familia.dbclient.exists(grants_key, revokes_key)).to eq(0)
       end
+
+      it 'records one event in the security trail, with the account, the plan and the reason' do
+        get '/api/organizations'
+
+        expect(preview_end_events.map { |event| event.slice('actor', 'target', 'result', 'detail') }).to eq(
+          [
+            {
+              'actor' => colonel.extid,
+              'target' => colonel.extid,
+              'result' => 'success',
+              'detail' => { 'planid' => 'identity_v1', 'ended_by' => 'role_removed' },
+            },
+          ],
+        )
+        expect(operator_trail_end_events).to be_empty
+      end
+
+      # The next request has no injected session: the session comes from the
+      # store, by the cookie of the first request.
+      it 'records nothing on the next request of the session' do
+        get '/api/organizations'
+        env 'rack.session', nil
+
+        get '/api/organizations'
+
+        session = last_request.env['rack.session']
+        expect(session['external_id']).to eq(colonel.extid)
+        expect(session['entitlement_preview_planid']).to be_nil
+        expect(preview_end_events.size).to eq(1)
+      end
+    end
+
+    # A probe path does not save the session (Onetime::Middleware::SessionSkip),
+    # so the stored session keeps its preview keys until a request that saves
+    # it. The first request is the colonel's own: it stores the session, with
+    # the keys. The requests after it have no injected session.
+    it 'records nothing on a probe request, and one event on the request that saves the session' do
+      seed_preview_sets(grants: identity_entitlements, revokes: free_entitlements)
+      env 'rack.session', preview_session(planid: 'identity_v1')
+      get '/api/organizations'
+      env 'rack.session', nil
+      colonel.role = 'customer'
+      colonel.save
+
+      2.times { get '/api/v2/status' }
+
+      expect(last_response.status).to eq(200)
+      expect(preview_end_events).to be_empty
+
+      get '/api/organizations'
+
+      expect(last_request.env['rack.session']['entitlement_preview_planid']).to be_nil
+      expect(preview_end_events.size).to eq(1)
+      expect(operator_trail_end_events).to be_empty
+    end
+
+    it 'records the reason when the colonel account is not mailbox-verified' do
+      seed_preview_sets(grants: identity_entitlements, revokes: free_entitlements)
+      colonel.verified = 'false'
+      colonel.save
+      env 'rack.session', preview_session(planid: 'identity_v1')
+
+      get '/api/organizations'
+
+      expect(preview_end_events.map { |event| event['detail'] }).to eq(
+        [{ 'planid' => 'identity_v1', 'ended_by' => 'mailbox_unverified' }],
+      )
     end
 
     it 'serves the actual plan when the colonel account is not mailbox-verified' do

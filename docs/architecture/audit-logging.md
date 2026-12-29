@@ -395,7 +395,7 @@ into one chronological feed tagged with a `trail` field.
 | Sub-stream | Written by | Holds | Retention |
 |---|---|---|---|
 | `events` | `record` | operator MUTATIONS | newest 10,000, no TTL |
-| `security_events` | `record_security` | events an **unauthenticated** caller can cause — rate-limiter cap-hits, failed colonel sign-ins (#4339) — and customer **self-service** actions (listed below) | newest 1,000, 7 days |
+| `security_events` | `record_security` | events an **unauthenticated** caller can cause — rate-limiter cap-hits, failed colonel sign-ins (#4339) — customer **self-service** actions (listed below), and a plan preview that ended because its account is not a colonel | newest 1,000, 7 days |
 | `access_events` | `record_access` | authenticated **observations** — curated sensitive reads and dry-run previews | newest 5,000, 30 days |
 
 One invariant explains all three (the **write-frequency invariant** on the
@@ -607,8 +607,9 @@ throttles that an unauthenticated caller can drive
 the per-customer limits on actions
 that reach outside this system (`sso.diagnostics_throttled`,
 `domain_sender.test_email_throttled`; `Onetime::Security::PerCustomerRateLimit`),
-**failed colonel sign-ins**, and customer **self-service actions** (next
-section).
+**failed colonel sign-ins**, customer **self-service actions** (next
+section), and a **plan preview that the middleware ended** (the section
+after it).
 
 | Verb | Emitted by | Trail |
 |---|---|---|
@@ -689,6 +690,40 @@ path do not here, because a caller-drivable abort-on-write-failure is an
 abort primitive (see `record_security`). An op's failure wrapper (`audit_failures`) is off for
 a self-service call, so a raise there leaves no audit row on either trail;
 the exception still propagates.
+
+### A plan preview that the middleware ended
+
+A plan preview (ADR-020) applies only while the session's account is a
+mailbox-verified colonel. When the account is not, the preview middleware
+(`Onetime::Middleware::EntitlementPreviewContext`) removes the preview from
+the session and records `entitlement_preview.end`.
+
+| Verb | Emitted by | Trail |
+|---|---|---|
+| `entitlement_preview.set`, `entitlement_preview.clear` | `SetEntitlementPreview` | `events` |
+| `entitlement_preview.end` | `EntitlementPreviewContext` | `security_events` |
+
+The request that ends a preview comes from an account that is not an
+operator, so the event is not operator activity and is not in the operator
+trail. The `entitlement_preview` filter of the console returns the three
+verbs together.
+
+- **Actor and target are the account's extid**, as in the set event. `detail`
+  carries the `planid` of the preview and `ended_by`: `role_removed`,
+  `mailbox_unverified` or `account_missing`. It carries no session
+  identifier, no key name of an override set and no email address.
+- **One event for each ended preview.** The request that saves the session
+  without the preview keys writes it, so the next request of the session
+  writes nothing. A request that does not save the session (a probe path,
+  `Onetime::Middleware::SessionSkip`) leaves the keys in the stored session
+  and writes no event.
+- **A session that names no account writes a log line and no event.** There
+  is no account to record as actor or target.
+- **Nothing is recorded where nothing ends**: a request on which the system
+  roles are not in force (`Onetime::AdminReach`), and a request on which the
+  account cannot be loaded. The preview keys stay in the session.
+- **Fail-open.** The preview is removed before the write, so an audit failure
+  cannot keep a preview active, and the request is served.
 
 ### Write-failure posture (#4333)
 
