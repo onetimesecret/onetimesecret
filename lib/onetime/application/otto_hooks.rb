@@ -271,7 +271,8 @@ module Onetime
         # in the datastore.
         # Raised by Core::Controllers::Base#restrict_to_allows? (simple-mode
         # POST /auth/login and the pre-auth password surfaces) and by
-        # Auth::RestrictTo on the invite API's host-policy paths.
+        # Auth::RestrictTo and Auth::SigninGate on the invite API's host-policy
+        # paths.
         #
         # 503, and deliberately NOT the gate's own 404: that reject shape is
         # built to be indistinguishable from an undefined route, so wearing it

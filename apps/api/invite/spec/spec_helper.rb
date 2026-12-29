@@ -45,9 +45,9 @@ INVITE_SPEC_TREE = %r{/apps/api/invite/spec/}
 # the same constants deterministically and rspec-mocks restores whatever was
 # there before, so neither side can win by accident.
 #
-# Auth::RestrictTo is deliberately NOT stubbed — the invite logic's restrict_to
-# gate is exercised against the real module, and the specs stub only its
-# resolution_for/allows? seams.
+# Auth::RestrictTo and Auth::SigninGate are deliberately NOT stubbed — the invite
+# logic's host-policy gates are exercised against the real modules, and the
+# specs stub only their resolution_for/allows? and signin_allowed? seams.
 module InviteAuthStubs
   module Database
     def self.connection

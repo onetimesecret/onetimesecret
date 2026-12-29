@@ -785,6 +785,228 @@ describe('AcceptInvite', () => {
       });
     });
 
+    // signin_allowed is the other check POST /:token/signup makes: whether the
+    // host offers password and email sign-in at all. effective_restrict_to is
+    // unrestricted in these cases, so it alone would render the signup form.
+    describe('sign-in is off on this host', () => {
+      const signinOffInvitation = {
+        ...mockInvitation,
+        effective_restrict_to: unrestricted,
+        signin_allowed: false,
+      };
+
+      it('shows that sign-in is not available, not a form that would fail', async () => {
+        applyBootstrap(bootstrapStore, anonymousBootstrap, { domain_strategy: 'custom' });
+        replyWith({ ...signinOffInvitation, auth_methods: [] });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(false);
+        expect(wrapper.find('[data-testid="invite-restricted-host"]').exists()).toBe(false);
+        // Not the "restricted to a method that does not work" text: nothing
+        // here is restricted.
+        const notice = wrapper.find('[data-testid="signin-unavailable-notice"]').text();
+        expect(notice).toContain('web.login.signin_disabled_message');
+        expect(notice).toContain('web.organizations.invitations.invitation_stays_pending');
+        expect(notice).not.toContain('signin_unavailable_unknown_body');
+        expect(wrapper.find('[data-testid="restricted-use-email-link"]').exists()).toBe(true);
+      });
+
+      it('does not send the invitee back to the same link on the main site', async () => {
+        applyBootstrap(bootstrapStore, anonymousBootstrap, { domain_strategy: 'canonical' });
+        replyWith(signinOffInvitation);
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="restricted-use-email-link"]').exists()).toBe(false);
+      });
+
+      it('still offers SSO when the host has it', async () => {
+        replyWith({ ...signinOffInvitation, auth_methods: [ssoAuthMethod] });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-restricted-host"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(false);
+        expect(wrapper.text()).toContain('web.organizations.invitations.restricted_sso_body');
+        const sso = wrapper.findComponent({ name: 'SsoButton' });
+        expect(sso.props('routeName')).toBe('oidc');
+        expect(sso.props('redirect')).toBe('/invite/test-token-123');
+        expect(wrapper.find('[data-testid="restricted-signin-link"]').exists()).toBe(false);
+      });
+
+      // The API lists auth_methods for custom domains only. On the main site
+      // the page takes the providers from the bootstrap payload instead.
+      describe('main site with platform SSO', () => {
+        const withPlatformSso = (domain_strategy: 'canonical' | 'custom') =>
+          applyBootstrap(bootstrapStore, anonymousBootstrap, {
+            domain_strategy,
+            features: {
+              ...anonymousBootstrap.features,
+              signin: false,
+              sso: {
+                enabled: true,
+                providers: [
+                  { route_name: 'oidc', display_name: 'Platform SSO' },
+                  { route_name: 'github', display_name: 'GitHub' },
+                ],
+                connect_providers: [],
+                enforce_sso_only: false,
+              },
+            },
+          });
+
+        it('offers each provider when sign-in is off', async () => {
+          withPlatformSso('canonical');
+          replyWith(signinOffInvitation);
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.find('[data-testid="invite-restricted-host"]').exists()).toBe(true);
+          expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(false);
+          expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(false);
+          const buttons = wrapper.findAllComponents({ name: 'SsoButton' });
+          expect(buttons.map((b) => b.props('routeName'))).toEqual(['oidc', 'github']);
+          expect(buttons.map((b) => b.props('displayName'))).toEqual(['Platform SSO', 'GitHub']);
+          expect(buttons.map((b) => b.props('redirect'))).toEqual([
+            '/invite/test-token-123',
+            '/invite/test-token-123',
+          ]);
+        });
+
+        // With sign-in off, /signin says that sign-in is not available, so a
+        // link there would be a second dead end.
+        it('offers the providers, not the sign-in page, when restricted to SSO', async () => {
+          withPlatformSso('canonical');
+          replyWith({ ...signinOffInvitation, effective_restrict_to: restrictedTo('sso') });
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.findAllComponents({ name: 'SsoButton' })).toHaveLength(2);
+          expect(wrapper.find('[data-testid="restricted-signin-link"]').exists()).toBe(false);
+        });
+
+        it('keeps the signup form when sign-in is on', async () => {
+          withPlatformSso('canonical');
+          replyWith({ ...signinOffInvitation, signin_allowed: true });
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
+        });
+
+        it.each(['password', 'email_auth', 'webauthn', 'future_method'])(
+          'does not offer bootstrap SSO when the host is restricted to %s',
+          async (method) => {
+            withPlatformSso('canonical');
+            replyWith({
+              ...signinOffInvitation,
+              effective_restrict_to: restrictedTo(method),
+            });
+
+            const wrapper = await mountComponent();
+
+            expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+            expect(wrapper.findComponent({ name: 'SsoButton' }).exists()).toBe(false);
+            expect(wrapper.find('[data-testid="restricted-signin-link"]').exists()).toBe(false);
+          }
+        );
+
+        it('keeps bootstrap SSO available when an older response omits the restriction', async () => {
+          withPlatformSso('canonical');
+          replyWith({ ...signinOffInvitation, effective_restrict_to: undefined });
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.findAllComponents({ name: 'SsoButton' })).toHaveLength(2);
+        });
+
+        it('goes by the API on a custom domain, also when its list is empty', async () => {
+          withPlatformSso('custom');
+          replyWith({ ...signinOffInvitation, auth_methods: [] });
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+          expect(wrapper.findComponent({ name: 'SsoButton' }).exists()).toBe(false);
+        });
+      });
+
+      it('leaves an SSO-restricted host as it is', async () => {
+        replyWith({
+          ...mockInvitation,
+          effective_restrict_to: restrictedTo('sso', 'domain'),
+          signin_allowed: false,
+          auth_methods: [ssoAuthMethod],
+        });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-restricted-host"]').exists()).toBe(true);
+        expect(wrapper.findComponent({ name: 'SsoButton' }).exists()).toBe(true);
+      });
+
+      it('offers no sign-in page link for a method that sign-in off also closes', async () => {
+        replyWith({
+          ...mockInvitation,
+          effective_restrict_to: restrictedTo('email_auth'),
+          signin_allowed: false,
+        });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="restricted-signin-link"]').exists()).toBe(false);
+      });
+
+      it('keeps the restriction text when the restriction itself is unavailable', async () => {
+        replyWith({
+          ...mockInvitation,
+          effective_restrict_to: unavailable('sso'),
+          signin_allowed: false,
+          auth_methods: [],
+        });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+        expect(wrapper.text()).toContain('web.organizations.invitations.signin_unavailable_body');
+        expect(wrapper.text()).not.toContain('web.login.signin_disabled_message');
+      });
+
+      it('renders the signup form when sign-in is on', async () => {
+        replyWith({ ...signinOffInvitation, signin_allowed: true });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
+      });
+
+      it('renders the signup form when an older backend does not send the field', async () => {
+        replyWith({ ...mockInvitation, effective_restrict_to: unrestricted });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(false);
+      });
+
+      it('lets a signed-in invitee accept', async () => {
+        applyBootstrap(bootstrapStore, authenticatedBootstrap, {
+          email: 'invitee@example.com',
+          cust: { ...mockCustomer, email: 'invitee@example.com' },
+        });
+        replyWith({ ...signinOffInvitation, auth_methods: [] });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-direct-accept"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="accept-invitation-btn"]').exists()).toBe(true);
+      });
+    });
+
     describe('restriction never masks a token failure', () => {
       it('renders the bad-token error, not a restriction, for an unknown token', async () => {
         // A genuine 404 from GET must still read as a bad token. It cannot be

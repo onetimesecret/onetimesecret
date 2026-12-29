@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'auth/restrict_to'
+require 'auth/signin_gate'
 require 'onetime/security/invite_token_rate_limiter'
 
 module InviteAPI::Logic
@@ -48,6 +49,17 @@ module InviteAPI::Logic
     # enforce_restrict_to! below for why the Rodauth-side gate cannot reach it
     # and why "create the account but skip the autologin" is the wrong shape.
     #
+    # ## Sign-in opt-in (ADR-024, ADR-034#invite-signup-is-gated)
+    #
+    # `restrict_to` says which methods a host allows, not whether the host
+    # offers sign-in at all. A custom domain that never turned sign-in on can
+    # have no restriction, so the first gate passes there. enforce_signin_gate!
+    # asks the second question, with the answer POST /auth/login gives on the
+    # same host.
+    #
+    # The sign-up (self-registration) setting is NOT consulted. An invitation
+    # is meant to work on a host where self-registration is closed.
+    #
     class SignupAndAccept < InviteAPI::Logic::Base
       include Onetime::LoggerMethods
 
@@ -75,8 +87,10 @@ module InviteAPI::Logic
         # (ADR-034#reject-as-not-found-not-forbidden), so this
         # runs FIRST — before the rate limiter, before the token is even read.
         # A dark endpoint must not consume the invitee's rate-limit budget or
-        # touch invitation state.
+        # touch invitation state. The same goes for a host that does not offer
+        # sign-in at all.
         enforce_restrict_to!
+        enforce_signin_gate!
 
         # Rate limiting for noauth endpoint - prevents token enumeration
         client_ip    = @strategy_result&.metadata&.dig(:ip) || @strategy_result&.metadata&.dig('ip') || '0.0.0.0'
@@ -262,6 +276,42 @@ module InviteAPI::Logic
         # loaded. No error_key — an undefined route has no bespoke i18n string,
         # and reusing the invite API's "not found or expired" key would assert
         # something false about a token that is perfectly valid.
+        raise_not_found('Not found')
+      end
+
+      # The sign-in opt-in gate for this endpoint (ADR-024,
+      # ADR-034#invite-signup-is-gated).
+      #
+      # Auth::SigninGate covers the Rodauth routes and skips internal requests,
+      # because an internal request has no request host. The account here is
+      # created by one, so without this check a custom domain whose sign-in is
+      # off refused POST /auth/login and still created a password account and a
+      # session for it here.
+      #
+      # signin_allowed? answers for password and email sign-in only. SSO is not
+      # on this axis: an SSO-only host refuses this password signup and keeps
+      # its SSO sign-in, which is where the invitee goes instead.
+      #
+      # An unreadable policy raises Onetime::SigninPolicyUnavailable (503) from
+      # signin_allowed?. It is not rescued here, so it never reads as a 404.
+      #
+      # The log event is the one Auth::SigninGate writes for a Rodauth route,
+      # without the request path: the path of this endpoint has the invitation
+      # token in it.
+      def enforce_signin_gate!
+        return if Auth::SigninGate.signin_allowed?(restrict_to_env)
+
+        Auth::Logging.log_auth_event(
+          :signin_gate_route_rejected,
+          level: :info,
+          route: :invite_signup,
+          axis: :signin,
+          domain_strategy: domain_strategy,
+          host: display_domain,
+        )
+
+        # Same body as enforce_restrict_to!, so the answer does not tell which
+        # of the two gates refused.
         raise_not_found('Not found')
       end
 

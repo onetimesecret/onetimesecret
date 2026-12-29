@@ -7,7 +7,6 @@
   import { acceptInviteResponseSchema } from '@/schemas/api/invite/responses/accept-invite';
   import {
     showInviteResponseSchema,
-    type AuthMethod,
     type ShowInviteResponse,
   } from '@/schemas/api/invite/responses/show-invite';
   import type { SigninRestrictTo } from '@/schemas/contracts/custom-domain/signin-config';
@@ -22,6 +21,7 @@
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useCsrfStore } from '@/shared/stores/csrfStore';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
+  import { getSsoProviders } from '@/utils/features';
   import { formatDisplayDate } from '@/utils/format';
   import { hardNavigate } from '@/utils/navigation';
   import { isAxiosError } from 'axios';
@@ -90,13 +90,14 @@
    * - accepted: User just accepted in this session (terminal, redirect pending)
    * - declined: User just declined in this session (terminal, redirect pending)
    * - invalid: Invitation is expired, declined, revoked, or doesn't exist
-   * - restricted_host: This host restricts sign-in to a method that is not
-   *   password (ADR-034#invite-signup-is-gated), so the signup form here
-   *   would 404. Offers the
-   *   host's actual method instead.
-   * - signin_unavailable: The host's restriction cannot be honoured at all
-   *   (resolution `unavailable`, including `source: conflict`), so no
-   *   sign-in method works here.
+   * - restricted_host: This host does not take a password sign-in
+   *   (ADR-034#invite-signup-is-gated), so the signup form here would 404,
+   *   but it does have another method. Either it restricts sign-in to that
+   *   method, or sign-in is off here and SSO is available. Offers the host's
+   *   actual method instead.
+   * - signin_unavailable: No sign-in method works here. Either the host's
+   *   restriction cannot be honoured at all (resolution `unavailable`,
+   *   including `source: conflict`), or sign-in is off and there is no SSO.
    */
   type InviteState =
     | 'loading'
@@ -177,24 +178,41 @@
   const restrictToResolution = computed(() => invitation.value?.effective_restrict_to ?? null);
 
   /**
-   * The restriction stands but nothing can satisfy it, so this host offers no
-   * way to sign in at all.
+   * Whether password and email sign-in are off on this host (ADR-024). The
+   * signup endpoint makes the same check, so the signup form would 404.
+   *
+   * Only an explicit false counts. An older backend does not send the field,
+   * and the page then behaves as it did before the field existed.
+   */
+  const signinOff = computed(() => invitation.value?.signin_allowed === false);
+
+  /** The restriction stands but nothing on this host can satisfy it. */
+  const restrictionUnavailable = computed(
+    () => restrictToResolution.value?.state === 'unavailable'
+  );
+
+  /**
+   * This host offers no way to sign in at all: its restriction cannot be
+   * satisfied, or sign-in is off and there is no SSO to use instead.
    *
    * `source: 'conflict'` (global and domain naming different methods, which
    * has no intersection under ADR-034#resolution-intersects-never-widens)
-   * always resolves `unavailable`, so this one
-   * check covers both; only the COPY branches on source.
+   * always resolves `unavailable`, so restrictionUnavailable covers both; only
+   * the COPY branches on source.
    */
-  const signinUnavailable = computed(() => restrictToResolution.value?.state === 'unavailable');
+  const signinUnavailable = computed(
+    () => restrictionUnavailable.value || (signinOff.value && !ssoOffered.value)
+  );
 
   /**
-   * This host permits a single method and it is NOT password — i.e. the case
+   * This host has a method to offer and it is NOT password — i.e. the case
    * where the signup form below would POST into the
    * ADR-034#invite-signup-is-gated gate and 404.
    *
-   * False when unrestricted, when restricted to password (nothing changes),
-   * and when the resolution is unavailable (that is signinUnavailable's
-   * state, and it must not also read as "use this other method").
+   * False when nothing works here (that is signinUnavailable's state, and it
+   * must not also read as "use this other method"). With sign-in off, what is
+   * left after that check is SSO. Otherwise false when unrestricted and when
+   * restricted to password (nothing changes).
    *
    * TRUE when `state` is `restricted` but `restrict_to` parsed to null: the
    * schema degrades an unrecognized method to null while `state` keeps
@@ -204,6 +222,8 @@
    * exists to close. The copy falls back to an unnamed variant.
    */
   const restrictedAway = computed(() => {
+    if (signinUnavailable.value) return false;
+    if (signinOff.value) return true;
     const resolution = restrictToResolution.value;
     if (resolution?.state !== 'restricted') return false;
     return resolution.restrict_to !== 'password';
@@ -223,17 +243,47 @@
     return method ? t(METHOD_LABEL_KEYS[method]) : null;
   });
 
-  type RoutableSsoMethod = Extract<AuthMethod, { type: 'sso' }> & {
-    platform_route_name: string;
-  };
+  interface SsoOption {
+    routeName: string;
+    displayName?: string;
+  }
 
-  /** Routable tenant or platform-fallback SSO methods reported for this host. */
-  const ssoMethods = computed(() =>
-    (invitation.value?.auth_methods ?? []).filter(
-      (entry): entry is RoutableSsoMethod =>
-        entry.type === 'sso' && Boolean(entry.platform_route_name)
-    )
-  );
+  /**
+   * SSO providers this host can use, tenant or platform.
+   *
+   * The API lists auth_methods for custom domains only, and that list is final
+   * there: an empty one means no provider. On the main site the key is absent,
+   * so the providers come from the bootstrap payload, which the server
+   * resolves for the request host.
+   */
+  const ssoMethods = computed<SsoOption[]>(() => {
+    const methods = invitation.value?.auth_methods;
+    if (!methods) {
+      // Bootstrap lists configured providers. The host's resolved method
+      // restriction still decides whether SSO may be offered (ADR-034).
+      const resolution = restrictToResolution.value;
+      if (
+        resolution?.state === 'unavailable' ||
+        (resolution?.state === 'restricted' && resolution.restrict_to !== 'sso')
+      ) {
+        return [];
+      }
+      return getSsoProviders().map((provider) => ({
+        routeName: provider.route_name,
+        displayName: provider.display_name,
+      }));
+    }
+    return methods.flatMap((entry) =>
+      entry.type === 'sso' && entry.platform_route_name
+        ? [
+            {
+              routeName: entry.platform_route_name,
+              displayName: entry.display_name ?? undefined,
+            },
+          ]
+        : []
+    );
+  });
 
   /**
    * Whether the host's single permitted method is SSO — the one restricted
@@ -243,6 +293,15 @@
    * they return here authenticated and accept).
    */
   const ssoRestricted = computed(() => restrictToResolution.value?.restrict_to === 'sso');
+
+  /**
+   * Whether SSO is the method to offer in place of the signup form: the host
+   * is restricted to it, or sign-in is off and the host still has an SSO
+   * provider. SSO does not depend on the sign-in setting.
+   */
+  const ssoOffered = computed(
+    () => ssoRestricted.value || (signinOff.value && ssoMethods.value.length > 0)
+  );
 
   /**
    * Sign-in page, returning here afterwards. A string rather than a location
@@ -262,7 +321,7 @@
    * creates nothing, so it is still pending.
    */
   const restrictedNotice = computed(() => {
-    if (ssoRestricted.value) {
+    if (ssoOffered.value) {
       return t('web.organizations.invitations.restricted_sso_body');
     }
     const method = restrictedMethodLabel.value;
@@ -278,8 +337,14 @@
    * A conflict is named AS a conflict — `restrict_to` carries the global
    * method, the one still in force, and presenting it as the winner would
    * misdescribe a state where neither side applies.
+   *
+   * With sign-in off and no unavailable restriction, there is no restricted
+   * method to name. The text is the one the sign-in page shows on such a host.
    */
   const unavailableNotice = computed(() => {
+    if (!restrictionUnavailable.value) {
+      return t('web.login.signin_disabled_message');
+    }
     const resolution = restrictToResolution.value;
     const method = restrictedMethodLabel.value;
     if (resolution?.source === 'conflict' && method) {
@@ -289,6 +354,15 @@
       ? t('web.organizations.invitations.signin_unavailable_body', { method })
       : t('web.organizations.invitations.signin_unavailable_unknown_body');
   });
+
+  /**
+   * Whether to point at the invitation email, whose link opens the main site.
+   * Not when sign-in is off on the main site itself: the invitee is already
+   * there, and the link would bring them back to this page.
+   */
+  const showEmailLinkHint = computed(
+    () => !(signinOff.value && bootstrapStore.domain_strategy === 'canonical')
+  );
 
   /**
    * Detects if the currently logged-in user has a different email
@@ -844,9 +918,11 @@
     <!--
       Restricted Host State (ADR-034#invite-signup-is-gated, #4139)
 
-      This host restricts sign-in to a single method that is not password, so
-      POST /api/invite/:token/signup 404s and creates nothing. Render the
-      method the host actually offers instead of a form that cannot submit.
+      This host does not take a password sign-in but has another method: it
+      restricts sign-in to that method, or sign-in is off and SSO is
+      available. POST /api/invite/:token/signup 404s and creates nothing.
+      Render the method the host actually offers instead of a form that cannot
+      submit.
     -->
     <div
       v-else-if="inviteState === 'restricted_host'"
@@ -929,22 +1005,22 @@
         </div>
       </div>
 
-      <!-- SSO: route directly when the API supplied usable provider metadata. -->
+      <!-- SSO: go straight to the provider when this host has a usable one. -->
       <div
-        v-if="ssoRestricted && ssoMethods.length > 0"
+        v-if="ssoOffered && ssoMethods.length > 0"
         class="mt-6 space-y-3">
         <SsoButton
           v-for="method in ssoMethods"
-          :key="method.platform_route_name"
-          :route-name="method.platform_route_name!"
-          :display-name="method.display_name ?? undefined"
+          :key="method.routeName"
+          :route-name="method.routeName"
+          :display-name="method.displayName"
           :redirect="`/invite/${invitationToken}`" />
       </div>
 
       <!--
-        Canonical SSO and restricted email-auth/webauthn are completed by the
-        sign-in page. Preserve the invite return path so this handoff cannot
-        loop back to the same unauthenticated static invite state.
+        Restricted email-auth/webauthn, and SSO without provider metadata, are
+        completed by the sign-in page. Preserve the invite return path so this
+        handoff cannot loop back to the same unauthenticated static invite state.
       -->
       <router-link
         v-else
@@ -952,7 +1028,7 @@
         data-testid="restricted-signin-link"
         class="mt-6 inline-flex w-full justify-center rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:bg-brand-500 dark:hover:bg-brand-400">
         {{
-          ssoRestricted
+          ssoOffered
             ? t('web.organizations.invitations.restricted_sso_cta')
             : t('web.login.button_sign_in')
         }}
@@ -974,7 +1050,8 @@
 
       The host's restriction stands but cannot be honoured — its method cannot
       run here, or global and domain name different methods and neither
-      applies. No sign-in method works, so offer none and say why.
+      applies. Or sign-in is off on this host and it has no SSO. No sign-in
+      method works, so offer none and say why.
     -->
     <div
       v-else-if="inviteState === 'signin_unavailable'"
@@ -1050,6 +1127,7 @@
       </div>
 
       <p
+        v-if="showEmailLinkHint"
         data-testid="restricted-use-email-link"
         class="mt-6 text-center text-sm text-gray-600 dark:text-gray-300">
         {{ t('web.organizations.invitations.restricted_use_email_link') }}
