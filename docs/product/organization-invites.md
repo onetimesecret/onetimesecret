@@ -56,6 +56,8 @@ The two management routes take the invitation's membership id (`:id`). The token
 
 `ShowInvite` returns structured responses for *every* invitation state (pending/accepted/declined/expired). Only truly unknown tokens 404. The response carries a computed `actionable` flag so the frontend can branch without a second round-trip. It deliberately carries **no** `account_exists` flag (AZ7 anti-enumeration hardening): unauthenticated visitors always start in the signup flow, and the frontend falls back to signin only when the signup endpoint returns its generic `signup_unavailable` error (#3856) — which likewise never confirms account existence.
 
+`POST /api/invite/:token/signup` creates a password account, so it answers 404 on a host that does not take password sign-in: one restricted to another method, or one where sign-in is off. Sign-in is off on a custom domain until its owner turns it on. `ShowInvite` reports both as `effective_restrict_to` and `signin_allowed`, and the page then offers SSO if the host has it, or says that sign-in is not available. The invitation stays pending. See [ADR-034](../adr/adr-034-restrict-to-enforcement.md#invite-signup-is-gated).
+
 ## Dimensions we track
 
 Reference: industry comparison across 10 SaaS products (Clerk, GitHub, Slack, Notion, Linear, Figma, 1Password, Atlassian, WorkOS, Zitadel). These are the dimensions on which invite systems differ, and where OTS sits.
@@ -79,7 +81,8 @@ Reference: industry comparison across 10 SaaS products (Clerk, GitHub, Slack, No
 `AcceptInvite.vue` drives the view via a single computed `inviteState`:
 
 ```
-loading → { signup_required | signin_required | direct_accept | wrong_email |
+loading → { signup_required | signin_required | restricted_host |
+            signin_unavailable | direct_accept | wrong_email |
             already_accepted | invalid }
                                   ↓ (user action resolves)
                             { accepted | declined }
