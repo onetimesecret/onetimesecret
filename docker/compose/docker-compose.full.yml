@@ -34,6 +34,11 @@ services:
       - DOMAIN=${DOMAIN:-localhost}
       - CERTIFICATE_EMAIL=${CERTIFICATE_EMAIL:-admin@example.com}
       - PUBLIC_DIR=/var/www/public
+      # Address ranges of a load balancer, CDN or tunnel in front of this
+      # proxy, separated by spaces. Only these may name the client's address.
+      # The default is loopback: this proxy is the edge. See the notes at
+      # trusted_proxies in the Caddyfile before you list private_ranges.
+      - CADDY_TRUSTED_PROXIES=${CADDY_TRUSTED_PROXIES:-127.0.0.1/32 ::1/128}
     logging:
       driver: 'json-file'
       options:
