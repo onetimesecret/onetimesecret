@@ -306,9 +306,21 @@ module Onetime
     # to change a membership's role — direct assignment (self.role = 'admin')
     # does not trigger re-materialization.
     #
+    # The role, updated_at and the entitlement sets are written in one atomic
+    # step, and only if the stored membership still has the role this copy was
+    # loaded with. The caller's checks (not an owner, not the last owner) were
+    # made on that role. A save would write the whole copy: it would store a
+    # removed membership again, which grants access without an entry in the
+    # member list, and undo another role change.
+    #
     # @param new_role [String] The new role ('owner', 'admin', or 'member')
     # @return [Boolean] True if role change and materialization succeeded
-    # @raise [Onetime::Problem] If new_role is invalid
+    # @raise [Onetime::Problem] If new_role is invalid, or the organization is
+    #   gone; nothing was written
+    # @raise [Onetime::RecordNotFound] If the membership was removed since this
+    #   copy was loaded; nothing was written
+    # @raise [RoleChanged] If another request changed the role since this copy
+    #   was loaded; nothing was written
     def change_role!(new_role)
       new_role = new_role.to_s
       unless ROLE_ENTITLEMENTS.key?(new_role)
@@ -317,11 +329,14 @@ module Onetime
 
       return true if role == new_role # No-op if unchanged
 
-      self.role = new_role
+      org = organization
+      raise Onetime::Problem, "Materialization failed for role change to #{new_role}" unless org
 
-      # Re-materialize entitlements with new role template (persists role field)
-      unless materialize_for_role!
-        raise Onetime::Problem, "Materialization failed for role change to #{new_role}"
+      case store_role_entitlements(org, new_role: new_role)
+      when :removed
+        raise Onetime::RecordNotFound, 'The membership no longer exists'
+      when :role_changed
+        raise RoleChanged, 'The role was changed by another request'
       end
 
       true
