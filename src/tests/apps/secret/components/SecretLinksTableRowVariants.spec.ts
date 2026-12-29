@@ -340,7 +340,7 @@ describe('SecretLinksTableRow memo blur forwarding', () => {
     });
     await vi.dynamicImportSettled();
     await wrapper.get('button[class~="group/memo"]').trigger('click');
-    const editor = wrapper.get<HTMLInputElement>('input[maxlength="100"]');
+    const editor = wrapper.get<HTMLInputElement>('input[type="text"]');
     await editor.setValue('  edited memo  ');
     expect(document.activeElement).toBe(editor.element);
     return { wrapper, input: editor.element, record, onUpdateMemo, showRow };

@@ -28,6 +28,19 @@ function onFailedSave(record: () => RecentSecretRecord, handle: (typed: string) 
   );
 }
 
+export type MemoError = { kind: 'too-long'; max: number } | { kind: 'markup' };
+
+// Native maxlength cuts a paste before we can warn. Count Unicode code points
+// in the text we submit, keeping the guest limit and UpdateReceipt::MEMO_MAX_LENGTH.
+function validateMemo(value: string, source: RecentSecretRecord['source']): MemoError | undefined {
+  const max = source === 'api' ? 500 : 100;
+  const text = value.trim();
+  // Each code point takes at most two UTF-16 units. Avoid copying a large paste.
+  if (text.length > 2 * max || Array.from(text).length > max) return { kind: 'too-long', max };
+  if (source === 'api' && incomingMemoHasMarkup(text)) return { kind: 'markup' };
+  return undefined;
+}
+
 export type MemoConflict =
   | { kind: 'pending' }
   | { kind: 'failed' }
@@ -48,11 +61,7 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
    */
   const displayedMemo = computed(() => record().pendingMemo ?? record().memo ?? '');
 
-  // Only server-backed memos go through the plain-text conversion that
-  // strips tag-shaped references and decodes character references.
-  const memoInvalid = computed(
-    () => record().source === 'api' && incomingMemoHasMarkup(memoInputValue.value)
-  );
+  const memoError = computed(() => validateMemo(memoInputValue.value, record().source));
 
   // A refresh can show the queued text before an earlier write reaches
   // the server. If the queued write fails, that snapshot cannot confirm it.
@@ -119,7 +128,7 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
   return {
     memoInputValue,
     displayedMemo,
-    memoInvalid,
+    memoError,
     memoConflict,
     startDraft,
     submitDraft,
@@ -181,13 +190,13 @@ export function useMemoEditor(
   save: (id: string, memo: string) => void
 ) {
   const draft = useMemoDraft(record, save);
-  const { memoInputValue, displayedMemo, memoInvalid, memoConflict } = draft;
+  const { memoInputValue, displayedMemo, memoError, memoConflict } = draft;
   const input = useMemoInput(record, draft);
   const { isEditingMemo, memoInputRef, memoButtonRef } = input;
   const deferred = shallowRef<{ text: string; explicit: boolean; version?: number }>();
 
   const commitMemo = (explicit: boolean) => {
-    if (!isEditingMemo.value || memoInvalid.value) return;
+    if (!isEditingMemo.value || memoError.value) return;
     if (memoConflict.value?.kind === 'pending') {
       deferred.value = {
         text: memoInputValue.value,
@@ -245,7 +254,7 @@ export function useMemoEditor(
     displayedMemo,
     isSavingMemo: computed(() => record().pendingMemo !== undefined),
     memoInputValue,
-    memoInvalid,
+    memoError,
     memoConflict,
     resolveMemo,
     saveMemo,

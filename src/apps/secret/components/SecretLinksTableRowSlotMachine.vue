@@ -55,7 +55,7 @@
     isSavingMemo,
     canEditMemo,
     memoInputValue,
-    memoInvalid,
+    memoError,
     memoConflict,
     resolveMemo,
     memoInputRef,
@@ -243,7 +243,7 @@
                 v-if="isEditingMemo"
                 ref="memoInputRef"
                 v-model="memoInputValue"
-                :invalid="memoInvalid"
+                :error="memoError"
                 :conflict="memoConflict"
                 class="max-w-sm"
                 @keydown="handleMemoKeydown"

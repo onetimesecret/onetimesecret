@@ -95,3 +95,31 @@ test('a sender can correct a receipt reference by keyboard before saving', async
     await closeContexts(opened);
   }
 });
+
+test('replacing one digit in a long receipt memo saves the whole correction', async ({ browser }) => {
+  const opened: BrowserContext[] = [];
+  try {
+    const { page, edit, input } = await openReceiptRow(browser, opened);
+    const prefix = 'a'.repeat(118) + 'CASE-246';
+    await edit.press('Enter');
+    await input.fill(prefix + '9');
+    const initial = page.waitForResponse((response) => isMemoSave(response.request()));
+    await input.press('Enter');
+    expect((await initial).ok()).toBe(true);
+    await page.reload();
+
+    await edit.press('Enter');
+    await expect(input).toHaveValue(prefix + '9');
+    await input.press('End');
+    await input.press('Shift+ArrowLeft');
+    await input.press('8');
+    await expect(input).toHaveValue(prefix + '8');
+    const saved = page.waitForResponse((response) => isMemoSave(response.request()));
+    await input.press('Tab');
+    expect((await saved).ok()).toBe(true);
+    await page.reload();
+    await expect(edit).toContainText(prefix + '8');
+  } finally {
+    await closeContexts(opened);
+  }
+});

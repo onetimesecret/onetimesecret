@@ -30,7 +30,7 @@ const record: RecentSecretRecord = {
 };
 
 const memoButton = 'button[class~="group/memo"]';
-const memoInput = 'input[maxlength="100"]';
+const memoInput = 'input[type="text"]';
 
 describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
   '%s memo editor keyboard focus',
