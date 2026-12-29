@@ -585,6 +585,8 @@ RSpec.describe V2::Logic::Secrets::RevealSecret, type: :integration do
       let(:new_address) { "reveal-moved-#{SecureRandom.hex(6)}@example.com" }
       let(:cleanup) { [] }
 
+      include_context 'region has plans', 'pro_monthly'
+
       around do |example|
         original_secret          = ENV['FEDERATION_SECRET']
         ENV['FEDERATION_SECRET'] = 'test_federation_secret_32chars!'

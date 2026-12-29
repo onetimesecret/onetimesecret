@@ -35,6 +35,8 @@ RSpec.describe 'EnsureDefaultWorkspace: pending snapshot stored in the same seco
     require 'billing/operations/process_webhook_event'
   end
 
+  include_context 'region has plans', 'identity_plus_v1', 'team_plus_v1'
+
   around do |example|
     original_secret = ENV['FEDERATION_SECRET']
     ENV['FEDERATION_SECRET'] = 'test_federation_secret_32chars!'

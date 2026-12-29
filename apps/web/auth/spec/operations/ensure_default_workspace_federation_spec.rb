@@ -75,6 +75,8 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
     require 'billing/models/pending_federated_subscription'
   end
 
+  include_context 'region has plans', 'pro_monthly', 'identity_monthly'
+
   # Federation requires a configured HMAC secret; EmailHash.compute reads it
   # from ENV first (see lib/onetime/utils/email_hash.rb).
   around do |example|
