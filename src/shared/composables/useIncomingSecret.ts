@@ -12,7 +12,7 @@ import { secretSize } from '@/shared/utils/secretSize';
 import { incomingMemoHasMarkup, incomingMemoLength } from '@/shared/utils/incomingMemo';
 import { refocus } from '@/shared/utils/refocus';
 import axios from 'axios';
-import { computed, getCurrentScope, ref, watch } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -84,13 +84,18 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   // form says so until the sender starts a new secret: the corner notice hides
   // after a few seconds, and an empty form would invite them to send it again.
   const justSubmitted = ref(false);
+  let dismissSuccess: (() => void) | undefined;
+  if (scope) onScopeDispose(() => dismissSuccess?.());
   const hasDraft = computed(() =>
     Boolean(form.value.secret || form.value.memo || form.value.passphrase)
   );
   watch(
     () => hasDraft.value || (!soleRecipient.value && !!form.value.recipientId),
     (started) => {
-      if (started) justSubmitted.value = false;
+      if (!started) return;
+      justSubmitted.value = false;
+      dismissSuccess?.();
+      dismissSuccess = undefined;
     }
   );
 
@@ -332,12 +337,14 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     const stayed = attempt !== null && attempt === navigationAttempt(router);
     const page = { name: 'IncomingSuccess', params: { receiptKey } };
     if (stayed && (await openConfirmationPage(router, page))) return;
-    if (scope?.active === false) {
+    // If a pending navigation is cancelled the form still needs its status.
+    // If it completes, the labelled notice must survive the form's disposal.
+    if (scope?.active !== false) justSubmitted.value = true;
+    if (scope?.active === false || navigationAttempt(router) === null) {
       notifications.enqueue(t('incoming.previous_submission_accepted'), 'success', 'top');
       return;
     }
-    justSubmitted.value = true;
-    notifications.show(t('incoming.submitted_title'), 'success', 'top');
+    dismissSuccess = notifications.show(t('incoming.submitted_title'), 'success', 'top');
   };
 
   const submit = async () => {

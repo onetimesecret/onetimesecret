@@ -240,7 +240,7 @@ describe('IncomingForm when the response arrives', () => {
   });
 
   it('does not override a navigation that is still waiting on a guard', async () => {
-    const { router, submit, respond, route, notice } = await openForm();
+    const { router, submit, respond, route, wrapper } = await openForm();
     const release = holdNavigation(router);
     await submit();
     const leaving = router.push('/elsewhere');
@@ -250,7 +250,8 @@ describe('IncomingForm when the response arrives', () => {
     await leaving;
 
     expect(route()).toBe('/elsewhere');
-    expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
+    wrapper.unmount();
+    expect(useNotificationsStore().message).toBe('incoming.previous_submission_accepted');
   });
 
   it('does not redirect for a request sent during another navigation', async () => {
@@ -353,6 +354,7 @@ describe('IncomingForm when the response arrives', () => {
         if (first === 'the recipient') await chooseRecipient();
 
         expect(status().text()).toBe('');
+        expect(useNotificationsStore().isVisible).toBe(false);
       }
     );
 
@@ -363,6 +365,37 @@ describe('IncomingForm when the response arrives', () => {
       await wrapper.get('textarea').setValue('another draft');
       expect(status().text()).toBe('');
       expect(canSubmit()).toBe(true);
+    });
+
+    it('removes the success notice before showing a new submission error', async () => {
+      captureAppLogs();
+      const { wrapper, reply } = await submitWithoutPage(true);
+      const notices = useNotificationsStore();
+      expect(notices.message).toBe('incoming.submitted_title');
+
+      await wrapper.get('textarea').setValue('another draft');
+      await wrapper.get('form').trigger('submit');
+      await flushPromises();
+      await reply(1, 503);
+
+      expect(wrapper.get('[role="alert"]').text()).toBe('web.COMMON.unexpected_error');
+      expect(notices.isVisible).toBe(false);
+    });
+
+    it('removes the fallback notice when the sender leaves that form', async () => {
+      const { wrapper } = await submitWithoutPage();
+      const notices = useNotificationsStore();
+      expect(notices.isVisible).toBe(true);
+      wrapper.unmount();
+      expect(notices.isVisible).toBe(false);
+    });
+
+    it('leaves a newer notice alone when the next draft starts', async () => {
+      const { wrapper } = await submitWithoutPage(true);
+      const notices = useNotificationsStore();
+      notices.show('Another notice', 'info');
+      await wrapper.get('textarea').setValue('another draft');
+      expect(notices.message).toBe('Another notice');
     });
 
     it('keeps the message when the sender clears the empty form', async () => {
