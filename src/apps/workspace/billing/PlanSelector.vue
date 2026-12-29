@@ -862,6 +862,7 @@ aria-live="polite">
       :open="showPlanChangeModal"
       :org-ext-id="selectedOrg?.extid ?? ''"
       :current-plan="subscribedPlan"
+      :current-plan-name="currentPlan?.name"
       :target-plan="targetPlan"
       @close="handlePlanChangeClose"
       @success="handlePlanChangeSuccess"

@@ -17,6 +17,7 @@ const props = defineProps<{
   open: boolean;
   orgExtId: string;
   currentPlan: BillingPlan | null;
+  currentPlanName?: string;
   targetPlan: BillingPlan | null;
 }>();
 
@@ -31,35 +32,52 @@ const preview = ref<PlanChangePreviewResponse | null>(null);
 const error = ref('');
 const isLoadingPreview = computed(() => props.open && !preview.value && !error.value);
 
-// Computed
-// Determine if this is an upgrade based on price (industry standard approach).
-// Higher price = upgrade, lower price = downgrade.
-// Falls back to display_order for same-price plans (e.g., interval changes).
-const isUpgrade = computed(() => {
-  if (!props.currentPlan || !props.targetPlan) return false;
+type PreviewPrice = PlanChangePreviewResponse['current_plan'];
 
-  // Primary: Compare by amount (monthly-equivalent for fair comparison)
-  const currentAmount = props.currentPlan.monthly_equivalent_amount ?? props.currentPlan.amount;
-  const targetAmount = props.targetPlan.monthly_equivalent_amount ?? props.targetPlan.amount;
+function monthlyAmount(price: PreviewPrice) {
+  if (!Number.isFinite(price?.amount) || price.amount < 0) return null;
+  if (price.interval === 'month') return price.amount;
+  if (price.interval === 'year') return price.amount / 12;
+  return null;
+}
 
-  if (targetAmount !== currentAmount) {
-    return targetAmount > currentAmount;
+function priceLabel(price: PreviewPrice, currency: string) {
+  if (!Number.isFinite(price?.amount) || price.amount < 0) return t('web.COMMON.unknown');
+  return `${formatCurrency(price.amount, currency)}/${price.interval || t('web.COMMON.unknown')}`;
+}
+
+const direction = computed(() => {
+  const { currentPlan, targetPlan } = props;
+  if (!targetPlan) return null;
+
+  // A retired price has no catalog entry. Compare both recurring prices
+  // from the same preview, without counting today's prorated charge.
+  if (!currentPlan) {
+    if (!preview.value) return null;
+    const current = monthlyAmount(preview.value.current_plan);
+    const target = monthlyAmount(preview.value.new_plan);
+    if (current === null || target === null || current === target) return null;
+    return target > current ? 'upgrade' : 'downgrade';
   }
 
-  // Fallback: Compare by display_order for same-price plans
-  return props.targetPlan.display_order > props.currentPlan.display_order;
+  const current = currentPlan.monthly_equivalent_amount ?? currentPlan.amount;
+  const target = targetPlan.monthly_equivalent_amount ?? targetPlan.amount;
+  const higher = target === current ? targetPlan.display_order > currentPlan.display_order : target > current;
+  return higher ? 'upgrade' : 'downgrade';
 });
 
 const dialogTitle = computed(() => {
-  const planName = props.targetPlan?.name ?? '';
-  return isUpgrade.value
-    ? t('web.billing.plans.upgrade_to', { plan: planName })
-    : t('web.billing.plans.downgrade_to', { plan: planName });
+  const plan = props.targetPlan?.name ?? '';
+  if (direction.value === 'upgrade') return t('web.billing.plans.upgrade_to', { plan });
+  if (direction.value === 'downgrade') return t('web.billing.plans.downgrade_to', { plan });
+  return t('web.billing.overview.change_plan');
 });
 
-const confirmButtonLabel = computed(() =>
-  isUpgrade.value ? t('web.billing.plans.confirm_upgrade') : t('web.billing.plans.confirm_downgrade')
-);
+const confirmButtonLabel = computed(() => {
+  if (direction.value === 'upgrade') return t('web.billing.plans.confirm_upgrade');
+  if (direction.value === 'downgrade') return t('web.billing.plans.confirm_downgrade');
+  return t('web.COMMON.word_confirm');
+});
 
 const formattedNextBillingDate = computed(() => {
   if (!preview.value?.next_billing_date) return null;
@@ -74,7 +92,7 @@ const hasNewProrationFields = computed(() => {
 
 // Determine if this is a downgrade with significant credit that exceeds or equals next bill
 const showCreditBreakdown = computed(() => {
-  if (!preview.value || isUpgrade.value) return false;
+  if (!preview.value || direction.value === 'upgrade') return false;
 
   // Show breakdown when there's credit being applied
   const credit = preview.value.credit_applied ?? 0;
@@ -237,18 +255,19 @@ aria-describedby="plan-change-description"
               <!-- Header -->
               <div class="sm:flex sm:items-start">
                 <div
+                  v-if="direction"
                   :class="[
                     'mx-auto flex size-12 shrink-0 items-center justify-center rounded-full sm:mx-0 sm:size-10',
-                    isUpgrade
+                    direction === 'upgrade'
                       ? 'bg-brand-100 dark:bg-brand-900/30'
                       : 'bg-yellow-100 dark:bg-yellow-900/30'
                   ]">
                   <OIcon
                     collection="heroicons"
-                    :name="isUpgrade ? 'arrow-trending-up' : 'arrow-trending-down'"
+                    :name="direction === 'upgrade' ? 'arrow-trending-up' : 'arrow-trending-down'"
                     :class="[
                       'size-6',
-                      isUpgrade
+                      direction === 'upgrade'
                         ? 'text-brand-600 dark:text-brand-400'
                         : 'text-yellow-600 dark:text-yellow-400'
                     ]"
@@ -314,13 +333,13 @@ aria-live="polite">
                     <div class="flex justify-between">
                       <span class="text-gray-600 dark:text-gray-400">{{ t('web.billing.plans.current_plan_label') }}</span>
                       <span class="font-medium text-gray-900 dark:text-white">
-                        {{ currentPlan?.name }} ({{ formatCurrency(preview.current_plan.amount, preview.currency) }}/{{ preview.current_plan.interval }})
+                        {{ currentPlan?.name ?? currentPlanName }} ({{ priceLabel(preview.current_plan, preview.currency) }})
                       </span>
                     </div>
                     <div class="flex justify-between">
                       <span class="text-gray-600 dark:text-gray-400">{{ t('web.billing.plans.new_plan_label') }}</span>
                       <span class="font-medium text-gray-900 dark:text-white">
-                        {{ targetPlan?.name }} ({{ formatCurrency(preview.new_plan.amount, preview.currency) }}/{{ preview.new_plan.interval }})
+                        {{ targetPlan?.name }} ({{ priceLabel(preview.new_plan, preview.currency) }})
                       </span>
                     </div>
 
@@ -443,7 +462,7 @@ aria-live="polite">
                   :disabled="!confirmablePriceId"
                   :class="[
                     'inline-flex w-full justify-center rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm sm:w-auto',
-                    isUpgrade
+                    direction !== 'downgrade'
                       ? 'bg-brand-600 hover:bg-brand-500 dark:bg-brand-500 dark:hover:bg-brand-400'
                       : 'bg-yellow-600 hover:bg-yellow-500 dark:bg-yellow-500 dark:hover:bg-yellow-400',
                     !confirmablePriceId && 'cursor-not-allowed opacity-50'

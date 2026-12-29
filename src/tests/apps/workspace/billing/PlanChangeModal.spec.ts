@@ -134,6 +134,7 @@ describe('PlanChangeModal', () => {
     open?: boolean;
     orgExtId?: string;
     currentPlan?: typeof mockCurrentPlan | null;
+    currentPlanName?: string;
     targetPlan?: typeof mockTargetPlan | null;
   } = {}) => {
     const component = mount(PlanChangeModal, {
@@ -180,6 +181,61 @@ describe('PlanChangeModal', () => {
       mockPreviewPlanChange.mockResolvedValueOnce(mockPreviewResponse);
       wrapper = await mountComponent({ targetPlan: downgradePlan });
       expect(wrapper.text()).toContain('web.billing.plans.downgrade_to');
+    });
+  });
+
+  describe('Current price missing from the catalog', () => {
+    it('waits for the quote before offering an upgrade and submits the previewed price', async () => {
+      let finish!: (value: typeof mockPreviewResponse) => void;
+      mockPreviewPlanChange.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+      wrapper = await mountComponent({ currentPlan: null, currentPlanName: 'Identity Plus' });
+
+      expect(wrapper.get('h3').text()).toBe('web.billing.overview.change_plan');
+      expect(wrapper.get('button').attributes('disabled')).toBeDefined();
+      finish(mockPreviewResponse);
+      await flushPromises();
+
+      expect(wrapper.get('h3').text()).toBe('web.billing.plans.upgrade_to');
+      expect(wrapper.text()).toContain('Identity Plus');
+      expect(wrapper.get('button').text()).toBe('web.billing.plans.confirm_upgrade');
+      mockChangePlan.mockResolvedValueOnce({ success: true });
+      await wrapper.get('button').trigger('click');
+      expect(mockChangePlan).toHaveBeenCalledExactlyOnceWith('org_123', mockTargetPlan.stripe_price_id);
+    });
+
+    it.each([
+      [34800, 'year', 9900, 'month', 'upgrade'],
+      [9900, 'month', 34800, 'year', 'downgrade'],
+      [0, 'month', 2900, 'month', 'upgrade'],
+      [9900, 'month', 2900, 'month', 'downgrade'],
+    ] as const)('compares %i/%s with %i/%s (%s)', async (amount, interval, next, period, direction) => {
+      mockPreviewPlanChange.mockResolvedValueOnce({
+        ...mockPreviewResponse,
+        current_plan: { ...mockPreviewResponse.current_plan, amount, interval },
+        new_plan: { ...mockPreviewResponse.new_plan, amount: next, interval: period },
+      });
+      wrapper = await mountComponent({ currentPlan: null });
+
+      expect(wrapper.get('h3').text()).toBe(`web.billing.plans.${direction}_to`);
+      expect(wrapper.get('button').text()).toBe(`web.billing.plans.confirm_${direction}`);
+    });
+
+    it.each([
+      [null, 'month'],
+      [2900, null],
+      [2900, 'week'],
+      [9900, 'month'],
+    ])('uses neutral wording for a current price of %s/%s', async (amount, interval) => {
+      mockPreviewPlanChange.mockResolvedValueOnce({
+        ...mockPreviewResponse,
+        current_plan: { ...mockPreviewResponse.current_plan, amount, interval },
+      });
+      wrapper = await mountComponent({ currentPlan: null });
+
+      expect(wrapper.get('h3').text()).toBe('web.billing.overview.change_plan');
+      expect(wrapper.get('button').text()).toBe('web.COMMON.word_confirm');
+      expect(wrapper.findComponent({ name: 'OIcon' }).exists()).toBe(false);
+      if (amount === null) expect(wrapper.text()).toContain('web.COMMON.unknown');
     });
   });
 
