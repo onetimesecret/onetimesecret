@@ -7,6 +7,7 @@ import incomingRoutes from '@/apps/secret/routes/incoming';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createTestI18n, setupTestPinia } from '@tests/setup';
+import { captureAppLogs } from '@tests/utils/appLogs';
 import { dropFocus } from '@tests/utils/dropFocus';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -192,7 +193,7 @@ describe.each([
 
 it('ignores a late reference requirement from a previous form while drafting on another page', async () => {
   const { wrapper, api, pinia, client } = await openForm(BrandedHomepage, {});
-  const notice = vi.spyOn(useNotificationsStore(), 'show');
+  const notices = useNotificationsStore();
   let rejectMemo!: () => void;
   api.onPost('/api/incoming/secret').replyOnce(() => new Promise((resolve) => {
     rejectMemo = () => resolve([422, {
@@ -216,7 +217,8 @@ it('ignores a late reference requirement from a previous form while drafting on 
   expect(api.history.get).toHaveLength(2);
   expect(current.get('textarea').element.value).toBe('second draft');
   expect(current.get<HTMLInputElement>('#incoming-memo').element.required).toBe(false);
-  expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.previous_submission_rejected', 'error', 'top');
+  expect(notices.message).toBe('incoming.previous_submission_rejected');
+  expect(notices.severity).toBe('error');
 });
 
 describe('Clear Form on a custom domain', () => {
@@ -407,6 +409,28 @@ describe('Incoming memo', () => {
     expect(submit.element.disabled).toBe(true);
     await wrapper.get('#incoming-memo').setValue('CASE-246');
     expect(submit.element.disabled).toBe(false);
+  });
+
+  it('reports a failed retry after the sender corrects a rejected reference', async () => {
+    const logs = captureAppLogs();
+    const { wrapper, api } = await openForm(IncomingForm, {});
+    api.onPost('/api/incoming/secret').replyOnce(422, {
+      field: 'memo', error: 'Enter a reference.',
+    });
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.get('#memo-error').text()).toBe('Enter a reference.');
+    expect(wrapper.find('[data-testid="incoming-submission-error"]').exists()).toBe(false);
+
+    await wrapper.get('#incoming-memo').setValue('CASE-246');
+    api.onPost('/api/incoming/secret').replyOnce(503);
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(api.history.post).toHaveLength(2);
+    expect(logs.error).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('#memo-error').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="incoming-submission-error"]').text()).toBeTruthy();
   });
 
   // The control the sender used cannot take the focus back in these cases: the

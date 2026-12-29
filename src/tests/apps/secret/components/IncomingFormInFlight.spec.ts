@@ -35,24 +35,28 @@ async function openForm({ confirmation = blank as RouteComponent, single = false
       ],
     },
   });
-  let respond!: () => void;
-  let fail!: () => void;
+  const replies: ((status: number) => void)[] = [];
   axiosMock!.onPost('/api/incoming/secret').reply(
     () =>
       new Promise((resolve) => {
-        fail = () => resolve([500, {}]);
-        respond = () =>
+        const key = `synthetic-receipt-${replies.length + 1}`;
+        replies.push((status) => {
+          if (status !== 200) {
+            resolve([status, {}]);
+            return;
+          }
           resolve([
             200,
             {
               success: true,
               message: 'Synthetic response',
               record: {
-                receipt: { identifier: 'synthetic-receipt-1', key: 'synthetic-receipt-1' },
+                receipt: { identifier: key, key },
                 secret: { identifier: 'synthetic-secret-1', key: 'synthetic-secret-1' },
               },
             },
           ]);
+        });
       })
   );
 
@@ -68,10 +72,12 @@ async function openForm({ confirmation = blank as RouteComponent, single = false
   watchNavigationAttempts(router);
   await router.push('/incoming');
 
-  const wrapper = mount(IncomingForm, {
-    attachTo: document.body,
-    global: { plugins: [pinia, createTestI18n(), router], provide: { api } },
-  });
+  const mountForm = () =>
+    mount(IncomingForm, {
+      attachTo: document.body,
+      global: { plugins: [pinia, createTestI18n(), router], provide: { api } },
+    });
+  const wrapper = mountForm();
   const notice = vi.spyOn(useNotificationsStore(), 'show');
   await flushPromises();
   const chooseRecipient = async () => {
@@ -81,8 +87,15 @@ async function openForm({ confirmation = blank as RouteComponent, single = false
   if (!single) await chooseRecipient();
   await wrapper.get('textarea').setValue('synthetic draft');
 
+  const reply = async (index: number, status: number) => {
+    replies[index](status);
+    await flushPromises();
+  };
+
   return {
     wrapper,
+    mountForm,
+    reply,
     router,
     notice,
     route: () => router.currentRoute.value.path,
@@ -96,14 +109,8 @@ async function openForm({ confirmation = blank as RouteComponent, single = false
       await wrapper.get('form').trigger('submit');
       await vi.waitFor(() => expect(axiosMock!.history.post).toHaveLength(1));
     },
-    respond: async () => {
-      respond();
-      await flushPromises();
-    },
-    fail: async () => {
-      fail();
-      await flushPromises();
-    },
+    respond: () => reply(0, 200),
+    fail: () => reply(0, 500),
   };
 }
 
@@ -150,6 +157,63 @@ describe('IncomingForm when the request fails', () => {
 
     expect(document.activeElement).toBe(elsewhere);
     elsewhere.remove();
+  });
+});
+
+describe('a second Incoming form while the first request is pending', () => {
+  async function sendBoth() {
+    captureAppLogs();
+    const first = await openForm();
+    await first.submit();
+    await first.router.push('/incoming/previous-receipt');
+    first.wrapper.unmount();
+    await first.router.push('/incoming');
+    const second = first.mountForm();
+    await flushPromises();
+    await second.get('#incoming-recipient').trigger('click');
+    await second.findAll('[role="option"]')[1].trigger('click');
+    await second.get('textarea').setValue('second draft');
+    await second.get('form').trigger('submit');
+    await flushPromises();
+    return { second, reply: first.reply, route: first.route, notices: useNotificationsStore() };
+  }
+
+  it.each([true, false])('keeps the error with its draft (older first: %s)', async (olderFirst) => {
+    const { second, reply, route, notices } = await sendBoth();
+    if (olderFirst) await reply(0, 200);
+    await reply(1, 503);
+    if (!olderFirst) await reply(0, 200);
+
+    expect(route()).toBe('/incoming');
+    expect(second.get('textarea').element.value).toBe('second draft');
+    expect(notices.message).toBe('incoming.previous_submission_accepted');
+    notices.hide();
+    await flushPromises();
+    expect(second.get('[role="alert"]').text()).toBe('web.COMMON.unexpected_error');
+
+    await second.get('form').trigger('submit');
+    await flushPromises();
+    await reply(2, 200);
+    expect(second.find('[role="alert"]').exists()).toBe(false);
+    expect(route()).toBe('/incoming/synthetic-receipt-3');
+  });
+
+  it('distinguishes an earlier failure from the new confirmation', async () => {
+    const { reply, route, notices } = await sendBoth();
+    await reply(1, 200);
+    await reply(0, 503);
+
+    expect(route()).toBe('/incoming/synthetic-receipt-2');
+    expect(notices.message).toBe('incoming.previous_submission_unconfirmed');
+  });
+
+  it('keeps the error on the current form until reset', async () => {
+    const { second, reply } = await sendBoth();
+    await reply(1, 503);
+    await reply(0, 200);
+    expect(second.get('[role="alert"]').text()).toBeTruthy();
+    await second.get('[data-testid="incoming-form-reset"]').trigger('click');
+    expect(second.find('[role="alert"]').exists()).toBe(false);
   });
 });
 

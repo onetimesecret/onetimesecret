@@ -313,6 +313,14 @@
         @update:model-value="handleMemoUpdate"
         @blur="validateMemo" />
 
+      <p
+        v-if="errors.submission"
+        role="alert"
+        data-testid="incoming-submission-error"
+        class="text-sm font-medium text-red-700 dark:text-red-300">
+        {{ errors.submission }}
+      </p>
+
       <!-- Action Buttons -->
       <p v-if="defaultTtl" class="text-sm text-gray-600 dark:text-gray-300">
         {{ t('incoming.expires_after_duration', { duration: formatDuration(defaultTtl) }) }}
