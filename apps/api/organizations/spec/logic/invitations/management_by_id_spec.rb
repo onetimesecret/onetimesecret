@@ -8,7 +8,7 @@ RSpec.describe 'Invitation management by id' do
   let(:organization) { double('Organization', objid: 'org-123') }
   let(:invitation) do
     double('Invitation', objid: 'inv-123', organization_objid: 'org-123',
-      pending?: true, resend_count: 0)
+      pending?: true, role: 'member', resend_count: 0)
   end
   let(:strategy_result) do
     double('StrategyResult', session: {}, user: customer,

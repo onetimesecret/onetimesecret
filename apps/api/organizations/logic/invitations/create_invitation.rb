@@ -10,7 +10,8 @@ module OrganizationAPI::Logic
     #
     # POST /api/org/:extid/invitations
     #
-    # Requires the manage_members capability in the target organization.
+    # Requires the manage_members capability in the target organization, and
+    # the admin or owner role to invite an admin.
     # Params:
     #   - email (required): Email address to invite
     #   - role (optional): Role to assign ('member' or 'admin', default: 'member')

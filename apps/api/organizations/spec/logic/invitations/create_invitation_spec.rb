@@ -495,7 +495,7 @@ RSpec.describe OrganizationAPI::Logic::Invitations::CreateInvitation do
     let(:entitlements) { double('SortedSet', any?: has_entitlements) }
     let(:has_entitlements) { false }
     let(:owner_membership) do
-      instance_double(Onetime::OrganizationMembership, active?: true, domain_scoped?: false)
+      instance_double(Onetime::OrganizationMembership, active?: true, admin?: true, domain_scoped?: false)
     end
 
     before do
