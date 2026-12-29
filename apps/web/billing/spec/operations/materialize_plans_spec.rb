@@ -198,6 +198,16 @@ RSpec.describe Billing::Operations::MaterializePlans, :billing_cli do
         expect(result.errors.first[:reason]).to include('1/3 membership failures')
       end
 
+      it 'does not count a member who was removed during the run' do
+        allow(memberships[1]).to receive(:materialize_for_role!).and_return(nil)
+
+        result = described_class.call(include_memberships: true, iterator: iterator)
+
+        expect(result.failed).to eq(0)
+        expect(result.memberships_succeeded).to eq(2)
+        expect(result.memberships_failed).to eq(0)
+      end
+
       it 'records the false-return reason in the cascade details for audit' do
         allow(memberships[2]).to receive(:materialize_for_role!).and_return(false)
 

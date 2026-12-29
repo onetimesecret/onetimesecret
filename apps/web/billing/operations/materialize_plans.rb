@@ -308,9 +308,15 @@ module Billing
         details     = []
         succeeded   = 0
         failed      = 0
+        removed     = 0
 
         memberships.each do |membership|
-            if membership.materialize_for_role!(org)
+            materialized = membership.materialize_for_role!(org)
+            if materialized.nil?
+              # Removed since the list was loaded: there is nothing to
+              # materialize, and nothing failed.
+              removed += 1
+            elsif materialized
               succeeded += 1
               details   << build_membership_detail(membership, org, :ok)
             else
@@ -340,7 +346,7 @@ module Billing
         cascade_result = {
           success: succeeded,
           failed: failed,
-          total: memberships.size,
+          total: memberships.size - removed,
           details: details,
         }
 
@@ -355,7 +361,7 @@ module Billing
         else
           logger.debug 'Cascade succeeded',
             org_extid: org.extid,
-            memberships_total: memberships.size,
+            memberships_total: cascade_result[:total],
             memberships_succeeded: succeeded
           :ok
         end

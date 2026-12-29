@@ -28,6 +28,8 @@ module OrganizationAPI::Logic
 
       VALID_ROLES = %w[member admin].freeze
 
+      ROLE_CHANGE_ATTEMPTS = 3
+
       attr_reader :organization, :target_member, :target_membership, :new_role, :old_role
 
       def process_params
@@ -61,14 +63,7 @@ module OrganizationAPI::Logic
       end
 
       def process
-        # Capture old role BEFORE updating (for audit log and response)
-        @old_role = @target_membership.role
-
-        OT.ld "[UpdateMemberRole] Changing role for #{@target_member.extid} from #{@old_role} to #{@new_role}"
-
-        @target_membership.change_role!(@new_role)
-        @target_membership.updated_at = Familia.now.to_f
-        @target_membership.save
+        change_target_role!
 
         # Audit log for role changes
         OT.info "[AUDIT] action=role_change actor=#{cust.extid} target=#{@target_member.extid} " \
@@ -101,6 +96,29 @@ module OrganizationAPI::Logic
       end
 
       protected
+
+      # Change the role of the membership that raise_concerns checked. When
+      # another request removed the member or changed the role since then,
+      # nothing is written: load the membership and check it again, so the
+      # answer is the one for what is stored now.
+      def change_target_role!
+        attempts = 0
+        begin
+          attempts += 1
+          # Capture old role BEFORE updating (for audit log and response)
+          @old_role = @target_membership.role
+
+          OT.ld "[UpdateMemberRole] Changing role for #{@target_member.extid} from #{@old_role} to #{@new_role}"
+
+          @target_membership.change_role!(@new_role)
+        rescue Onetime::OrganizationMembership::RoleChanged, Onetime::RecordNotFound
+          raise if attempts >= ROLE_CHANGE_ATTEMPTS
+
+          @target_membership = load_membership(@organization, @target_member)
+          validate_role_change!
+          retry
+        end
+      end
 
       # Best-effort security notification to the member whose role changed.
       # Queued via RabbitMQ; a delivery failure must never fail the role change.

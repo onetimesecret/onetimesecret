@@ -38,8 +38,6 @@ RSpec.describe Onetime::Operations::Memberships::SetRole do
         role: 'member',
         active?: true,
         owner?: false,
-        :updated_at= => nil,
-        save: true,
       )
     end
 
@@ -59,7 +57,6 @@ RSpec.describe Onetime::Operations::Memberships::SetRole do
 
         expect(result.status).to eq(:anonymous_owner)
         expect(membership).not_to have_received(:change_role!)
-        expect(membership).not_to have_received(:save)
         expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
           hash_including(verb: 'membership.set_role', result: :failure, detail: hash_including(reason: 'anonymous_owner')),
         )
@@ -75,7 +72,34 @@ RSpec.describe Onetime::Operations::Memberships::SetRole do
       expect(result.org_id).to eq('on_org_ext')
       expect(result.customer_id).to eq('ur_member')
       expect(membership).to have_received(:change_role!).with('admin')
-      expect(membership).to have_received(:save)
+    end
+
+    describe 'when another request changed the membership after the lookup' do
+      def call_op = described_class.new(org: org, customer: customer, new_role: 'admin', actor: actor).call
+
+      it 'answers :not_found and records one refusal when the member was removed' do
+        allow(membership).to receive(:change_role!).and_raise(Onetime::RecordNotFound, 'gone')
+        allow(Onetime::OrganizationMembership).to receive(:find_by_org_customer).and_return(membership, nil)
+
+        expect(call_op.status).to eq(:not_found)
+        expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(hash_including(result: :failure))
+      end
+
+      it 'checks the new role again: the last owner is not demoted' do
+        owner = double('OrganizationMembership', role: 'owner', active?: true, owner?: true)
+        allow(membership).to receive(:change_role!).and_raise(Onetime::OrganizationMembership::RoleChanged, 'changed')
+        allow(Onetime::OrganizationMembership).to receive(:find_by_org_customer).and_return(membership, owner)
+        allow(Onetime::OrganizationMembership).to receive(:active_for_org).with(org).and_return([owner])
+
+        expect(call_op.status).to eq(:last_owner)
+      end
+
+      it 'gives up when the role keeps changing' do
+        allow(membership).to receive(:change_role!).and_raise(Onetime::OrganizationMembership::RoleChanged, 'changed')
+
+        expect { call_op }.to raise_error(Onetime::OrganizationMembership::RoleChanged)
+        expect(membership).to have_received(:change_role!).exactly(3).times
+      end
     end
 
     it 'records EXACTLY ONE audit event (public actor, target = member extid, org_id in detail)' do
@@ -240,8 +264,6 @@ RSpec.describe Onetime::Operations::Memberships::SetRole do
         role: 'owner',
         active?: true,
         owner?: true,
-        :updated_at= => nil,
-        save: true,
       )
     end
 
@@ -310,9 +332,6 @@ RSpec.describe Onetime::Operations::Memberships::SetRole do
       m.customer_objid = 'cust-obj-mat'
       m.role = 'member'
       m.save
-      # Yield collection writes without a second scalar round-trip (matches the
-      # model's own change_role_spec pattern for the unsaved-parent guard).
-      allow(m).to receive(:save_with_collections).and_yield.and_return(true)
       m
     end
 
