@@ -497,6 +497,8 @@ module Onetime
           # Auth token paths (variable length, scrub any segment):
           # - /forgot/:key, /auth/reset-password/:key, /account/email/confirm/:token
           # - /l/:shortcode - short links (variable length)
+          # - /link-sso/:token, /sso-link-confirm/:token - connect an SSO
+          #   identity to an account
           #
           # Admin paths:
           # - /colonel/* - admin paths need full debugging context; scrub multi-segment
@@ -645,11 +647,19 @@ module Onetime
             event
           end
 
+          # A path separator, literal or percent-encoded. A page that sends the
+          # visitor to sign in puts its own path in the query
+          # (`/signin?redirect=%2Finvite%2F<token>`), and a redirect that
+          # carries that address again encodes it once more (`%252F`).
+          # Mirrors SENSITIVE_PATH_PATTERN in
+          # src/plugins/core/diagnostics/scrubbers.ts.
+          PATH_SEPARATOR = %r{(?:/|%(?:25)*2F)}i
+
           # Pattern for identifier paths - matches segments >= MIN_IDENTIFIER_LENGTH chars
           # that look like base-36 identifiers (lowercase alphanumeric).
           # This avoids false positives on named paths like /receipt/recent.
           IDENTIFIER_PATH_PATTERN = %r{
-            (/(?:secret|receipt|private|metadata|incoming)/)([0-9a-z]{#{MIN_IDENTIFIER_LENGTH},})
+            (#{PATH_SEPARATOR}(?:secret|receipt|private|metadata|incoming)#{PATH_SEPARATOR})([0-9a-z]{#{MIN_IDENTIFIER_LENGTH},})
           }x
 
           # Pattern for auth token and shortcode paths - these have variable-length
@@ -682,12 +692,14 @@ module Onetime
           # pure signal loss. Mirrors the same guard in
           # src/plugins/core/diagnostics/scrubbers.ts SENSITIVE_PATH_PATTERN.
           AUTH_TOKEN_PATH_PATTERN = %r{
-            (/(?:confirm|forgot|invite|l)/)(?!:)[^/?#]+ |  # Email confirmation, password reset, invitations, shortcodes
-            (/auth/reset-password/)(?!:)[^/?#]+            # Auth reset password
+            # Email confirmation, password reset, invitations, shortcodes, SSO account links
+            (#{PATH_SEPARATOR}(?:confirm|forgot|invite|l|link-sso|sso-link-confirm)#{PATH_SEPARATOR})(?!:)[^/?#]+ |
+            # Auth reset password
+            (#{PATH_SEPARATOR}auth#{PATH_SEPARATOR}reset-password#{PATH_SEPARATOR})(?!:)[^/?#]+
           }x
 
           # Pattern for colonel admin paths - multi-segment scrubbing
-          COLONEL_PATH_PATTERN = %r{(/colonel/)[^/?#]+(?:/[^/?#]+)*}x
+          COLONEL_PATH_PATTERN = %r{(#{PATH_SEPARATOR}colonel#{PATH_SEPARATOR})[^/?#]+(?:/[^/?#]+)*}x
 
           # Query parameter names that contain sensitive data
           SENSITIVE_QUERY_PARAMS = %w[key secret token passphrase].freeze
