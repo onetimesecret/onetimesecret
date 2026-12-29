@@ -217,7 +217,7 @@ module Onetime
       def resolve_anonymous_identity(request, _env)
         logger.debug '[IdentityResolution] Resolved anonymous identity',
           ip: Onetime::Utils::ClientIp.from_request(request),
-          path: request.path_info
+          path: Onetime::Application::RequestLogger.redacted_path(request)
 
         {
           user: build_anonymous_user(request),

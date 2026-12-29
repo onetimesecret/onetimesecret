@@ -44,7 +44,7 @@ module V1
       res['X-OTS-Intended-Status'] = '403'
       not_found_response ex.message
     rescue OT::FormError => ex
-      OT.ld "[carefully] FormError: #{ex.message} (#{req.path})"
+      OT.ld "[carefully] FormError: #{ex.message} (#{redacted_request_path})"
 
       # Track form errors in Sentry. They can indicate bugs that would
       # not surface any other way. We track as messages though since

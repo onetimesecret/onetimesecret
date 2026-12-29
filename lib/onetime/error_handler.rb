@@ -147,8 +147,9 @@ module Onetime
 
     # Builds the request-derived context safe to attach to an error log line
     # or error-tracking event. The query string is never included — only the
-    # bare path — and request parameters are included only when their name
-    # is explicitly allow-listed via #allowed_error_fields. This is what
+    # path, with link keys and account tokens redacted — and request
+    # parameters are included only when their name is explicitly
+    # allow-listed via #allowed_error_fields. This is what
     # keeps a POST body's secret/passphrase value (or a query-string secret
     # smuggled onto any request) from ever reaching an error report: there
     # is no blocklist to keep up to date, just an empty allowlist by default.
@@ -159,9 +160,10 @@ module Onetime
     def self.safe_request_context(req)
       return {} unless req
 
+      method  = req.request_method if req.respond_to?(:request_method)
       context = {
-        path: (req.path if req.respond_to?(:path)),
-        method: (req.request_method if req.respond_to?(:request_method)),
+        path: (Onetime::Application::RequestLogger.redact_path(req.path, method) if req.respond_to?(:path)),
+        method: method,
         ip: safe_request_ip(req),
       }.compact
 

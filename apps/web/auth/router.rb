@@ -355,8 +355,7 @@ module Auth
         http_logger.debug 'Auth router request',
           {
             method: r.request_method,
-            path_info: r.path_info,
-            request_uri: r.env['REQUEST_URI'],
+            path: Onetime::Application::RequestLogger.redacted_path(r),
             script_name: r.env['SCRIPT_NAME'],
           }
       end
