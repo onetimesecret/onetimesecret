@@ -3,16 +3,17 @@
 <script setup lang="ts">
 import { useMemoNavigation } from '@/apps/secret/composables/useMemoNavigation';
 import { provideShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
-import { useI18n } from 'vue-i18n';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
-import { computed, useId } from 'vue';
+import { useMousePressed } from '@vueuse/core';
+import { computed, useId, useTemplateRef } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import SecretLinksTableRow from './SecretLinksTableRow.vue';
 
 const { t } = useI18n();
 provideShareLinkCopy();
-useMemoNavigation();
+const { editingMemo } = useMemoNavigation();
 
 // The caller's aria-labelledby is not a prop: it falls through to the root
 // group below.
@@ -56,12 +57,31 @@ const rows = computed(() => {
   const sorted = [...props.records].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const numbered = sorted.map((record, i) => ({
     record,
+    key: record.extid ? record.id : record.receiptReference ?? record.id,
     index: record.guestReceiptNumber ?? sorted.length - i,
     created: isCreatedLink(record),
   }));
   const match = numbered.findIndex((row) => row.created);
   if (match > 0) numbered.unshift(...numbered.splice(match, 1));
   return numbered;
+});
+
+// Pressing another row blurs the editor before the click. Keep the
+// target under the pointer until the press ends.
+const { pressed } = useMousePressed({ target: useTemplateRef('list'), capture: true });
+
+// Moving a keyed row can blur its input and submit an unfinished memo.
+// Keep the relative order of existing rows while an editor is open, but
+// always use the latest statuses, conflicts and list membership.
+const displayRows = computed<typeof rows.value>((previous) => {
+  const current = rows.value;
+  if (!previous || (!editingMemo.value && !pressed.value)) return current;
+
+  const order = new Map(previous.map(({ key }, i) => [key, i]));
+  // Show new arrivals below the edit, unless this tab just created the link.
+  const position = (row: (typeof current)[number]) =>
+    order.get(row.key) ?? (row.created ? -1 : order.size);
+  return [...current].sort((a, b) => position(a) - position(b));
 });
 
 const handleCopy = () => {
@@ -110,10 +130,13 @@ const handleCopy = () => {
         {{ t('web.LABELS.caption_recent_secrets') }}
       </span>
 
-      <ul role="list" class="-mb-2">
+      <ul
+        ref="list"
+        role="list"
+        class="-mb-2">
         <SecretLinksTableRow
-          v-for="({ record, index, created }, position) in rows"
-          :key="record.extid ? record.id : record.receiptReference ?? record.id"
+          v-for="({ record, key, index, created }, position) in displayRows"
+          :key="key"
           :record="record"
           :index="index"
           :is-last="position === rows.length - 1"
