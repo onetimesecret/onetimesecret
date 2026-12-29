@@ -96,3 +96,47 @@ status
 status, = @mw.call(@env_for.call('POST', 'e' * CAP))
 [status, @seen[:body]]
 #=> [200, ('e' * CAP)]
+
+## A DELETE with a declared oversized body is refused with 413 (some clients send a JSON DELETE)
+@seen[:body] = :untouched
+status, = @mw.call(@env_for.call('DELETE', 'd' * 2000))
+[status, @seen[:body]]
+#=> [413, :untouched]
+
+## A DELETE with no Content-Length and an oversized body is refused with 413
+@seen[:body] = :untouched
+status, = @mw.call(@env_for.call('DELETE', 'd' * 2000, :none))
+[status, @seen[:body]]
+#=> [413, :untouched]
+
+# =================================================================
+# RequestBodyLimit.resolve_max_bytes
+# =================================================================
+
+## An unset ceiling derives the default from the secret size, floored at 4 MiB
+Onetime::Middleware::RequestBodyLimit.resolve_max_bytes(nil, 10_000)
+#=> 4_194_304
+
+## A large secret size raises the default with x6 headroom for JSON escapes
+Onetime::Middleware::RequestBodyLimit.resolve_max_bytes(nil, 2_000_000)
+#=> (2_000_000 * 6) + 65_536
+
+## An integer ceiling is used as given
+Onetime::Middleware::RequestBodyLimit.resolve_max_bytes(1_048_576, 10_000)
+#=> 1_048_576
+
+## An integer string ceiling is parsed to its byte count
+Onetime::Middleware::RequestBodyLimit.resolve_max_bytes('1048576', 10_000)
+#=> 1_048_576
+
+## A non-numeric ceiling is ignored and the derived default is used
+Onetime::Middleware::RequestBodyLimit.resolve_max_bytes('4MiB', 10_000)
+#=> 4_194_304
+
+## A zero ceiling is kept as given, so #call disables the guard
+Onetime::Middleware::RequestBodyLimit.resolve_max_bytes(0, 10_000)
+#=> 0
+
+## A negative ceiling is kept as given, so #call disables the guard
+Onetime::Middleware::RequestBodyLimit.resolve_max_bytes(-1, 10_000)
+#=> -1

@@ -2,7 +2,7 @@ Security
 --------
 
 - Added defensive request-size limits. The V2 and V3 secret API now bounds the
-  number of recipient entries it examines when creating a secret; a request
+  number of recipient entries it examines (up to 10) when creating a secret; a request
   whose only usable address falls beyond the bound is rejected with a recipient
   validation error rather than creating a secret with no recipient. A new
   app-wide maximum request body size is enforced with a 413

@@ -135,6 +135,12 @@ RSpec.describe 'V2 BaseSecretAction config path bug' do
       expect(subject.recipient).to eq(['late@example.com'])
     end
 
+    it 'descends into nested recipient arrays to the first address' do
+      base_params['secret']['recipient'] = [[['nested@example.com']]]
+      subject.process_params
+      expect(subject.recipient).to eq(['nested@example.com'])
+    end
+
     it 'stops scanning after the first non-empty address' do
       base_params['secret']['recipient'] = ['first@example.com'] + Array.new(50) { |i| "<a#{i}>" }
       allow(subject).to receive(:sanitize_email).and_call_original

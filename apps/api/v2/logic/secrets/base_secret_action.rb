@@ -208,37 +208,37 @@ module V2::Logic
       # Sanitization keeps trash out but does not validate as an email address.
       #
       def process_recipient
-        # Scan candidates up to MAX_RECIPIENT_CANDIDATES, stopping at the first
-        # non-empty address or the cap, so an oversized list is never fully
-        # traversed. One level of array nesting mirrors the form `recipient[]`
-        # encoding; deeper nesting is not a real client and is left as-is.
+        # Walk the recipient candidates, descending into nested arrays (the
+        # form `recipient[]` encoding can nest), and stop at the first
+        # non-empty address or once MAX_RECIPIENT_CANDIDATES have been
+        # examined, so an oversized list is never fully parsed. A nested array
+        # never reaches sanitize_email, and each leaf is sanitized at most once.
         @recipient = []
         examined   = 0
         overflow   = false
-        raw        = payload['recipient']
-        list       = raw.is_a?(Array) ? raw : [raw]
 
-        catch(:done) do
-          list.each do |entry|
-            inner = entry.is_a?(Array) ? entry : [entry]
-            inner.each do |value|
-              next if value.nil?
-
-              if examined >= MAX_RECIPIENT_CANDIDATES
-                overflow = true
-                throw :done
-              end
-              examined += 1
-
-              sanitized = sanitize_email(value, on_error: nil)
-              raise_form_error 'Invalid email address', field: 'recipient', error_type: 'invalid_email' if sanitized.nil?
-              next if sanitized.empty?
-
-              @recipient = [sanitized]
-              throw :done
-            end
+        scan = lambda do |value|
+          if value.is_a?(Array)
+            value.each { |child| scan.call(child) }
+            next
           end
+          next if value.nil?
+
+          if examined >= MAX_RECIPIENT_CANDIDATES
+            overflow = true
+            throw :recipient_done
+          end
+          examined += 1
+
+          sanitized = sanitize_email(value, on_error: nil)
+          raise_form_error 'Invalid email address', field: 'recipient', error_type: 'invalid_email' if sanitized.nil?
+          next if sanitized.empty?
+
+          @recipient = [sanitized]
+          throw :recipient_done
         end
+
+        catch(:recipient_done) { scan.call(payload['recipient']) }
 
         # A usable address could lie beyond the cap we stopped at. Rather than
         # create a secret that silently drops the recipient, reject the request.

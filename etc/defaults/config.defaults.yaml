@@ -660,6 +660,15 @@ site:
     # Blocks directory traversal attacks using "../" in paths
     # Critical for preventing unauthorized file access
     path_traversal: <%= ENV['MIDDLEWARE_PATH_TRAVERSAL'] != 'false' %>  # Since v0.24.0
+
+    # Maximum request body size in bytes, refused with 413 before any parser
+    # reads it. When unset, a ceiling is derived from the configured secret
+    # size (site.secret_options.content.maximum_length). Set a positive
+    # integer to override; a non-positive value disables the check; a
+    # non-numeric value is ignored (the derived default is used) and logged
+    # once at boot.
+    # ENV: MIDDLEWARE_MAX_REQUEST_BYTES (default: derived from secret size)
+    max_request_bytes: <%= ENV['MIDDLEWARE_MAX_REQUEST_BYTES'] %>  # Since v0.27.2
     # Refuses (403) a request whose Cookie header carries the session cookie
     # (site.session.key) more than once, so a cookie planted by a sibling or
     # parent host cannot compete with the real one (Onetime::Middleware::

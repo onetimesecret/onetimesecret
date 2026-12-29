@@ -690,18 +690,12 @@ module Onetime
           # the check, and a malformed value (e.g. "4MiB") is ignored for the
           # default so a typo cannot shrink the ceiling to a few bytes.
           secret_max        = OT.conf.get(['site', 'secret_options', 'content', 'maximum_length'], 10_000).to_i
-          default_body_cap  = [4_194_304, (secret_max * 6) + 65_536].max
           configured_cap    = OT.conf.get(['site', 'middleware', 'max_request_bytes'], nil)
-          max_request_bytes =
-            case configured_cap
-            when nil         then default_body_cap
-            when Integer     then configured_cap
-            when /\A-?\d+\z/ then configured_cap.to_i
-            else
-              warn_once :invalid_max_request_bytes,
-                "[Security] Ignoring invalid site.middleware.max_request_bytes=#{configured_cap.inspect}; using #{default_body_cap}"
-              default_body_cap
-            end
+          max_request_bytes = Onetime::Middleware::RequestBodyLimit.resolve_max_bytes(configured_cap, secret_max)
+          unless configured_cap.nil? || configured_cap.is_a?(Integer) || configured_cap.to_s.match?(/\A-?\d+\z/)
+            warn_once :invalid_max_request_bytes,
+              "[Security] Ignoring invalid site.middleware.max_request_bytes=#{configured_cap.inspect}; using #{max_request_bytes}"
+          end
           builder.use Onetime::Middleware::RequestBodyLimit, max_bytes: max_request_bytes
 
           builder.use Onetime::Middleware::ValidateMultipart

@@ -29,6 +29,25 @@ module Onetime
       # no bounded read, so its rack.input is left untouched.
       BODY_METHODS = %w[POST PUT PATCH DELETE].freeze
 
+      # Floor for the derived default ceiling: clears the largest legitimate
+      # upload, a 2 MiB custom-domain image plus multipart overhead.
+      DEFAULT_BODY_FLOOR = 4_194_304
+
+      # Resolve the configured ceiling to a byte count for max_bytes. nil
+      # (unset) derives a default from the secret size, with x6 headroom for
+      # JSON's six-byte \uXXXX escapes; an Integer or integer string is used as
+      # given, so a non-positive value disables the check (see #call); any
+      # other value is ignored and the derived default is used.
+      def self.resolve_max_bytes(configured, secret_max)
+        default = [DEFAULT_BODY_FLOOR, (secret_max.to_i * 6) + 65_536].max
+        case configured
+        when nil         then default
+        when Integer     then configured
+        when /\A-?\d+\z/ then configured.to_i
+        else default
+        end
+      end
+
       def initialize(app, max_bytes:)
         @app       = app
         @max_bytes = max_bytes.to_i
