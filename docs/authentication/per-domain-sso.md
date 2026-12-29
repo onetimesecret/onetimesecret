@@ -394,7 +394,8 @@ not signed in since. With `--unlink --confirm` it deletes those identity rows
 and nothing else: the account, its credentials and its Customer record stay,
 the address owner can still claim the account through a canonical-host
 password reset, and the tenant identity can no longer sign in to it. A row is
-unlinked only when the account's `signup_domain_id` names this domain,
+unlinked only when the account's `signup_domain_id` names this domain and the
+account is not from a password sign-up (which records the domain too),
 because OIDC and Entra identity keys are shared by every configuration naming
 the same IdP; other rows are reported for manual review. See the
 [audit runbook](../runbooks/sso-tenant-email-domain-audit.md).
@@ -919,6 +920,11 @@ for a new tenant connection; the SSO join path does not.
 ```ruby
 customer.signup_domain_id.to_s == custom_domain.identifier.to_s
 ```
+
+and refuses an account from a password sign-up (`provisioning_origin`
+`domain_signup` or `invite`), because a password sign-up on the domain records
+the same `signup_domain_id`. A blank origin passes: SSO accounts created before
+that field existed have none.
 
 That operation rewrites a legacy identity whose issuer is the empty-string
 sentinel. Membership alone cannot establish whether such an ambiguous row came

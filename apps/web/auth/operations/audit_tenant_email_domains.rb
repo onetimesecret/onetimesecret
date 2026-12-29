@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'auth/lib/logging'
+require_relative 'tenant_signup_provenance'
 
 module Auth
   module Operations
@@ -52,8 +53,11 @@ module Auth
     # by every tenant that names the same IdP, and by the platform surface when
     # the install-wide provider is that IdP. A row under this tenant's issuer
     # may therefore have been bound somewhere else. Only a row whose Customer
-    # carries signup_domain_id == this domain's identifier (set once at JIT
-    # creation, never rewritten) is unlinked; any other outside row is
+    # carries signup_domain_id == this domain's identifier (set once when the
+    # account is created, never rewritten) and does not come from a password
+    # sign-up is unlinked. A password sign-up on this domain records the same
+    # identifier (#4980), so there it does not say that the tenant's SSO
+    # created the account (TenantSignupProvenance). Any other outside row is
     # reported as :skipped_ambiguous_origin for manual review. SAML keys are
     # domain-scoped by construction, but the gate is applied uniformly.
     #
@@ -164,7 +168,7 @@ module Auth
       #
       #   no accounts row / blank email          -> :skipped_no_account
       #   address inside the proven set          -> :inside
-      #   outside, provenance != this domain     -> :skipped_ambiguous_origin
+      #   outside, provenance != this domain's SSO -> :skipped_ambiguous_origin
       #   outside, not unlinking                 -> :outside
       #   outside, unlinking, dry run            -> :would_unlink
       #   outside, unlinking, live               -> :unlinked (or :error)
@@ -203,21 +207,17 @@ module Auth
           )
         end
 
-        unless customer && customer.signup_domain_id.to_s == domain.identifier.to_s
-          origin = if customer.nil?
-'no customer'
-else
-(customer.signup_domain_id.to_s.empty? ? 'blank' : 'other domain')
-end
+        objection = TenantSignupProvenance.objection(customer, domain)
+        if objection
           return result(
             :skipped_ambiguous_origin,
             account_id,
             uid,
             customer,
             asserted_domain,
-            "Address is outside the proven set but signup_domain_id (#{origin}) does not name this " \
-            'domain; the row may have been bound by the platform or another tenant on the same ' \
-            'issuer — left untouched for manual review',
+            "Address is outside the proven set and #{objection}; the row may have been linked " \
+            'later, or bound by the platform or another tenant on the same issuer — left ' \
+            'untouched for manual review',
             obscured: obscured,
           )
         end

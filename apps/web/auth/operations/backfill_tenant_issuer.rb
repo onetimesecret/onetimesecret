@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require_relative 'tenant_signup_provenance'
+
 module Auth
   module Operations
     # Operator-authoritative, one-time backfill of the `issuer` column on legacy
@@ -44,13 +46,18 @@ module Auth
     #
     #   2. PROVENANCE gate. customer.signup_domain_id (set once at signup from
     #      custom_domain.identifier, never rewritten) must equal THIS domain's
-    #      identifier. Org membership alone cannot tell a tenant-IdP-minted '' row
+    #      identifier, and the account must not come from a password sign-up
+    #      (TenantSignupProvenance). Org membership alone cannot tell a tenant-IdP-minted '' row
     #      from a platform-IdP-minted one (same shared route, both issuer=''):
     #      stamping a platform-minted row with the tenant issuer would strip its
     #      '' self-heal and break that user's platform login. A blank/mismatched
     #      signup_domain_id fails closed -> :skipped_ambiguous_origin (operator
-    #      follows up manually). provisioning_origin does NOT discriminate (always
-    #      'sso_jit' for SSO) and is deliberately not used.
+    #      follows up manually). So does a matching one on an account whose
+    #      provisioning_origin is a password sign-up: that records the domain too
+    #      (#4980), and the '' row was linked to it later, by this tenant or by
+    #      another surface. provisioning_origin serves only to exclude: it is
+    #      'sso_jit' for every SSO surface and blank on older SSO accounts, so it
+    #      cannot be required.
     #
     #   0. MULTIPLE-CANDIDATES gate (checked FIRST in process_identity, alongside
     #      GATEs 1/2). Because `provider` is shared, one account can own MORE THAN
@@ -193,8 +200,8 @@ module Auth
       #   1. No resolvable customer for account_id        -> :skipped_no_customer
       #   2. DOMAIN-SCOPE gate: no active membership scoped to this domain
       #                                                   -> :skipped_out_of_scope
-      #   3. PROVENANCE gate: signup_domain_id != this domain's identifier
-      #                                                   -> :skipped_ambiguous_origin
+      #   3. PROVENANCE gate: signup_domain_id != this domain's identifier, or
+      #      the account came from a password sign-up      -> :skipped_ambiguous_origin
       #   4. Conflicting exact (provider, issuer, uid) row:
       #        - same account_id      -> dedupe the stale '' row (:deduped)
       #        - different account_id  -> :error (manual account merge required)
@@ -253,15 +260,17 @@ module Auth
         # GATE 2 — provenance. Only stamp rows minted by THIS domain's tenant IdP.
         # signup_domain_id is captured once from custom_domain.identifier and never
         # rewritten; a blank/mismatched value means the '' row may be platform- (or
-        # other-domain-) minted, so stamping would break its self-heal. Fail closed.
-        unless customer.signup_domain_id.to_s == domain.identifier.to_s
+        # other-domain-) minted, so stamping would break its self-heal. A password
+        # sign-up on this domain records the same value, so it proves nothing about
+        # the '' row either. Fail closed.
+        objection = TenantSignupProvenance.objection(customer, domain)
+        if objection
           return result(
             :skipped_ambiguous_origin,
             account_id,
             uid,
             customer,
-            "signup_domain_id (#{customer.signup_domain_id.to_s.empty? ? 'blank' : 'other domain'}) " \
-            'does not match this domain — origin ambiguous, left untouched for manual review',
+            "#{objection} — origin ambiguous, left untouched for manual review",
             obscured: obscured,
           )
         end
