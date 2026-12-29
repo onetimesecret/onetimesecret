@@ -139,12 +139,12 @@ module Auth::Config::Hooks
         #     refused a challenge replayed on another surface before this hook
         #     could run (session_recheck.rb), so the marker describes this
         #     request's surface and is kept;
-        #   - the CSRF token: a rotation is not a sign-out, and
-        #     Onetime::Middleware::CsrfResponseHeader returns a masked token on
-        #     every response anyway, so the client is never left with a stale
-        #     one;
         #   - remember_me_pending, consumed below.
         # CLEARED, on purpose:
+        #   - the CSRF secrets (Onetime::Session::CsrfToken): a token seen
+        #     under the old id must not work under the new one.
+        #     Onetime::Middleware::CsrfResponseHeader sends a token for the new
+        #     id on this response, so the client is not left with a stale one;
         #   - awaiting_mfa on the old id: named as `completed:` so the store's
         #     stranded-hand-off warning stays quiet; the healing FALSE below
         #     converges the field to absent under the new id;

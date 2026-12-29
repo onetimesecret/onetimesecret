@@ -119,4 +119,25 @@ RSpec.describe 'Simple-mode password change starts a new session id (#4466)', ty
     expect(JSON.parse(new_read.body)['user_id']).to eq(customer.extid)
     expect(account_read_for(old_sid).status).to eq(401)
   end
+
+  it 'refuses a CSRF token from before the change and accepts the one on its response', :aggregate_failures do
+    login = json_post('/auth/login', { login: customer.email, password: password }, fetch_csrf_token)
+    expect(login.status).to eq(200), login.body
+    old_token  = fetch_csrf_token
+    old_secret = blob_for(current_session_id).fetch('csrf')
+
+    change = json_post(
+      '/api/account/change-password',
+      { 'password' => password, 'newpassword' => new_password, 'password-confirm' => new_password },
+      old_token,
+    )
+    expect(change.status).to eq(200), change.body
+    new_token = change.headers['X-CSRF-Token']
+    expect(blob_for(current_session_id)['csrf']).not_to eq(old_secret)
+
+    preference = { 'field' => 'notify_on_reveal', 'value' => 'true' }
+    expect(json_post('/api/account/update-notification-preference', preference, old_token).status).to eq(403)
+    accepted = json_post('/api/account/update-notification-preference', preference, new_token)
+    expect(accepted.status).to eq(200), accepted.body
+  end
 end

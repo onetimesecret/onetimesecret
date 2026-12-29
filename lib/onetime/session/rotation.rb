@@ -77,6 +77,9 @@ module Onetime
       new_sid = plain_id(session.id)
       result  = Result.new(old_sid: old_sid, new_sid: new_sid, complete: false, reason: nil)
 
+      # A session still under its old id keeps the token the client has.
+      Session::CsrfToken.drop!(session) if result.rotated?
+
       # Step 3: the old id must be marked and its blob gone.
       if !result.rotated?
         result.reason = :not_rekeyed

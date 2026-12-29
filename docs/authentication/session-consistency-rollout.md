@@ -207,6 +207,11 @@ These changes are not in v0.26.15 or earlier. They are tracked in
 [#4466](https://github.com/onetimesecret/onetimesecret/issues/4466) and in the
 register rows `RISK-2026-08-14-COOKIE-TOSSING` and `RISK-2026-09-19-02`.
 
+Where a path below carries the session data across, the CSRF secrets are the
+exception: they stay with the old id, and the response carries a token for the
+new one (`lib/onetime/session/csrf_token.rb`). The same applies to a password
+change and to sign-up from an invitation.
+
 Four paths change behaviour:
 
 - **Simple-mode password sign-in** now clears the session and starts a new id,

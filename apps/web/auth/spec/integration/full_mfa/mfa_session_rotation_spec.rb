@@ -121,9 +121,10 @@ RSpec.describe 'Session-id rotation on second-factor completion (#4466)', :full_
       'authenticated' => true,
       'email' => email,
       'active_session_id_hmac' => join_key,
-      'csrf' => pending_blob.fetch('csrf'),
       Onetime::Session::Surface::KEY => pending_blob.fetch(Onetime::Session::Surface::KEY),
     )
+    expect(blob['csrf'].to_s).not_to be_empty
+    expect(blob['csrf']).not_to eq(pending_blob.fetch('csrf'))
     expect(blob['external_id']).not_to be_nil
     expect(blob['authenticated_at']).to be_a(Integer)
     expect(blob['awaiting_mfa']).not_to be(true)

@@ -102,9 +102,10 @@ RSpec.describe 'Session-id renewal at re-authentication (#4466)', :full_auth_mod
       'authenticated' => true,
       'email' => email,
       'active_session_id_hmac' => old_blob.fetch('active_session_id_hmac'),
-      'csrf' => old_blob.fetch('csrf'),
       Onetime::Session::Surface::KEY => old_blob.fetch(Onetime::Session::Surface::KEY),
     )
+    expect(blob_for(new_sid)['csrf'].to_s).not_to be_empty
+    expect(blob_for(new_sid)['csrf']).not_to eq(old_blob.fetch('csrf'))
 
     # The new id is signed in; the old one is refused and exposes nothing.
     expect(account_read.status).to eq(200), last_response.body

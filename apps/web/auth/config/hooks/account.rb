@@ -1416,6 +1416,10 @@ module Auth::Config::Hooks
           if request.env['rack.session.options']
             request.env['rack.session.options'][:renew] = true
 
+            # The CSRF secrets stay behind with the old id. The response
+            # carries a token for the new one.
+            Onetime::Session::CsrfToken.drop!(session)
+
             # One Customer load drives both the watermark read and the stale-sid
             # index cleanup below. A blank custid (or a miss) yields nil, and the
             # `&.` chains degrade every use to a no-op — the same fail-secure

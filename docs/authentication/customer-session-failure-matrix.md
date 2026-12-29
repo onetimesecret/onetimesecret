@@ -518,7 +518,8 @@ Recorded as a baseline so #4466 and #4467 start from observed behaviour, in
   default on since 2026-09-28); before that the first cookie on the request
   was used. The refusal runs above `Onetime::Session::RackStore` and sets no session
   cookie, only the clears. Completing the second factor rotates the ID again and carries the
-  session data, the active-session row and the sidecar values across
+  session data (without the CSRF secrets), the active-session row and the
+  sidecar values across
   (`Onetime::Session::Rotation`, called from `after_two_factor_authentication`;
   `apps/web/auth/spec/integration/full_mfa/mfa_session_rotation_spec.rb`).
   The login above is the full-mode one. Unreleased (not in v0.26.15 or

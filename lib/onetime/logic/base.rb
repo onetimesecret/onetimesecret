@@ -479,6 +479,9 @@ module Onetime
       # rack.session.options lever is always visible rather than silently
       # leaving the existing session id in place.
       #
+      # The CSRF secrets stay behind with the old id. The response carries a
+      # token for the new one (Onetime::Session::CsrfToken).
+      #
       # @param security_warning [String] consequence of failing to rotate in the
       #   caller's security context
       # @param customer_id [String, nil] account identifier for log correlation
@@ -496,6 +499,7 @@ module Onetime
         end
 
         options[:renew] = true
+        Onetime::Session::CsrfToken.drop!(sess)
         true
       end
 
