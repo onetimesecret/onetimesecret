@@ -72,7 +72,7 @@ vi.mock('@/apps/session/components/PasswordlessFirstSignIn.vue', () => ({
   default: {
     name: 'PasswordlessFirstSignIn',
     props: ['locale', 'magicLinksEnabled', 'webauthnEnabled', 'passwordEnabled', 'initialMode'],
-    emits: ['mode-change'],
+    emits: ['mode-change', 'link-sent'],
     template:
       '<div class="mock-passwordless-signin" data-testid="passwordless-signin"><slot /></div>',
   },
@@ -568,6 +568,12 @@ describe('AuthMethodSelector', () => {
       await w.vm.$nextTick();
       return w;
     };
+
+    it.each(['inline', 'panel'])('forwards the %s link confirmation to Login', async (layout) => {
+      wrapper = await mountRealComponent({}, { magic: true });
+      wrapper.getComponent({ name: 'PasswordlessFirstSignIn' }).vm.$emit('link-sent', layout);
+      expect(wrapper.emitted('link-sent')).toEqual([[layout]]);
+    });
 
     it('renders one SsoButton per provider when multiple providers configured', async () => {
       wrapper = await mountRealComponent({

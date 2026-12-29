@@ -16,7 +16,7 @@
   import { ref, computed } from 'vue';
   import { storeToRefs } from 'pinia';
 
-  import PasswordlessFirstSignIn from './PasswordlessFirstSignIn.vue';
+  import PasswordlessFirstSignIn, { type LinkConfirmation } from './PasswordlessFirstSignIn.vue';
   import SignInForm from './SignInForm.vue';
   import SsoButton from './SsoButton.vue';
 
@@ -41,8 +41,7 @@
 
   const emit = defineEmits<{
     (e: 'mode-change', mode: AuthMode): void;
-    /** Forwarded from PasswordlessFirstSignIn — see its `link-sent` docs. */
-    (e: 'link-sent'): void;
+    (e: 'link-sent', layout: LinkConfirmation): void;
   }>();
 
   // Custom domains force SSO-only authentication
@@ -205,7 +204,7 @@
         :webauthn-enabled="restrictedMethod === 'webauthn'"
         :password-enabled="false"
         @mode-change="handleModeChange"
-        @link-sent="emit('link-sent')" />
+        @link-sent="emit('link-sent', $event)" />
     </template>
 
     <!-- Standard auth mode: password/passwordless forms with optional SSO -->
@@ -218,7 +217,7 @@
         :magic-links-enabled="magicLinksEnabled"
         :webauthn-enabled="webauthnEnabled"
         @mode-change="handleModeChange"
-        @link-sent="emit('link-sent')" />
+        @link-sent="emit('link-sent', $event)" />
 
       <!-- Password-only mode when no passwordless methods enabled -->
       <SignInForm

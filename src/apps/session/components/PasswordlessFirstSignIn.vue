@@ -50,18 +50,12 @@ const props = withDefaults(defineProps<Props>(), {
 const VALID_AUTH_MODES = ['passkey', 'passwordless', 'password'] as const;
 type AuthMode = (typeof VALID_AUTH_MODES)[number];
 
+export type LinkConfirmation = 'panel' | 'inline';
+
 const emit = defineEmits<{
   (e: 'mode-change', mode: AuthMode): void;
-  /**
-   * Only the full magic link confirmation retires page-level notices:
-   * the sent-state panel below replaces the whole tab group, so the page stops
-   * being "sign in" and becomes "go to your inbox". Ancestors that render
-   * page-level notices alongside this component need that signal — a notice
-   * describing the sign-in page (e.g. Login.vue's post-verification banner)
-   * reads as a contradiction once the takeover happens, and no route change
-   * occurs here to re-evaluate it.
-   */
-  (e: 'link-sent'): void;
+  // Login needs to know whether the confirmation replaced the sign-in form.
+  (e: 'link-sent', layout: LinkConfirmation): void;
 }>();
 
 const SIGNIN_MODE_KEY = 'onetimeSigninMode';
@@ -248,7 +242,7 @@ const handlePasswordSubmit = async (event: SubmitEvent) => {
 
 // Decide once when the reply arrives. Returning to Magic Link after an inline
 // notice should leave the form available for another request.
-const linkConfirmation = ref<'panel' | 'inline' | null>(null);
+const linkConfirmation = ref<LinkConfirmation | null>(null);
 watch(email, () => {
   linkConfirmation.value = null;
 });
@@ -259,12 +253,8 @@ const handleMagicLinkSubmit = async () => {
   const sent = await requestMagicLink(requestedEmail);
   if (!sent || email.value !== requestedEmail) return;
 
-  if (currentMode.value === 'passwordless') {
-    linkConfirmation.value = 'panel';
-    emit('link-sent');
-  } else {
-    linkConfirmation.value = 'inline';
-  }
+  linkConfirmation.value = currentMode.value === 'passwordless' ? 'panel' : 'inline';
+  emit('link-sent', linkConfirmation.value);
 };
 
 const handleWebAuthnSubmit = async () => {

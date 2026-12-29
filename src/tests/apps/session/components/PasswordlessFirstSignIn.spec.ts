@@ -169,7 +169,7 @@ describe('PasswordlessFirstSignIn passwordEnabled (single-method restriction)', 
   });
 });
 
-// Only the full confirmation replaces the form and retires Login's page notices.
+// Login uses the confirmation layout to decide which notices still apply.
 describe('PasswordlessFirstSignIn link-sent', () => {
   let wrapper: VueWrapper;
   const email = 'reader@example.invalid';
@@ -208,7 +208,7 @@ describe('PasswordlessFirstSignIn link-sent', () => {
     const finish = await submitMagicLink();
     await finish();
     expect(wrapper.get('[data-testid="magic-link-sent"]').text()).toContain(email);
-    expect(wrapper.emitted('link-sent')).toHaveLength(1);
+    expect(wrapper.emitted('link-sent')).toEqual([['panel']]);
   });
 
   it('keeps the form open on failure', async () => {
@@ -234,7 +234,7 @@ describe('PasswordlessFirstSignIn link-sent', () => {
       expect(input.element.disabled).toBe(false);
       expect(input.element.value).toBe(email);
       expect(status.text()).toContain(email);
-      expect(wrapper.emitted('link-sent')).toBeUndefined();
+      expect(wrapper.emitted('link-sent')).toEqual([['inline']]);
 
       await tab('passwordless').trigger('click');
       expect(wrapper.get<HTMLInputElement>('#signin-email').element.value).toBe(email);
@@ -254,7 +254,7 @@ describe('PasswordlessFirstSignIn link-sent', () => {
     await flushPromises();
     expect(wrapper.get('[role="alert"]').text()).toContain('Unavailable');
     expect(wrapper.get('[role="status"]').text()).toBe('');
-    expect(wrapper.emitted('link-sent')).toBeUndefined();
+    expect(wrapper.emitted('link-sent')).toEqual([['inline']]);
   });
 
   it('shows the full confirmation if back on Magic Link before the reply', async () => {
@@ -263,7 +263,7 @@ describe('PasswordlessFirstSignIn link-sent', () => {
     await tab('passwordless').trigger('click');
     await finish();
     expect(wrapper.get('[data-testid="magic-link-sent"]').text()).toContain(email);
-    expect(wrapper.emitted('link-sent')).toHaveLength(1);
+    expect(wrapper.emitted('link-sent')).toEqual([['panel']]);
   });
 
   it('keeps a rejected link request out of Password', async () => {
