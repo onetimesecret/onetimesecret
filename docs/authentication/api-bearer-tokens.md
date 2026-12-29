@@ -45,6 +45,9 @@ config reload. While it is off:
 - a `Bearer` header on any v3 route is ignored, exactly as before the feature
   existed (the route answers with its session refusal).
 
+`API_ENABLED=false` turns bearer tokens off too, whatever `PASETO_ENABLED` says. `POST
+/api/v3/token` then answers `403` with `code: API_DISABLED`.
+
 No key material to generate or back up. The Ed25519 signing seed is derived
 from `SECRET` with HKDF (`Onetime::KeyDerivation`, purpose `paseto_signing`),
 like the session, identifier and Familia encryption keys. Nothing is written to

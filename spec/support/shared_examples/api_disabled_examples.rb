@@ -4,7 +4,8 @@
 
 require 'base64'
 
-# API_ENABLED=false over the real mount table, for each auth mode.
+# API_ENABLED=false over the real mount table, for each auth mode: API access
+# for scripts is off, and each request that the web UI makes still works.
 #
 # The host group includes 'auth_rack_test' and CustomerSessionFailureMatrix
 # and defines `sign_in!`, which leaves a signed-in session in the cookie jar
@@ -80,9 +81,8 @@ RSpec.shared_examples 'the API disabled by API_ENABLED=false' do
     count
   end
 
-  def expect_api_disabled(description)
-    expect(last_response.status).to eq(404), "#{description}: #{last_response.status} #{last_response.body[0, 200]}"
-    expect(last_response.headers['set-cookie']).to be_nil, "#{description} set a cookie"
+  def expect_api_disabled(description, status: 404)
+    expect(last_response.status).to eq(status), "#{description}: #{last_response.status} #{last_response.body[0, 200]}"
     return if last_request.head?
 
     expect(JSON.parse(last_response.body)).to include('error_type' => 'ApiDisabled', 'code' => 'API_DISABLED')
@@ -94,15 +94,20 @@ RSpec.shared_examples 'the API disabled by API_ENABLED=false' do
       requests.each do |method, path, options|
         call_api(method, path, **(options || {}))
         expect_api_disabled("#{method} #{path}")
+        expect(last_response.headers['set-cookie']).to be_nil, "#{method} #{path} set a cookie"
       end
     end
     expect(commands).to eq(0)
     expect(datastore).to eq(before)
   end
 
+  def expect_ok(description = "#{last_request.request_method} #{last_request.path}")
+    expect(last_response.status).to eq(200), "#{description}: #{last_response.status} #{last_response.body[0, 200]}"
+  end
+
   def create_guest_pair
     call_api('POST', '/api/v3/guest/secret/conceal', body: payload)
-    expect(last_response.status).to eq(200), last_response.body
+    expect_ok
     record = json_response.fetch('record')
     [record.dig('receipt', 'identifier'), record.dig('secret', 'identifier')]
   end
@@ -112,77 +117,112 @@ RSpec.shared_examples 'the API disabled by API_ENABLED=false' do
     "Basic #{Base64.strict_encode64("#{@matrix_customer.extid}:#{@matrix_customer.apitoken}")}"
   end
 
-  it 'builds no user-facing API application', :aggregate_failures do
+  def stored_apitoken = Onetime::Customer.find_by_extid(@matrix_customer.extid).apitoken
+
+  it 'builds every API application except v1 and v2', :aggregate_failures do
+    build_stack(true)
+    enabled = Onetime::Application::Registry.application_instances.keys.map(&:uri_prefix)
     build_stack(false)
-    built = Onetime::Application::Registry.application_instances.keys.map(&:uri_prefix)
-    expect(built).to include('/')
-    expect(built.grep(%r{\A/api(/|\z)})).to eq([])
+    disabled = Onetime::Application::Registry.application_instances.keys.map(&:uri_prefix)
+    expect(enabled - disabled).to contain_exactly('/api/v1', '/api/v2')
   end
 
-  it 'refuses guests, leaves a stored secret unread, and writes nothing', :aggregate_failures do
-    receipt, secret = create_guest_pair
-    expect(datastore_commands { call_api('GET', "/api/v3/guest/receipt/#{receipt}") }).to be_positive
+  it 'answers 404 on v1 and v2 and touches no record', :aggregate_failures do
+    _receipt, secret = create_guest_pair
 
     with_api_disabled do
       refuse_all(
         [
-          ['GET', '/api'], ['GET', '/api/'], ['GET', '/api/unknown'],
-          ['GET', '/api/v1/status'], ['GET', '/api/v2/status'], ['GET', '/api/v3/status'],
-          ['GET', '/api/v3/status/'], ['GET', '/api/v3/supported-locales'],
+          ['GET', '/api/v1'], ['GET', '/api/v1/status'], ['GET', '/api/v2/status'], ['GET', '/api/v2/unknown'],
+          ['HEAD', '/api/v2/status'], ['OPTIONS', '/api/v2/secret/conceal'],
           ['POST', '/api/v1/share', { body: { secret: plaintext, ttl: 3600 } }],
-          ['POST', '/api/v1/generate', { body: { ttl: 3600 } }],
           ['POST', "/api/v1/secret/#{secret}", { body: {} }],
+          ['POST', '/api/v2/secret/conceal', { body: payload }],
           ['POST', '/api/v2/guest/secret/conceal', { body: payload }],
-          ['POST', '/api/v3/guest/secret/conceal', { body: payload }],
-          ['POST', '/api/v3/guest/secret/generate', { body: payload }],
-          ['GET', "/api/v3/guest/secret/#{secret}"],
-          ['GET', "/api/v3/secret/#{secret}/status"],
           ['POST', "/api/v2/guest/secret/#{secret}/reveal", { body: { continue: true } }],
-          ['POST', "/api/v3/guest/secret/#{secret}/reveal", { body: { continue: true } }],
-          ['GET', "/api/v3/guest/receipt/#{receipt}"],
-          ['POST', "/api/v3/guest/receipt/#{receipt}/burn", { body: { continue: true } }],
-          ['GET', '/api/incoming/config'],
-          ['POST', '/api/incoming/secret', { body: { secret: plaintext } }],
-          ['GET', '/api/invite/unknown-token'],
-          ['POST', '/api/account/update-locale', { body: { locale: 'de' } }],
-          ['GET', '/api/internal/acme/ask?domain=example.com'],
         ]
       )
     end
-
-    # The secret survived every refused call.
-    call_api('POST', "/api/v3/guest/secret/#{secret}/reveal", body: { continue: true })
-    expect(last_response.status).to eq(200), last_response.body
-    expect(json_response.dig('record', 'secret_value')).to eq(plaintext)
   end
 
-  it 'answers 404 to each method before any preflight, HEAD or method refusal', :aggregate_failures do
+  it 'lets a visitor create, open and burn a secret in the web UI', :aggregate_failures do
     with_api_disabled do
-      refuse_all(
-        %w[GET HEAD OPTIONS POST PUT PATCH DELETE].map { |method| [method, '/api/v3/secret/conceal'] } +
-                         [['HEAD', '/api/v2/status'], ['OPTIONS', '/api/v3/secret/generate']]
-      )
+      receipt, secret = create_guest_pair
+      call_api('GET', "/api/v3/guest/secret/#{secret}")
+      expect_ok
+      call_api('GET', "/api/v3/guest/receipt/#{receipt}")
+      expect_ok
+      call_api('POST', "/api/v3/guest/secret/#{secret}/reveal", body: { continue: true })
+      expect_ok
+      expect(json_response.dig('record', 'secret_value')).to eq(plaintext)
+
+      receipt, = create_guest_pair
+      call_api('POST', "/api/v3/guest/receipt/#{receipt}/burn", body: { continue: true })
+      expect_ok
+      call_api('GET', '/api/v3/status')
+      expect_ok
     end
   end
 
-  it 'refuses valid Basic credentials and rotates no key', :aggregate_failures do
+  it 'lets a signed-in user work in the web UI', :aggregate_failures do
+    sign_in!
+
+    with_api_disabled do
+      csrf = fetch_csrf_token
+      call_api('POST', '/api/v3/secret/conceal', body: payload, csrf: csrf)
+      expect_ok
+      %w[/api/v3/receipt/recent /api/account/ /api/domains/ /api/organizations/].each do |path|
+        call_api('GET', path, csrf: csrf)
+        expect_ok
+      end
+
+      call_api('GET', '/bootstrap/me')
+      expect(json_response).to include('authenticated' => true)
+      expect(json_response.dig('api', 'enabled')).to be(false)
+    end
+  end
+
+  # A proxy that asks for its own Basic password forwards the header with each
+  # request the browser makes.
+  it 'lets a session through beside an unrelated Authorization header', :aggregate_failures do
+    sign_in!
+    proxy = "Basic #{Base64.strict_encode64('staff:proxy-password')}"
+
+    with_api_disabled do
+      %w[/api/v3/receipt/recent /api/account/ /api/domains/].each do |path|
+        call_api('GET', path, authorization: proxy)
+        expect_ok
+      end
+      clear_cookies
+      call_api('POST', '/api/v3/guest/secret/conceal', body: payload, authorization: proxy)
+      expect_ok
+    end
+  end
+
+  it 'refuses a valid API key', :aggregate_failures do
     sign_in!
     basic = basic_credentials
     clear_cookies
     call_api('GET', '/api/account/', authorization: basic)
-    expect(last_response.status).to eq(200), last_response.body
+    expect_ok
 
     with_api_disabled do
       refuse_all(
         [
           ['POST', '/api/v1/share', { body: { secret: plaintext, ttl: 3600 }, authorization: basic }],
-          ['GET', '/api/v1/private/recent', { authorization: basic }],
           ['POST', '/api/v2/secret/conceal', { body: payload, authorization: basic }],
           ['GET', '/api/v2/receipt/recent', { authorization: basic }],
-          ['GET', '/api/account/', { authorization: basic }],
-          ['POST', '/api/v3/token', { body: {}, authorization: basic }],
         ]
       )
+      [
+        ['GET', '/api/account/'], ['GET', '/api/account/entitlements'], ['GET', '/api/domains/'],
+        ['GET', '/api/v3/version'], ['POST', '/api/v3/token'],
+      ].each do |method, path|
+        clear_cookies
+        call_api(method, path, authorization: basic)
+        expect(last_response.status).to eq(401), "#{method} #{path}: #{last_response.status}"
+        expect(json_response['message']).to include('API_DISABLED'), "#{method} #{path}: #{last_response.body}"
+      end
     end
   end
 
@@ -191,90 +231,36 @@ RSpec.shared_examples 'the API disabled by API_ENABLED=false' do
     basic  = basic_credentials
     clear_cookies
     call_api('POST', '/api/v3/token', body: {}, authorization: basic)
-    expect(last_response.status).to eq(200), last_response.body
+    expect_ok
     bearer = "Bearer #{json_response.fetch('record').fetch('token')}"
     call_api('POST', '/api/v3/secret/conceal', body: payload, authorization: bearer)
-    expect(last_response.status).to eq(200), last_response.body
+    expect_ok
 
     with_api_disabled do
-      refuse_all(
-        [
-          ['POST', '/api/v3/secret/conceal', { body: payload, authorization: bearer }],
-          ['POST', '/api/v3/secret/generate', { body: payload, authorization: bearer }],
-          ['GET', '/api/v3/receipt/recent', { authorization: bearer }],
-          ['GET', '/api/v3/version', { authorization: bearer }],
-        ]
-      )
-    end
-  end
-
-  it 'refuses a signed-in browser session with its CSRF token', :aggregate_failures do
-    sign_in!
-    csrf = fetch_csrf_token
-    call_api('GET', '/api/account/', csrf: csrf)
-    expect(last_response.status).to eq(200), last_response.body
-
-    with_api_disabled do
-      refuse_all(
-        [
-          ['POST', '/api/v3/secret/conceal', { body: payload, csrf: csrf }],
-          ['GET', '/api/v3/receipt/recent', { csrf: csrf }],
-          ['POST', '/api/v3/token', { body: {}, csrf: csrf }],
-          ['GET', '/api/account/', { csrf: csrf }],
-          ['POST', '/api/account/apitoken', { body: {}, csrf: csrf }],
-          ['POST', '/api/account/destroy', { body: { confirmation: matrix_password }, csrf: csrf }],
-          ['GET', '/api/domains/', { csrf: csrf }],
-          ['GET', '/api/organizations/', { csrf: csrf }],
-          ['POST', '/api/organizations/', { body: { display_name: 'Refused' }, csrf: csrf }],
-          ['GET', '/api/colonel/stats', { csrf: csrf }],
-        ]
-      )
-    end
-  end
-
-  it 'reports the API disabled to the web UI and keeps its pages, health and logout', :aggregate_failures do
-    _receipt, secret = create_guest_pair
-    sign_in!
-
-    with_api_disabled do
-      call_api('GET', '/bootstrap/me')
-      expect(last_response.status).to eq(200)
-      expect(json_response).to include('authenticated' => true)
-      expect(json_response.dig('api', 'enabled')).to be(false)
-
-      ['/dashboard', "/secret/#{secret}", '/help', '/robots.txt', '/health'].each do |path|
-        header 'Accept', nil
-        get path
-        expect(last_response.body).not_to include('API_DISABLED'), path
+      [
+        ['POST', '/api/v3/secret/conceal', payload], ['POST', '/api/v3/secret/generate', payload],
+        ['GET', '/api/v3/receipt/recent', nil], ['GET', '/api/v3/version', nil],
+      ].each do |method, path, body|
+        clear_cookies
+        call_api(method, path, body: body, authorization: bearer)
+        expect(last_response.status).to eq(401), "#{method} #{path}: #{last_response.status}"
       end
-      get '/health'
-      expect(last_response.status).to eq(200)
-      get "/secret/#{secret}"
-      expect(last_response.status).to eq(200)
-
-      post_json '/auth/logout'
-      expect(last_response.status).to be_between(200, 302)
-      call_api('GET', '/bootstrap/me')
-      expect(json_response).to include('authenticated' => false)
     end
-
-    call_api('GET', "/api/v3/secret/#{secret}/status")
-    expect(json_response.dig('record', 'state')).to eq('new')
   end
 
-  it 'leaves the ACME service to its own switch', :aggregate_failures do
-    allow(OT.conf).to receive(:get).and_call_original
-    allow(OT.conf).to receive(:get).with('features.domains.acme.enabled', nil).and_return(true)
-    require File.join(Onetime::HOME, 'apps/internal/acme/application')
-    stacks[:disabled] = build_stack(false)
+  it 'issues no API credential to a session, and keeps the stored key', :aggregate_failures do
+    sign_in!
+    basic_credentials
+    key = stored_apitoken
+    expect(key).not_to be_empty
 
     with_api_disabled do
-      call_api('GET', '/api/internal/acme/ask?domain=unknown.example.com')
-      expect(last_response.body).not_to include('API_DISABLED')
-      expect(Onetime::Application::Registry.application_instances.keys).to include(Internal::ACME::Application)
-
-      call_api('GET', '/api/internal/other')
-      expect_api_disabled('GET /api/internal/other')
+      csrf = fetch_csrf_token
+      ['/api/account/apitoken', '/api/v3/token'].each do |path|
+        call_api('POST', path, body: {}, csrf: csrf)
+        expect_api_disabled("POST #{path}", status: 403)
+      end
     end
+    expect(stored_apitoken).to eq(key)
   end
 end

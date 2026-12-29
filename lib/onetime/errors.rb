@@ -600,6 +600,29 @@ module Onetime
     end
   end
 
+  # Raised by the endpoints that issue an API credential (POST
+  # /api/account/apitoken and POST /api/v3/token) while the API is off
+  # (API_ENABLED=false). Same error_type and code as the 404 that
+  # Onetime::Application::ApiDisabled answers.
+  class ApiAccessDisabled < Forbidden
+    attr_reader :code
+
+    def initialize(message = 'The API is disabled on this instance',
+                   code: 'API_DISABLED', error_key: nil, args: {})
+      super(message, error_key: error_key, args: args)
+      @code = code
+    end
+
+    def to_h
+      {
+        error: message,
+        error_type: 'ApiDisabled',
+        code: code,
+        error_key: error_key,
+      }.compact
+    end
+  end
+
   class LimitExceeded < Forbidden
     attr_reader :retry_after, :attempts, :max_attempts
 

@@ -40,9 +40,6 @@ declare module 'vue-router' {
     /** SSO-flow route — stays reachable in SSO-only mode; full doc in src/types/router.ts. */
     requiredInSsoOnly?: boolean;
 
-    /** Works while API_ENABLED=false; full doc in src/types/router.ts. */
-    availableWithoutApi?: boolean;
-
     /**
      * Minimum org membership role required to access this route.
      *

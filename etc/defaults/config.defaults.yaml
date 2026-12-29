@@ -234,20 +234,20 @@ site:
       # Show or hide the "Need help?" modal trigger on secret pages
       help:
         enabled: <%= ENV['HELP_ENABLED'] != 'false' %>  # Since v0.25.5
-    # Controls whether the API endpoints are available. When disabled, the API
-    # is completely disabled. Requests to /api/* will return 404.
+    # API access for scripts and integrations. When disabled:
     #
-    # The web UI uses the same endpoints, so it is disabled too: visitors and
-    # signed-in users see an unavailable notice in place of the pages that
-    # create, open or manage secrets, account settings and the colonel console.
-    # The 404 is the same for each method and each credential: guest, API key,
-    # bearer token, browser session.
+    # - Requests to /api/v1/* and /api/v2/* return 404.
+    # - API keys and bearer tokens are refused on all other routes, and no new
+    #   ones are issued. The API settings page says that the API is disabled.
     #
-    # Still served: static pages, /health, /bootstrap/me (it reports the API
-    # disabled), /auth/* (sign-in, sign-out), /billing/* (Stripe webhooks), and
-    # /api/internal/acme, which has its own switch (features.domains.acme).
-    # An uptime monitor on /api/v2/status sees 404: use /health from a private
-    # network (it refuses others), or the home page from outside.
+    # The web UI keeps working, the colonel console included. It is a client of
+    # /api/v3 and of the account, domain, organization, invite and incoming
+    # routes, with a browser session or as a guest. A script that makes the same
+    # requests gets the same answers: this setting does not detect browsers. To
+    # refuse anonymous callers, see guest_routes below, which also applies to
+    # visitors who use the web UI without an account.
+    #
+    # An uptime monitor on /api/v2/status sees 404: use /api/v3/status.
     api:
       enabled: <%= ENV['API_ENABLED'] != 'false' %>
       # Guest API routes for anonymous access

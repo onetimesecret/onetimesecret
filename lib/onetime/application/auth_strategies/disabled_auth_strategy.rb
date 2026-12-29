@@ -3,12 +3,13 @@
 # frozen_string_literal: true
 
 #
-# Refusing stand-in for an account strategy while AUTH_ENABLED=false (#4971).
+# Refusing stand-in for an account strategy while AUTH_ENABLED=false (#4971),
+# and for API keys while API_ENABLED=false.
 #
 # Otto refuses a request with 401 when its route names a strategy that is not
 # registered, before any strategy in the chain runs. A guest-capable chain
 # such as `auth=basicauth,noauth` therefore needs a strategy under each name,
-# also while accounts are off. This one never authenticates anybody:
+# also while accounts or the API are off. This one never authenticates anybody:
 #
 # - No Authorization header: a plain failure. The chain continues, so noauth
 #   accepts the guest, and a chain without noauth answers 401.
@@ -30,10 +31,17 @@ module Onetime
   module Application
     module AuthStrategies
       class DisabledAuthStrategy < Otto::Security::AuthStrategy
-        FAILURE_REASON = '[AUTH_DISABLED] Account authentication is disabled'
+        FAILURE_REASON     = '[AUTH_DISABLED] Account authentication is disabled'
+        API_FAILURE_REASON = '[API_DISABLED] The API is disabled on this instance'
+
+        # @param reason [String] what the 401 tells the client
+        def initialize(reason: FAILURE_REASON)
+          super()
+          @reason = reason
+        end
 
         def authenticate(env, _requirement)
-          failure(FAILURE_REASON, terminal: !env['HTTP_AUTHORIZATION'].to_s.empty?)
+          failure(@reason, terminal: !env['HTTP_AUTHORIZATION'].to_s.empty?)
         end
       end
     end

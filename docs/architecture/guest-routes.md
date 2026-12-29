@@ -47,6 +47,8 @@ site:
 
 Disabled routes return `403 Forbidden` with code `GUEST_ROUTES_DISABLED` (or `GUEST_{OPERATION}_DISABLED`). Authenticated users bypass these checks.
 
+The web UI uses these routes for visitors without an account, so `API_ENABLED=false` leaves them on. See [Turning API access off](./rest-api.md#turning-api-access-off).
+
 ## Implementation
 
 Entry point: `lib/onetime/logic/guest_route_gating.rb` - the `GuestRouteGating` module mixed into V3 logic classes.

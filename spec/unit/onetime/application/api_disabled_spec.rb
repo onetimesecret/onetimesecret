@@ -6,8 +6,8 @@ require 'spec_helper'
 require 'climate_control'
 
 # The switch behind API_ENABLED=false (site.interface.api.enabled): which
-# mounts it takes out of service, and what the mount that replaces them
-# answers. The mounted applications under both auth modes are covered in
+# mounts it takes out of service, and what the mounts that replace them
+# answer. The mounted applications under both auth modes are covered in
 # spec/integration/{simple,full}/api_disabled_spec.rb.
 RSpec.describe Onetime::Application::ApiDisabled do
   def conf_with(api)
@@ -61,20 +61,20 @@ RSpec.describe Onetime::Application::ApiDisabled do
       expect(described_class.apply(mounts)).to eq(mounts)
     end
 
-    it 'takes every /api mount out of service except the internal services' do
+    it 'takes v1 and v2 out of service and keeps what the web UI uses' do
       allow(described_class).to receive(:active?).and_return(true)
-      expect(described_class.apply(mounts).keys).to eq(%w[/ /auth /billing /apiculture /api/internal/acme])
+      expect(mounts.keys - described_class.apply(mounts).keys).to eq(%w[/api/v1 /api/v2])
     end
   end
 
-  describe 'mounted at /api behind MountBoundaryGuard' do
+  describe 'mounted behind MountBoundaryGuard' do
     subject(:stack) { Onetime::Application::MountBoundaryGuard.new(Rack::URLMap.new(apps), apps.keys) }
 
     let(:apps) do
-      served = %w[/ /auth /api/internal/acme].to_h do |location|
+      served = %w[/ /api/v3 /api/account].to_h do |location|
         [location, ->(_env) { [200, { 'x-mount' => location }, [location]] }]
       end
-      served.merge(described_class::LOCATION => described_class.new)
+      served.merge(described_class::LOCATIONS.to_h { |location| [location, described_class.new] })
     end
 
     # PATH_INFO is set after env_for so the raw spelling arrives unchanged.
@@ -85,8 +85,8 @@ RSpec.describe Onetime::Application::ApiDisabled do
     end
 
     %w[
-      /api /api/ /api/v1/status /api/v2/status/ /api/v3/secret/conceal //api//v3//status
-      /api/v2/%73tatus /api/v2/./status /api/unknown /api/internal /api/internalize /api/%zz
+      /api/v1 /api/v1/status /api/v2/status/ /api/v2/secret/conceal //api//v2//status
+      /api/v2/%73tatus /api/v2/./status /api/v2/unknown /api/v2/%zz
     ].each do |path|
       it "answers 404 for #{path}", :aggregate_failures do
         status, headers, body = call_with(path)
@@ -100,7 +100,7 @@ RSpec.describe Onetime::Application::ApiDisabled do
 
     %w[GET POST PUT PATCH DELETE OPTIONS TRACE PROPFIND].each do |method|
       it "answers 404 to #{method}" do
-        expect(call_with('/api/v3/secret/conceal', method: method).first).to eq(404)
+        expect(call_with('/api/v2/secret/conceal', method: method).first).to eq(404)
       end
     end
 
@@ -113,11 +113,10 @@ RSpec.describe Onetime::Application::ApiDisabled do
 
     {
       '/' => '/',
-      '/apiculture' => '/',
-      '/api-docs' => '/',
+      '/api/v20/status' => '/',
       '/secret/api/v1' => '/',
-      '/auth/logout' => '/auth',
-      '/api/internal/acme/ask' => '/api/internal/acme',
+      '/api/v3/guest/secret/conceal' => '/api/v3',
+      '/api/account/' => '/api/account',
     }.each do |path, mount|
       it "leaves #{path} to #{mount}" do
         status, headers, = call_with(path)
@@ -126,11 +125,8 @@ RSpec.describe Onetime::Application::ApiDisabled do
     end
 
     # A spelling that selects one mount raw and another normalized keeps the
-    # guard's 400: it reaches neither the API nor the application at /.
-    %w[
-      /api%2fv2/status /%61pi/v2/status /x/../api/v2/status /./api/v2/status
-      /api/internal/acme/../../v2/status /api/v2/../../signin
-    ].each do |path|
+    # guard's 400: it reaches neither application.
+    %w[/api%2fv2/status /%61pi/v2/status /x/../api/v2/status /api/v3/../v2/status].each do |path|
       it "keeps the 400 refusal for #{path}" do
         expect(call_with(path).first).to eq(400)
       end
@@ -144,6 +140,32 @@ RSpec.describe Onetime::Application::ApiDisabled do
       call_with('/api/v1/secret/s3cretkey')
       expect(logged.size).to eq(1)
       expect(logged.inspect).not_to include('s3cretkey')
+    end
+  end
+
+  # The routes that stay name these strategies, so both have to be registered.
+  describe 'API credentials on the routes that stay' do
+    let(:strategies) { {} }
+    let(:router) { instance_double(Otto) }
+
+    before do
+      allow(described_class).to receive(:active?).and_return(true)
+      allow(router).to receive(:add_auth_strategy) { |name, strategy| strategies[name] = strategy }
+    end
+
+    it 'registers the refusing stand-in for API keys' do
+      Onetime::Application::AuthStrategies.register_basic_auth(router)
+      expect(strategies.keys).to eq(['basicauth'])
+      expect(strategies['basicauth']).to be_a(Onetime::Application::AuthStrategies::DisabledAuthStrategy)
+    end
+
+    it 'verifies no bearer token, also with PASETO enabled', :aggregate_failures do
+      allow(Onetime.auth_config).to receive(:paseto_enabled?).and_return(true)
+      expect(Onetime::Paseto::AccessToken).not_to receive(:verify)
+      Onetime::Application::AuthStrategies.register_paseto_auth(router)
+      result = strategies['pasetoauth'].authenticate({ 'HTTP_AUTHORIZATION' => 'Bearer v4.public.abc' }, 'pasetoauth')
+      expect(result).to be_a(Otto::Security::Authentication::AuthFailure)
+      expect(result.terminal?).to be(false)
     end
   end
 end
