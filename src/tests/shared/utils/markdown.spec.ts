@@ -16,6 +16,24 @@ describe('renderMarkdown', () => {
       expect(html).toMatch(/<ul>\s*<li>one<\/li>\s*<li>two<\/li>\s*<\/ul>/);
     });
 
+    it('keeps task states beside their labels as text without enabling form controls', () => {
+      const first = renderMarkdown('- [x] **Alpha**\n- [ ] Beta');
+      const reversed = renderMarkdown('- [ ] **Alpha**\n- [X] Beta');
+
+      expect(first).toContain('<li>[x] <strong>Alpha</strong></li>');
+      expect(first).toContain('<li>[ ] Beta</li>');
+      expect(reversed).toContain('<li>[ ] <strong>Alpha</strong></li>');
+      expect(reversed).toContain('<li>[x] Beta</li>');
+      expect(first + reversed).not.toContain('<input');
+    });
+
+    it('leaves checklist examples in code literal', () => {
+      const html = renderMarkdown('```\n- [X] Alpha\n- [ ] Beta\n```');
+
+      expect(html).toContain('- [X] Alpha\n- [ ] Beta');
+      expect(html).not.toContain('<li>');
+    });
+
     it('treats a single newline as a line break (GFM breaks)', () => {
       expect(renderMarkdown('line one\nline two')).toContain('<br>');
     });
