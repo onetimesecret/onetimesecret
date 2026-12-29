@@ -633,6 +633,29 @@
     }
   };
 
+  // A roster request started before an invitation was accepted can still
+  // return the old rows. Let an in-flight member change or verification finish
+  // before fetching again, so the table stays disabled during the change.
+  let queuedRosterOrg: string | undefined;
+  const refreshMembers = () => {
+    if (!canUseOrgSettings.value) return;
+    if (membersMatch.value && membersStore.loading) {
+      queuedRosterOrg = orgId.value;
+      return;
+    }
+    void loadMembers();
+  };
+
+  watch(() => membersStore.loading, (loading) => {
+    if (loading || !queuedRosterOrg) return;
+    const target = queuedRosterOrg;
+    queuedRosterOrg = undefined;
+    // A failed read already offers Retry.
+    if (target === orgId.value && activeTab.value === 'members' && membersReady.value) {
+      refreshMembers();
+    }
+  });
+
   const membersHeading = ref<HTMLElement | null>(null);
   const membersRetry = ref<HTMLButtonElement | null>(null);
   const focusMembers = useRestoreFocus(() => membersRetry.value ?? membersHeading.value);
@@ -762,6 +785,20 @@
     if (activeTab.value === 'members') await loadInvitations();
   };
 
+  const handleInviteFailure = (err: unknown) => {
+    const classified = classifyError(err);
+    if (classified.code === 403) {
+      clearInvitationAccess(false);
+      return;
+    }
+    inviteSubmitError.value =
+      classified.message || t('web.organizations.invitations.invite_error');
+    if (classified.details?.error_key === 'api.organizations.invitations.errors.user_already_member') {
+      refreshMembers();
+      void loadInvitations();
+    }
+  };
+
   const handleInviteMember = async (event: SubmitEvent) => {
     if (isInviting.value || !canManageInvitations.value) return;
 
@@ -797,13 +834,7 @@
           inviteErrors.value[field] = issue.message;
         });
       } else {
-        const classified = classifyError(err);
-        if (classified.code === 403) {
-          clearInvitationAccess(false);
-        } else {
-          inviteSubmitError.value =
-            classified.message || t('web.organizations.invitations.invite_error');
-        }
+        handleInviteFailure(err);
       }
       await nextTick();
       focusInviteControl(focusTarget());
@@ -947,6 +978,7 @@
 
   const loadInitialTabData = async () => {
     if (activeTab.value === 'members') {
+      refreshMembers();
       await loadInvitations();
     } else if (activeTab.value === 'domains') {
       await refreshDomains();
@@ -979,8 +1011,6 @@
     await loadOrganization();
     if (!stillViewing(target) || error.value) return;
     checkInitialTabRedirect();
-    // Refresh the roster on entry, even when this organization was visited before.
-    if (canUseOrgSettings.value) loadMembers();
     await loadInitialTabData();
   };
 
@@ -1003,12 +1033,8 @@
     clearInvitationAccess();
     ssoVisit++;
     if (newTab === 'members') {
-      // Load members and invitations when switching to members tab
-      const requests = [refreshInvitations()];
-      const needsMembers =
-        !membersMatch.value || (!membersStore.isInitialized && !membersStore.loading);
-      if (canUseOrgSettings.value && needsMembers) requests.push(loadMembers());
-      await Promise.all(requests);
+      refreshMembers();
+      await refreshInvitations();
     } else if (newTab === 'domains') {
       // Row actions use the current target-domain permission on each visit.
       await Promise.all([refreshDomains(), refreshTargetPermissions()]);

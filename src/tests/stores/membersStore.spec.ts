@@ -4,6 +4,7 @@ import { useMembersStore } from '@/shared/stores/membersStore';
 import { lenientExtIdSchema } from '@/types/identifiers';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { watch } from 'vue';
 
 import { setupTestPinia } from '../setup';
 import { captureConsole } from '../utils/appLogs';
@@ -377,6 +378,25 @@ describe('membersStore', () => {
     beforeEach(async () => {
       axiosMock.onGet(url).replyOnce(200, { records: mockMembers, count: mockMembers.length });
       await store.fetchMembers('first');
+    });
+
+    it('finishes verifying the role before a waiting Members tab can refresh', async () => {
+      axiosMock.onPatch().networkError();
+      axiosMock.onGet(url).reply(200, saved);
+
+      const pending = changeRole();
+      let refresh: ReturnType<typeof store.fetchMembers> | undefined;
+      const stop = watch(() => store.loading, (loading) => {
+        if (!loading) refresh = store.fetchMembers('first');
+      }, { once: true });
+      try {
+        await expect(pending).resolves.toEqual(updated);
+        await expect(refresh).resolves.toEqual([updated]);
+        expect(axiosMock.history.get).toHaveLength(3);
+        expect(axiosMock.history.patch).toHaveLength(1);
+      } finally {
+        stop();
+      }
     });
 
     it.each(['lost reply', 'timeout', '408', '503', 'invalid reply', 'wrong member', 'wrong role', 'wrong workspace'])(
