@@ -91,10 +91,11 @@ module Billing
           Billing::WebhookSyncFlag.set_skip_stripe_sync(org.extid)
 
           # Update both billing_email and contact_email for consistency
-          org.billing_email  = stripe_email
-          org.contact_email  = stripe_email
-          org.updated        = Familia.now.to_i
-          org.save
+          # Only these fields: a subscription event for the same customer can
+          # be processed at the same time.
+          org.billing_email = stripe_email
+          org.contact_email = stripe_email
+          org.persist_fields!(:billing_email, :contact_email)
 
           billing_logger.info 'Billing email synced from Stripe',
             {

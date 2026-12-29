@@ -274,7 +274,7 @@ module Onetime
             # with it, but `Organization#owner?` alone is not what the doctor
             # reads today.
             @org.owner_id = @new_owner.objid.to_s
-            @org.save
+            @org.persist_fields!(:owner_id)
 
             # STEP 3 — demote every other owner. sole_owner? is false now (step 1
             # created a second owner), so SetRole's guard passes. change_role!

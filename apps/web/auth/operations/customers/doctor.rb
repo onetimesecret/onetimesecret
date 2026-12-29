@@ -942,7 +942,7 @@ module Auth
 
             org.contact_email = email
             org.update_in_class_contact_email_index(contact)
-            org.save
+            org.persist_fields!(:contact_email)
             OT.info "[customers doctor] Updated #{org.extid}.contact_email for #{@customer.extid}"
             repaired << {
               customer: @customer.extid,

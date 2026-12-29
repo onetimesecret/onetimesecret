@@ -589,6 +589,23 @@ module Onetime
       save_fields(:archived_at, :archived_comment, :updated)
     end
 
+    # Write the named fields, and the `updated` stamp, and nothing else.
+    #
+    # For every writer that is not changing the subscription: settings, contact
+    # details, ownership. `save` writes back the whole hash this instance
+    # loaded, so a billing webhook that changed planid or the subscription
+    # fields after the load would be reverted without a trace. Unique indexes
+    # on the named fields are still checked and maintained.
+    #
+    # @param field_names [Array<Symbol>] fields already set on this instance
+    # @return [self]
+    # @raise [Familia::RecordExistsError] if another organization has the value
+    #   of a named unique-indexed field
+    def persist_fields!(*field_names)
+      self.updated = Familia.now
+      save_fields(*field_names, :updated)
+    end
+
     # Re-materialize entitlements for all active memberships.
     #
     # ADR-012 Stage 3: Called when the org's plan changes (subscription webhook)
