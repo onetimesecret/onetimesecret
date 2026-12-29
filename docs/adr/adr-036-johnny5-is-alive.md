@@ -222,8 +222,9 @@ Delete this section when the conversion is done.
 
 [ADR-056](adr-056-accepted-decisions-are-superseded-not-rewritten.md)
 supersedes the rules on editing in place, status values, frontmatter and git as
-the history, and the Rollout section. A changed decision gets a new ADR. The
-rules on numbers, anchors, forwarding anchors, code comments and the reference
+the history, and the Rollout section. A changed decision gets a new ADR. An
+accepted section that moves keeps its anchor and its text, and not a single line
+of body. The rules on numbers, declared anchors, code comments and the reference
 check still apply.
 
 ## References

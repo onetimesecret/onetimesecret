@@ -49,17 +49,27 @@ reader finds without searching git history.
   dated Implementation Note that names the part and links to the new one. The
   new record lists the parts it replaces.
 
-### References and anchors stay as ADR-036 has them {#references-and-anchors-stay}
+### References and anchors stay, with one change {#references-and-anchors-stay}
 
-ADR numbers are permanent, anchors are declared, a moved section leaves a
-forwarding anchor, code comments cite and do not restate, and `bin/lint adr`
-checks that references resolve. Those rules do not depend on editing in place.
+ADR numbers are permanent, anchors are declared, code comments cite and do not
+restate, and `bin/lint adr` checks that references resolve. Those rules do not
+depend on editing in place.
+
+One rule changes. ADR-036 says that a section moved to another record leaves its
+anchor with a single line of body. In an accepted record, that would remove the
+decision and its reasons while the anchor still passes the lint check. So when an
+accepted section moves, its anchor and its text both stay, and a dated
+Implementation Note links to the new place. The anchor stays there also when no
+reference to it remains.
 
 ## What this supersedes
 
 In ADR-036:
 
 - `documents-are-edited-in-place`: all of it.
+- `moving-leaves-a-forwarding-anchor`: the single line of body and the later
+  deletion, for accepted decisions and their rationale. A proposed record can
+  still be edited.
 - `status-values`: the statuses are those in the guide, `superseded` and
   `deprecated` included. `retired` is not used.
 - `frontmatter-metadata`: records have `Status` and `Date` sections, as the
