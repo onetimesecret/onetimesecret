@@ -119,6 +119,7 @@ RSpec.describe 'Middleware manifest (characterization)' do
       'Rack::RequestId',
       'Onetime::Middleware::NormalizeContentType',
       'Onetime::Middleware::SamlCallbackTransport::Boundary',
+      'Onetime::Middleware::RequestBodyLimit',
       'Onetime::Middleware::ValidateMultipart',
       'Rack::Parser',
       # JsonNumberRange reads what Rack::Parser parsed, and must stay above
