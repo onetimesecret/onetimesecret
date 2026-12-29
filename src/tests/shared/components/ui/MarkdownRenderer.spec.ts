@@ -72,6 +72,23 @@ describe('MarkdownRenderer', () => {
     TEST_MS
   );
 
+  it(
+    'makes room for the widest ordered marker as the preview changes',
+    async () => {
+      const wrapper = mount(MarkdownRenderer, { props: { source: '12. Paper\n13. Card' } });
+      await renderedHtml(wrapper);
+      const list = () => wrapper.get('ol').element;
+      expect(list().style.paddingInlineStart).toBe('');
+
+      await wrapper.setProps({ source: '999999. Paper\n1. Card' });
+      await vi.waitFor(() => expect(list().start).toBe(999999));
+      // Native numbering takes the second item to seven digits. Leave
+      // another two characters for the period and space after the number.
+      expect(list().style.paddingInlineStart).toBe('9ch');
+    },
+    TEST_MS
+  );
+
   it.each(['open', 'closed'])(
     'keeps the page when the Markdown chunk fails with the preview %s',
     async (state) => {
