@@ -242,6 +242,13 @@ RSpec.describe Onetime::Logic::GuestRouteGating do
       expect(instance.guest_route_enabled?(:receipt)).to be false
       expect { instance.require_guest_route_enabled!(:receipt) }.to raise_error(Onetime::GuestRoutesDisabled)
     end
+
+    it 'lets an error that is not a refusal through' do
+      instance = test_class.new(cust: anonymous_customer, strategy_result: noauth_strategy)
+      allow(instance).to receive(:require_guest_route_enabled!).and_raise(ArgumentError, 'not a refusal')
+
+      expect { instance.guest_route_enabled?(:receipt) }.to raise_error(ArgumentError, 'not a refusal')
+    end
   end
 
   describe 'guest_context? (private method via behavior)' do

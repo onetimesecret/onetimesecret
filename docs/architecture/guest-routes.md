@@ -57,7 +57,7 @@ The web UI uses these routes for visitors without an account, so `API_ENABLED=fa
 
 ## Implementation
 
-Entry point: `lib/onetime/logic/guest_route_gating.rb` - the `GuestRouteGating` module mixed into V3 logic classes.
+Entry point: `lib/onetime/logic/guest_route_gating.rb` - the `GuestRouteGating` module mixed into the V2 and V3 logic classes that a guest can reach.
 
 Routes defined in `apps/api/v3/routes.txt` with `auth=noauth` strategy.
 

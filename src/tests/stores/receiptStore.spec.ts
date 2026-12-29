@@ -7,6 +7,7 @@ import {
   SupersededBurnError,
   useReceiptStore,
 } from '@/shared/stores/receiptStore';
+import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
 import { flushPromises } from '@vue/test-utils';
 import { setupTestPinia } from '../setup';
 import type { AxiosInstance } from 'axios';
@@ -27,6 +28,7 @@ import {
   mockReceiptRecord,
   mockReceiptRecordRaw,
 } from '../fixtures/receipt.fixture';
+import guestBurnReceiptRouteOff from '../contracts/fixtures/api-v3-http/guest-burn-receipt-route-off.json';
 import { captureAppLogs } from '../utils/appLogs';
 
 function _isZodInvalidTypeIssue(
@@ -875,6 +877,46 @@ describe('receiptStore', () => {
         });
 
         await expect(store.burn(testKey)).rejects.toThrow();
+      });
+    });
+
+    // The server burns the secret for a guest while the guest receipt route
+    // is off, and its answer has no receipt. The body is the producer capture.
+    describe('a burn answer with no receipt', () => {
+      const outcome = guestBurnReceiptRouteOff.body;
+
+      it('burn() takes the answer as a burn and keeps no receipt', async () => {
+        const testKey = mockReceiptRecord.key;
+        store.setApiMode('public');
+        store.record = { ...mockReceiptRecord, burned: null, state: 'new' };
+        store.details = mockReceiptDetails;
+        const markReceiptBurned = vi.spyOn(useLocalReceiptStore(), 'markReceiptBurned');
+        axiosMock?.onPost(`/api/v3/guest/receipt/${testKey}/burn`).reply(200, outcome);
+
+        const result = await store.burn(testKey);
+
+        expect(Object.keys(outcome).sort()).toEqual(['details', 'success']);
+        expect(result).toEqual(outcome);
+        expect(store.record).toBeNull();
+        expect(store.details).toBeNull();
+        expect(store.canBurn).toBe(false);
+        expect(markReceiptBurned).toHaveBeenCalledWith(testKey);
+      });
+
+      it('burn() rejects the answer when it reports no burn', async () => {
+        const testKey = mockReceiptRecord.key;
+        const liveRecord = { ...mockReceiptRecord, burned: null, state: 'new' };
+        store.setApiMode('public');
+        store.record = liveRecord;
+        const markReceiptBurned = vi.spyOn(useLocalReceiptStore(), 'markReceiptBurned');
+        axiosMock
+          ?.onPost(`/api/v3/guest/receipt/${testKey}/burn`)
+          .reply(200, { ...outcome, success: false });
+
+        await expect(store.burn(testKey)).rejects.toThrow('Unable to burn secret');
+
+        expect(store.record).toEqual(liveRecord);
+        expect(markReceiptBurned).not.toHaveBeenCalled();
       });
     });
 

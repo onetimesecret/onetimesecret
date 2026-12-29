@@ -17,8 +17,8 @@ module V2::Logic
     #   URLs. success is true when this request burned the secret, and false
     #   when the secret was already revealed, burned or expired. For a guest
     #   while the guest receipt route is off, the answer to a burn has
-    #   success and details and no record, and a request that burns nothing
-    #   is refused with 403.
+    #   success and details and no record, and a burn of a secret that was
+    #   already revealed, burned or expired is refused with 403.
     #
     # SECURITY NOTE: Ownership Not Required
     # =====================================
@@ -39,7 +39,7 @@ module V2::Logic
       include Onetime::Security::PassphraseRateLimiter
       include ActorAttribution
 
-      SCHEMAS = { response: 'receipt' }.freeze
+      SCHEMAS = { response: 'burnSecret' }.freeze
 
       attr_reader :identifier, :passphrase, :continue, :receipt, :secret, :correct_passphrase, :greenlighted
 

@@ -21,6 +21,8 @@ module Onetime
     #           generate: true
     #           reveal: true
     #           burn: true
+    #           show: true
+    #           receipt: true
     #
     # Usage in raise_concerns:
     #
@@ -28,6 +30,10 @@ module Onetime
     #     require_guest_route_enabled!(:conceal)
     #     super
     #   end
+    #
+    # A logic class that must not refuse the request asks with the predicate:
+    #
+    #   return outcome_data unless guest_route_enabled?(:receipt)
     #
     module GuestRouteGating
       # Check if the guest route is enabled for the given operation.

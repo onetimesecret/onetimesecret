@@ -137,7 +137,7 @@ describe('actual OpenAPI generator, without generated output writes', () => {
       ['/api/v2/secret/{identifier}/status', 'get', v2.secretStatus],
       ['/api/v2/receipt/{identifier}', 'patch', v2.receipt],
       ['/api/v2/receipt/{identifier}', 'get', v2.receipt],
-      ['/api/v2/receipt/{identifier}/burn', 'post', v2.receipt],
+      ['/api/v2/receipt/{identifier}/burn', 'post', v2.burnSecret],
     ] as const) {
       expect(response('v2', path, method)).toEqual(json(schema));
     }
@@ -220,8 +220,17 @@ describe('actual OpenAPI generator, without generated output writes', () => {
 
   it('the burn operations document the receipt answer and the outcome with no record', () => {
     const outcome = captures.find((capture) => capture.name === 'guest-burn-receipt-route-off')!.body;
-    for (const path of ['/api/v3/receipt/{identifier}/burn', '/api/v3/guest/receipt/{identifier}/burn']) {
-      const schema = response('v3', path, 'post');
+    // One logic class gives the outcome on the V2 and the V3 routes.
+    expect(v2.burnSecret.parse(outcome)).toEqual(outcome);
+    const operations = [
+      ['v2', '/api/v2/receipt/{identifier}/burn'],
+      ['v2', '/api/v2/private/{identifier}/burn'],
+      ['v2', '/api/v2/guest/receipt/{identifier}/burn'],
+      ['v3', '/api/v3/receipt/{identifier}/burn'],
+      ['v3', '/api/v3/guest/receipt/{identifier}/burn'],
+    ] as const;
+    for (const [version, path] of operations) {
+      const schema = response(version, path, 'post');
       expect(schema.anyOf).toHaveLength(2);
       expect(validatePayload(schema, outcome)).toBe(true);
       expect(validatePayload(schema, { ...outcome, memo: 'a memo' })).toBe(false);

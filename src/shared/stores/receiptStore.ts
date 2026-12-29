@@ -82,6 +82,21 @@ function confirmsBurn(key: string, row: Receipt) {
 }
 
 /**
+ * Reads the answer to a burn. Throws when the answer has no known form, and
+ * when an answer with no receipt does not confirm the burn: such an answer
+ * has only `success` to do so.
+ */
+function readBurnAnswer(data: unknown) {
+  const result = gracefulParse(responseSchemas.burnSecret, data, 'BurnSecretResponse');
+  if (!result.ok) throw new Error('Unable to burn secret. Please try again.');
+  const answer = result.data;
+  if (!('record' in answer) && !answer.success) {
+    throw new Error('Unable to burn secret. Please try again.');
+  }
+  return answer;
+}
+
+/**
  * Type definition for ReceiptStore.
  */
 export type ReceiptStore = {
@@ -283,12 +298,16 @@ export const useReceiptStore = defineStore('receipt', () => {
     }
   }
 
-  function trackListBurn(key: string) {
+  function trackListBurn(key: string): (row?: Receipt) => void {
     if (apiMode.value === 'public') {
       const local = useLocalReceiptStore();
       return () => local.markReceiptBurned(key);
     }
-    return useReceiptListStore().trackBurn(key);
+    // The account's list takes its values from the receipt of the burn.
+    const track = useReceiptListStore().trackBurn(key);
+    return (row) => {
+      if (row) track(row);
+    };
   }
 
   /**
@@ -299,7 +318,8 @@ export const useReceiptStore = defineStore('receipt', () => {
    * @param key - Receipt identifier
    * @param passphrase - Optional passphrase required for some secrets
    * @returns The parsed response, or undefined when the burn succeeded after
-   *   another fetch or reset.
+   *   another fetch or reset. The response has no `record` for a guest while
+   *   the guest receipt route is off: the store then keeps no receipt.
    * @throws {ApplicationError} When receipt cannot be burned
    * @throws {SupersededBurnError} When the request fails after another fetch
    *   or reset. Its `cause` is the request's error.
@@ -325,11 +345,9 @@ export const useReceiptStore = defineStore('receipt', () => {
     const pending = pendingBurns.get(key) ?? new Set<Promise<unknown>>();
     pending.add(request);
     pendingBurns.set(key, pending);
-    let result;
+    let answer;
     try {
-      const response = await request;
-      result = gracefulParse(responseSchemas.receipt, response.data, 'ReceiptResponse');
-      if (!result.ok) throw new Error('Unable to burn secret. Please try again.');
+      answer = readBurnAnswer((await request).data);
     } catch (error) {
       if (version !== fetchVersion) throw new SupersededBurnError(error);
       throw error;
@@ -338,16 +356,29 @@ export const useReceiptStore = defineStore('receipt', () => {
       if (!pending.size) pendingBurns.delete(key);
     }
 
+    // The answer has no receipt for a guest while the guest receipt route is
+    // off. The secret is burned, and the receipt that this store read before
+    // is not available to the guest: the store keeps none.
+    if (!('record' in answer)) {
+      updateList();
+      if (version !== fetchVersion) return;
+
+      record.value = null;
+      details.value = null;
+
+      return answer;
+    }
+
     // A confirmed burn still belongs to the list after Back. Never write
     // the response into a different receipt page or trust a 2xx alone.
-    const row = result.data.record;
+    const row = answer.record;
     if (confirmsBurn(key, row)) updateList(row);
     if (version !== fetchVersion) return;
 
     record.value = row;
-    details.value = result.data.details ?? null;
+    details.value = answer.details ?? null;
 
-    return result.data;
+    return answer;
   }
 
   /**

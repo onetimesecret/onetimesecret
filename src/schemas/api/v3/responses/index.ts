@@ -44,7 +44,6 @@ export type {
 } from './domains';
 export type { SupportedLocalesResponse, SystemStatusResponse, SystemVersionResponse } from './meta';
 export type {
-  BurnOutcomeResponse,
   BurnSecretResponse,
   ReceiptListResponse,
   ReceiptResponse,

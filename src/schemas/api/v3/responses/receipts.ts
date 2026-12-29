@@ -3,7 +3,11 @@
 // V3 API response schemas for receipt endpoints.
 // Wraps shapes from shapes/v3/ in API envelopes.
 
-import { createApiListResponseSchema, createApiResponseSchema } from '@/schemas/api/base';
+import {
+  burnOutcomeResponseSchema,
+  createApiListResponseSchema,
+  createApiResponseSchema,
+} from '@/schemas/api/base';
 import {
   receiptDetailsSchema,
   receiptListDetailsSchema,
@@ -29,32 +33,10 @@ export const receiptListResponseSchema = createApiListResponseSchema(
 );
 
 /**
- * The answer to a burn with no receipt: `success` and `details`, and no
- * `record`. A guest gets it while the guest receipt route is off, where the
- * receipt record is not available to a guest. The three values that a
- * receipt decides in the receipt answer are false here.
+ * POST burn answers with the receipt, or with the outcome only: `success`
+ * and `details`, and no `record`. A guest gets the outcome only while the
+ * guest receipt route is off.
  */
-export const burnOutcomeResponseSchema = z.strictObject({
-  success: z.boolean(),
-  details: z.strictObject({
-    type: z.literal('record'),
-    title: z.string(),
-    display_lines: z.number(),
-    display_feedback: z.boolean(),
-    no_cache: z.boolean(),
-    view_count: z.number(),
-    has_passphrase: z.boolean(),
-    can_decrypt: z.boolean(),
-    show_secret: z.boolean(),
-    show_secret_link: z.boolean(),
-    show_receipt_link: z.boolean(),
-    show_receipt: z.literal(false),
-    show_recipients: z.literal(false),
-    is_orphaned: z.literal(false),
-  }),
-});
-
-/** POST burn answers with the receipt, or with the outcome only. */
 export const burnSecretResponseSchema = z.union([
   receiptResponseSchema,
   burnOutcomeResponseSchema,
@@ -67,5 +49,4 @@ export const burnSecretResponseSchema = z.union([
 export type ReceiptResponse = z.infer<typeof receiptResponseSchema>;
 export type UpdateReceiptResponse = z.infer<typeof updateReceiptResponseSchema>;
 export type ReceiptListResponse = z.infer<typeof receiptListResponseSchema>;
-export type BurnOutcomeResponse = z.infer<typeof burnOutcomeResponseSchema>;
 export type BurnSecretResponse = z.infer<typeof burnSecretResponseSchema>;

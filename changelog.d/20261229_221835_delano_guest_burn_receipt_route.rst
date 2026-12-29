@@ -7,6 +7,8 @@ Fixed
   has ``success`` and ``details`` and no ``record``. Before, the answer
   gave the receipt that the receipt view refuses to the same guest. This
   affects installations that set
-  ``site.interface.api.guest_routes.receipt`` to false and leave ``burn``
-  on. A caller with an account, and a guest while the ``receipt`` route
-  is on, get the same answer as before. (!5519)
+  ``site.interface.api.guest_routes.receipt`` to false
+  (``API_GUEST_RECEIPT=false``) and leave ``burn`` on. A caller with an
+  account, and a guest while the ``receipt`` route is on, get the same
+  answer as before. The API documentation for v2 and v3 shows the two
+  answers, and the web app accepts the answer with no receipt. (!5519)

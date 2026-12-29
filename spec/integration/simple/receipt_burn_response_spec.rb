@@ -443,7 +443,6 @@ RSpec.describe 'Burn responses report the post-burn receipt (#4835)', type: :int
         expect(last_response.status).to eq(403), last_response.body
         expect(Onetime::Receipt.load(receipt_id).state).to eq('new')
       end
-
     end
   end
 
@@ -525,7 +524,7 @@ RSpec.describe 'Burn responses report the post-burn receipt (#4835)', type: :int
         it 'gives nothing of a receipt that has recipients and a memo' do
           anonymous_post '/api/v3/guest/secret/conceal', { secret: { secret: 'live', ttl: 3600 } }
           receipt_id, secret_id = receipt_and_secret_ids
-          receipt            = Onetime::Receipt.load(receipt_id)
+          receipt = Onetime::Receipt.load(receipt_id)
           receipt.recipients = 'recipient@example.com'
           receipt.memo       = 'quarterly figures'
           receipt.save
@@ -588,6 +587,28 @@ RSpec.describe 'Burn responses report the post-burn receipt (#4835)', type: :int
         guest_receipt_route_off!
 
         post_json "/api/v3/receipt/#{receipt_id}/burn", { continue: true }
+
+        expect_post_burn_receipt(receipt_id: receipt_id, secret_id: secret_id)
+      end
+    end
+
+    # A caller with a session is not a guest on a guest path either. The
+    # receipt view gives this caller the receipt, and so does the burn.
+    describe 'POST /api/v3/guest/receipt/:identifier/burn (session-authenticated)' do
+      before do
+        skip 'requires simple auth mode' unless Onetime.auth_config.simple_enabled?
+      end
+
+      it 'reports the burned receipt, as the receipt view gives it' do
+        sign_in!
+        post_json '/api/v3/secret/conceal', { secret: { secret: 'session on a guest path', ttl: 3600 } }
+        receipt_id, secret_id = receipt_and_secret_ids
+        guest_receipt_route_off!
+
+        get "/api/v3/guest/receipt/#{receipt_id}", {}, { 'HTTP_ACCEPT' => 'application/json' }
+        expect(last_response.status).to eq(200), last_response.body
+
+        post_json "/api/v3/guest/receipt/#{receipt_id}/burn", { continue: true }
 
         expect_post_burn_receipt(receipt_id: receipt_id, secret_id: secret_id)
       end

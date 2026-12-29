@@ -107,7 +107,6 @@ export const responseSchemas = {
 export const operationResponseSchemas: Record<string, z.ZodType> = {
   ShowSecretStatus: secretStatusResponseSchema,
   UpdateReceipt: updateReceiptResponseSchema,
-  BurnSecret: burnSecretResponseSchema,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────

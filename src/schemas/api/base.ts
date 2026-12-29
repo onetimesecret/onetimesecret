@@ -169,6 +169,37 @@ export const createApiListResponseSchema = <
     count: z.number().int().optional(),
   });
 
+/**
+ * The answer to a burn with no receipt: `success` and `details`, and no
+ * `record`. A guest gets it while the guest receipt route is off, where the
+ * receipt record is not available to a guest. The three values that a
+ * receipt decides in the receipt answer are false here.
+ *
+ * One logic class gives this answer for V2 and V3, so one schema describes
+ * it. Each version puts it in a union with its own receipt answer.
+ *
+ * @category API
+ */
+export const burnOutcomeResponseSchema = z.strictObject({
+  success: z.boolean(),
+  details: z.strictObject({
+    type: z.literal('record'),
+    title: z.string(),
+    display_lines: z.number(),
+    display_feedback: z.boolean(),
+    no_cache: z.boolean(),
+    view_count: z.number(),
+    has_passphrase: z.boolean(),
+    can_decrypt: z.boolean(),
+    show_secret: z.boolean(),
+    show_secret_link: z.boolean(),
+    show_receipt_link: z.boolean(),
+    show_receipt: z.literal(false),
+    show_recipients: z.literal(false),
+    is_orphaned: z.literal(false),
+  }),
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Type exports
 // ─────────────────────────────────────────────────────────────────────────────
@@ -185,3 +216,6 @@ export type ApiRecordResponse<T> = z.infer<
 export type ApiRecordsResponse<T> = z.infer<
   ReturnType<typeof createApiListResponseSchema<z.ZodType<T>>>
 >;
+
+/** TypeScript type for the answer to a burn with no receipt. */
+export type BurnOutcomeResponse = z.infer<typeof burnOutcomeResponseSchema>;

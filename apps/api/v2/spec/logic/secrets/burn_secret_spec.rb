@@ -634,6 +634,22 @@ RSpec.describe V2::Logic::Secrets::BurnSecret, type: :integration do
         expect(result[:details]).to include(title: 'Secret not burned', show_receipt: false)
       end
 
+      # The answer for a receipt that is gone has no part of the receipt.
+      # It is the same for this guest as for every caller.
+      it 'answers not found when the receipt disappears during the burn' do
+        logic = build_burn('noauth')
+        logic.raise_concerns
+        Familia.dbclient.del(receipt.dbkey)
+        before_count = Onetime::Customer.secrets_burned.value
+
+        expect { logic.process }.to raise_error(OT::MissingSecret)
+
+        expect(logic.greenlighted).to be true
+        expect(Onetime::Customer.secrets_burned.value).to eq(before_count + 1)
+        expect(Onetime::Secret.load(secret.identifier)).to be_nil
+        expect(Familia.dbclient.exists(receipt.dbkey)).to eq(0)
+      end
+
       it 'gives the record to a caller who is not a guest' do
         receipt.recipients = 'recipient@example.com'
         receipt.save
