@@ -67,6 +67,19 @@ module Onetime
         true
       end
 
+      # The same check as require_guest_route_enabled!, as a predicate. For
+      # an operation whose answer depends on the setting of a second
+      # operation, where a refusal of the request is not the correct result.
+      #
+      # @param operation [Symbol, String] The operation to check (e.g., :receipt)
+      # @return [Boolean] false for a guest while guest routes or the
+      #   operation are off, true for every other caller
+      def guest_route_enabled?(operation)
+        require_guest_route_enabled!(operation)
+      rescue Onetime::GuestRoutesDisabled
+        false
+      end
+
       private
 
       # Determine if this is a guest (anonymous + noauth) context.

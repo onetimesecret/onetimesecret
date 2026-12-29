@@ -55,6 +55,27 @@ describe('operation-specific V3 producer boundaries', () => {
     expect(schemas.updateReceipt.safeParse({ record: { ...record, recipients: ['o***@example.com'] } }).success).toBe(true);
   });
 
+  it('describes both answers to a burn: the receipt, and the outcome with no record', () => {
+    const outcome = body('guest-burn-receipt-route-off');
+    expect(Object.keys(outcome).sort()).toEqual(['details', 'success']);
+    expect(schemas.burnSecret.parse(outcome)).toEqual(outcome);
+    expect(schemas.receipt.safeParse(outcome).success).toBe(false);
+    for (const name of ['guest-burn', 'auth-burn-true']) {
+      expect(schemas.burnSecret.safeParse(body(name)).success).toBe(true);
+    }
+    // The outcome is closed: no part of a receipt fits in it.
+    const { details } = outcome;
+    for (const extra of [{ receipt: {} }, { identifier: 'abc' }, { memo: 'a memo' }]) {
+      expect(schemas.burnSecret.safeParse({ ...outcome, ...extra }).success).toBe(false);
+      expect(schemas.burnSecret.safeParse({ ...outcome, details: { ...details, ...extra } }).success).toBe(false);
+    }
+    for (const field of ['show_receipt', 'show_recipients', 'is_orphaned']) {
+      expect(schemas.burnSecret.safeParse({ ...outcome, details: { ...details, [field]: true } }).success).toBe(false);
+    }
+    expect(schemas.burnSecret.safeParse({ details }).success).toBe(false);
+    expect(schemas.burnSecret.safeParse({ success: true }).success).toBe(false);
+  });
+
   it('rejects accidental plaintext or internal fields in these producer records', () => {
     for (const [key, name] of [['secretStatus', 'status-found'], ['updateReceipt', 'auth-update-memo']]) {
       const payload = body(name);

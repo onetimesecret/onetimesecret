@@ -36,8 +36,8 @@ function responseKey(capture: HttpCapture): string {
 }
 
 describe('mounted Ruby HTTP captures → producer contracts', () => {
-  it('keeps all 39 audited captures, the bearer token grant, and the three previously failing successes', () => {
-    if (!freshCaptureRun) expect(captures).toHaveLength(40);
+  it('keeps all 39 audited captures, the bearer token grant, the burn outcome, and the three previously failing successes', () => {
+    if (!freshCaptureRun) expect(captures).toHaveLength(41);
     for (const name of ['status-found', 'status-missing', 'auth-update-memo']) {
       expect(captures.find((capture) => capture.name === name)?.status).toBe(200);
     }

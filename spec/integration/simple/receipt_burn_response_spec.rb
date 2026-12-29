@@ -444,16 +444,152 @@ RSpec.describe 'Burn responses report the post-burn receipt (#4835)', type: :int
         expect(Onetime::Receipt.load(receipt_id).state).to eq('new')
       end
 
-      it 'still burns a secret that is live' do
-        anonymous_post '/api/v3/guest/secret/conceal', { secret: { secret: 'live', ttl: 3600 } }
+    end
+  end
+
+  # The guest burn route is on and the guest receipt route is off. A live
+  # secret is burned, because the operator left the burn route on. The answer
+  # is the outcome only: the receipt record is what the receipt route refuses.
+  describe 'a guest burn of a live secret when the guest receipt route is off' do
+    # The complete answer. Each value is fixed, so nothing in it comes from
+    # the receipt.
+    let(:outcome_only_answer) do
+      {
+        'success' => true,
+        'details' => {
+          'type' => 'record',
+          'title' => 'Secret burned',
+          'display_lines' => 0,
+          'display_feedback' => false,
+          'no_cache' => true,
+          'view_count' => 0,
+          'has_passphrase' => false,
+          'can_decrypt' => false,
+          'show_secret' => false,
+          'show_secret_link' => false,
+          'show_receipt_link' => false,
+          'show_receipt' => false,
+          'show_recipients' => false,
+          'is_orphaned' => false,
+        },
+      }
+    end
+
+    def guest_receipt_route_off!
+      conf = OT.conf
+      allow(conf).to receive(:get).and_call_original
+      allow(conf).to receive(:get).with(%w[site interface api guest_routes receipt], nil).and_return(false)
+    end
+
+    # Checks the burn response in last_response: the burn happened, the
+    # answer has no receipt, and the stored receipt is burned.
+    def expect_burned_without_receipt(receipt_id:, secret_id:)
+      expect(last_response.status).to eq(200), last_response.body
+      expect(JSON.parse(last_response.body)).to eq(outcome_only_answer)
+      expect(last_response.body).not_to include(receipt_id)
+      expect(last_response.body).not_to include(secret_id)
+
+      expect(Onetime::Secret.load(secret_id)).to be_nil
+      persisted = Onetime::Receipt.load(receipt_id)
+      expect(persisted.state).to eq('burned')
+      expect(persisted.burned.to_i).to be_positive
+    end
+
+    def expect_secret_kept(secret_id)
+      expect(JSON.parse(last_response.body)).not_to have_key('record')
+      expect(Onetime::Secret.load(secret_id)&.viewable?).to be true
+    end
+
+    {
+      'POST /api/v2/receipt/:identifier/burn' => ['/api/v2/receipt/%s/burn', '/api/v2/receipt/%s'],
+      'POST /api/v2/private/:identifier/burn' => ['/api/v2/private/%s/burn', '/api/v2/private/%s'],
+      'POST /api/v2/guest/receipt/:identifier/burn' => ['/api/v2/guest/receipt/%s/burn', '/api/v2/guest/receipt/%s'],
+      'POST /api/v3/guest/receipt/:identifier/burn' => ['/api/v3/guest/receipt/%s/burn', '/api/v3/guest/receipt/%s'],
+    }.each do |label, (burn_path, show_path)|
+      describe label do
+        it 'burns the secret and answers with the outcome only' do
+          anonymous_post '/api/v3/guest/secret/conceal', { secret: { secret: 'live', ttl: 3600 } }
+          receipt_id, secret_id = receipt_and_secret_ids
+          guest_receipt_route_off!
+
+          anonymous_post format(burn_path, receipt_id), { continue: true }
+
+          expect_burned_without_receipt(receipt_id: receipt_id, secret_id: secret_id)
+
+          # The receipt view refuses the same guest.
+          get format(show_path, receipt_id), {}, { 'HTTP_ACCEPT' => 'application/json' }
+          expect(last_response.status).to eq(403), last_response.body
+          expect(JSON.parse(last_response.body)['code']).to eq('GUEST_RECEIPT_DISABLED')
+        end
+
+        it 'gives nothing of a receipt that has recipients and a memo' do
+          anonymous_post '/api/v3/guest/secret/conceal', { secret: { secret: 'live', ttl: 3600 } }
+          receipt_id, secret_id = receipt_and_secret_ids
+          receipt            = Onetime::Receipt.load(receipt_id)
+          receipt.recipients = 'recipient@example.com'
+          receipt.memo       = 'quarterly figures'
+          receipt.save
+          guest_receipt_route_off!
+
+          anonymous_post format(burn_path, receipt_id), { continue: true }
+
+          expect_burned_without_receipt(receipt_id: receipt_id, secret_id: secret_id)
+          expect(last_response.body).not_to include('quarterly figures')
+        end
+
+        it 'answers the same for a right passphrase' do
+          anonymous_post '/api/v3/guest/secret/conceal',
+            { secret: { secret: 'live', ttl: 3600, passphrase: 'correct horse battery' } }
+          receipt_id, secret_id = receipt_and_secret_ids
+          guest_receipt_route_off!
+
+          anonymous_post format(burn_path, receipt_id), { continue: true, passphrase: 'correct horse battery' }
+
+          expect_burned_without_receipt(receipt_id: receipt_id, secret_id: secret_id)
+        end
+
+        it 'refuses a wrong passphrase with no receipt and keeps the secret' do
+          anonymous_post '/api/v3/guest/secret/conceal',
+            { secret: { secret: 'live', ttl: 3600, passphrase: 'correct horse battery' } }
+          receipt_id, secret_id = receipt_and_secret_ids
+          guest_receipt_route_off!
+
+          anonymous_post format(burn_path, receipt_id), { continue: true, passphrase: 'wrong' }
+
+          expect(last_response.status).to eq(422), last_response.body
+          expect_secret_kept(secret_id)
+        end
+
+        it 'refuses a burn without continue=true with no receipt and keeps the secret' do
+          anonymous_post '/api/v3/guest/secret/conceal', { secret: { secret: 'live', ttl: 3600 } }
+          receipt_id, secret_id = receipt_and_secret_ids
+          guest_receipt_route_off!
+
+          anonymous_post format(burn_path, receipt_id), { continue: false }
+
+          expect(last_response.status).to eq(422), last_response.body
+          expect(JSON.parse(last_response.body)).to include('field' => 'continue', 'error_type' => 'missing')
+          expect_secret_kept(secret_id)
+        end
+      end
+    end
+
+    # The setting applies to a guest only. A caller with a session gets the
+    # receipt, as with the receipt route on.
+    describe 'POST /api/v3/receipt/:identifier/burn (session-authenticated)' do
+      before do
+        skip 'requires simple auth mode' unless Onetime.auth_config.simple_enabled?
+      end
+
+      it 'reports the burned receipt' do
+        sign_in!
+        post_json '/api/v3/secret/conceal', { secret: { secret: 'v3 session burn response', ttl: 3600 } }
         receipt_id, secret_id = receipt_and_secret_ids
+        guest_receipt_route_off!
 
-        anonymous_post "/api/v3/guest/receipt/#{receipt_id}/burn", { continue: true }
+        post_json "/api/v3/receipt/#{receipt_id}/burn", { continue: true }
 
-        expect(last_response.status).to eq(200), last_response.body
-        expect(JSON.parse(last_response.body)['success']).to be true
-        expect(Onetime::Secret.load(secret_id)).to be_nil
-        expect(Onetime::Receipt.load(receipt_id).state).to eq('burned')
+        expect_post_burn_receipt(receipt_id: receipt_id, secret_id: secret_id)
       end
     end
   end

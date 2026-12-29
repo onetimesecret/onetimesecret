@@ -37,6 +37,7 @@ import {
 } from './meta';
 // Organization schemas moved to internal registry (see @/schemas/api/internal/responses)
 import {
+  burnSecretResponseSchema,
   receiptListResponseSchema,
   receiptResponseSchema,
   updateReceiptResponseSchema,
@@ -79,6 +80,7 @@ export const responseSchemas = {
   receipt: receiptResponseSchema,
   updateReceipt: updateReceiptResponseSchema,
   receiptList: receiptListResponseSchema,
+  burnSecret: burnSecretResponseSchema,
 
   // Meta
   systemStatus: systemStatusResponseSchema,
@@ -105,6 +107,7 @@ export const responseSchemas = {
 export const operationResponseSchemas: Record<string, z.ZodType> = {
   ShowSecretStatus: secretStatusResponseSchema,
   UpdateReceipt: updateReceiptResponseSchema,
+  BurnSecret: burnSecretResponseSchema,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────

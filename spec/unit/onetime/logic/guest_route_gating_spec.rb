@@ -184,6 +184,66 @@ RSpec.describe Onetime::Logic::GuestRouteGating do
     end
   end
 
+  describe '#guest_route_enabled?' do
+    def stub_guest_routes(settings)
+      allow(OT).to receive(:conf).and_return(OT::Config.wrap({
+        'site' => { 'interface' => { 'api' => { 'guest_routes' => settings } } },
+      }))
+    end
+
+    it 'is true for a guest while the operation is on' do
+      stub_guest_routes('enabled' => true, 'receipt' => true)
+      instance = test_class.new(cust: anonymous_customer, strategy_result: noauth_strategy)
+
+      expect(instance.guest_route_enabled?(:receipt)).to be true
+    end
+
+    it 'is false for a guest while the operation is off, and does not raise' do
+      stub_guest_routes('enabled' => true, 'burn' => true, 'receipt' => false)
+      instance = test_class.new(cust: anonymous_customer, strategy_result: noauth_strategy)
+
+      expect(instance.guest_route_enabled?(:receipt)).to be false
+      expect(instance.guest_route_enabled?('receipt')).to be false
+      expect(instance.guest_route_enabled?(:burn)).to be true
+    end
+
+    it 'is false for a guest while guest routes are off' do
+      stub_guest_routes('enabled' => false, 'receipt' => true)
+      instance = test_class.new(cust: anonymous_customer, strategy_result: noauth_strategy)
+
+      expect(instance.guest_route_enabled?(:receipt)).to be false
+    end
+
+    it 'is false for a guest when the operation has no setting' do
+      stub_guest_routes('enabled' => true)
+      instance = test_class.new(cust: anonymous_customer, strategy_result: noauth_strategy)
+
+      expect(instance.guest_route_enabled?(:receipt)).to be false
+    end
+
+    it 'is true for a caller who is not a guest, whatever the settings' do
+      stub_guest_routes('enabled' => false, 'receipt' => false)
+
+      [
+        test_class.new(cust: authenticated_customer, strategy_result: apikey_strategy),
+        test_class.new(cust: authenticated_customer, strategy_result: session_strategy),
+        test_class.new(cust: anonymous_customer, strategy_result: apikey_strategy),
+      ].each do |instance|
+        expect(instance.guest_route_enabled?(:receipt)).to be true
+      end
+    end
+
+    it 'agrees with require_guest_route_enabled! for the same caller and operation' do
+      stub_guest_routes('enabled' => true, 'conceal' => true, 'receipt' => false)
+      instance = test_class.new(cust: anonymous_customer, strategy_result: noauth_strategy)
+
+      expect(instance.guest_route_enabled?(:conceal)).to be true
+      expect(instance.require_guest_route_enabled!(:conceal)).to be true
+      expect(instance.guest_route_enabled?(:receipt)).to be false
+      expect { instance.require_guest_route_enabled!(:receipt) }.to raise_error(Onetime::GuestRoutesDisabled)
+    end
+  end
+
   describe 'guest_context? (private method via behavior)' do
     before do
       allow(OT).to receive(:conf).and_return(OT::Config.wrap({

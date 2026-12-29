@@ -64,9 +64,12 @@ if one is set and the route's auth. v1 and v2 accept anonymous callers; v3
 requires a session or token except on its guest route. v2 and v3 also require
 `continue=true` (the v1 controller sets it itself), and anonymous v2/v3 burns
 depend on the guest-route switches `site.interface.api.guest_routes.enabled`
-and `.burn` (both on by default). When the secret is already gone, the burn
-answers with the receipt and burns nothing, so a guest needs `.receipt` as well
-(on by default). See the
+and `.burn` (both on by default). The answer to a burn has the receipt record,
+and `.receipt` (on by default) decides if a guest gets it. With `.receipt` off,
+a guest burn of a live secret burns the secret and answers with `success` and
+`details` and no `record`. When the secret is already gone, the burn burns
+nothing and its answer is only a read of the receipt, so with `.receipt` off a
+guest gets a 403. See the
 security note on `V2::Logic::Secrets::BurnSecret`
 (`apps/api/v2/logic/secrets/burn_secret.rb`), which v3 inherits.
 

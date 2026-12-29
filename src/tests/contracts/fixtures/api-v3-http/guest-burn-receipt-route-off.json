@@ -1,0 +1,35 @@
+{
+  "name": "guest-burn-receipt-route-off",
+  "method": "POST",
+  "path": "/api/v3/guest/receipt/k0f5hhgan97aqnmyurb9il9rzx5zv71d6fhax8j6rca1rswkz941zgjyf89k1j/burn",
+  "request": {
+    "continue": true
+  },
+  "response_schema": "burnSecret",
+  "request_schema": "burnSecret",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "cache-control": "private, no-store",
+    "x-request-id": "11mzwrlpn8ckd"
+  },
+  "body": {
+    "success": true,
+    "details": {
+      "type": "record",
+      "title": "Secret burned",
+      "display_lines": 0,
+      "display_feedback": false,
+      "no_cache": true,
+      "view_count": 0,
+      "has_passphrase": false,
+      "can_decrypt": false,
+      "show_secret": false,
+      "show_secret_link": false,
+      "show_receipt_link": false,
+      "show_receipt": false,
+      "show_recipients": false,
+      "is_orphaned": false
+    }
+  }
+}

@@ -218,6 +218,18 @@ describe('actual OpenAPI generator, without generated output writes', () => {
     ).toBe(false);
   });
 
+  it('the burn operations document the receipt answer and the outcome with no record', () => {
+    const outcome = captures.find((capture) => capture.name === 'guest-burn-receipt-route-off')!.body;
+    for (const path of ['/api/v3/receipt/{identifier}/burn', '/api/v3/guest/receipt/{identifier}/burn']) {
+      const schema = response('v3', path, 'post');
+      expect(schema.anyOf).toHaveLength(2);
+      expect(validatePayload(schema, outcome)).toBe(true);
+      expect(validatePayload(schema, { ...outcome, memo: 'a memo' })).toBe(false);
+      expect(validatePayload(schema, { success: true })).toBe(false);
+      expect(validatePayload(schema, { details: outcome.details })).toBe(false);
+    }
+  });
+
   for (const capture of captures.filter((capture) => capture.status === 200)) {
     it(`${capture.name}: captured HTTP response validates against its generated operation`, async () => {
       const path = capture.path.split('?')[0];
