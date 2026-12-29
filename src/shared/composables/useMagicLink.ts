@@ -9,7 +9,7 @@ import { ensureAuthenticated } from '@/shared/composables/authCompletion';
 import { useApi } from '@/shared/composables/useApi';
 import { usePostAuthRedirect } from '@/shared/composables/usePostAuthRedirect';
 
-import { extractError, isCsrfRejection } from './helpers/magicLinkHelpers';
+import { emailToConfirm, extractError, isCsrfRejection } from './helpers/magicLinkHelpers';
 
 type MagicLinkSuccessResponse = { success: string };
 type MagicLinkErrorResponse = { error: string; 'field-error'?: [string, string] };

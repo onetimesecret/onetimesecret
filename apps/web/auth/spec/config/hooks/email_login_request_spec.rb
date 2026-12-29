@@ -128,8 +128,10 @@ RSpec.describe Auth::Config::Hooks::EmailLoginRequest, :aggregate_failures do
     before do
       allow(auth).to receive_messages(
         request: request,
+        session: session,
         login_param: 'login',
         param_or_nil: 'target@example.org',
+        normalize_login: 'target@example.org',
         current_route: :login,
       )
       allow(auth).to receive(:enforce_email_login_request_rate_limit!).and_return(nil)
@@ -140,6 +142,12 @@ RSpec.describe Auth::Config::Hooks::EmailLoginRequest, :aggregate_failures do
 
       expect(auth).to have_received(:enforce_email_login_request_rate_limit!)
         .with('203.0.113.0', 'target@example.org')
+    end
+
+    it 'notes the requested login in the session' do
+      described_class.charge_login_dispatch!(auth)
+
+      expect(session).to eq(marker => 'target@example.org')
     end
 
     it 'falls back to request.ip when otto.client_ip is absent' do

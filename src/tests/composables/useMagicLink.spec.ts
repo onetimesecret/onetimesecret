@@ -192,4 +192,68 @@ describe('useMagicLink', () => {
       expect(mockRouterPush).toHaveBeenCalledWith('/');
     });
   });
+
+  describe('verifyMagicLink confirmation', () => {
+    const refusal = {
+      error: 'Confirm that you want to sign in with this link',
+      reason: 'email_auth_confirmation_required',
+      email: 'someone@example.com',
+    };
+
+    beforeEach(() => {
+      mockRoute.query = {};
+      mockRouterPush.mockClear();
+      setup.axiosMock?.onGet('/bootstrap/me').reply(200, toWire(authenticatedBootstrap));
+    });
+
+    it('asks for a confirmation and does not sign in', async () => {
+      setup.axiosMock?.onPost('/auth/email-login').reply(409, refusal);
+
+      const { verifyMagicLink, confirmEmail, error } = useMagicLink();
+      expect(await verifyMagicLink('key-123')).toBe(false);
+
+      expect(confirmEmail.value).toBe('someone@example.com');
+      expect(error.value).toBeNull();
+      expect(mockRouterPush).not.toHaveBeenCalled();
+    });
+
+    it('sends confirm only after the person confirmed', async () => {
+      const bodies: Record<string, unknown>[] = [];
+      setup.axiosMock?.onPost('/auth/email-login').reply((config) => {
+        const body = JSON.parse(config.data);
+        bodies.push(body);
+        return body.confirm ? [200, { success: 'Signed in' }] : [409, refusal];
+      });
+
+      const { verifyMagicLink, confirmEmail } = useMagicLink();
+      await verifyMagicLink('key-123');
+      expect(await verifyMagicLink('key-123', true)).toBe(true);
+
+      expect(bodies[0]).not.toHaveProperty('confirm');
+      expect(bodies[1]).toMatchObject({ key: 'key-123', confirm: true });
+      expect(confirmEmail.value).toBeNull();
+      expect(mockRouterPush).toHaveBeenCalledWith('/');
+    });
+
+    it('retries once when the CSRF token was refused', async () => {
+      let calls = 0;
+      setup.axiosMock?.onPost('/auth/email-login').reply(() => {
+        calls += 1;
+        return calls === 1 ? [403, 'Forbidden'] : [200, { success: 'Signed in' }];
+      });
+
+      const { verifyMagicLink } = useMagicLink();
+      expect(await verifyMagicLink('key-123')).toBe(true);
+      expect(calls).toBe(2);
+    });
+
+    it('reports any other 409 as an error', async () => {
+      setup.axiosMock?.onPost('/auth/email-login').reply(409, { error: 'Conflict' });
+
+      const { verifyMagicLink, confirmEmail, error } = useMagicLink();
+      expect(await verifyMagicLink('key-123')).toBe(false);
+      expect(confirmEmail.value).toBeNull();
+      expect(error.value).toBe('Conflict');
+    });
+  });
 });
