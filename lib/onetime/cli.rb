@@ -105,7 +105,8 @@ module Onetime
       def valid_email?(email)
         return false if email.nil? || email.to_s.empty?
 
-        Truemail.validate(email.to_s).result.valid?
+        Onetime::Utils::EmailFormat.single_mailbox?(email) &&
+          Truemail.validate(email.to_s).result.valid?
       end
     end
 

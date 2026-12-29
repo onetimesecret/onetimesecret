@@ -83,8 +83,11 @@ module Auth::Config::Email
                          email.body.to_s
                        end
 
+        # The recipient as it was given, not `email.to`: that is what the mail
+        # gem parsed and decoded, and it can name a different mailbox. The
+        # mailer refuses a recipient that is not one mailbox.
         message = {
-          to: email.to,
+          to: Array(email[:to]&.unparsed_value),
           from: email.from,
           subject: email.subject,
           body: body_content,

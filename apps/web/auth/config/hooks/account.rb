@@ -351,7 +351,8 @@ module Auth::Config::Hooks
       # multiple codepaths.
       auth.login_valid_email? do |email|
         validator = Truemail.validate(email)
-        is_valid  = super(email) && validator.result.valid?
+        is_valid  = super(email) && validator.result.valid? &&
+                    Onetime::Utils::EmailFormat.single_mailbox?(email)
 
         unless is_valid
           Auth::Logging.log_auth_event(
