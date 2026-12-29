@@ -852,6 +852,8 @@ describe('AcceptInvite', () => {
                   { route_name: 'oidc', display_name: 'Platform SSO' },
                   { route_name: 'github', display_name: 'GitHub' },
                 ],
+                connect_providers: [],
+                enforce_sso_only: false,
               },
             },
           });
