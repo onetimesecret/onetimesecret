@@ -487,6 +487,33 @@ site:
       window: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.27.1
       # Lockout duration in seconds once a tier's cap is hit (1 hour).
       lockout: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.27.1
+    # Rate limiting for requests that mail an account-unlock link: POST
+    # /auth/unlock-account-request (full mode with AUTH_LOCKOUT_ENABLED; the
+    # route does not exist otherwise). Same two tiers as
+    # reset_request_rate_limit above, under their own keys, applied BEFORE any
+    # account lookup, so a 429 says nothing about whether the address has an
+    # account or is locked. The emails themselves are limited per account by
+    # Rodauth's resend window; this limits one client that names many accounts.
+    # Enabled by default (protective); set
+    # UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_ENABLED=false to opt out.
+    # See lib/onetime/security/reset_request_rate_limiter.rb (scope
+    # :unlock_account_request).
+    unlock_account_request_rate_limit:
+      enabled: <%= ENV['UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_ENABLED'] != 'false' %>  # Since v0.27.2
+      # Requests permitted per window from a single masked client IP. Behind a
+      # reverse proxy without TRUSTED_PROXY_ENABLED=true, every visitor shares
+      # this bucket (see reset_request_rate_limit).
+      max_per_ip: <%= ENV['UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_MAX_PER_IP'] || 10 %>  # Since v0.27.2
+      # Backstop cap per submitted address (catches IP rotation). Keep it at
+      # least 2 * max_per_ip, and lockout at least window, for the reason given
+      # for email_login_request_rate_limit.
+      # Requests from every source count, so other people's requests can use up
+      # the allowance of one address until the lockout ends.
+      max_per_email: <%= ENV['UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_MAX_PER_EMAIL'] || 30 %>  # Since v0.27.2
+      # Counting window in seconds (1 hour).
+      window: <%= ENV['UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.27.2
+      # Lockout duration in seconds once a tier's cap is hit (1 hour).
+      lockout: <%= ENV['UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.27.2
     # Rate limiting for unauthenticated account creation (#3948, audit
     # 2026-07-30 finding #4). POST /auth/create-account previously had no
     # limiter in EITHER auth mode, leaving unthrottled account creation: one
