@@ -12,7 +12,7 @@ import { useAuth } from '@/shared/composables/useAuth';
 import { useMagicLink } from '@/shared/composables/useMagicLink';
 import { useWebAuthn } from '@/shared/composables/useWebAuthn';
 import { isRememberMeEnabled } from '@/utils/features';
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
 
 const { t } = useI18n();
@@ -53,7 +53,7 @@ type AuthMode = (typeof VALID_AUTH_MODES)[number];
 const emit = defineEmits<{
   (e: 'mode-change', mode: AuthMode): void;
   /**
-   * A magic link was just issued. This is a mode takeover, not a form result:
+   * Only the full magic link confirmation retires page-level notices:
    * the sent-state panel below replaces the whole tab group, so the page stops
    * being "sign in" and becomes "go to your inbox". Ancestors that render
    * page-level notices alongside this component need that signal — a notice
@@ -182,7 +182,7 @@ const showPassword = ref(false);
 
 // Auth composables
 const { login, isLoading: isPasswordLoading, error: passwordError, lockoutStatus, credentialsRejected, clearErrors } = useAuth();
-const { requestMagicLink, sent: magicLinkSent, isLoading: isMagicLinkLoading, error: magicLinkError, clearState: clearMagicLinkState } = useMagicLink();
+const { requestMagicLink, isLoading: isMagicLinkLoading, error: magicLinkError, clearState: clearMagicLinkState } = useMagicLink();
 const {
   supported: webauthnSupported,
   isLoading: isWebAuthnLoading,
@@ -246,11 +246,24 @@ const handlePasswordSubmit = async (event: SubmitEvent) => {
   }
 };
 
+// Decide once when the reply arrives. Returning to Magic Link after an inline
+// notice should leave the form available for another request.
+const linkConfirmation = ref<'panel' | 'inline' | null>(null);
+watch(email, () => {
+  linkConfirmation.value = null;
+});
+
 const handleMagicLinkSubmit = async () => {
-  // A true return is exactly the condition that flips `magicLinkSent` and swaps
-  // the tab group for the sent-state panel.
-  if (await requestMagicLink(email.value)) {
+  linkConfirmation.value = null;
+  const requestedEmail = email.value;
+  const sent = await requestMagicLink(requestedEmail);
+  if (!sent || email.value !== requestedEmail) return;
+
+  if (currentMode.value === 'passwordless') {
+    linkConfirmation.value = 'panel';
     emit('link-sent');
+  } else {
+    linkConfirmation.value = 'inline';
   }
 };
 
@@ -259,6 +272,7 @@ const handleWebAuthnSubmit = async () => {
 };
 
 const handleTryAgain = () => {
+  linkConfirmation.value = null;
   clearMagicLinkState();
   email.value = '';
 };
@@ -276,7 +290,7 @@ const isPasswordTab = (index: number): boolean => tabs.value[index]?.id === 'pas
 <template>
   <!-- Magic link sent success state -->
   <div
-    v-if="magicLinkSent"
+    v-if="linkConfirmation === 'panel'"
     class="space-y-5 text-sm text-gray-700 dark:text-gray-300"
     data-testid="magic-link-sent">
     <div role="status" class="space-y-1">
@@ -720,6 +734,13 @@ data-testid="passkey-panel">
           </div>
         </form>
       </TabPanel>
+      <div role="status">
+        <p
+          v-if="linkConfirmation === 'inline'"
+          class="mt-4 text-sm wrap-break-word text-gray-700 dark:text-gray-300">
+          {{ t('web.help.magic_confirmation', { email }) }}
+        </p>
+      </div>
     </TabPanels>
   </TabGroup>
 </template>
