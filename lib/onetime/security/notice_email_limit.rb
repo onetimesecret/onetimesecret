@@ -18,12 +18,15 @@ module Onetime
     # in {TEMPLATES}, before the message reaches the queue or a fallback. That
     # is the one point every sender of these notices goes through, in both
     # authentication modes. Over the limit the notice is not sent and the action
-    # itself goes on as usual: the notices sent earlier in the window already
-    # told the person about it.
+    # itself goes on as usual.
+    #
+    # The cost: a held back notice can be about another secret, organization or
+    # sign-in than the ones that were sent. The person can still see reveals on
+    # the receipt pages and roles in the organization settings.
     #
     # Mail that a person needs to continue (verification, password reset,
-    # sign-in links, invitations, secret links) is not a notice. It is not
-    # counted here and has its own limits.
+    # sign-in links, invitations) and secret links are not notices and are not
+    # counted here.
     #
     # Each template has its own counter for each address, so many reveals never
     # use up the allowance of a password change. The counter starts with the
@@ -40,13 +43,14 @@ module Onetime
     #
     # Config (emailer.notice_limit): enabled, max_account_notices,
     # max_reveal_notices, window. A number that is not a positive integer means
-    # the default. Set enabled: false to turn the limit off.
+    # the default. Set enabled: false, or the whole section to false, to turn
+    # the limit off.
     module NoticeEmailLimit
       # Default notices per template, address and window.
       MAX_ACCOUNT_NOTICES = 10
 
-      # The owner asked for these, one for each reveal, and a person who
-      # shares many secrets can get many in an hour.
+      # These come one for each secret, revealed or about to expire, and a
+      # person who shares many secrets can get many in an hour.
       MAX_REVEAL_NOTICES = 30
 
       # Default window in seconds (1 hour).
@@ -62,6 +66,7 @@ module Onetime
         role_changed: [:email_address, 'max_account_notices', MAX_ACCOUNT_NOTICES],
         member_removed: [:email_address, 'max_account_notices', MAX_ACCOUNT_NOTICES],
         secret_revealed: [:recipient, 'max_reveal_notices', MAX_REVEAL_NOTICES],
+        expiration_warning: [:recipient, 'max_reveal_notices', MAX_REVEAL_NOTICES],
       }.freeze
 
       KEY_PREFIX    = 'notice_email'
@@ -136,7 +141,14 @@ module Onetime
       end
 
       def setting(name, default)
-        OT.conf.get(['emailer', 'notice_limit', name], default)
+        section.fetch(name, nil).then { |value| value.nil? ? default : value }
+      end
+
+      def section
+        value = OT.conf.get(%w[emailer notice_limit], {})
+        return value if value.is_a?(Hash)
+
+        value == false ? { 'enabled' => false } : {}
       end
     end
   end

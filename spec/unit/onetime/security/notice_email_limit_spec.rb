@@ -129,6 +129,14 @@ RSpec.describe Onetime::Security::NoticeEmailLimit do
     end
   end
 
+  context 'when the whole section is false' do
+    let(:settings) { false }
+
+    it 'sends every notice' do
+      expect(Array.new(12) { enqueue(:password_changed) }).to all(be(true))
+    end
+  end
+
   # The path a person takes: each reveal of a secret sends the owner a notice.
   it 'limits the notices of an owner whose secrets are revealed one after the other' do
     owner = Onetime::Customer.new(email: address)

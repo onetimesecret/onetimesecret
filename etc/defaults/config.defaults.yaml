@@ -1684,7 +1684,7 @@ emailer:
     # Password changed, new sign-in, two-factor on or off, role changed,
     # removed from an organization.
     max_account_notices: <%= ENV['NOTICE_EMAIL_LIMIT_MAX_ACCOUNT_NOTICES'] || 10 %>  # Since v0.27.0
-    # Secret revealed.
+    # Secret revealed, secret about to expire.
     max_reveal_notices: <%= ENV['NOTICE_EMAIL_LIMIT_MAX_REVEAL_NOTICES'] || 30 %>  # Since v0.27.0
     # Counting window in seconds (1 hour).
     window: <%= ENV['NOTICE_EMAIL_LIMIT_WINDOW'] || 3600 %>  # Since v0.27.0
