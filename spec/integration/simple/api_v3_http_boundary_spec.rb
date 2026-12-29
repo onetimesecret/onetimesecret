@@ -66,9 +66,10 @@ RSpec.describe 'V2/V3 HTTP method and parser boundaries', :aggregate_failures, t
     end
   end
 
-  def raw_response(path, query: '', method: 'GET', body: nil, content_type: nil)
+  def raw_response(path, query: '', method: 'GET', body: nil, content_type: nil, accept: nil)
     env                            = Rack::MockRequest.env_for(path, method: method, input: body.to_s)
     env['QUERY_STRING']            = query
+    env['HTTP_ACCEPT']             = accept if accept
     if content_type
       env['CONTENT_TYPE'] = content_type
     else
@@ -189,6 +190,34 @@ RSpec.describe 'V2/V3 HTTP method and parser boundaries', :aggregate_failures, t
         status, = raw_response(path, query: 'key=sensitive-query&utm_campaign=50%25')
         expect(status).not_to eq(400)
         expect(status).to be < 500
+      end
+    end
+
+    # A person who follows a damaged link gets a page, not JSON. The page is
+    # static, so it cannot repeat the query.
+    %w[/ /reset-password /secret/abc123 /receipt/abc123 /auth/login].each do |path|
+      it "answers a browser with a page for an unparseable query at #{path}" do
+        before_storage        = secret_storage
+        status, headers, body = raw_response(
+          path, query: 'key=sensitive-query&utm_campaign=50%', accept: 'text/html,application/xhtml+xml,*/*;q=0.8'
+        )
+        expect(secret_storage).to eq(before_storage)
+        expect(status).to eq(400)
+        expect(headers['content-type']).to eq('text/html; charset=utf-8')
+        expect(headers['cache-control']).to eq('private, no-store')
+        expect(headers['referrer-policy']).to eq('no-referrer')
+        expect(headers['x-content-type-options']).to eq('nosniff')
+        expect(headers['content-security-policy']).to include("default-src 'none'")
+        expect(headers['x-request-id']).not_to be_nil
+        expect(body).to include('<h1>Bad request</h1>')
+        expect(body).not_to include('sensitive-query', 'utm_campaign')
+      end
+    end
+
+    %w[/api/v1/status /api/account/account /api/v3/status].each do |path|
+      it "keeps the JSON answer for a browser at #{path}" do
+        response = raw_response(path, query: 'key=sensitive-query&utm_campaign=50%', accept: 'text/html,*/*;q=0.8')
+        expect_parser_error(response)
       end
     end
 

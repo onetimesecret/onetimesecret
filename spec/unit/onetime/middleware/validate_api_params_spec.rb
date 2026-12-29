@@ -204,6 +204,90 @@ RSpec.describe Onetime::Middleware::ValidateAPIParams, :aggregate_failures do
     expect { middleware.call(env_for(body: '{}', type: 'application/json')) }.to raise_error(RuntimeError, 'internal parser fault')
   end
 
+  describe 'the answer to a page navigation' do
+    let(:accept) { 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
+
+    def page_env(path, method: 'GET', query: 'key=sensitive-query&utm_campaign=50%')
+      env_for(query: query, mount: '', path: path).merge('REQUEST_METHOD' => method, 'HTTP_ACCEPT' => accept)
+    end
+
+    %w[/ /secret/abc123 /reset-password /auth/verify-account].each do |path|
+      it "answers a static page for an unparseable query at #{path}" do
+        allow(downstream).to receive(:call).and_call_original
+        status, headers, body = middleware.call(page_env(path))
+        expect(downstream).not_to have_received(:call)
+        expect(status).to eq(400)
+        expect(headers).to include('content-type' => 'text/html; charset=utf-8', 'cache-control' => 'private, no-store')
+        expect(body.join).to start_with('<!DOCTYPE html>').and include('<h1>Bad request</h1>', 'copy the full link')
+        expect(body.join).not_to include('sensitive-query', 'utm_campaign', '50%')
+      end
+    end
+
+    # The address of the page can contain a key. The page must not pass it on
+    # as a referrer, and it sets the security headers that the application
+    # sets for its own pages further down the stack.
+    it 'sets the security headers of the page and sends no referrer' do
+      _status, headers, body = middleware.call(page_env('/reset-password'))
+      expect(headers).to include(
+        'referrer-policy' => 'no-referrer',
+        'x-content-type-options' => 'nosniff',
+        'content-security-policy' => a_string_including("default-src 'none'", "frame-ancestors 'none'"),
+      )
+      expect(body.join).to include('<a href="/" rel="noreferrer">')
+    end
+
+    # A middleware above adds headers to the answer.
+    it 'gives each page a header set of its own' do
+      _status, first,  = middleware.call(page_env('/'))
+      first['x-added'] = 'by a middleware above'
+      _status, second, = middleware.call(page_env('/'))
+      expect(second).not_to include('x-added')
+    end
+
+    %w[/api/v1/share /api/v2/status /api/account/account /api].each do |path|
+      it "keeps the JSON answer at #{path} for a client that accepts HTML" do
+        expect_bad_request(page_env(path), 'Invalid query parameters')
+      end
+    end
+
+    it 'keeps the JSON answer for a client that does not accept HTML' do
+      env = page_env('/secret/abc123').merge('HTTP_ACCEPT' => 'application/json')
+      expect_bad_request(env, 'Invalid query parameters')
+    end
+
+    it 'does not treat a path that only starts with the letters api as the API' do
+      status, headers, = middleware.call(page_env('/apiary'))
+      expect(status).to eq(400)
+      expect(headers['content-type']).to eq('text/html; charset=utf-8')
+    end
+
+    it 'sends no body for HEAD' do
+      status, headers, body = middleware.call(page_env('/secret/abc123', method: 'HEAD'))
+      expect(status).to eq(400)
+      expect(headers['content-type']).to eq('text/html; charset=utf-8')
+      expect(body).to eq([])
+    end
+
+    it 'answers a page for a form body with no Content-Type' do
+      env                   = env_for(body: '%ZZ', mount: '', path: '/signin').merge('HTTP_ACCEPT' => accept)
+      env.delete('CONTENT_TYPE')
+      status, headers, body = middleware.call(env)
+      expect(status).to eq(400)
+      expect(headers['content-type']).to eq('text/html; charset=utf-8')
+      expect(body.join).to include('Go back and try again')
+    end
+
+    # Other middleware answers with .bad_request too, with its own message.
+    it 'answers a page with the general text for a message that has no text of its own' do
+      env                   = page_env('/signin', query: '')
+      status, headers, body = described_class.bad_request(env, 'Invalid JSON request body')
+      expect(status).to eq(400)
+      expect(headers['content-type']).to eq('text/html; charset=utf-8')
+      expect(body.join).to include(described_class::BODY_TEXT)
+      expect(body.join).not_to include('Invalid JSON request body')
+    end
+  end
+
   it 'does not catch arbitrary query consumer errors' do
     env     = env_for
     request = instance_double(Rack::Request)

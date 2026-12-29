@@ -27,13 +27,59 @@ module Onetime
     class ValidateAPIParams
       API_PATH = %r{\A/api/(?:v2|v3|incoming)(?:/|\z)}
 
+      # The text of the page for a message. JsonNumberRange also answers with
+      # .bad_request, so a message with no entry here gets BODY_TEXT.
+      HTML_TEXT = {
+        'Invalid query parameters' =>
+          'The address of this page is not complete or has an error. ' \
+          'If you followed a link, copy the full link and try again.',
+      }.freeze
+      BODY_TEXT = 'The data of this request has an error. Go back and try again.'
+
+      # The application sets the security headers of its pages further down
+      # the stack, so the page sets its own. Its address can contain a key:
+      # the browser must not send that address on as a referrer.
+      HTML_HEADERS = {
+        'content-type' => 'text/html; charset=utf-8',
+        'cache-control' => 'private, no-store',
+        'content-security-policy' => "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        'referrer-policy' => 'no-referrer',
+        'x-content-type-options' => 'nosniff',
+      }.freeze
+
       def self.api_request?(env)
         "#{env['SCRIPT_NAME']}#{env['PATH_INFO']}".match?(API_PATH)
       end
 
+      # A request outside /api/ that accepts text/html gets a page: that is a
+      # page navigation of a browser. Every other client gets the JSON answer.
+      # The page is static: it repeats no part of the request.
       def self.bad_request(env, message)
-        body = env['REQUEST_METHOD'] == 'HEAD' ? [] : [JSON.generate(message: message)]
-        [400, { 'content-type' => 'application/json', 'cache-control' => 'private, no-store' }, body]
+        html    = html_request?(env)
+        headers = html ? HTML_HEADERS.dup : { 'content-type' => 'application/json', 'cache-control' => 'private, no-store' }
+        content = html ? html_body(message) : JSON.generate(message: message)
+        body    = env['REQUEST_METHOD'] == 'HEAD' ? [] : [content]
+        [400, headers, body]
+      end
+
+      def self.html_request?(env)
+        return false if "#{env['SCRIPT_NAME']}#{env['PATH_INFO']}".match?(%r{\A/api(?:/|\z)})
+
+        env['HTTP_ACCEPT'].to_s.include?('text/html')
+      end
+
+      def self.html_body(message)
+        <<~HTML
+          <!DOCTYPE html>
+          <html lang="en"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="robots" content="noindex">
+          <title>Bad request</title></head>
+          <body><h1>Bad request</h1>
+          <p>#{HTML_TEXT.fetch(message, BODY_TEXT)}</p>
+          <p><a href="/" rel="noreferrer">Go to the home page</a></p>
+          </body></html>
+        HTML
       end
 
       def initialize(app)
