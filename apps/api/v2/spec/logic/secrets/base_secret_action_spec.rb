@@ -505,6 +505,26 @@ RSpec.describe 'V2 BaseSecretAction config path bug' do
       end
     end
 
+    # The pool lookup compares the host without a port, so a name with text
+    # after a colon must be refused before it.
+    context 'a link-pool host followed by more text' do
+      around { |example| with_link_domains(%w[short.example.com]) { example.run } }
+
+      it 'records the pool host itself (control)' do
+        subject = build_ingest_subject(payload_share_domain: 'short.example.com', anonymous: true)
+        subject.send(:process_share_domain)
+        expect(subject.share_domain).to eq('short.example.com')
+      end
+
+      ['short.example.com:@other.example.net', 'short.example.com:x" y.example.net'].each do |name|
+        it "does not record #{name}" do
+          subject = build_ingest_subject(payload_share_domain: name, anonymous: true)
+          subject.send(:process_share_domain)
+          expect(subject.share_domain).to be_nil
+        end
+      end
+    end
+
     context 'an empty share_domain in the payload' do
       subject { build_ingest_subject(payload_share_domain: '') }
 

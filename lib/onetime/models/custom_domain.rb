@@ -1807,14 +1807,15 @@ module Onetime
         raise Onetime::Problem, ex.message
       end
 
-      # Checks both the public suffix and the DNS wire-format length limits.
+      # Checks the public suffix, the DNS wire-format length limits and the
+      # characters of the name.
       def valid?(input)
         return false if exceeds_total_length?(input)
         return false if contains_control_chars?(input)
 
         return false unless PublicSuffix.valid?(input, default_rule: nil)
 
-        ascii_display_domain(input)
+        registrable_ascii_name(input)
         true
       rescue Onetime::DomainValidation::AsciiHostname::ConversionError
         false

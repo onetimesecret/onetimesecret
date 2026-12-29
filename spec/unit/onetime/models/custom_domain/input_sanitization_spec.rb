@@ -137,7 +137,52 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
       end
     end
 
+    # A domain name becomes part of links and email. PublicSuffix accepts
+    # these because the labels it reads (example.com) are fine.
+    context 'with characters that no domain name has' do
+      {
+        'a double quote' => 'shop" title="x.example.com',
+        'a single quote' => "shop'x.example.com",
+        'an angle bracket' => 'shop<b>.example.com',
+        'a space' => 'shop one.example.com',
+        'a slash' => 'shop/one.example.com',
+        'a colon and an at sign' => 'links.example.net:@shop.example.com',
+        'a question mark' => 'shop?x=.example.com',
+        'a hash' => 'shop#.example.com',
+        'a backslash' => 'shop\\one.example.com',
+        'a percent sign' => 'shop%22.example.com',
+        'an ampersand' => 'shop&amp.example.com',
+        'an asterisk' => '*.example.com',
+        'a quote next to a Unicode letter' => "b\u00FCcher\".example.com",
+        'a fullwidth slash, which the IDNA mapping turns into a slash' => "shop\uFF0Fone.example.com",
+      }.each do |label, name|
+        it "rejects #{label}", :aggregate_failures do
+          expect(described_class.valid?(name)).to be false
+          expect(described_class).not_to receive(:ascii_display_domain_index)
+          expect { described_class.parse(name, 'org-test') }.to raise_error(Onetime::Problem)
+          # The write gate, for a record that is saved without create!.
+          expect { described_class.claim_ascii_display_domain(name, 'domain-test') }
+            .to raise_error(Onetime::DomainValidation::AsciiHostname::ConversionError)
+        end
+      end
+
+      it 'says why the name is refused' do
+        expect { described_class.parse('shop/one.example.com', 'org-test') }
+          .to raise_error(Onetime::Problem, 'Domain contains characters that are not allowed in a domain name')
+      end
+
+      it 'still finds the wire form of such a name, so a stored record can be removed' do
+        expect(described_class.ascii_display_domain('shop/one.example.com')).to eq('shop/one.example.com')
+      end
+    end
+
     context 'with legitimate domains (sanity checks)' do
+      it 'accepts upper case, digits, underscores, Unicode and A-labels', :aggregate_failures do
+        %w[Shop-1.Example.COM a_b.example.com xn--bcher-kva.example.com].push("b\u00FCcher.example.com").each do |name|
+          expect(described_class.valid?(name)).to be(true), name
+        end
+      end
+
       it 'accepts a normal domain' do
         expect(described_class.valid?('example.com')).to be true
       end
