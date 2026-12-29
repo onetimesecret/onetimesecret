@@ -1736,9 +1736,10 @@ module Onetime
         raise Onetime::Problem, "Domain too long (max: #{MAX_TOTAL_LENGTH})" if input.length > MAX_TOTAL_LENGTH
 
         display_domain      = self.display_domain(input)
-        # Reject wire-length failures before constructing or claiming a record.
+        # Reject a name that does not fit the wire, or has characters no domain
+        # name has, before constructing or claiming a record.
         begin
-          ascii_display_domain(display_domain)
+          registrable_ascii_name(display_domain)
         rescue Onetime::DomainValidation::AsciiHostname::ConversionError => ex
           raise Onetime::Problem, ex.message
         end
