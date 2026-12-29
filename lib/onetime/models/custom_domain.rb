@@ -1093,8 +1093,32 @@ module Onetime
       # @return [Array(String, Symbol, String)] ASCII key and :created,
       #   :owned, or the conflicting identifier
       def claim_ascii_display_domain(domain_name, identifier)
-        ascii_name = ascii_display_domain(domain_name)
+        ascii_name = registrable_ascii_name(domain_name)
         [ascii_name, ascii_display_domain_index.claim_field(ascii_name, identifier)]
+      end
+
+      # ascii_display_domain for a name that is about to be registered or
+      # offered as a share domain. A domain name ends up in links and email,
+      # and PublicSuffix reads only the labels of the public suffix, so a
+      # quote, a colon or an "@" elsewhere in the name passes it.
+      #
+      # The wire form is the one checked: punycode copies the ASCII characters
+      # of a label as they are, and the IDNA mapping turns look-alikes (a
+      # fullwidth colon) into ASCII. Underscores are not hostname characters,
+      # but DNS has them, and a record stored with one keeps working.
+      #
+      # Only for names on their way in. ascii_display_domain stays the way to
+      # find, lock or remove a record that was stored before this check.
+      #
+      # @param domain_name [String, #to_s]
+      # @return [String] lower-case A-label form
+      # @raise [Onetime::DomainValidation::AsciiHostname::ConversionError]
+      def registrable_ascii_name(domain_name)
+        ascii_name = ascii_display_domain(domain_name)
+        return ascii_name if ascii_name.match?(/\A[a-z0-9._-]+\z/)
+
+        raise Onetime::DomainValidation::AsciiHostname::ConversionError,
+          'Domain contains characters that are not allowed in a domain name'
       end
 
       # Index keys to try for a name, in order: the name as given
