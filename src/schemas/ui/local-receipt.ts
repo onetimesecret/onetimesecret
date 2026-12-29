@@ -86,6 +86,8 @@ export const storedLocalReceiptsArraySchema = z.array(storedLocalReceiptSchema);
 export const localReceiptSchema = storedLocalReceiptSchema.extend({
   /** Full secret identifier for share URLs (/secret/{secretExtid}); memory only */
   secretExtid: z.string().optional(),
+  /** The creating form had closed before the response arrived. */
+  fromEarlierForm: z.boolean().optional(),
 });
 
 export type LocalReceipt = z.infer<typeof localReceiptSchema>;
