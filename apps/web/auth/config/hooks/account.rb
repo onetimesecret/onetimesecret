@@ -7,6 +7,7 @@
 # explicitly (mirroring the colonel logic classes) so the constant is loaded when
 # these hooks fire, rather than relying on ambient load order.
 require 'onetime/operations/sessions/revoke_all_for_customer_except_current'
+require 'onetime/session/csrf_token'
 require 'auth/account_statuses'
 require 'auth/account_email_verification'
 require 'auth/operations/discard_unproven_api_key'
@@ -1414,6 +1415,10 @@ module Auth::Config::Hooks
         begin
           if request.env['rack.session.options']
             request.env['rack.session.options'][:renew] = true
+
+            # The CSRF secrets stay behind with the old id. The response
+            # carries a token for the new one.
+            Onetime::Session::CsrfToken.drop!(session)
 
             # One Customer load drives both the watermark read and the stale-sid
             # index cleanup below. A blank custid (or a miss) yields nil, and the

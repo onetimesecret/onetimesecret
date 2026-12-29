@@ -55,8 +55,8 @@ const REAUTHENTICATE_URL = '/api/colonel/reauthenticate';
  *
  * The server moves the session to a new id when it grants the window (#4466,
  * `ColonelAPI::Logic::Colonel::ElevateSession`), and the response sets the new
- * cookie. The CSRF token is carried across, so nothing changes for the next
- * API call. The bootstrap snapshot epoch is derived from the id (ADR-046), so
+ * cookie and carries a CSRF token for the new id, which the axios interceptor
+ * stores for the next API call. The bootstrap snapshot epoch is derived from the id (ADR-046), so
  * {@link elevate} asks the auth store for one snapshot as an authentication
  * mutation, which adopts the new epoch in place. Left to the next ordinary
  * refresh, the new epoch would read as a session replaced elsewhere and force

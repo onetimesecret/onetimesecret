@@ -268,6 +268,22 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
     expect(grants.count).to eq(0)
   end
 
+  # The session moves to a new id at a password change, and the secret behind
+  # the form's token does not move with it (Onetime::Session::CsrfToken).
+  it 'refuses a form opened before a password change and creates no grant', :aggregate_failures do
+    action, fields = open_consent_form
+    csrf_json_post(
+      '/auth/change-password',
+      password: AuthTestConstants::TEST_PASSWORD,
+      'new-password': "Changed-#{SecureRandom.hex(8)}",
+    )
+    expect(last_response.status).to eq(200), last_response.body
+
+    expect(submit(action, fields).status).to eq(403)
+    expect(grants.count).to eq(0)
+    expect(submit(*open_consent_form).status).to eq(302)
+  end
+
   # Rodauth's json feature skips its token check for a JSON request, and the
   # Rack layer exempts this path, so this would otherwise reach the grant.
   it 'refuses a JSON consent POST without a token and creates no grant' do

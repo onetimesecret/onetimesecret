@@ -131,8 +131,9 @@ RSpec.describe 'Session-id renewal at second-factor setup (#4466)', :full_auth_m
       'account_id' => account_id,
       'authenticated' => true,
       'active_session_id_hmac' => old_blob.fetch('active_session_id_hmac'),
-      'csrf' => old_blob.fetch('csrf'),
     )
+    expect(blob_for(new_sid)['csrf'].to_s).not_to be_empty
+    expect(blob_for(new_sid)['csrf']).not_to eq(old_blob.fetch('csrf'))
     expect(Array(blob_for(new_sid)['authenticated_by'])).to eq(%w[password totp])
     expect(account_read.status).to eq(200), last_response.body
 

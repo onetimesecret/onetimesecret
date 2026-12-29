@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require_relative '../session'
+require_relative 'csrf_token'
 require_relative 'ended'
 require_relative 'sidecar'
 
@@ -12,12 +13,14 @@ module Onetime
   # login clears the hash before calling this module. No renewal is needed for
   # capability loss or a transition any holder of the current ID can already make.
   #
-  # Hash data carries over, including the Rodauth join key, surface, CSRF token,
-  # and merged sidecar values. The active-session row is independent of the
-  # Rack ID. Explicit-use sidecars, metadata, and the snapshot counter stay
-  # behind; renewal starts a new snapshot epoch (ADR-046). Consume hand-off
-  # state before renewal or record it fresh afterward. Name completed fields
-  # via `completed:` to avoid false in-flight warnings during destroy.
+  # Hash data carries over, including the Rodauth join key, surface, and merged
+  # sidecar values. The CSRF secrets do not: they belong to the old ID
+  # (Session::CsrfToken), and the response carries a token for the new one. The
+  # active-session row is independent of the Rack ID. Explicit-use sidecars,
+  # metadata, and the snapshot counter stay behind; renewal starts a new
+  # snapshot epoch (ADR-046). Consume hand-off state before renewal or record
+  # it fresh afterward. Name completed fields via `completed:` to avoid false
+  # in-flight warnings during destroy.
   #
   # Mark the old ID before touching hand-off fields. Completion requires a new
   # ID, a confirmed marker, and no old blob. On an incomplete result, restore
@@ -75,6 +78,9 @@ module Onetime
 
       new_sid = plain_id(session.id)
       result  = Result.new(old_sid: old_sid, new_sid: new_sid, complete: false, reason: nil)
+
+      # A session still under its old id keeps the token the client has.
+      Session::CsrfToken.drop!(session) if result.rotated?
 
       # Step 3: the old id must be marked and its blob gone.
       if !result.rotated?

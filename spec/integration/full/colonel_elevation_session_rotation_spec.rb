@@ -102,12 +102,16 @@ RSpec.describe 'Colonel step-up starts a new session id (#4466)', type: :integra
     expect(elevation_status_for(old_sid).status).to eq(401)
   end
 
-  it 'accepts the CSRF token the operator already held on the next request' do
+  it 'refuses a CSRF token from before the step-up and accepts the one on its response', :aggregate_failures do
     sign_in_colonel!
-    token = fetch_csrf_token
+    old_token = fetch_csrf_token
     expect(elevate!.status).to eq(200), last_response.body
+    new_token = last_response.headers['X-CSRF-Token']
 
-    delete '/api/colonel/elevation', {}, { 'HTTP_ACCEPT' => 'application/json', 'HTTP_X_CSRF_TOKEN' => token }
+    delete '/api/colonel/elevation', {}, { 'HTTP_ACCEPT' => 'application/json', 'HTTP_X_CSRF_TOKEN' => old_token }
+    expect(last_response.status).to eq(403), last_response.body
+
+    delete '/api/colonel/elevation', {}, { 'HTTP_ACCEPT' => 'application/json', 'HTTP_X_CSRF_TOKEN' => new_token }
     expect(last_response.status).to eq(200), last_response.body
   end
 

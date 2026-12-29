@@ -53,7 +53,7 @@ module ColonelAPI
       # so it is written under a NEW id: once the factor verifies,
       # {Onetime::Session::Rotation.rotate!} ends the old id the way a logout
       # does and carries the session data (identity, active-session join key,
-      # surface marker, CSRF token) to a new one, then the window is written.
+      # surface marker) to a new one, then the window is written.
       # A copy of the pre-step-up id is then signed out rather than elevated
       # (spec/integration/full/colonel_elevation_session_rotation_spec.rb).
       # The response sets the new cookie; the console adopts the new snapshot
@@ -133,8 +133,8 @@ module ColonelAPI
         private
 
         # Move the session to a new id before the window is written (#4466,
-        # see the class header). Nothing is removed from the session: the
-        # operator stays signed in.
+        # see the class header). Only the CSRF secrets are removed from the
+        # session: the operator stays signed in.
         #
         # A nil result is a session that is not a Rack session-store session
         # (a bare Hash, as in the unit specs): it has no server-side id that

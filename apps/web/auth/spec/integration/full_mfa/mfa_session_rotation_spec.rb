@@ -14,9 +14,10 @@
 #   - the id before and after the second factor differ;
 #   - the pending id's blob is gone, its marker is set, its sidecar keys are
 #     purged;
-#   - the account data, the surface marker, the CSRF token and the
-#     active-session join key survive, and the active-session row is the
-#     same row;
+#   - the account data, the surface marker and the active-session join key
+#     survive, and the active-session row is the same row;
+#   - the CSRF secret does not survive, and a token issued before the second
+#     factor is refused after it;
 #   - sidecar values cross: a merged externalized field written on the
 #     pending id is readable under the new id, and the recent-reauth proof
 #     the hook records lands under the new id;
@@ -121,9 +122,10 @@ RSpec.describe 'Session-id rotation on second-factor completion (#4466)', :full_
       'authenticated' => true,
       'email' => email,
       'active_session_id_hmac' => join_key,
-      'csrf' => pending_blob.fetch('csrf'),
       Onetime::Session::Surface::KEY => pending_blob.fetch(Onetime::Session::Surface::KEY),
     )
+    expect(blob['csrf'].to_s).not_to be_empty
+    expect(blob['csrf']).not_to eq(pending_blob.fetch('csrf'))
     expect(blob['external_id']).not_to be_nil
     expect(blob['authenticated_at']).to be_a(Integer)
     expect(blob['awaiting_mfa']).not_to be(true)
@@ -158,6 +160,21 @@ RSpec.describe 'Session-id rotation on second-factor completion (#4466)', :full_
     expect(last_response.body).not_to include(email)
     expect(last_response.body).not_to include(account_id.to_s)
     expect(current_sid).not_to eq(pending_sid)
+  end
+
+  it 'refuses a CSRF token issued before the second factor and accepts the one on its response', :aggregate_failures do
+    password_step
+    pending_token = fetch_csrf_token
+    otp_step
+    new_token = last_response.headers['X-CSRF-Token']
+
+    [[pending_token, 403], [new_token, 200]].each do |token, status|
+      header 'Content-Type', 'application/json'
+      header 'Accept', 'application/json'
+      header 'X-CSRF-Token', token
+      post '/auth/logout', '{}'
+      expect(last_response.status).to eq(status), last_response.body
+    end
   end
 
   # Fail closed (PR #4600 review): the store's destroy keeps the blob but
