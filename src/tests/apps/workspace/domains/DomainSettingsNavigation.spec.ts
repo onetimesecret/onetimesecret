@@ -11,6 +11,7 @@ import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { createMockOrganization } from '@/tests/fixtures/billing.fixture';
 import { mockDefaultBranding } from '@/tests/fixtures/domainBranding.fixture';
 import { mockDomains } from '@/tests/fixtures/domains.fixture';
+import { captureAppLogs } from '@/tests/utils/appLogs';
 import { useRealRouter } from '@/tests/utils/routerSetup';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
@@ -200,6 +201,64 @@ describe('domain settings unsaved edits', () => {
     } finally {
       wrapper.unmount();
     }
+  });
+
+  it('waits for a successful sender read before accepting edits after a failure', async () => {
+    const domainLoad = deferred();
+    const { wrapper, domainsStore } = await mountSettings('email', DomainEmail, {
+      pendingDomain: domainLoad.promise,
+    });
+    const logs = captureAppLogs();
+    const read = vi.mocked(domainsStore.getEmailConfig);
+    const retry = deferred();
+    read.mockRejectedValueOnce(new Error('Offline')).mockImplementationOnce(async () => {
+      await retry.promise;
+      return null;
+    });
+    const name = '#email-from-name';
+    const button = '[data-testid="email-load-retry"]';
+    try {
+      domainLoad.release();
+      await flushPromises();
+      expect(logs.error).toHaveBeenCalledWith(expect.objectContaining({ message: 'Offline' }));
+      expect(wrapper.find(name).exists()).toBe(false);
+      expect(wrapper.get('[role="alert"]').text()).toBeTruthy();
+      await wrapper.get(button).trigger('click');
+      expect(wrapper.find(button).exists()).toBe(false);
+      expect(wrapper.find(name).exists()).toBe(false);
+
+      retry.release();
+      await flushPromises();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(domainsStore.putEmailConfig).not.toHaveBeenCalled();
+      expect(domainsStore.patchEmailConfig).not.toHaveBeenCalled();
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Offline');
+      await wrapper.get(name).setValue('Recovered sender');
+      expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+    } finally {
+      retry.release();
+      wrapper.unmount();
+    }
+  });
+
+  it('warns before reload only while Email Sending has unsaved changes', async () => {
+    const { wrapper } = await mountSettings('email', DomainEmail);
+    const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    try {
+      const enable = wrapper.get('#email-enabled');
+      expect(canReload()).toBe(true);
+      await enable.trigger('click');
+      expect(canReload()).toBe(false);
+      await enable.trigger('click');
+      expect(canReload()).toBe(true);
+
+      await wrapper.get('#email-from-name').setValue('New sender');
+      expect(canReload()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+    expect(canReload()).toBe(true);
   });
 
   it.each([

@@ -970,6 +970,14 @@
     "text": "Configure email sending for this domain",
     "content_hash": "1c275ff0"
   },
+  "web.domains.email.load_failed": {
+    "text": "We couldn’t load your email settings.",
+    "content_hash": "cddc6565"
+  },
+  "web.domains.email.retry_load": {
+    "text": "Try again",
+    "content_hash": "d8b8392e"
+  },
   "web.domains.email.provider_label": {
     "text": "Email Provider",
     "content_hash": "a7ed3f4e"

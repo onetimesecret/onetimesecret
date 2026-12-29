@@ -21,6 +21,7 @@ import {
   type EmailConfigFormState,
 } from '@/shared/composables/useEmailConfig';
 import { useEntitlements } from '@/shared/composables/useEntitlements';
+import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
 import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { ENTITLEMENTS } from '@/types/organization';
@@ -128,8 +129,8 @@ const handleBack = () => {
   router.push(`/org/${props.orgid}/domains/${props.extid}`);
 };
 
-// Unsaved changes guard
 useUnsavedRouteGuard(hasUnsavedChanges);
+useUnsavedInputGuard(hasUnsavedChanges);
 
 // ---------------------------------------------------------------------------
 // Lifecycle
@@ -229,8 +230,21 @@ watch(
           <div class="space-y-8 p-6">
             <!-- Email config loading -->
             <SettingsSkeleton
-              v-if="emailLoading && !isInitialized"
+              v-if="!isInitialized && (emailLoading || !emailError)"
               :heading="false" />
+
+            <div v-else-if="!isInitialized" class="space-y-3">
+              <p role="alert" class="text-sm text-red-800 dark:text-red-200">
+                {{ t('web.domains.email.load_failed') }}
+              </p>
+              <button
+                type="button"
+                class="btn-secondary"
+                data-testid="email-load-retry"
+                @click="initializeEmailConfig(emailDefaults)">
+                {{ t('web.domains.email.retry_load') }}
+              </button>
+            </div>
 
             <template v-else>
               <!-- Email Configuration Form -->
