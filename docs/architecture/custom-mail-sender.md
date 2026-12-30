@@ -103,7 +103,7 @@ The value is different for each organization and sender domain. It is not a secr
 
 - Two organizations can prove one domain, each with its own record. Custom domains of one organization that share a sender domain need one record.
 - After a custom domain moves to a different organization, the next check asks for the record of that organization, unless the sender domain is the custom domain itself and its ownership is still proven.
-- The ownership of the custom domain is judged again at each check.
+- For a sender that became verified on the ownership of its custom domain, that ownership is judged again at each check. This does not apply to a sender verified before the record existed.
 - Without the proof, a test email is refused too.
 - `bin/ots domains shared-senders` lists the sender domains that more than one organization uses, or that the installation sends from as well. The Proven column shows who has the proof. The command changes nothing.
 

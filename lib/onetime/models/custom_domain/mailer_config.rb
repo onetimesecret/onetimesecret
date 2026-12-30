@@ -101,8 +101,9 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
 
   # The value of the organization's TXT record on the sender domain, as the
   # last DNS check found it; SenderDomainProof::MISSING when it was not there,
-  # SenderDomainProof::CUSTOM_DOMAIN when none was needed. Blank on a sender
-  # that is not verified yet, or was before the record existed.
+  # SenderDomainProof::CUSTOM_DOMAIN when the sender became verified without
+  # one and no check had asked for it. Blank on a sender that is not verified
+  # yet, or was before the record existed.
   field :sender_domain_proof
 
   # Sending mode: 'platform' (OTS manages DNS via provider API) or
