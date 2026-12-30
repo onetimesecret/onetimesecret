@@ -1734,6 +1734,37 @@ describe('useDomainContext', () => {
         }
       );
 
+      it.each(['before', 'during'])(
+        'keeps the selection when a reload notice appears %s the retry',
+        async (timing) => {
+          setupBootstrapStore({});
+          setMockServedDomains(['acme.example.com'], []);
+          const { useDomainContext } = await import('@/shared/composables/useDomainContext');
+          const { initialized, refreshDomains, currentContext } = useDomainContext();
+          await initialized;
+
+          vi.useFakeTimers();
+          try {
+            mockFetchAllPermissions.mockResolvedValueOnce(null);
+            await refreshDomains({ retryOnce: true });
+            let finish!: (response: BulkPermissionsResponse) => void;
+            mockFetchAllPermissions.mockClear().mockReturnValueOnce(
+              new Promise<BulkPermissionsResponse>((resolve) => { finish = resolve; })
+            );
+
+            if (timing === 'before') useAuthStore().staleSession = true;
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect(mockFetchAllPermissions).toHaveBeenCalledTimes(timing === 'before' ? 0 : 1);
+            if (timing === 'during') useAuthStore().staleSession = true;
+            finish(emptyResponse);
+            await vi.advanceTimersByTimeAsync(0);
+            expect(currentContext.value.domain).toBe('acme.example.com');
+          } finally {
+            vi.useRealTimers();
+          }
+        }
+      );
+
       it('offers a domain once the snapshot reports it served, and keeps the selection', async () => {
         setupBootstrapStore({ domains_enabled: true, site_host: 'onetimesecret.com' });
         setMockServedDomains(['acme.example.com'], ['pending.example.com']);

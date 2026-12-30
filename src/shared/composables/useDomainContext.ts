@@ -450,7 +450,16 @@ function pendingPoolDomain(orgExtid: string | undefined): string {
 function createPermissionsFetcher(
   organizationStore: ReturnType<typeof useOrganizationStore>,
 ) {
-  const fetchDomains = async (options: FetchPermissionsOptions = {}): Promise<boolean> => {
+  // Timer reads (status polling and verification retries) are passive.
+  const readPermissions = (options: FetchPermissionsOptions) =>
+    options.passive === true
+      ? permissionsInstance!.fetchAllPermissions({ passive: true })
+      : permissionsInstance!.fetchAllPermissions();
+
+  const fetchDomains = async (
+    options: FetchPermissionsOptions,
+    canApply = () => true
+  ): Promise<boolean> => {
     const generation = ++fetchGeneration;
     const orgExtid = organizationStore.currentOrganization?.extid;
     if (domainsOrganization !== orgExtid) {
@@ -469,12 +478,8 @@ function createPermissionsFetcher(
 
     isLoadingDomains.value = true;
     try {
-      // Timer reads (status polling and verification retries) are passive.
-      const result =
-        options.passive === true
-          ? await permissionsInstance!.fetchAllPermissions({ passive: true })
-          : await permissionsInstance!.fetchAllPermissions();
-      if (generation !== fetchGeneration) return false;
+      const result = await readPermissions(options);
+      if (generation !== fetchGeneration || !canApply()) return false;
       // useResourcePermissions swallows its own fetch error and resolves null.
       // That is a fetch that did not land, not an org with no domains: keep
       // the snapshot we have rather than emptying the picker.
@@ -509,12 +514,14 @@ function createPermissionsFetcher(
     // Verification can finish setup and stop the page's status poll. Retry the
     // shared picker read once, even if the owner already left for Create Link.
     if (!refreshed && orgExtid && generation === fetchGeneration) {
+      // A reload notice can appear while the timer or the read is pending.
+      const stillCurrent = () =>
+        organizationStore.currentOrganization?.extid === orgExtid &&
+        getBootstrapStore().custid === customer &&
+        useAuthStore().protectedActionsAvailable;
       setTimeout(() => {
-        if (generation !== fetchGeneration) return;
-        if (organizationStore.currentOrganization?.extid !== orgExtid) return;
-        const bootstrap = getBootstrapStore();
-        if (bootstrap.custid !== customer || bootstrap.authStatus !== 'authenticated') return;
-        void fetchDomains({ passive: true });
+        if (generation !== fetchGeneration || !stillCurrent()) return;
+        void fetchDomains({ passive: true }, stillCurrent);
       }, 10_000);
     }
     return refreshed;
