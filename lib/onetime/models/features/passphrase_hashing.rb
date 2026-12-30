@@ -19,10 +19,47 @@ module Onetime
           base.attr_reader :passphrase_temp
         end
 
+        # Replaces the hash while the stored one is still the one that was read.
+        UPGRADE_PASSPHRASE_HASH = <<~LUA
+          if redis.call('HGET', KEYS[1], 'passphrase') ~= ARGV[1] then return 0 end
+          redis.call('HSET', KEYS[1], 'passphrase', ARGV[2], 'passphrase_encryption', ARGV[3])
+          return 1
+        LUA
+
         module InstanceMethods
           def update_passphrase!(val, **)
             update_passphrase(val)
               .save_fields(:passphrase_encryption, :passphrase)
+          end
+
+          # Store the same passphrase under the current hash algorithm.
+          #
+          # For a passphrase that this instance just verified. Hashing takes
+          # time, and the owner can set a new passphrase meanwhile, so the hash
+          # is replaced only while the stored one is still the one this
+          # instance loaded. #update_passphrase! would put the old passphrase
+          # back.
+          #
+          # @param val [String] the verified plaintext passphrase
+          # @return [Boolean] false when the stored hash is another one, and
+          #   nothing was written
+          def upgrade_passphrase_hash!(val)
+            stored = dbclient.hget(dbkey, 'passphrase').to_s
+            return false if stored.empty?
+            return false unless deserialize_value(stored, field_name: :passphrase) == passphrase
+
+            upgraded = hash_passphrase(val)
+            written  = dbclient.eval(
+              UPGRADE_PASSPHRASE_HASH,
+              keys: [dbkey],
+              argv: [stored, serialize_value(upgraded), serialize_value('2')],
+            ).to_i == 1
+            return false unless written
+
+            self.passphrase            = upgraded
+            self.passphrase_encryption = '2'
+            clear_dirty!(:passphrase, :passphrase_encryption)
+            true
           end
 
           # Hash a new passphrase using argon2id.

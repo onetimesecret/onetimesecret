@@ -8,7 +8,7 @@
 #
 # Drift fixtures reproduce the REAL familia-2.12 mechanisms:
 #   * stale-bucket drift — a role change persisted through a targeted writer
-#     (save_fields routes multi_index maintenance through the ADD-ONLY
+#     (multi_field_update routes multi_index maintenance through the ADD-ONLY
 #     add_to_class_role_index, retaining the previous value's bucket member)
 #   * expired-hash drift — the customer hash TTL-expired (right_to_be_forgotten
 #     sets default_expiration = 365.days) while its role_index member persists
@@ -102,12 +102,11 @@ RSpec.describe 'Customers Role Reconcile Command' do
       end
 
       it 'reports stale-bucket drift from a targeted-writer role change WITHOUT writing' do
-        # Reproduce mechanism 1: save_fields persists the new role but the
+        # Reproduce mechanism 1: multi_field_update persists the new role but the
         # multi_index maintenance is add-only, so the customer now occupies
         # BOTH buckets.
         drifted      = create_customer("drift_#{suffix}@onetimesecret.com", role: 'customer')
-        drifted.role = 'colonel'
-        drifted.save_fields(:role)
+        drifted.multi_field_update(role: 'colonel')
 
         expect(colonel_bucket.member?(drifted.objid)).to be(true)
         expect(customer_bucket.member?(drifted.objid)).to be(true) # the stale bucket
@@ -148,8 +147,7 @@ RSpec.describe 'Customers Role Reconcile Command' do
     describe 'applied run' do
       it 'repairs stale and missing members incrementally and exits 0' do
         drifted      = create_customer("apply_drift_#{suffix}@onetimesecret.com", role: 'customer')
-        drifted.role = 'colonel'
-        drifted.save_fields(:role)
+        drifted.multi_field_update(role: 'colonel')
 
         lost = create_customer("apply_lost_#{suffix}@onetimesecret.com", role: 'colonel')
         colonel_bucket.remove_element(lost.objid)
@@ -224,8 +222,7 @@ RSpec.describe 'Customers Role Reconcile Command' do
     describe 'op-level behavior' do
       it 'dry run returns :drift with per-bucket counts and writes nothing' do
         drifted      = create_customer("op_drift_#{suffix}@onetimesecret.com", role: 'customer')
-        drifted.role = 'colonel'
-        drifted.save_fields(:role)
+        drifted.multi_field_update(role: 'colonel')
 
         result = Auth::Operations::Customers::ReconcileRoleIndex.new.call
 
@@ -300,8 +297,7 @@ RSpec.describe 'Customers Role Reconcile Command' do
 
       it 'applied run returns :repaired and converges to :clean' do
         drifted      = create_customer("op_apply_#{suffix}@onetimesecret.com", role: 'customer')
-        drifted.role = 'colonel'
-        drifted.save_fields(:role)
+        drifted.multi_field_update(role: 'colonel')
 
         applied = Auth::Operations::Customers::ReconcileRoleIndex.new(apply: true).call
         expect(applied.status).to eq(:repaired)

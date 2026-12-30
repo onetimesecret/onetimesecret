@@ -55,20 +55,22 @@ module Onetime::Customer::Features
       # multi_index auto-adds to new role's index on save, but does NOT
       # auto-remove from old role's index, so we handle that explicitly.
       def save(**)
-        # Track previous role for index update (only for existing records)
-        previous_role = nil
-        if exists?
-          raw_role      = dbclient.hget(dbkey, 'role')
-          previous_role = raw_role ? JSON.parse(raw_role) : nil
-        end
+        # Track previous role for index update (nil for a new record)
+        previous_role = stored_role
+        result        = super
 
-        result = super
+        leave_previous_role_index(previous_role) if result
+        result
+      end
 
-        # If role changed, update the index (remove from old, already added to new by auto-index)
-        if result && previous_role && previous_role != role.to_s
-          update_in_class_role_index(previous_role)
-        end
+      # The same for a write of named fields, when the role is one of them.
+      def save_fields(*names, **)
+        return super unless names.any? { |name| name.to_sym == :role }
 
+        previous_role = stored_role
+        result        = super
+
+        leave_previous_role_index(previous_role)
         result
       end
 
@@ -76,6 +78,23 @@ module Onetime::Customer::Features
       def destroy!
         remove_from_class_role_index if role
         super
+      end
+
+      private
+
+      # The role in the datastore, whatever this instance has loaded or set.
+      # @return [String, nil]
+      def stored_role
+        raw_role = dbclient.hget(dbkey, 'role')
+        raw_role ? JSON.parse(raw_role) : nil
+      end
+
+      # If the role changed, remove the customer from the old role's index.
+      # The write itself already added it to the new one.
+      def leave_previous_role_index(previous_role)
+        return if previous_role.nil? || previous_role == role.to_s
+
+        update_in_class_role_index(previous_role)
       end
     end
 

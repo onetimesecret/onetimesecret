@@ -186,7 +186,7 @@ module Auth
 
         # One write: the pointer. Individually atomic via Familia's MULTI/EXEC.
         customer.default_org_id = domain_org.objid
-        customer.save
+        customer.persist_fields!(:default_org_id)
 
         OT.info "[JoinDomainOrganization] Adopted domain org #{domain_org.objid} as default for #{customer.custid}, previous default workspace #{personal_org.objid} left live"
 

@@ -104,15 +104,11 @@ module Auth
       class AccountNotFound < StandardError; end
       class AccountClosed < StandardError; end
 
-      # Same scalar serialization and Lua CAS idiom as Models::Features::StateCas.
-      # Only provenance is written: a stale instance must not save its email,
-      # status, indexes or unrelated fields over a concurrent operator change.
-      # The verified comparison requires serialize_value('true'), unlike
-      # Customer#stored_verified?, which also decodes legacy bare values.
-      # The sole production stamp_only caller, ChangeEmail, saves the hash in
-      # rekey_customer! before stamping, normalizing that encoding. A new caller
-      # that does not save first must account for legacy values here; otherwise
-      # a legacy-encoded verified record returns :not_verified.
+      # Same Lua CAS idiom as Models::Features::StateCas. Only provenance is
+      # written: a stale instance must not save its email, status, indexes or
+      # unrelated fields over a concurrent operator change. The address and the
+      # verified flag are compared as the bytes that #stamp_confirmed_email!
+      # read and decoded, so a legacy record with bare values is stamped too.
       STAMP_CONFIRMED_EMAIL = <<~LUA
         if redis.call('HGET', KEYS[1], 'email') ~= ARGV[1] then return -1 end
         if redis.call('HGET', KEYS[1], 'verified') ~= ARGV[2] then return 0 end
@@ -659,11 +655,14 @@ module Auth
       end
 
       def stamp_confirmed_email!
-        # Customer's BooleanFieldType uses the grandfathered :string encoding.
+        email, verified = @customer.dbclient.hmget(@customer.dbkey, 'email', 'verified').map(&:to_s)
+        return :stale unless @customer.deserialize_value(email, field_name: :email) == @confirmed_email
+        return not_verified unless @customer.stored_flag_verified?(verified)
+
         result = @customer.dbclient.eval(
           STAMP_CONFIRMED_EMAIL,
           keys: [@customer.dbkey],
-          argv: [@confirmed_email, 'true', @verified_by].map { |value| @customer.serialize_value(value) },
+          argv: [email, verified, @customer.serialize_value(@verified_by)],
         ).to_i
         return :stale if result == -1
         return not_verified if result.zero?
@@ -697,7 +696,7 @@ module Auth
       def update_customer!
         @customer.verified    = @verified
         @customer.verified_by = @verified_by
-        @customer.save
+        @customer.persist_fields!(:verified, :verified_by)
       end
 
       # Deliver the federated benefit that was deferred until mailbox proof.

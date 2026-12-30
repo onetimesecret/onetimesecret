@@ -18,7 +18,7 @@ require 'auth/operations/customers/set_plan'
 
 RSpec.describe Auth::Operations::Customers::SetPlan do
   let(:customer) do
-    double('Customer', planid: 'free_v1', extid: 'ur_test', :planid= => nil, save: true)
+    double('Customer', planid: 'free_v1', extid: 'ur_test', :planid= => nil, persist_fields!: true)
   end
 
   before { allow(Onetime::ColonelAuditEvent).to receive(:record) }
@@ -30,7 +30,7 @@ RSpec.describe Auth::Operations::Customers::SetPlan do
     expect(result.from).to eq('free_v1')
     expect(result.to).to eq('pro_v1')
     expect(customer).to have_received(:planid=).with('pro_v1')
-    expect(customer).to have_received(:save)
+    expect(customer).to have_received(:persist_fields!)
   end
 
   it 'records exactly one audit event on success (actor = public id, target = extid)' do
@@ -54,7 +54,7 @@ RSpec.describe Auth::Operations::Customers::SetPlan do
     result = described_class.new(customer: customer, planid: 'pro_v1', actor: 'x').call
 
     expect(result.status).to eq(:no_change)
-    expect(customer).not_to have_received(:save)
+    expect(customer).not_to have_received(:persist_fields!)
     expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
       actor: 'x',
       verb: 'customer.set_plan',
@@ -79,7 +79,7 @@ RSpec.describe Auth::Operations::Customers::SetPlan do
   # the trail claiming nothing happened. Message expectation, not a store read:
   # ColonelAuditEvent.record swallows its own errors and returns nil.
   it 'records ONE result: :failure event when save raises, and re-raises' do
-    allow(customer).to receive(:save).and_raise(Onetime::Problem, 'redis down')
+    allow(customer).to receive(:persist_fields!).and_raise(Onetime::Problem, 'redis down')
 
     expect do
       described_class.new(customer: customer, planid: 'pro_v1', actor: 'ur_col').call

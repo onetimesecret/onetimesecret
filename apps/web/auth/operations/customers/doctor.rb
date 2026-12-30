@@ -588,7 +588,7 @@ module Auth
 
             if repairing?
               @customer.default_org_id = nil
-              @customer.save
+              @customer.persist_fields!(:default_org_id)
               OT.info "[customers doctor] Cleared default_org_id for #{@customer.extid}"
               repaired << {
                 customer: @customer.extid,
@@ -613,7 +613,7 @@ module Auth
           return unless repairing?
 
           @customer.default_org_id = nil
-          @customer.save
+          @customer.persist_fields!(:default_org_id)
           OT.info "[customers doctor] Cleared default_org_id for #{@customer.extid} (not a member)"
           repaired << {
             customer: @customer.extid,
@@ -1048,7 +1048,7 @@ module Auth
           return unless repairing?
 
           @customer.verified_by = 'legacy'
-          @customer.save
+          @customer.persist_fields!(:verified_by)
           OT.info "[customers doctor] Set verified_by='legacy' for #{@customer.extid}"
           repaired << {
             customer: @customer.extid,
@@ -1082,7 +1082,7 @@ module Auth
           negative_counters.each do |counter|
             @customer.send(:"#{counter[:field]}=", 0)
           end
-          @customer.save
+          @customer.persist_fields!
           OT.info "[customers doctor] Reset #{negative_counters.size} negative counter(s) for #{@customer.extid}"
           repaired << {
             customer: @customer.extid,

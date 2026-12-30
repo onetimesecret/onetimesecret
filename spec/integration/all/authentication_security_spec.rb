@@ -30,7 +30,7 @@ RSpec.describe 'Authentication Security Attack Vectors', type: :integration do
       allow(c).to receive(:role).and_return(:customer)
       allow(c).to receive(:role=)
       allow(c).to receive(:obscure_email).and_return('se***@example.com')
-      allow(c).to receive(:save)
+      allow(c).to receive(:persist_fields!)
       allow(c).to receive(:argon2_hash?).and_return(true)
       allow(c).to receive(:update_passphrase!)
     end

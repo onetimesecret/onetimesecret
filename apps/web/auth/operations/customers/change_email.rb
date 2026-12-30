@@ -789,7 +789,7 @@ module Auth
         def rekey_customer!(old_email)
           @customer.email = @new_email
           @customer.update_in_class_email_index(old_email)
-          @customer.save
+          @customer.persist_fields!(:email)
           true
         end
 
@@ -1224,7 +1224,7 @@ module Auth
 
           @customer.verified    = false
           @customer.verified_by = nil
-          @customer.save
+          @customer.persist_fields!(:verified, :verified_by)
           :cleared
         rescue StandardError => ex
           auth_logger.error '[customer.change_email] forced verification clear failed (Redis)',

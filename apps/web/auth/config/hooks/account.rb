@@ -490,7 +490,7 @@ module Auth::Config::Hooks
             Onetime::ErrorHandler.safe_execute('auto_verify_invite_signup', external_id: customer.extid) do
               customer.verified    = true
               customer.verified_by = 'invite_token'
-              customer.save
+              customer.persist_fields!(:verified, :verified_by)
               # Defensive: nothing sets the unverified TTL before this branch,
               # but a verified record must never keep one.
               customer.clear_unverified_expiration!

@@ -115,7 +115,7 @@ module Auth
           return build(:last_colonel) if last_colonel?(@customer, @role)
 
           @customer.role = @role
-          @customer.save
+          @customer.persist_fields!(:role)
 
           # POST-WRITE re-validation (#4328). last_colonel? above is a
           # check-then-act: it is NOT atomic, so two concurrent demotions of the
@@ -128,7 +128,7 @@ module Auth
           # on a concurrent double-rollback is the safe direction.
           if demotion_left_no_colonel?
             @customer.role = @from
-            @customer.save
+            @customer.persist_fields!(:role)
             return build(:last_colonel)
           end
 

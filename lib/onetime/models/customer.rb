@@ -349,6 +349,12 @@ module Onetime
         Onetime::MembershipSnapshot.forget(self) if changed
       end
 
+      def save_fields(*names, **)
+        super
+      ensure
+        Onetime::MembershipSnapshot.forget(self) if names.any? { |name| name.to_sym == :default_org_id }
+      end
+
       # The fast writer (UpdateDefaultOrganization uses it).
       def default_org_id!(...)
         super
@@ -387,6 +393,12 @@ module Onetime
     field :provisioning_failure_classification
     field :provisioning_failed_at
 
+    PROVISIONING_FAILURE_FIELDS = [
+      :provisioning_failure_code,
+      :provisioning_failure_classification,
+      :provisioning_failed_at,
+    ].freeze
+
     def provisioning_failed?
       !provisioning_failure_code.to_s.empty?
     end
@@ -395,7 +407,7 @@ module Onetime
       self.provisioning_failure_code           = code.to_s
       self.provisioning_failure_classification = classification.to_s
       self.provisioning_failed_at              = at
-      save
+      persist_fields!(*PROVISIONING_FAILURE_FIELDS)
     end
 
     def clear_provisioning_failure!
@@ -405,7 +417,7 @@ module Onetime
       self.provisioning_failure_code           = nil
       self.provisioning_failure_classification = nil
       self.provisioning_failed_at              = nil
-      save
+      persist_fields!(*PROVISIONING_FAILURE_FIELDS)
       true
     end
 
@@ -612,11 +624,71 @@ module Onetime
       super
     end
 
+    # Write the named fields, and the `updated` stamp, and nothing else.
+    #
+    # For every writer that changes a customer it loaded earlier. `save`
+    # writes back the whole hash this instance loaded, so a suspension, a new
+    # password, a role or an API key that another process wrote after the load
+    # would be reverted without a trace. Unique indexes on the named fields
+    # are still checked and maintained, and so is the role index.
+    #
+    # The lookups by objid and by extid are written too, as `save` does. They
+    # follow from the identity, which never changes, so they cannot undo
+    # anything, and a sign-up whose second write failed has no extid lookup
+    # until a later write of its record adds it.
+    #
+    # A record that was removed since the load is not written. One that is
+    # removed during this call has no identity after the write: what the write
+    # left of it is deleted again.
+    #
+    # @param field_names [Array<Symbol>] fields already set on this instance;
+    #   none writes the `updated` stamp alone
+    # @return [Boolean] true once the fields are written
+    # @raise [Onetime::Problem] for an anonymous customer
+    # @raise [Onetime::RecordNotFound] when the record no longer exists
+    # @raise [Familia::RecordExistsError] if another customer has the value of
+    #   a named unique-indexed field
+    # @see Onetime::Organization#persist_fields!
+    def persist_fields!(*field_names)
+      raise Onetime::Problem, "Anonymous cannot be saved #{self.class} #{dbkey}" if anonymous?
+      raise Onetime::RecordNotFound, 'Customer no longer exists' unless stored_identity?
+
+      self.updated = Familia.now
+      self.class.objid_lookup[objid] = identifier
+      self.class.extid_lookup[extid] = identifier
+      save_fields(*field_names, :updated)
+      return true if stored_identity?
+
+      discard_partial_record
+      raise Onetime::RecordNotFound, 'Customer was removed during the write'
+    end
+
     def apitoken?(value)
       return false if apitoken.to_s.empty? || value.to_s.empty?
 
       Rack::Utils.secure_compare(apitoken, value)
     end
+
+    # Does the stored record say whose it is? #persist_fields! is never given
+    # these two fields, so a hash that it created again has neither.
+    # @return [Boolean]
+    def stored_identity?
+      dbclient.hmget(dbkey, 'objid', 'custid').any?
+    end
+    private :stored_identity?
+
+    # Delete what a write of named fields left of a removed record. The email
+    # index entry goes only while it names this customer: the address can
+    # belong to a new account by now.
+    def discard_partial_record
+      dbclient.del(dbkey)
+      self.class.instances.remove(identifier)
+      self.class.objid_lookup.remove_field(objid)
+      self.class.extid_lookup.remove_field(extid)
+      self.class.email_index.release_field(email, objid) unless email.to_s.empty?
+      remove_from_class_role_index
+    end
+    private :discard_partial_record
 
     class << self
       attr_reader :values, :dummy

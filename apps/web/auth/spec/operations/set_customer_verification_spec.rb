@@ -37,7 +37,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       mailbox_verified?: false,
       :verified= => nil,
       :verified_by= => nil,
-      save: true,
+      persist_fields!: true,
       clear_unverified_expiration!: true,
     )
   end
@@ -69,7 +69,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       )
 
       expect(op.call).to eq(:no_change)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
     end
 
     it 'returns :no_change when already unverified' do
@@ -82,7 +82,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       )
 
       expect(op.call).to eq(:no_change)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
     end
 
     # The row could still be Verified, so "already unverified" is not an
@@ -94,7 +94,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       op = described_class.new(customer: customer, verified: false, verified_by: nil)
 
       expect { op.call }.to raise_error(described_class::NoAuthDatabase)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
     end
 
     it 'does not touch the SQL database when no-op even in full mode' do
@@ -128,7 +128,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
         )
       end.to raise_error(ArgumentError, /made_up/)
 
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
       expect(db).not_to have_received(:transaction)
     end
 
@@ -172,7 +172,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       expect(op.call).to eq(:success)
       expect(customer).to have_received(:verified=).with(true)
       expect(customer).to have_received(:verified_by=).with('cli_provision')
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
       expect(db).not_to have_received(:transaction)
     end
 
@@ -203,7 +203,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
       expect(op.call).to eq(:success)
       expect(customer).to have_received(:verified_by=).with('email')
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
     end
 
     it 'writes even when the stored stamp is already email: it proved the old address' do
@@ -212,7 +212,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       op = described_class.new(customer: customer, verified: true, verified_by: 'email', new_address: true)
 
       expect(op.call).to eq(:success)
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
     end
 
     it 'without it, the same call keeps the stored stamp and writes nothing' do
@@ -221,7 +221,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       op = described_class.new(customer: customer, verified: true, verified_by: 'email')
 
       expect(op.call).to eq(:no_change)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
     end
   end
 
@@ -234,11 +234,15 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
         new_address: true, stamp_only: true, confirmed_email: 'user@example.com')
     end
 
-    let(:redis) { double('Redis', eval: 1) }
+    # What the customer hash holds: the address and the verified flag.
+    let(:stored_bytes) { ['"user@example.com"', '"true"'] }
+    let(:redis) { double('Redis', eval: 1, hmget: stored_bytes) }
 
     before do
       allow(customer).to receive_messages(account_verified?: true, verified_by: 'sso', dbclient: redis, dbkey: 'customer:123:object')
       allow(customer).to receive(:serialize_value) { |value| JSON.generate(value) }
+      allow(customer).to receive(:deserialize_value) { |value, **| JSON.parse(value) }
+      allow(customer).to receive(:stored_flag_verified?) { |raw| JSON.parse(raw).to_s == 'true' }
     end
 
     it 'stamps only provenance with serialized address and verified predicates' do
@@ -248,7 +252,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
         keys: ['customer:123:object'],
         argv: ['"user@example.com"', '"true"', '"email"'],
       )
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
     end
 
     it 'returns :not_verified when the atomic predicate finds an unverified Customer' do
@@ -256,7 +260,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
       expect(stamp.call).to eq(:not_verified)
       expect(customer).not_to have_received(:verified=)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
       expect(workspace_op).not_to have_received(:claim_pending_federation_for)
     end
 
@@ -265,8 +269,17 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
       expect(stamp.call).to eq(:stale)
       expect(customer).not_to have_received(:verified_by=)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
       expect(workspace_op).not_to have_received(:claim_pending_federation_for)
+    end
+
+    context 'when the stored address is another one' do
+      let(:stored_bytes) { ['"new@example.com"', '"true"'] }
+
+      it 'returns :stale and writes nothing' do
+        expect(stamp.call).to eq(:stale)
+        expect(redis).not_to have_received(:eval)
+      end
     end
 
     it 'requires the address proved by the link, not merely the mutable Customer' do
@@ -306,6 +319,13 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
         expect(stamp_record).to eq(:success)
         expect(@record.locale).to eq('fr')
+        expect(Onetime::Customer.load(@record.identifier).verified_by).to eq('email')
+      end
+
+      it 'stamps a record that stores bare values' do
+        @record.dbclient.hset(@record.dbkey, 'email', @record.email, 'verified', 'true')
+
+        expect(stamp_record).to eq(:success)
         expect(Onetime::Customer.load(@record.identifier).verified_by).to eq('email')
       end
 
@@ -432,7 +452,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
         described_class::NoAuthDatabase,
         /unreachable/,
       )
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
     end
 
     it 'propagates SQL exceptions without touching Redis' do
@@ -446,7 +466,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       )
 
       expect { op.call }.to raise_error(Sequel::DatabaseError, 'boom')
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
     end
   end
 
@@ -468,7 +488,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
       expect(op.call).to eq(:success)
       expect(db).not_to have_received(:transaction)
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
     end
 
     it 'does not require a db connection at all' do
@@ -496,7 +516,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       )
 
       expect(op.call).to eq(:no_change)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
     end
   end
 
@@ -514,7 +534,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
       expect(op.call).to eq(:success)
       expect(customer).to have_received(:verified_by=).with('cli_provision')
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
     end
 
     # The accounts row is EXPECTED to be Verified already, but it is reconciled
@@ -530,7 +550,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
       expect(op.call).to eq(:success)
       expect(db).to have_received(:transaction)
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
     end
 
     it 'skips SQL only on the explicit rodauth_already_synced guarantee' do
@@ -548,7 +568,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       op = described_class.new(customer: customer, verified: true, verified_by: 'sso', db: db)
 
       expect(op.call).to eq(:no_change)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
     end
   end
 
@@ -570,7 +590,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
         expect(op.call).to eq(:no_change)
         expect(customer).not_to have_received(:verified_by=)
         expect(customer).not_to have_received(:verified=)
-        expect(customer).not_to have_received(:save)
+        expect(customer).not_to have_received(:persist_fields!)
       end
 
       it "still runs the claim retry when re-verified with #{operator_tag}" do
@@ -614,7 +634,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
       expect(op.call).to eq(:success)
       expect(customer).to have_received(:verified=).with(true)
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
     end
 
     it 'still upgrades an IdP-asserted stamp (sso -> cli_provision)' do
@@ -624,7 +644,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
       expect(op.call).to eq(:success)
       expect(customer).to have_received(:verified_by=).with('cli_provision')
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
     end
 
     it 'still unverifies, clearing the provenance' do
@@ -633,7 +653,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       expect(op.call).to eq(:success)
       expect(customer).to have_received(:verified=).with(false)
       expect(customer).to have_received(:verified_by=).with(nil)
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
     end
   end
 
@@ -685,7 +705,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       op = described_class.new(customer: customer, verified: true, verified_by: 'cli_provision', db: db)
 
       expect(op.call).to eq(:no_change)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
       expect(workspace_op).to have_received(:claim_pending_federation_for).with(customer, own_address_only: false)
     end
 
@@ -746,7 +766,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       op = described_class.new(customer: customer, verified: true, verified_by: 'email', db: db)
 
       expect(op.call).to eq(:success)
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
       expect(op.federation_claimed?).to be(false)
     end
 
@@ -762,7 +782,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
         expect(op.call).to eq(:success)
         expect(customer).to have_received(:verified_by=).with('email')
-        expect(customer).to have_received(:save)
+        expect(customer).to have_received(:persist_fields!)
         expect(workspace_op).not_to have_received(:claim_pending_federation_for)
         expect(op.federation_claimed?).to be(false)
       end
@@ -811,7 +831,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       described_class.record_mailbox_proof(customer, link)
 
       expect(Auth::Operations::DiscardUnprovenApiKey).to have_received(:call).with(customer: customer).ordered
-      expect(customer).to have_received(:save).ordered
+      expect(customer).to have_received(:persist_fields!).ordered
     end
 
     it 'leaves the API key of a verified customer alone' do
@@ -832,7 +852,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       )
       expect(customer).to have_received(:verified=).with(true)
       expect(customer).to have_received(:verified_by=).with('email')
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
       expect(workspace_op).to have_received(:claim_pending_federation_for).with(customer, own_address_only: true)
       expect(Auth::Database).not_to have_received(:connection)
       expect(db).not_to have_received(:transaction)
@@ -844,7 +864,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
       expect(described_class.record_mailbox_proof(customer, link)).to eq(:no_change)
       expect(customer).not_to have_received(:verified_by=)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
       expect(workspace_op).to have_received(:claim_pending_federation_for).with(customer, own_address_only: true)
     end
 
@@ -853,13 +873,13 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
       expect(described_class.record_mailbox_proof(customer, link)).to eq(:success)
       expect(customer).to have_received(:verified_by=).with('email')
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
     end
 
     # Simple mode has nothing for it to rescue, so an error that escapes #call
     # reaches the reveal, as one from the direct stamp did.
     it 'propagates an unexpected error from #call' do
-      allow(customer).to receive(:save).and_raise(Redis::CannotConnectError, 'valkey unavailable')
+      allow(customer).to receive(:persist_fields!).and_raise(Redis::CannotConnectError, 'valkey unavailable')
 
       expect { described_class.record_mailbox_proof(customer, link) }
         .to raise_error(Redis::CannotConnectError, 'valkey unavailable')
@@ -877,7 +897,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
 
         expect(described_class).not_to have_received(:new)
         expect(Auth::Operations::DiscardUnprovenApiKey).not_to have_received(:call)
-        expect(customer).not_to have_received(:save)
+        expect(customer).not_to have_received(:persist_fields!)
         expect(workspace_op).not_to have_received(:claim_pending_federation_for)
         expect(auth_logger).to have_received(:info).with(/sent to another address/, { customer: 'ur_test_123' })
       end
@@ -898,7 +918,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
           claim_pending_federation: false, claim_own_address_only: true
         )
         expect(customer).to have_received(:verified_by=).with('email')
-        expect(customer).to have_received(:save)
+        expect(customer).to have_received(:persist_fields!)
         expect(workspace_op).not_to have_received(:claim_pending_federation_for)
       end
 
@@ -936,7 +956,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
         expect(Auth::Database).not_to have_received(:connection)
         expect(customer).not_to have_received(:verified=)
         expect(customer).not_to have_received(:verified_by=)
-        expect(customer).not_to have_received(:save)
+        expect(customer).not_to have_received(:persist_fields!)
         expect(workspace_op).not_to have_received(:claim_pending_federation_for)
       end
 

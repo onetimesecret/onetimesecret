@@ -172,7 +172,7 @@ module Billing
         org.save
 
         @customer.planid = nil
-        @customer.save
+        @customer.persist_fields!(:planid)
       end
 
       def no_org_result
