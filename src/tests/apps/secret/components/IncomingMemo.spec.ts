@@ -160,7 +160,7 @@ describe.each([
   };
   const billing = { digest: 'def', display_name: 'Billing' };
 
-  it.each([
+  const changes = [
     { rejection: removed, recipient: billing },
     {
       rejection: {
@@ -168,7 +168,9 @@ describe.each([
       },
       recipient: { digest: 'abc', display_name: 'Support' },
     },
-  ])('keeps the draft and requires correction after a $rejection.field rejection', async ({ rejection, recipient }) => {
+  ];
+
+  it.each(changes)('keeps the draft and requires correction after a $rejection.field rejection', async ({ rejection, recipient }) => {
     const { wrapper, memo, submit, api } = await openForm(page, {});
     await memo.setValue('CASE-246');
     const needsPassphrase = rejection.field === 'passphrase';
@@ -215,6 +217,46 @@ describe.each([
     const sent = JSON.parse(api.history.post[1].data).secret;
     expect(sent).toMatchObject({ recipient: recipient.digest, memo: 'CASE-246', secret: 'example' });
     expect(sent.passphrase === (needsPassphrase ? phrase : undefined)).toBe(true);
+  });
+
+  it.each(changes)('keeps the reload option after Clear Form fails to refresh a rejected $rejection.field', async ({ rejection, recipient }) => {
+    const { wrapper, memo, submit, api } = await openForm(page, {});
+    await memo.setValue('CASE-246');
+    api.onPost('/api/incoming/secret').replyOnce(422, rejection);
+    api.onGet('/api/incoming/config').networkError();
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    await wrapper.get('[data-testid="incoming-form-reset"]').trigger('click');
+    await flushPromises();
+
+    expect(api.history.get).toHaveLength(3);
+    const content = wrapper.get('textarea');
+    expect(content.element.value).toBe('');
+    expect(memo.element.value).toBe('');
+    await content.setValue('new draft');
+    await memo.setValue('CASE-247');
+    expect(submit.element.disabled).toBe(true);
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(api.history.post).toHaveLength(1);
+
+    const needsPassphrase = rejection.field === 'passphrase';
+    api.onGet('/api/incoming/config').reply(200, {
+      config: { enabled: true, recipients: [recipient], passphrase_input_required: needsPassphrase },
+    });
+    await wrapper.get('[data-testid="incoming-retry-settings"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="incoming-retry-settings"]').exists()).toBe(false);
+    expect(content.element.value).toBe('new draft');
+    expect(memo.element.value).toBe('CASE-247');
+    expect(submit.element.disabled).toBe(true);
+    if (needsPassphrase) {
+      await wrapper.get('[data-testid="incoming-passphrase-input"]').setValue(crypto.randomUUID() + 'aA1!');
+    } else {
+      await wrapper.get('[data-testid="confirm-recipient"]').trigger('click');
+    }
+    expect(submit.element.disabled).toBe(false);
+    expect(api.history.post).toHaveLength(1);
   });
 
   it('retries a failed settings read without resending the rejected draft', async () => {

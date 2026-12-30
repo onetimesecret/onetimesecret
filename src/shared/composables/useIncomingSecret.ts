@@ -294,8 +294,8 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const clearValidation = () => {
     errors.value = {};
     rejectedMemo.value = undefined;
-    rejectedSetting.value = undefined;
-    settingsUnavailable.value = false;
+    // Clearing a draft cannot make settings the server rejected usable again.
+    if (!settingsUnavailable.value) rejectedSetting.value = undefined;
   };
 
   /**
@@ -444,6 +444,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
    */
   const resetForm = () => {
     clearForm();
+    if (settingsUnavailable.value) return reloadRejectedSettings();
     return customDomain.value ? refreshSettings() : undefined;
   };
 
