@@ -4,6 +4,7 @@
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
   import SettingsCard from '@/shared/components/ui/SettingsCard.vue';
   import { useInheritedPassphraseRequirement } from '@/shared/composables/useInheritedPassphraseRequirement';
+  import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
   import type { Organization } from '@/types/organization';
   import { computed, ref, useId, watch } from 'vue';
@@ -72,6 +73,9 @@
   // An unreadable policy can be replaced even if the displayed values are unchanged.
   const hasEdits = computed(() => differsFrom(props.policy, policyToSave.value));
   const canSave = computed(() => props.invalid || hasEdits.value);
+  const queued = computed(() => saving.value && store.hasQueuedSharingSave(props.extid));
+  // The store guards submitted changes, even if this form unmounts.
+  useUnsavedInputGuard(() => hasEdits.value && !saving.value);
 
   function clearFeedback() {
     error.value = '';
@@ -231,14 +235,19 @@
       <span
         role="status"
         class="text-sm text-gray-600 dark:text-gray-300">
-        {{ hasEdits && !saving ? t('web.organizations.sharing_policy.unsaved_changes') : '' }}
+        <template v-if="queued">
+          {{ t('web.organizations.sharing_policy.waiting_for_save') }}
+        </template>
+        <template v-else-if="hasEdits && !saving">
+          {{ t('web.organizations.sharing_policy.unsaved_changes') }}
+        </template>
       </span>
       <button
         type="submit"
         :form="ids.form"
         :disabled="!canSave || saving"
         class="btn-primary">
-        {{ saving ? t('web.COMMON.saving') : t('web.COMMON.save_changes') }}
+        {{ saving && !queued ? t('web.COMMON.saving') : t('web.COMMON.save_changes') }}
       </button>
     </template>
   </SettingsCard>
