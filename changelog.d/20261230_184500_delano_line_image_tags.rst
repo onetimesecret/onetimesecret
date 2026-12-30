@@ -2,8 +2,8 @@ Added
 -----
 
 - Each release now also moves an image tag for its version line: ``v1.2.3``
-  moves ``v1.2``, for both images on Docker Hub and GHCR. The exact tags stay
-  and never move. (!5569)
+  moves ``v1.2``, for both images on Docker Hub and GHCR. The exact tags stay.
+  (!5569)
 
 Fixed
 -----

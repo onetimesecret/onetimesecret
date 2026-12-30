@@ -56,6 +56,10 @@ ARCHIVE_WORKFLOW="${REPO_ROOT}/.github/workflows/visual-archive.yml"
 BAKE="${REPO_ROOT}/docker/bake.hcl"
 RELEASE_SCRIPT="${REPO_ROOT}/tools/ci/gitlab-release.py"
 
+# git sets GIT_DIR for a command it runs, such as a rebase's --exec. The test
+# repositories below must not write to that repository.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_PREFIX
+
 printf '%s\n' "$ASSERT_SUITE"
 
 for file in "$SCRIPT" "$WORKFLOW" "$OCI_WORKFLOW" "$IMAGE_TAGS" "$ARCHIVE_WORKFLOW" "$BAKE" "$RELEASE_SCRIPT"; do
@@ -820,8 +824,9 @@ assert_eq "a line's own name is not a release tag" 64 "$?"
 # be the newest.
 tagged_checkout v1.1.22 v1.2.2
 git clone --quiet --depth 1 --branch v1.1.22 "file://$WORK/checkout" "$WORK/shallow" 2> /dev/null
-(cd "$WORK/shallow" && "$IMAGE_TAGS" v1.1.22) > /dev/null 2>&1
+shallow="$(cd "$WORK/shallow" && "$IMAGE_TAGS" v1.1.22 2>&1)"
 assert_eq "a shallow checkout fails" 1 "$?"
+assert_contains "the error says that it is shallow" "this checkout is shallow" "$shallow"
 build_job="$(awk '/^  build-and-publish:$/ { job = 1; next } job && /^  [a-z]/ { exit } job' "$OCI_WORKFLOW")"
 assert_eq "the build checks out every tag" "fetch-depth: 0" "$(sed -nE 's/^ +(fetch-depth: .*)$/\1/p' <<< "$build_job")"
 # The step must stop when the script does, or the images go out without the
