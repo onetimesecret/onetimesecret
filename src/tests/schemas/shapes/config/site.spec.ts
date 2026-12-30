@@ -127,6 +127,21 @@ describe('middlewareShape — defaults', () => {
     expect(result.ip_spoofing).toBe(false);
     expect(result.strict_transport).toBe(true);
   });
+
+  it('leaves max_request_bytes null when unset (defaults file renders null)', () => {
+    expect(middlewareShape.parse({}).max_request_bytes ?? null).toBeNull();
+    expect(middlewareShape.parse({ max_request_bytes: null }).max_request_bytes).toBeNull();
+  });
+
+  it('accepts an integer max_request_bytes, including non-positive (disables the check)', () => {
+    expect(middlewareShape.parse({ max_request_bytes: 1048576 }).max_request_bytes).toBe(1048576);
+    expect(middlewareShape.parse({ max_request_bytes: 0 }).max_request_bytes).toBe(0);
+    expect(middlewareShape.parse({ max_request_bytes: -1 }).max_request_bytes).toBe(-1);
+  });
+
+  it('rejects a non-numeric max_request_bytes', () => {
+    expect(() => middlewareShape.parse({ max_request_bytes: '4MiB' })).toThrow();
+  });
 });
 
 describe('passphraseShape — defaults and bounds', () => {

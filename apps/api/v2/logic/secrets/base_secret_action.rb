@@ -196,6 +196,11 @@ module V2::Logic
         @passphrase = payload.key?('passphrase') ? payload['passphrase'].to_s : nil
       end
 
+      # Upper bound on recipient candidates examined. The contract keeps only
+      # the first non-empty address (see #process_recipient), so a longer list
+      # contributes nothing more.
+      MAX_RECIPIENT_CANDIDATES = 10
+
       # Our recipient contract: a list holding at most one sanitized string.
       # A legacy list contributes its first non-empty sanitized address; the
       # rest are ignored, so validation, the receipt and delivery agree.
@@ -203,15 +208,40 @@ module V2::Logic
       # Sanitization keeps trash out but does not validate as an email address.
       #
       def process_recipient
-        # Make sure we're dealing with a list.
-        recipient_list  = [payload['recipient']].flatten.compact.uniq
-        @recipient      = recipient_list.lazy.filter_map do |email_address|
-          sanitized = sanitize_email(email_address, on_error: nil)
-          raise_form_error 'Invalid email address', field: 'recipient', error_type: 'invalid_email' if sanitized.nil?
+        # Collect recipient candidates incrementally, descending into nested
+        # `recipient[]` arrays and stopping at the first usable address or once
+        # MAX_RECIPIENT_CANDIDATES have been examined, so a large list is never
+        # copied or fully parsed. Reject rather than silently drop when the cap
+        # is reached before a usable address is found.
+        @recipient          = []
+        @recipient_examined = 0
+        @recipient_overflow = false
+        catch(:recipient_done) { scan_recipient_candidate(payload['recipient']) }
+        if @recipient.empty? && @recipient_overflow
+          raise_form_error 'Too many recipient addresses', field: 'recipient', error_type: 'invalid_email'
+        end
+        @recipient_safe     = recipient.collect { |r| OT::Utils.obscure_email(r) }
+      end
 
-          sanitized unless sanitized.empty?
-        end.first(1)
-        @recipient_safe = recipient.collect { |r| OT::Utils.obscure_email(r) }
+      # Depth-first, bounded walk for #process_recipient. Throws :recipient_done
+      # as soon as a usable address is found or the candidate cap is exceeded, so
+      # neither the list nor its nesting is traversed or copied in full.
+      def scan_recipient_candidate(value)
+        return value.each { |child| scan_recipient_candidate(child) } if value.is_a?(Array)
+        return if value.nil?
+
+        if @recipient_examined >= MAX_RECIPIENT_CANDIDATES
+          @recipient_overflow = true
+          throw :recipient_done
+        end
+        @recipient_examined += 1
+
+        sanitized = sanitize_email(value, on_error: nil)
+        raise_form_error 'Invalid email address', field: 'recipient', error_type: 'invalid_email' if sanitized.nil?
+        return if sanitized.empty?
+
+        @recipient = [sanitized]
+        throw :recipient_done
       end
 
       # Capture the selected domain the link is meant for, as long as it's

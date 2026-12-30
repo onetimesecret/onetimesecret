@@ -363,6 +363,7 @@ Metrics/ClassLength:
     - 'apps/web/billing/operations/catalog/push.rb' # Operations class with self-contained sync logic
     - 'lib/onetime/auth_config.rb' # Config aggregate: one reader per auth setting; splitting it is its own change
     - 'lib/onetime/session/rack_store.rb' # Rack session store: encryption, sidecar hand-off, and boundary reads live together
+    - 'apps/api/v2/logic/secrets/base_secret_action.rb' # Base secret action: input processing, concern checks and dispatch shared by V2/V3 creation
 
 # Offense count: non-0
 Metrics/MethodLength:

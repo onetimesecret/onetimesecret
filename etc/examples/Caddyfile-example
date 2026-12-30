@@ -53,7 +53,14 @@
 	servers {
 		# Optimize keepalive settings
 		keepalive_interval 20s
-		max_header_size 4kb
+
+		# Request-size limits, kept together for reference:
+		#   headers 64 KiB here (SSO IdPs can send large group/permission
+		#   headers; 4kb returns 431). The app enforces its own limits: request
+		#   body (site.middleware.max_request_bytes, ~4 MiB default), SAML
+		#   sign-in body (~379 KiB), and secret text
+		#   (site.secret_options.content.maximum_length, 10,000 bytes default).
+		max_header_size 64kb
 
 		# Set explicit timeouts (updated 2025-05-18)
 		timeouts {

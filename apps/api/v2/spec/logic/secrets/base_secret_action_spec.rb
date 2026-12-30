@@ -123,6 +123,66 @@ RSpec.describe 'V2 BaseSecretAction config path bug' do
       subject.process_params
       expect(subject.recipient).to eq(['first@example.com'])
     end
+
+    # The candidate list is bounded (MAX_RECIPIENT_CANDIDATES): the scan stops
+    # at the first non-empty address or the cap. The kept address is unchanged
+    # for ordinary input, and a list whose only usable address could lie beyond
+    # the cap is rejected rather than creating a secret with no recipient.
+    it 'keeps a valid address within the candidate cap' do
+      cap = V2::Logic::Secrets::BaseSecretAction::MAX_RECIPIENT_CANDIDATES
+      base_params['secret']['recipient'] = Array.new(cap - 1) { |i| "<a#{i}>" } + ['late@example.com']
+      subject.process_params
+      expect(subject.recipient).to eq(['late@example.com'])
+    end
+
+    it 'descends into nested recipient arrays to the first address' do
+      base_params['secret']['recipient'] = [[['nested@example.com']]]
+      subject.process_params
+      expect(subject.recipient).to eq(['nested@example.com'])
+    end
+
+    it 'stops scanning after the first non-empty address' do
+      base_params['secret']['recipient'] = ['first@example.com'] + Array.new(50) { |i| "<a#{i}>" }
+      allow(subject).to receive(:sanitize_email).and_call_original
+      subject.process_params
+      expect(subject.recipient).to eq(['first@example.com'])
+      expect(subject).to have_received(:sanitize_email).once
+    end
+
+    it 'treats a short all-blank list as no recipient, without raising' do
+      cap = V2::Logic::Secrets::BaseSecretAction::MAX_RECIPIENT_CANDIDATES
+      base_params['secret']['recipient'] = Array.new(cap) { '' }
+      subject.process_params
+      expect(subject.recipient).to eq([])
+    end
+
+    it 'rejects when the cap is reached and a usable address could lie beyond it' do
+      cap = V2::Logic::Secrets::BaseSecretAction::MAX_RECIPIENT_CANDIDATES
+      base_params['secret']['recipient'] = Array.new(cap) { |i| "<a#{i}>" } + ['beyond@example.com']
+      expect { subject.process_params }.to raise_error(OT::FormError) do |error|
+        expect(error.field).to eq('recipient')
+      end
+    end
+
+    it 'rejects an oversized all-blank list rather than dropping the recipient' do
+      base_params['secret']['recipient'] = Array.new(50_000) { |i| "<a#{i}>" }
+      expect { subject.process_params }.to raise_error(OT::FormError)
+    end
+
+    it 'stops at the selected address without walking the rest of the list' do
+      # Regression guard for the earlier full-list traversal. `flatten` asks each
+      # element for `to_ary`; the bounded scan checks `is_a?(Array)` and stops at
+      # the first usable address, so the poison right after it is never reached.
+      # This fails on the old flatten version (the poison's to_ary raises during
+      # flatten) and passes on the bounded scan.
+      poison = Object.new
+      poison.define_singleton_method(:to_ary) { raise 'walked past the selected address' }
+      base_params['secret']['recipient'] = ['first@example.com', poison]
+      allow(subject).to receive(:sanitize_email).and_call_original
+      expect { subject.process_params }.not_to raise_error
+      expect(subject.recipient).to eq(['first@example.com'])
+      expect(subject).to have_received(:sanitize_email).once
+    end
   end
 
   # Puts the process in the state an operator actually gets by setting

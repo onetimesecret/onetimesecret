@@ -28,6 +28,7 @@ require_relative '../middleware/json_number_range'
 require_relative '../middleware/membership_snapshot_context'
 require_relative '../middleware/session_skip'
 require_relative '../middleware/saml_callback_transport'
+require_relative '../middleware/request_body_limit'
 require 'otto'
 
 module Onetime
@@ -675,6 +676,28 @@ module Onetime
           # repair) and before Rack::Parser/session/locale.
           # Bound SAML bodies before any parser and isolate POST from cookies.
           builder.use Onetime::Middleware::SamlCallbackTransport::Boundary
+
+          # Refuse an oversized request body before any parser buffers it, in
+          # BYTES of the raw request body (request headers and the URL are
+          # separate; SAML callbacks are emptied by the Boundary above and not
+          # seen here). The default ceiling scales with the configured secret
+          # size on a floor that clears the largest legitimate upload: a 2 MiB
+          # custom domain image plus multipart overhead (update_domain_image.rb
+          # MAX_IMAGE_BYTES). The x6 factor covers JSON's worst-case six-byte
+          # \uXXXX escapes, so a maximum-length secret is never refused on the
+          # wire. site.middleware.max_request_bytes overrides the ceiling and
+          # must be a positive integer byte count: a non-positive value disables
+          # the check, and a malformed value (e.g. "4MiB") is ignored for the
+          # default so a typo cannot shrink the ceiling to a few bytes.
+          secret_max        = OT.conf.get(%w[site secret_options content maximum_length], 10_000).to_i
+          configured_cap    = OT.conf.get(%w[site middleware max_request_bytes], nil)
+          max_request_bytes = Onetime::Middleware::RequestBodyLimit.resolve_max_bytes(configured_cap, secret_max)
+          unless configured_cap.nil? || configured_cap.is_a?(Integer) || configured_cap.to_s.match?(/\A-?\d+\z/)
+            warn_once :invalid_max_request_bytes,
+              "[Security] Ignoring invalid site.middleware.max_request_bytes=#{configured_cap.inspect}; using #{max_request_bytes}"
+          end
+          builder.use Onetime::Middleware::RequestBodyLimit, max_bytes: max_request_bytes
+
           builder.use Onetime::Middleware::ValidateMultipart
           builder.use Rack::Parser, parsers: @parsers
 

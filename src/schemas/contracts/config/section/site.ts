@@ -105,6 +105,11 @@ const middlewareSchema = z.object({
   cookie_tossing: z.boolean().optional(),
   ip_spoofing: z.boolean().optional(),
   strict_transport: z.boolean().optional(),
+  // Byte ceiling for RequestBodyLimit. Nullable+optional: config.defaults.yaml
+  // renders it null when MIDDLEWARE_MAX_REQUEST_BYTES is unset. Any integer is
+  // allowed; a non-positive value disables the check (the Ruby side derives
+  // the default and handles a non-numeric value).
+  max_request_bytes: z.number().int().nullable().optional(),
 });
 
 /**
