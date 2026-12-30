@@ -6,3 +6,4 @@ Fixed
   off, it stops and changes nothing. An invitation to an address on the
   suppression list keeps its link and is reported as failed. Before, without a
   job queue, the command replaced the links, sent nothing and reported success.
+  (!5551)
