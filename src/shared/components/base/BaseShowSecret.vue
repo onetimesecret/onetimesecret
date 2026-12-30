@@ -48,8 +48,7 @@
 
   // #3424: distinguish a terminal "not found" (404 — consumed/expired/missing),
   // which legitimately renders the "viewed or expired" UnknownSecret view, from a
-  // load/parse/network failure, which must NOT masquerade as it. The latter shows
-  // the (previously dead) `error` slot with neutral, retryable copy.
+  // load/parse/network failure, which can be retried in place.
   const isNotFound = computed(() => state.errorCode === 404 || state.errorCode === '404');
   const showLoadError = computed(
     () => !state.isLoading && !record.value && !!state.error && !isNotFound.value
@@ -59,6 +58,18 @@
   // that preview, but must never hide a value already shown to the recipient.
   const previewGone = computed(() => isNotFound.value && !!record.value && !details.value?.show_secret);
   const content = ref<HTMLElement>();
+  const retryButton = ref<HTMLButtonElement>();
+
+  // Retry the preview only. Loading replaces the button with a skeleton.
+  const retryPreview = async () => {
+    if (state.isLoading) return;
+    await load();
+    await nextTick();
+    if (document.activeElement !== document.body) return;
+
+    const target = retryButton.value ?? content.value?.querySelector<HTMLElement>('h1, h2');
+    target?.focus();
+  };
 
   // Actor-based UI configuration derived from auth state and ownership
   const { uiConfig, actorRole } = useSecretContext({
@@ -130,12 +141,22 @@
         <slot
           name="error"
           :error="state.error"
-          :retry="load">
-          <div
-            role="alert"
-            class="rounded-lg border-l-4 border-red-500 bg-red-50 p-4 text-red-700
-              dark:bg-red-900/20 dark:text-red-200">
-            {{ state.error || t('web.COMMON.unexpected_error') }}
+          :retry="retryPreview">
+          <div class="mx-auto max-w-xl space-y-4">
+            <p
+              role="alert"
+              class="rounded-lg border-l-4 border-red-500 bg-red-50 p-4 text-red-700
+                dark:bg-red-900/20 dark:text-red-200">
+              {{ state.error || t('web.COMMON.unexpected_error') }}
+            </p>
+            <button
+              ref="retryButton"
+              type="button"
+              data-testid="secret-load-retry"
+              class="btn-secondary"
+              @click="retryPreview">
+              {{ t('web.secrets.receipt_load_retry') }}
+            </button>
           </div>
         </slot>
       </template>

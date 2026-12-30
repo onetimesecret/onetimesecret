@@ -62,6 +62,7 @@
       <div>
         <h1
           :id="formHeadingId"
+          tabindex="-1"
           class="text-xl font-bold text-gray-800 dark:text-gray-200">
           {{ statusMessage }}
         </h1>
