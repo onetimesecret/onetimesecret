@@ -196,6 +196,7 @@ RSpec.describe 'A requested change of address in simple mode', :aggregate_failur
         .with(:email_change_confirmation, hash_including(new_email: mailed), anything)
 
       expect(confirm_change(token)).to eq(422), last_response.body
+      expect(last_response.body).to include('This confirmation link is no longer valid')
       expect(stored.email).to eq(email)
       expect(Onetime::Customer.email_exists?(folded)).to be(false)
     end
