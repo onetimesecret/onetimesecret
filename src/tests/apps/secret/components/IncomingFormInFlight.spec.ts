@@ -7,14 +7,16 @@
 
 import IncomingForm from '@/apps/secret/conceal/IncomingForm.vue';
 import { watchNavigationAttempts } from '@/router/navigationAttempts';
+import { useIncomingStore } from '@/shared/stores/incomingStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { FORCED_RELOAD_MARKER } from '@/utils/forcedPageLoad';
-import { createTestI18n, setupTestPinia } from '@tests/setup';
+import { createRealI18n, createTestI18n, setupTestPinia } from '@tests/setup';
 import { captureAppLogs } from '@tests/utils/appLogs';
 import { dropFocus } from '@tests/utils/dropFocus';
 import { failedChunk } from '@tests/utils/failedChunk';
 import { useRealRouter } from '@tests/utils/routerSetup';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter, type RouteComponent } from 'vue-router';
 
@@ -24,7 +26,11 @@ enableAutoUnmount(afterEach);
 const blank = { render: () => null };
 
 /** `confirmation` is the component of the confirmation page. */
-async function openForm({ confirmation = blank as RouteComponent, single = false } = {}) {
+async function openForm({
+  confirmation = blank as RouteComponent,
+  single = false,
+  i18n = createTestI18n,
+} = {}) {
   const { pinia, api, axiosMock } = await setupTestPinia({ mountApp: false });
   axiosMock!.onGet('/api/incoming/config').reply(200, {
     config: {
@@ -75,7 +81,7 @@ async function openForm({ confirmation = blank as RouteComponent, single = false
   const mountForm = () =>
     mount(IncomingForm, {
       attachTo: document.body,
-      global: { plugins: [pinia, createTestI18n(), router], provide: { api } },
+      global: { plugins: [pinia, i18n(), router], provide: { api } },
     });
   const wrapper = mountForm();
   const notice = vi.spyOn(useNotificationsStore(), 'show');
@@ -161,22 +167,69 @@ describe('IncomingForm when the request fails', () => {
 });
 
 describe('a second Incoming form while the first request is pending', () => {
-  async function sendBoth() {
+  async function sendBoth({ i18n = createTestI18n, sameRecipient = false } = {}) {
     captureAppLogs();
-    const first = await openForm();
+    const first = await openForm({ i18n });
     await first.submit();
+    const firstLabel = first.wrapper.get('[data-testid="incoming-form-submit"]').text();
     await first.router.push('/incoming/previous-receipt');
     first.wrapper.unmount();
     await first.router.push('/incoming');
     const second = first.mountForm();
     await flushPromises();
     await second.get('#incoming-recipient').trigger('click');
-    await second.findAll('[role="option"]')[1].trigger('click');
+    await second.findAll('[role="option"]')[sameRecipient ? 0 : 1].trigger('click');
     await second.get('textarea').setValue('second draft');
     await second.get('form').trigger('submit');
     await flushPromises();
-    return { second, reply: first.reply, route: first.route, notices: useNotificationsStore() };
+    const { reply, route, router } = first;
+    return { firstLabel, second, reply, route, router, notices: useNotificationsStore() };
   }
+
+  async function leaveBoth(sameRecipient = false) {
+    const en = JSON.parse(readFileSync('generated/locales/en.json', 'utf8'));
+    const { firstLabel, second, reply, router, notices } = await sendBoth({
+      i18n: () => createRealI18n({ en }),
+      sameRecipient,
+    });
+    const secondLabel = second.get('[data-testid="incoming-form-submit"]').text();
+    await router.push('/elsewhere');
+    second.unmount();
+    useIncomingStore().clear();
+    return { firstLabel, secondLabel, reply, notices, navigate: vi.spyOn(router, 'push') };
+  }
+
+  it.each([true, false])('labels both late results (older first: %s)', async (olderFirst) => {
+    const { firstLabel, secondLabel, reply, notices, navigate } = await leaveBoth();
+
+    const order = olderFirst ? [0, 1] : [1, 0];
+    for (const index of order) await reply(index, index === 0 ? 200 : 503);
+    const firstNotice = notices.message;
+    notices.hide();
+    await flushPromises();
+
+    const expected = [
+      'Secret #1 for Support was submitted.',
+      "We couldn't confirm whether secret #2 for Billing was submitted.",
+    ];
+    expect([firstNotice, notices.message]).toEqual(order.map((index) => expected[index]));
+    expect(firstLabel).toContain('#1');
+    expect(secondLabel).toContain('#2');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('keeps both acceptances for the same recipient in reverse order', async () => {
+    const { reply, notices } = await leaveBoth(true);
+    await reply(1, 200);
+    await reply(0, 200);
+    const latest = notices.message;
+    notices.hide();
+    await flushPromises();
+    expect([latest, notices.message]).toEqual([
+      'Secret #2 for Support was submitted.',
+      'Secret #1 for Support was submitted.',
+    ]);
+  });
 
   it.each([true, false])('keeps the error with its draft (older first: %s)', async (olderFirst) => {
     const { second, reply, route, notices } = await sendBoth();

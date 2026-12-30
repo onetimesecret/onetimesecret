@@ -50,6 +50,7 @@
     form,
     errors,
     isSubmitting,
+    submissionNumber,
     justSubmitted,
     recoveringDraft,
     discardDraft,
@@ -340,6 +341,7 @@
         <button
           type="submit"
           :disabled="!canSubmit"
+          aria-live="polite"
           class="order-1 flex items-center justify-center gap-2 rounded-xl px-8 py-3.5 text-base font-semibold text-white shadow-md transition-all duration-300 sm:order-2"
           :class="
             canSubmit
@@ -368,6 +370,7 @@
               d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
           </svg>
           {{ isSubmitting ? t('incoming.submitting') : t('incoming.submit_secret') }}
+          <bdi v-if="isSubmitting && submissionNumber" dir="ltr">#{{ submissionNumber }}</bdi>
         </button>
       </div>
     </form>
