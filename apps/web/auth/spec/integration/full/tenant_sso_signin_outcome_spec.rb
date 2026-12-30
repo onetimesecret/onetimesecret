@@ -173,6 +173,7 @@ RSpec.describe 'Tenant SSO sign-in outcome (last_sign_in)', type: :integration, 
   end
 
   # Replace only AFTER callback setup has injected/captured the old config.
+  # The callback refuses to go on with a configuration that was replaced.
   # A fresh lookup by the outcome writer would incorrectly attribute this
   # callback to the replacement, so these drive the real hooks end to end.
   def replace_config_after_callback_injection
@@ -191,7 +192,7 @@ RSpec.describe 'Tenant SSO sign-in outcome (last_sign_in)', type: :integration, 
     end
   end
 
-  it 'F2: does not attribute a successful in-flight callback to a replacement config' do
+  it 'F2: does not attribute an in-flight callback that the provider approved to a replacement config' do
     mock_identity(email: user_email)
     initiate(domain_host)
     replace_config_after_callback_injection
@@ -199,7 +200,7 @@ RSpec.describe 'Tenant SSO sign-in outcome (last_sign_in)', type: :integration, 
 
     expect(@replacement).not_to be_nil
     expect(last_response.status).to eq(302)
-    expect(last_response.location.to_s).not_to include('auth_error=')
+    expect(last_response.location.to_s).to include('auth_error=sso_failed')
     expect(outcome).to be_nil
     expect(Onetime::CustomDomain::SsoSigninOutcome.load(@fixtures[:domain].identifier)).to be_nil
   end
@@ -215,14 +216,14 @@ RSpec.describe 'Tenant SSO sign-in outcome (last_sign_in)', type: :integration, 
     expect(outcome).to be_nil
   end
 
-  it 'F2: does not attribute an in-flight account refusal to a replacement config' do
+  it 'F2: does not attribute an in-flight callback without a usable email to a replacement config' do
     mock_identity(email: '')
     initiate(domain_host)
     replace_config_after_callback_injection
     callback(domain_host)
 
     expect(@replacement).not_to be_nil
-    expect(last_response.location.to_s).to include('auth_error=missing_email')
+    expect(last_response.location.to_s).to include('auth_error=sso_failed')
     expect(outcome).to be_nil
   end
 
