@@ -475,6 +475,7 @@ describe('useDomainsManager', () => {
       await toastFor({ dns_outcome, dns_indeterminate });
 
       expect(mockDomainContext.refreshDomains).toHaveBeenCalledTimes(1);
+      expect(mockDomainContext.refreshDomains).toHaveBeenCalledWith({ retryOnce: true });
     });
 
     // The error is shown inline beside the check's outcome

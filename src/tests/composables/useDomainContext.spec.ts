@@ -1674,6 +1674,97 @@ describe('useDomainContext', () => {
     // without touching the snapshot, so the check's caller re-reads it through
     // refreshDomains, which also settles the selection against the result.
     describe('refreshDomains after a verification check', () => {
+      it('retries a failed verification refresh once without changing the selected domain', async () => {
+        setupBootstrapStore({});
+        setMockServedDomains(['acme.example.com'], ['pending.example.com']);
+        const { useDomainContext } = await import('@/shared/composables/useDomainContext');
+        const { initialized, refreshDomains, availableDomains, currentContext } = useDomainContext();
+        await initialized;
+
+        vi.useFakeTimers();
+        try {
+          mockFetchAllPermissions.mockClear().mockResolvedValueOnce(null);
+          await expect(refreshDomains({ retryOnce: true })).resolves.toBe(false);
+          expect(availableDomains.value).not.toContain('pending.example.com');
+
+          setMockServedDomains(['acme.example.com', 'pending.example.com'], []);
+          await vi.advanceTimersByTimeAsync(10_000);
+          expect(availableDomains.value).toContain('pending.example.com');
+          expect(currentContext.value.domain).toBe('acme.example.com');
+          expect(mockFetchAllPermissions.mock.calls).toEqual([[], [{ passive: true }]]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it.each(['outage', 'newer read', 'workspace switch', 'account change', 'sign out'])(
+        'limits the verification retry (%s)',
+        async (scenario) => {
+          const { bootstrapStore } = setupBootstrapStore({});
+          setMockServedDomains(['acme.example.com'], []);
+          const { useDomainContext } = await import('@/shared/composables/useDomainContext');
+          const { initialized, refreshDomains, availableDomains } = useDomainContext();
+          await initialized;
+
+          vi.useFakeTimers();
+          try {
+            mockFetchAllPermissions.mockResolvedValue(null);
+            await refreshDomains({ retryOnce: true });
+            if (scenario === 'newer read') {
+              setMockServedDomains(['new.example.com'], []);
+              await refreshDomains();
+            }
+            if (scenario === 'workspace switch') {
+              mockOrganizationStoreState.currentOrganization = { objid: 'other', extid: 'org-2' };
+            }
+            if (scenario === 'account change') bootstrapStore.custid = 'other';
+            if (scenario === 'sign out') bootstrapStore.authStatus = 'anonymous';
+            mockFetchAllPermissions.mockClear();
+
+            await vi.advanceTimersByTimeAsync(60_000);
+            if (scenario === 'outage') {
+              expect(mockFetchAllPermissions.mock.calls).toEqual([[{ passive: true }]]);
+              expect(availableDomains.value).toContain('acme.example.com');
+            } else {
+              expect(mockFetchAllPermissions).not.toHaveBeenCalled();
+            }
+          } finally {
+            vi.useRealTimers();
+          }
+        }
+      );
+
+      it.each(['before', 'during'])(
+        'keeps the selection when a reload notice appears %s the retry',
+        async (timing) => {
+          setupBootstrapStore({});
+          setMockServedDomains(['acme.example.com'], []);
+          const { useDomainContext } = await import('@/shared/composables/useDomainContext');
+          const { initialized, refreshDomains, currentContext } = useDomainContext();
+          await initialized;
+
+          vi.useFakeTimers();
+          try {
+            mockFetchAllPermissions.mockResolvedValueOnce(null);
+            await refreshDomains({ retryOnce: true });
+            let finish!: (response: BulkPermissionsResponse) => void;
+            mockFetchAllPermissions.mockClear().mockReturnValueOnce(
+              new Promise<BulkPermissionsResponse>((resolve) => { finish = resolve; })
+            );
+
+            if (timing === 'before') useAuthStore().staleSession = true;
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect(mockFetchAllPermissions).toHaveBeenCalledTimes(timing === 'before' ? 0 : 1);
+            if (timing === 'during') useAuthStore().staleSession = true;
+            finish(emptyResponse);
+            await vi.advanceTimersByTimeAsync(0);
+            expect(currentContext.value.domain).toBe('acme.example.com');
+          } finally {
+            vi.useRealTimers();
+          }
+        }
+      );
+
       it('offers a domain once the snapshot reports it served, and keeps the selection', async () => {
         setupBootstrapStore({ domains_enabled: true, site_host: 'onetimesecret.com' });
         setMockServedDomains(['acme.example.com'], ['pending.example.com']);
