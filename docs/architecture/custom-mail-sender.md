@@ -96,12 +96,14 @@ The value is different for each organization and sender domain. It is not a secr
 
 | Sender | Needs the record |
 |---|---|
-| The sender domain is the custom domain itself and its ownership is verified | No |
+| The sender domain is the custom domain itself and its ownership is proven: its own TXT check passed, or an operator asserted it (`CustomDomain#ownership_proven?`) | No |
+| The same, but the domain was only registered under the `passthrough` strategy | Yes |
 | Any other sender domain, also a parent domain of the custom domain | Yes |
-| Verified before the record existed (`sender_domain_proof` is blank) | Not while it stays verified. Yes after a definite no or a new `from_address` |
+| Verified before the record existed (`sender_domain_proof` is blank) | Not while it stays verified. Yes after a definite no, a new `from_address` or a move of the custom domain to a different organization |
 
 - Two organizations can prove one domain, each with its own record. Custom domains of one organization that share a sender domain need one record.
-- After a custom domain moves to a different organization, the next check asks for the record of that organization.
+- After a custom domain moves to a different organization, the next check asks for the record of that organization, unless the sender domain is the custom domain itself and its ownership is still proven.
+- The ownership of the custom domain is judged again at each check.
 - Without the proof, a test email is refused too.
 - `bin/ots domains shared-senders` lists the sender domains that more than one organization uses, or that the installation sends from as well. The Proven column shows who has the proof. The command changes nothing.
 

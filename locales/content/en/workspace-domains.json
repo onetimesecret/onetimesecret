@@ -1104,6 +1104,11 @@
     "text": "This record is recommended but not required for verification. A DMARC policy at your organizational domain may already cover this subdomain.",
     "content_hash": "58e1a12b"
   },
+  "web.domains.email.dns_ownership_hint": {
+    "text": "This record proves that your organization may send from this domain. Other organizations that use the domain need their own record.",
+    "context": "Help text under a TXT record in the list of DNS records for a custom email sender. The record is not from the mail provider: its value is different for each organization.",
+    "content_hash": "PLACEHOLDER_HASH"
+  },
   "web.domains.email.copy": {
     "text": "Copy",
     "content_hash": "e21f935f"
