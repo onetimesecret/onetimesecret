@@ -4,7 +4,7 @@ Alternative Docker builds for specific deployment scenarios.
 
 ## Lite Image
 
-The Onetime Secret application and Redis in one container, supervised by
+The Onetime Secret application and Valkey in one container, supervised by
 s6-overlay. It runs as the non-root user `appuser` (uid 1001).
 
 **Use case**: Quick testing, demos, development. With your own datastore, web
@@ -16,8 +16,9 @@ server, scheduler and worker in one supervised container.
 docker buildx bake -f docker/bake.hcl lite
 ```
 
-Run `bash tools/oci/tests/lite-startup.sh IMAGE` against a locally loaded
-lite image to check datastore selection and debug logging.
+Run `bin/oci lite IMAGE` against a locally loaded lite image to test it in every
+auth mode, with jobs off and on, on both datastores. GitLab CI runs the same
+command ([tools/oci](../../tools/oci/README.md)).
 
 ### Run
 
@@ -27,16 +28,16 @@ docker run --rm -p 7143:3000 --name onetimesecret-lite ghcr.io/onetimesecret/one
 
 Access: http://localhost:7143
 
-With the bundled Redis the container is ephemeral by design: all data is lost
-when it stops. This is a security feature. Redis writes nothing to disk and
+With the bundled Valkey the container is ephemeral by design: all data is lost
+when it stops. This is a security feature. Valkey writes nothing to disk and
 listens on the container's loopback interface only. Accounts are off unless you
 set `AUTH_ENABLED=true`, and each start makes a new `SECRET` unless you set one.
 
-> **Warning**: Not for production with the bundled Redis. No data persistence.
+> **Warning**: Not for production with the bundled Valkey. No data persistence.
 
 ### Run with your own datastore
 
-Set `REDIS_URL` or `VALKEY_URL`, and `SECRET`. The bundled Redis then stays off,
+Set `REDIS_URL` or `VALKEY_URL`, and `SECRET`. The bundled Valkey then stays off,
 the scheduler starts, accounts are on as in the main image, and the data is
 where your datastore keeps it:
 

@@ -158,7 +158,7 @@ target "main" {
   }
 }
 
-# Lite all-in-one image (app + Redis under s6-overlay, ephemeral)
+# Lite all-in-one image (app + Valkey under s6-overlay, ephemeral)
 target "lite" {
   inherits   = ["_common"]
   dockerfile = "docker/variants/lite.dockerfile"
@@ -170,7 +170,7 @@ target "lite" {
   platforms = split(",", PLATFORMS)
   labels = {
     "org.opencontainers.image.title"       = "Onetime Secret (Lite)"
-    "org.opencontainers.image.description"  = "Self-contained Onetime Secret with embedded Redis. Ephemeral by design, or supervised web, scheduler and worker with your own datastore."
+    "org.opencontainers.image.description"  = "Self-contained Onetime Secret with embedded Valkey. Ephemeral by design, or supervised web, scheduler and worker with your own datastore."
   }
 }
 

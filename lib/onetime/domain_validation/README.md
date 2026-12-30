@@ -84,7 +84,7 @@ The window runs from the first indeterminate check, not from the last passing on
 Domain refresh requires a running `bin/ots scheduler` process and `jobs.domain_refresh.enabled: true` (the job setting defaults to true). Neither `JOBS_ENABLED` nor `JOBS_SCHEDULER_ENABLED` gates this job: the scheduler registers it from its own setting, and runs it without RabbitMQ.
 
 - The [full Compose stack](../../../docker/compose/docker-compose.full.yml) starts a scheduler service.
-- The [lite image](../../../docker/s6/README.md) starts a scheduler when it runs with your own datastore. With its bundled Redis, or in web-only mode, it does not.
+- The [lite image](../../../docker/s6/README.md) starts a scheduler when it runs with your own datastore. With its bundled Valkey, or in web-only mode, it does not.
 - The [simple Compose stack](../../../docker/compose/docker-compose.simple.yml) and a plain `docker run` of the standard image start only the web application, not a scheduler.
 - For a source install using [Procfile.example](../../../Procfile.example), uncomment its `scheduler` line, or supervise `bin/ots scheduler` separately.
 

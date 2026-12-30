@@ -11,7 +11,7 @@ docker/
   entrypoints/             App-specific startup logic
   s6/                      Services that s6-overlay runs in the lite image
   variants/
-    lite.dockerfile        All-in-one (app + Redis under s6-overlay, ephemeral)
+    lite.dockerfile        All-in-one (app + Valkey under s6-overlay, ephemeral)
     caddy.dockerfile       TLS proxy
 
 Dockerfile                 App stages only: dependencies, frontend-dependencies → build → final
@@ -106,7 +106,7 @@ Target   Dockerfile                        Stage      Description
 ──────   ──────────────────────────────     ────────   ──────────────────────────────
 base     docker/base.dockerfile            —          Build toolchain (not pushed)
 main     Dockerfile                        final      Single-process production image
-lite     docker/variants/lite.dockerfile   —          All-in-one with embedded Redis (S6 overlay)
+lite     docker/variants/lite.dockerfile   —          All-in-one with embedded Valkey (S6 overlay)
 caddy    docker/variants/caddy.dockerfile  —          TLS reverse proxy
 
 Group     Targets                When
@@ -339,7 +339,7 @@ apply deployment-specific platform policy.
 
 **Lite uses `FROM main` context, not a registry digest.** The old lite.dockerfile pinned `ghcr.io/onetimesecret/...@sha256:...` — a digest that went stale on every main image update. Now Bake/Podman builds main first and injects it. Always in sync, zero manual maintenance.
 
-**One supervised image, not two.** Until v0.27.1 a separate `-s6` image ran web, scheduler and worker under s6-overlay without a datastore, and lite started Redis and the app from a shell script. Lite now runs on s6-overlay and turns its bundled Redis off when it is given another datastore, so it covers both uses.
+**One supervised image, not two.** Until v0.27.1 a separate `-s6` image ran web, scheduler and worker under s6-overlay without a datastore, and lite started Redis and the app from a shell script. Lite now runs on s6-overlay and turns its bundled Valkey off when it is given another datastore, so it covers both uses.
 
 **Podman path uses native `--build-context`, not bakah.** The Gitolite hook runs on a Linux server where `podman build --build-context name=container-image://image` works natively. No extra binary to install or maintain. Bakah is available as an alternative for teams that want full bake.hcl execution via Podman.
 
