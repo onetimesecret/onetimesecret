@@ -10,7 +10,7 @@
  * refetch, and the badge moving are all observed end to end.
  */
 
-import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import axios from 'axios';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,6 +32,7 @@ vi.mock('@/shared/components/icons/OIcon.vue', () => ({
 }));
 
 import OrganizationsSettings from '@/apps/workspace/account/settings/OrganizationsSettings.vue';
+import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 
 const i18n = createTestI18n();
@@ -79,13 +80,13 @@ afterEach(() => {
   getGlobalAxiosMock().reset();
 });
 
-const mountPage = async () => {
+const mountPage = async ({ stubCreateModal = true } = {}) => {
   wrapper = mount(OrganizationsSettings, {
     attachTo: document.body,
     global: {
       plugins: [i18n],
       provide: { api: createSharedApiInstance() },
-      stubs: { CreateOrganizationModal: true },
+      stubs: { CreateOrganizationModal: stubCreateModal },
     },
   });
   await flushPromises();
@@ -102,6 +103,60 @@ function delayedReply(status: number, data: unknown) {
   });
   return { reply: () => pending, release };
 }
+
+describe('Workspace creation', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    useBootstrapStore().authStatus = 'authenticated';
+    useBootstrapStore().custid = 'cust-owner';
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['back', 'stay'])('handles a delayed response after choosing to %s', async (action) => {
+    const left = action === 'back';
+    const api = getGlobalAxiosMock();
+    const created = orgRecord('org-new', 'on_new');
+    const pending = delayedReply(200, { record: created });
+    const sync = '/api/account/update-organization-context';
+    api.onGet(LIST_URL).reply(200, { records: [own], count: 1 });
+    api.onPost(LIST_URL).replyOnce(pending.reply);
+    api.onPost(sync).reply(200, { success: true });
+    await mountPage({ stubCreateModal: false });
+    const store = useOrganizationStore();
+    store.setCurrentOrganization(store.organizations[0]);
+
+    const trigger = wrapper.findAll('button').find((button) =>
+      button.text().includes('web.organizations.create_workspace')
+    );
+    if (!trigger) throw new Error('Missing Create Workspace button');
+    await trigger.trigger('click');
+    await flushPromises();
+    const dialog = new DOMWrapper(document.body);
+    await dialog.get('#organization-name').setValue(created.display_name);
+    await dialog.get('form').trigger('submit');
+    await flushPromises();
+    expect(api.history.post.map((request) => request.url)).toEqual([LIST_URL]);
+    expect(JSON.parse(api.history.post[0].data).display_name).toBe(created.display_name);
+
+    // Back to the previous workspace unmounts the list and its dialog.
+    if (left) wrapper.unmount();
+    pending.release();
+    await flushPromises();
+
+    expect(store.organizations.map((org) => org.objid)).toEqual([own.objid, created.objid]);
+    expect(store.currentOrganization?.objid).toBe(left ? own.objid : created.objid);
+    const selections = api.history.post.filter((request) => request.url === sync);
+    expect(selections.map((request) => JSON.parse(request.data).organization_id)).toEqual(
+      left ? [] : [created.objid]
+    );
+  });
+});
 
 describe('OrganizationsSettings list recovery', () => {
   it('hides cached workspaces on refresh failure and reloads the current names once', async () => {

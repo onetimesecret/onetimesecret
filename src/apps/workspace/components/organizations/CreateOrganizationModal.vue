@@ -8,7 +8,7 @@ import { classifyError } from '@/schemas/errors';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { createOrganizationPayloadSchema, type CreateOrganizationPayload } from '@/types/organization';
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { z } from 'zod';
 
 const { t } = useI18n();
@@ -37,6 +37,11 @@ const nameInput = ref<HTMLInputElement | null>(null);
 const errors = ref<Record<string, string>>({});
 const generalError = ref('');
 const isSubmitting = ref(false);
+
+let active = true;
+onBeforeUnmount(() => {
+  active = false;
+});
 
 const isFormValid = computed(() => formData.value.display_name.trim().length > 0);
 
@@ -79,12 +84,11 @@ const handleSubmit = async () => {
     // Validate form data
     createOrganizationPayloadSchema.parse(formData.value);
 
-    // Create organization
-    const org = await organizationStore.createOrganization(formData.value);
+    const org = await organizationStore.createOrganization(formData.value, () => active);
+    if (!active) return;
 
-    // Success - emit extid for URL navigation and close
+    // The list closes the dialog and navigates to the new workspace.
     emit('created', org.extid);
-    closeModal();
   } catch (error) {
     if (error instanceof z.ZodError) {
       // Handle validation errors - ZodError uses .issues not .errors
