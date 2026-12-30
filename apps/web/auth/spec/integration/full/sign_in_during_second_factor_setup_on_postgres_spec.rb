@@ -59,6 +59,7 @@ RSpec.describe 'Sign-in during the setup of a second factor, on PostgreSQL',
         Auth::Config::Hooks::MFA.configure(self)
         Auth::Config::Hooks::WebAuthn.configure(self)
         Auth::Config::Hooks::TwoFactor.configure(self)
+        before_logout { Auth::Logging.log_auth_event(:before_logout) }
       end
 
       route(&:rodauth)
@@ -86,8 +87,8 @@ RSpec.describe 'Sign-in during the setup of a second factor, on PostgreSQL',
     db[:account_active_session_keys].where(account_id: account_id).select_map(:session_id)
   end
 
-  # Holds the first request that reaches `event` open there, inside its
-  # transaction, while the block runs its own request.
+  # The first request that reaches `event` waits there, inside its transaction,
+  # while the block runs its own request.
   def while_held_at(event, request)
     reached = Queue.new
     held    = false
@@ -168,6 +169,47 @@ RSpec.describe 'Sign-in during the setup of a second factor, on PostgreSQL',
         expect(JSON.parse(other.last_response.body)['mfa_required']).to be_nil
         expect(session_rows).to eq(owner_row)
       end
+
+      # The sign-out has deleted its session row when it writes the audit log,
+      # whose row refers to the account.
+      it 'completes when another browser signs out at the same moment', :aggregate_failures do
+        owner_row = session_rows
+        sign_in(other)
+
+        while_held_at(:before_logout, -> { post_json(other, '/logout') }) { setup.call }
+
+        expect(owner.last_response.status).to eq(200), owner.last_response.body
+        expect(other.last_response.status).to eq(200), other.last_response.body
+        expect(session_rows).to eq(owner_row)
+      end
     end
+  end
+
+  # The passkey is the first factor by the time that it is stored, and not yet
+  # when its request begins.
+  it 'leaves no session without a factor when the authenticator is removed at the same moment', :aggregate_failures do
+    sign_in(owner)
+    authenticator_setup.call
+    expect(owner.last_response.status).to eq(200), owner.last_response.body
+    setup     = passkey_setup
+    owner_row = session_rows
+    answer    = nil
+    requests  = []
+
+    db.transaction do
+      db[:accounts].where(id: account_id).for_update.get(:id)
+      db[:account_otp_keys].where(id: account_id).delete
+      db[:account_recovery_codes].where(id: account_id).delete
+      [-> { answer = sign_in(other) }, setup].each do |request|
+        # rubocop:disable-next ThreadSafety/NewThread -- the second connection is the subject
+        requests << Thread.new(&request)
+        sleep 0.5 # it reaches the account row and waits there
+      end
+    end
+    requests.each(&:join)
+
+    expect(owner.last_response.status).to eq(200), owner.last_response.body
+    expect(answer['mfa_required']).to be_nil
+    expect(session_rows).to eq(owner_row)
   end
 end
