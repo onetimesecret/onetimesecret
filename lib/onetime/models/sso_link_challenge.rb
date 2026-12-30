@@ -2,10 +2,9 @@
 #
 # frozen_string_literal: true
 
-require 'digest'
 require 'securerandom'
 
-require 'rack/utils'
+require_relative 'sso_link_session_binding'
 
 module Onetime
   # SsoLinkChallenge — a single-use, short-lived capability token that carries an
@@ -63,9 +62,8 @@ module Onetime
   # would have them bind the sender's identity with their own password.
   #
   # The callback redirects the same browser to the interstitial, so the person
-  # signing in never leaves the session. Unlike the emailed SsoLinkVerification,
-  # which is opened wherever the mail is read, there is no second device here and
-  # the binding is strict.
+  # signing in never leaves the session. The emailed SsoLinkVerification has the
+  # same binding (SsoLinkSessionBinding).
   class SsoLinkChallenge < Familia::Horreum
     feature :expiration
 
