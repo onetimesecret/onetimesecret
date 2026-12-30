@@ -51,13 +51,6 @@
       dead markup.
     -->
 
-    <!-- Error slot -->
-    <template #error="{ error }">
-      <div class="rounded-lg border-l-4 border-red-500 bg-red-50 p-4 text-red-700">
-        {{ error }}
-      </div>
-    </template>
-
     <!--
       Alerts slot - uses uiConfig from useSecretContext for creator checks.
       The composable owns "who sees creator alerts" (role-based).

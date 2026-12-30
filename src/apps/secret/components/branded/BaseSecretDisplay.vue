@@ -154,7 +154,7 @@
       <div class="flex-1 text-center sm:text-left">
         <div class="relative min-h-[5.5rem] sm:min-h-24">
           <h2
-            :tabindex="isRevealed ? -1 : undefined"
+            tabindex="-1"
             :class="[cornerClass, headingClass]"
             class="mb-2 text-base font-medium leading-normal
               text-gray-900 dark:text-gray-200 sm:mb-3 sm:text-xl">
