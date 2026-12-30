@@ -287,9 +287,9 @@
     "content_hash": "67b1d47c"
   },
   "web.auth.passkeys.confirm_remove": {
-    "text": "Are you sure you want to remove this passkey? You will no longer be able to sign in with it.",
+    "text": "Are you sure you want to remove this passkey? You will no longer be able to sign in with it, and your other devices and browsers will be signed out.",
     "context": "Confirmation message for passkey removal",
-    "content_hash": "487ab72c"
+    "content_hash": "04e09e4f"
   },
   "web.auth.passkeys.removed_success": {
     "text": "Passkey removed successfully",

@@ -111,6 +111,8 @@
 #   password.rb         intentionally EMPTY — password-lifecycle hooks live in
 #                       account.rb (M-2 consolidation; see its module comment)
 #   billing.rb          helper methods only (auth_class_eval), defines NO hooks
+#   credential_change.rb  helper methods only: the end of the other sessions,
+#                       for after_change_password and after_webauthn_remove
 #   omniauth_connect.rb registers NO hook. It holds the one approved WRAPPER
 #                       (see WRAPPERS above) around before_omniauth_callback_route,
 #                       installed by omniauth.rb: auth_class_eval { prepend ... }.

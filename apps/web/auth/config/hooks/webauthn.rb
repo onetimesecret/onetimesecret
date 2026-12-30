@@ -5,6 +5,7 @@
 require 'onetime/session/surface'
 require 'onetime/utils/client_ip'
 require 'onetime/security/login_source_rate_limiter'
+require_relative 'credential_change'
 
 #
 # ==============================================================================
@@ -78,6 +79,8 @@ require 'onetime/security/login_source_rate_limiter'
 module Auth::Config::Hooks
       module WebAuthn
         def self.configure(auth)
+      CredentialChange.configure(auth)
+
       # CONFIGURATION NOTE:
       # Passwordless WebAuthn login is enabled by default - users can sign in
       # with ONLY their biometric/security key, no password required.
@@ -430,6 +433,7 @@ module Auth::Config::Hooks
       # - If last credential: Warning about losing passwordless access
       # - May need to use password or add new credential
       # - Cannot undo removal (must re-register if needed)
+      # - Every other session of the account ends
       #
       # COMMON SCENARIOS:
       # - Lost device (remove compromised credential)
@@ -463,8 +467,25 @@ module Auth::Config::Hooks
       # the proof is cleared here (#4420). Fires inside Rodauth's remove
       # transaction, after the row is deleted.
       #
+      # A session does not tell another request which passkey opened it, so all
+      # other sessions of the account end, as they do at a password change
+      # (Hooks::CredentialChange). The session that removes the passkey goes on
+      # under a new id.
+      #
+      # The watermark is required here: without it the removal could report
+      # success while a session that the passkey opened is still accepted. When
+      # it cannot be written, the removal rolls back and can be tried again.
+      #
+      # The API key is not changed. A password change or a new key replaces it.
+      #
       auth.after_webauthn_remove do
         Onetime::Session::RecentReauth.clear(session)
+
+        stamp_credential_watermark(hook: :after_webauthn_remove, required: true)
+        end_other_sessions_after_credential_change(
+          hook: :after_webauthn_remove,
+          revoked_event: :sessions_revoked_on_passkey_removal,
+        )
       end
         end
   end
