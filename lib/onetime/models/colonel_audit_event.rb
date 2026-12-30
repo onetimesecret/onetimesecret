@@ -259,18 +259,22 @@ module Onetime
     # client-IP header behind an appending proxy). So the boundary is enforced by
     # storage, not by frequency:
     #
-    #   1. `events` (this cap) accepts AUTHENTICATED operator activity only, via
-    #      {.record}. Every caller is an admin Operation.
+    #   1. `events` (this cap) accepts AUTHENTICATED operator activity, via
+    #      {.record}. Almost every caller is an admin Operation. The two that
+    #      are not — `customer.impersonate.stop` (recorded from a session's
+    #      end) and `entitlement_preview.end` (the preview of an account that
+    #      is no longer a colonel, from
+    #      Onetime::Middleware::EntitlementPreviewContext) — are each bounded
+    #      and cannot be minted on demand: impersonation is operator-gated at
+    #      its start, and the preview end is written once per account and
+    #      preview under an atomic claim.
     #   2. Anything an unauthenticated caller can trigger, and every
     #      customer's self-service action (an op called with `self_service:
     #      true`, or a customer-facing logic class; the list is in
     #      docs/architecture/audit-logging.md), goes to `security_events` via
     #      {.record_security}, under MAX_SECURITY_EVENTS +
     #      SECURITY_EVENT_RETENTION. Flooding it evicts only other events in
-    #      that trail, never an operator record. The end of a plan preview
-    #      whose account is not a colonel goes there too
-    #      (Onetime::Middleware::EntitlementPreviewContext): the request that
-    #      ends it comes from an account that is not an operator.
+    #      that trail, never an operator record.
     #   3. Failure auditing ({Onetime::AuditedFailure}) still excludes bare
     #      authorization/authentication rejections outright — see
     #      AuditedFailure.authorization_rejection?, which also bars the

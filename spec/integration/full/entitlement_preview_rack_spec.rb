@@ -155,16 +155,17 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
   end
 
   # The events for a preview that the middleware ended in a session of this
-  # colonel account. They are in the security trail of the colonel audit log.
-  def preview_end_events(trail = Onetime::ColonelAuditEvent.recent_security(200))
+  # colonel account. They are in the operator trail of the colonel audit log,
+  # with the set and clear events.
+  def preview_end_events(trail = Onetime::ColonelAuditEvent.recent(200))
     trail.select do |event|
       event['verb'] == 'entitlement_preview.end' && event['target'] == colonel.extid
     end
   end
 
-  # The same events in the operator trail, where the middleware writes none.
-  def operator_trail_end_events
-    preview_end_events(Onetime::ColonelAuditEvent.recent(200))
+  # The same events in the security trail, where the middleware writes none.
+  def security_trail_end_events
+    preview_end_events(Onetime::ColonelAuditEvent.recent_security(200))
   end
 
   after do
@@ -239,7 +240,7 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
         expect(Familia.dbclient.exists(grants_key, revokes_key)).to eq(0)
       end
 
-      it 'records one event in the security trail, with the account, the plan and the reason' do
+      it 'records one event in the operator trail, with the account, the plan and the reason' do
         get '/api/organizations'
 
         expect(preview_end_events.map { |event| event.slice('actor', 'target', 'result', 'detail') }).to eq(
@@ -252,7 +253,7 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
             },
           ],
         )
-        expect(operator_trail_end_events).to be_empty
+        expect(security_trail_end_events).to be_empty
       end
 
       # The next request has no injected session: the session comes from the
@@ -279,13 +280,13 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
         expect(preview_end_events.size).to eq(1)
       end
 
-      # The store of the security trail fails inside the audit writer. The
+      # The store of the operator trail fails inside the audit writer. The
       # second request has no injected session: its session comes from the
       # store.
       it 'serves the request and ends the preview when the audit store fails' do
-        failing_trail = double('security_events')
+        failing_trail = double('events')
         allow(failing_trail).to receive(:add).and_raise(Redis::CannotConnectError, 'datastore down')
-        allow(Onetime::ColonelAuditEvent).to receive(:security_events).and_return(failing_trail)
+        allow(Onetime::ColonelAuditEvent).to receive(:events).and_return(failing_trail)
 
         get '/api/organizations'
         first_status = last_response.status
@@ -321,7 +322,7 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
 
       expect(last_request.env['rack.session']['entitlement_preview_planid']).to be_nil
       expect(preview_end_events.size).to eq(1)
-      expect(operator_trail_end_events).to be_empty
+      expect(security_trail_end_events).to be_empty
     end
 
     # A request on which the system roles are not in force ends nothing:

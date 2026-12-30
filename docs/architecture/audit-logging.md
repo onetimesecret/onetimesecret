@@ -394,8 +394,8 @@ into one chronological feed tagged with a `trail` field.
 
 | Sub-stream | Written by | Holds | Retention |
 |---|---|---|---|
-| `events` | `record` | operator MUTATIONS | newest 10,000, no TTL |
-| `security_events` | `record_security` | events an **unauthenticated** caller can cause — rate-limiter cap-hits, failed colonel sign-ins (#4339) — customer **self-service** actions (listed below), and a plan preview that ended because its account is not a colonel | newest 1,000, 7 days |
+| `events` | `record` | operator MUTATIONS, and two bounded non-operator events (a preview that ended because its account is not a colonel, and an impersonation that stopped) | newest 10,000, no TTL |
+| `security_events` | `record_security` | events an **unauthenticated** caller can cause — rate-limiter cap-hits, failed colonel sign-ins (#4339) — and customer **self-service** actions (listed below) | newest 1,000, 7 days |
 | `access_events` | `record_access` | authenticated **observations** — curated sensitive reads and dry-run previews | newest 5,000, 30 days |
 
 One invariant explains all three (the **write-frequency invariant** on the
@@ -607,9 +607,8 @@ throttles that an unauthenticated caller can drive
 the per-customer limits on actions
 that reach outside this system (`sso.diagnostics_throttled`,
 `domain_sender.test_email_throttled`; `Onetime::Security::PerCustomerRateLimit`),
-**failed colonel sign-ins**, customer **self-service actions** (next
-section), and a **plan preview that the middleware ended** (the section
-after it).
+**failed colonel sign-ins**, and customer **self-service actions** (next
+section).
 
 | Verb | Emitted by | Trail |
 |---|---|---|
@@ -702,12 +701,13 @@ it shows that a preview ended, and it is not an exact record of each end.
 | Verb | Emitted by | Trail |
 |---|---|---|
 | `entitlement_preview.set`, `entitlement_preview.clear` | `SetEntitlementPreview` | `events` |
-| `entitlement_preview.end` | `EntitlementPreviewContext` | `security_events` |
+| `entitlement_preview.end` | `EntitlementPreviewContext` | `events` |
 
 The request that ends a preview comes from an account that is not an
-operator, so the event is not operator activity and is not in the operator
-trail. The `entitlement_preview` filter of the console returns the three
-verbs together.
+operator, but the event is in the operator trail, next to the set and clear
+events. It cannot be minted on demand to evict an operator record: the end
+claim below keeps it to one write per account and preview. The
+`entitlement_preview` filter of the console returns the three verbs together.
 
 - **Actor and target are the account's extid**, as in the set event. `detail`
   carries the `planid` of the preview and `ended_by`: `role_removed`,
