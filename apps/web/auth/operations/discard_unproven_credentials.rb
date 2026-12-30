@@ -53,20 +53,28 @@ module Auth
       # @param account [Hash] the accounts row being verified
       # @param customer [Onetime::Customer, nil] its customer record
       # @param except_session_id [String, nil] the session that is signing in
-      def initialize(db:, account:, customer:, except_session_id: nil)
+      # @param keep_password [Boolean] true when the owner has just chosen the
+      #   password through a link that was mailed to the address
+      def initialize(db:, account:, customer:, except_session_id: nil, keep_password: false)
         @db                = db
         @account           = account
         @customer          = customer
         @except_session_id = except_session_id
+        @keep_password     = keep_password
       end
 
       def call
-        DiscardUnprovenPassword.call(db: @db, account: @account, customer: @customer)
-        DiscardUnprovenApiKey.call(customer: @customer, email: @account[:email], db: @db)
+        DiscardUnprovenPassword.call(db: @db, account: @account, customer: @customer) unless @keep_password
+        # The sessions first: whoever has one can make an API key, and what makes
+        # it checks afterwards whether the session has ended (AccountAPI
+        # GenerateAPIToken). A key made before this is removed here, and one made
+        # after it is taken back there.
         end_other_sessions
+        DiscardUnprovenApiKey.call(customer: @customer, email: @account[:email], db: @db)
 
         auth_logger.info '[discard-unproven-credentials] Password, API key and other sessions removed',
           account_id: @account[:id],
+          password_kept: @keep_password,
           customer_id: @customer&.extid
         nil
       end

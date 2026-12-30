@@ -641,12 +641,16 @@ module Auth::Config::Hooks
             # here has the cutoff already, so both came after it: stamp them
             # later than it.
             #
-            # Only for an account without a password, which is what that
-            # verification leaves. The other writer of the cutoff is a password
+            # The two mailed links do the same on an account whose address was
+            # never proven (RemoveUnprovenAccess).
+            #
+            # Only for an account without a password, which is what those
+            # leave. The other writer of the cutoff is a password
             # change or reset. It leaves a password, and it goes on refusing
             # every sign-in of its second.
-            cutoff = signed_in&.last_password_update.to_i
-            if via_omniauth && session['authenticated'] && session['authenticated_at'].to_i <= cutoff &&
+            cutoff      = signed_in&.last_password_update.to_i
+            mailed_link = %w[email_auth sso_link_confirm].include?(primary_auth)
+            if (via_omniauth || mailed_link) && session['authenticated'] && session['authenticated_at'].to_i <= cutoff &&
                db[:account_password_hashes].where(id: account_id).empty?
               session['authenticated_at'] = cutoff + 1
             end

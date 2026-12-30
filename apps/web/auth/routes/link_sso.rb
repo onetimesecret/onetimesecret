@@ -379,6 +379,8 @@ module Auth
               error_code: 'link_rate_limited',
               retry_after: ex.retry_after,
             }
+          rescue Onetime::TemporarilyUnavailable
+            raise # answered by the router (Auth::ErrorTranslator)
           rescue StandardError => ex
             auth_logger.error 'Error completing SSO link', { exception: ex }
             response.status = 500

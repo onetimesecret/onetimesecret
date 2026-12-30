@@ -72,6 +72,7 @@ module Auth
       Onetime::AccountProvisioningFailed => :warn,
       Onetime::AccountProvisioningUnavailable => :warn,
       Onetime::AuthPolicyUnavailable => :error,
+      Onetime::TemporarilyUnavailable => :warn,
     }.freeze
 
     # The authdb could not take the request in time: a SQLite write lock held

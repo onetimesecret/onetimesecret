@@ -1184,6 +1184,12 @@ module Auth::Config::Hooks
         end
       end
 
+      # A session can choose a first password without another credential, so this
+      # is one of the ways to set up a sign-in method.
+      auth.before_change_password do
+        Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
+      end
+
       #
       # Hook: After Password Change
       #

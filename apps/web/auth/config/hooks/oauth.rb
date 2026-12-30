@@ -191,15 +191,14 @@ module Auth::Config::Hooks
       # We don't add custom top-level claims in v1.
 
       # ========================================================================
-      # `before_authorize` — intentionally NOT wired here.
+      # `before_authorize`
       # ========================================================================
       #
-      # This hook (oauth_authorize_base.rb:53) is the right extension point for
-      # future per-tenant authorization gating (e.g. issue #28 SSO domain
-      # restriction parity). Skipped for v1 because rodauth doesn't register a
-      # DSL setter for it (no auth_methods entry — see oauth_authorize_base.rb:31),
-      # so wiring it requires a `def before_authorize` override at class scope
-      # rather than a `auth.before_authorize do` block. Leave as a follow-up.
+      # Runs in the transaction that writes the grant (oauth_authorize_base.rb).
+      # rodauth-oauth registers no DSL setter for it, hence the prepend. Also the
+      # place for per-tenant authorization gating (e.g. issue #28 SSO domain
+      # restriction parity), which is not done.
+      auth.auth_class_eval { prepend Auth::Config::Hooks::OAuth::BeforeAuthorize }
     end
   end
 end
