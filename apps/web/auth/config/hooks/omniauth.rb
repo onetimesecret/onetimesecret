@@ -1519,6 +1519,7 @@ module Auth::Config::Hooks
               domain_id: domain_id,
               address_hold: address_hold,
               ownership_generation: omniauth_identity_scope_generation,
+              sso_config: request.env['onetime.tenant_sso_config'],
             ).call
           end
 

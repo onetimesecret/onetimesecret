@@ -229,8 +229,10 @@ and public host in the session. At the start of the callback, the tenant hook:
 1. consumes the pending tenant context;
 2. resolves the custom domain from the callback's public host;
 3. requires its identifier to equal the initiating domain ID;
-4. enforces the tenant SSO email-domain policy; and
-5. stores the validated domain ID in
+4. reads the SSO configuration again and requires that it is still available and
+   has the credentials that the request to the provider used;
+5. enforces the tenant SSO email-domain policy; and
+6. stores the validated domain ID in
    `session[:validated_omniauth_domain_id]` for downstream hooks.
 
 A mismatch returns `403 tenant_mismatch`. Missing or unreadable tenant
@@ -242,6 +244,17 @@ is still created only inside a proven domain. With an allowlist
 configured, an Entra ID token that carries `xms_edov: false` (Microsoft has
 not verified that the tenant owns the email's domain) is refused as
 `domain_not_allowed` even when the domain is listed (#4735).
+
+Step 4 is there because a provider can take its time to answer. When SSO was
+deleted, disabled or withheld for the domain in the meantime, the sign-in ends
+with `sso_not_configured`. When only the verification of the domain lapsed, it
+ends with `sso_domain_unverified`, or with a 404 on a domain that has no other
+sign-in method. When the credentials were saved again, or the configuration was
+deleted and created again, it ends with `sso_failed`, and a new sign-in works.
+For OIDC and Entra ID the SSO settings form saves the client ID with every
+change, so any save there has this effect on a sign-in that is under way. The log
+event is `omniauth_tenant_config_not_current`. The organization join makes the
+same check again before it adds a member.
 
 This validation proves that the SSO transaction was initiated and completed for
 the same custom domain. It does **not** prove that an existing authenticated

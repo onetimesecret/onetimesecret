@@ -878,6 +878,42 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
       tenant_sso_unavailable_reason(domain_id, sso_config: sso_config, custom_domain: custom_domain).nil?
     end
 
+    # Why a sign-in that ran with `used` must not go on, or nil when it may.
+    #
+    # The callback of an OAuth provider talks to that provider before anybody
+    # is signed in, and the provider decides how long that takes. An
+    # administrator can disable, replace or delete the configuration in the
+    # meantime. So the sign-in asks again afterwards, and the stored records
+    # decide: nothing here comes from a copy that the request already had.
+    #
+    # A configuration that was saved with other credentials, or deleted and
+    # created again, is another trust anchor than the one that vouched for the
+    # person. #credential_fingerprint tells them apart. It also changes when
+    # the same credentials are saved again, and then the person has to try
+    # again. The settings form saves the client ID with every change to an OIDC
+    # or Entra ID configuration, so each of those counts. A change that writes no
+    # credential (the enabled flags, the allowed domains) keeps it: the caller
+    # applies such a setting from `stored`.
+    #
+    # @param domain_id [String] CustomDomain identifier (objid)
+    # @param used [Onetime::CustomDomain::SsoConfig, nil] the copy the sign-in
+    #   ran with; nil, or a copy of another domain, is refused
+    # @param stored [Onetime::CustomDomain::SsoConfig, nil] the record as it
+    #   is stored now, when the caller needs it as well
+    # @return [Symbol, nil] a reason of tenant_sso_unavailable_reason, or
+    #   :sso_config_changed
+    def sign_in_refusal_reason(domain_id, used:, stored: find_by_domain_id(domain_id))
+      return :no_sso_config if stored.nil?
+
+      # No custom_domain: here, so that its verification is read again too.
+      unavailable = tenant_sso_unavailable_reason(domain_id, sso_config: stored)
+      return unavailable if unavailable
+      return :sso_config_changed unless used&.domain_id == domain_id
+      return :sso_config_changed unless used.credential_fingerprint == stored.credential_fingerprint
+
+      nil
+    end
+
     # Whether ANY SSO sign-in path is offered on a CUSTOM DOMAIN host —
     # the domain's own credentials, or the operator's platform providers
     # when tenants are allowed to fall back to them.

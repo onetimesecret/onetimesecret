@@ -397,6 +397,7 @@ module Auth::Config::Hooks
                 domain_id: domain_id,
                 address_hold: hooks.invited_address_hold(account, customer, current_hold: current_hold),
                 ownership_generation: (omniauth_identity_scope_generation if via_omniauth),
+                sso_config: (request.env['onetime.tenant_sso_config'] if via_omniauth),
               ).call
             end
           end
