@@ -2,13 +2,15 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
+import { navigationAttempt } from '@/router/navigationAttempts';
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import { classifyError } from '@/schemas/errors';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { createOrganizationPayloadSchema, type CreateOrganizationPayload } from '@/types/organization';
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { z } from 'zod';
 
 const { t } = useI18n();
@@ -27,6 +29,7 @@ const emit = defineEmits<{
 }>();
 
 const organizationStore = useOrganizationStore();
+const router = useRouter();
 
 const formData = ref<CreateOrganizationPayload>({
   display_name: '',
@@ -37,6 +40,11 @@ const nameInput = ref<HTMLInputElement | null>(null);
 const errors = ref<Record<string, string>>({});
 const generalError = ref('');
 const isSubmitting = ref(false);
+
+let active = true;
+onBeforeUnmount(() => {
+  active = false;
+});
 
 const isFormValid = computed(() => formData.value.display_name.trim().length > 0);
 
@@ -68,6 +76,22 @@ const resetForm = () => {
   generalError.value = '';
 };
 
+const createWorkspace = async () => {
+  // Back can be waiting on the destination's permissions before this dialog unmounts.
+  const attempt = navigationAttempt(router);
+  if (attempt === null) return;
+  const isCurrent = () => active && navigationAttempt(router) === attempt;
+  const org = await organizationStore.createOrganization(formData.value, isCurrent);
+
+  if (isCurrent()) {
+    emit('created', org.extid);
+  } else if (active) {
+    // Creation succeeded. Don't leave a submitted form available to send again.
+    resetForm();
+    emit('close');
+  }
+};
+
 const handleSubmit = async () => {
   if (!isFormValid.value || isSubmitting.value) return;
 
@@ -79,12 +103,7 @@ const handleSubmit = async () => {
     // Validate form data
     createOrganizationPayloadSchema.parse(formData.value);
 
-    // Create organization
-    const org = await organizationStore.createOrganization(formData.value);
-
-    // Success - emit extid for URL navigation and close
-    emit('created', org.extid);
-    closeModal();
+    await createWorkspace();
   } catch (error) {
     if (error instanceof z.ZodError) {
       // Handle validation errors - ZodError uses .issues not .errors

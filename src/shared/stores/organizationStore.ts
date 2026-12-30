@@ -403,7 +403,10 @@ export const useOrganizationStore = defineStore('organization', () => {
   /**
    * Create a new organization
    */
-  async function createOrganization(payload: CreateOrganizationPayload): Promise<Organization> {
+  async function createOrganization(
+    payload: CreateOrganizationPayload,
+    shouldSelect: () => boolean = () => true
+  ): Promise<Organization> {
     loading.value = true;
 
     try {
@@ -419,9 +422,8 @@ export const useOrganizationStore = defineStore('organization', () => {
         throw new Error('Unable to create organization. Please try again.');
       }
       organizations.value.push(orgResult.data.record);
-      // The app moves the user into the org they just created; record that
-      // server-side too so a reload does not drop them back into the old one.
-      await selectOrganization(orgResult.data.record);
+      // Keep the new workspace listed even if Back has already started.
+      if (shouldSelect()) await selectOrganization(orgResult.data.record);
 
       return orgResult.data.record;
     } finally {

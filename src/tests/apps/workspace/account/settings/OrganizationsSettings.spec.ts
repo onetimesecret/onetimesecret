@@ -10,7 +10,7 @@
  * refetch, and the badge moving are all observed end to end.
  */
 
-import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import axios from 'axios';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -31,7 +31,11 @@ vi.mock('@/shared/components/icons/OIcon.vue', () => ({
   },
 }));
 
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { watchNavigationAttempts } from '@/router/navigationAttempts';
+import { useRealRouter } from '@tests/utils/routerSetup';
 import OrganizationsSettings from '@/apps/workspace/account/settings/OrganizationsSettings.vue';
+import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 
 const i18n = createTestI18n();
@@ -102,6 +106,93 @@ function delayedReply(status: number, data: unknown) {
   });
   return { reply: () => pending, release };
 }
+
+describe('Workspace creation', () => {
+  useRealRouter();
+
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    useBootstrapStore().authStatus = 'authenticated';
+    useBootstrapStore().custid = 'cust-owner';
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['Back', 'pending Back', 'stay'])('handles a delayed creation reply with %s', async (action) => {
+    const left = action !== 'stay';
+    const api = getGlobalAxiosMock();
+    const created = orgRecord('org-new', 'on_new');
+    const pending = delayedReply(200, { record: created });
+    const sync = '/api/account/update-organization-context';
+    api.onGet(LIST_URL).reply(200, { records: [own], count: 1 });
+    api.onPost(LIST_URL).replyOnce(pending.reply);
+    api.onPost(sync).reply(200, { success: true });
+    const members = '/org/on_own/members';
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/orgs', component: OrganizationsSettings },
+        { path: '/org/:extid/:tab?', component: { template: '<div />' } },
+      ],
+    });
+    watchNavigationAttempts(router);
+    await router.push(members);
+    await router.push('/orgs');
+    wrapper = mount({ template: '<router-view />' }, {
+      attachTo: document.body,
+      global: {
+        plugins: [i18n, router],
+        provide: { api: createSharedApiInstance() },
+        stubs: { RouterView: false },
+      },
+    });
+    await flushPromises();
+    const store = useOrganizationStore();
+    store.setCurrentOrganization(store.organizations[0]);
+
+    const trigger = wrapper.findAll('button').find((button) =>
+      button.text().includes('web.organizations.create_workspace')
+    );
+    if (!trigger) throw new Error('Missing Create Workspace button');
+    await trigger.trigger('click');
+    await flushPromises();
+    const dialog = new DOMWrapper(document.body);
+    await dialog.get('#organization-name').setValue(created.display_name);
+    await dialog.get('form').trigger('submit');
+    await flushPromises();
+    expect(api.history.post.map((request) => request.url)).toEqual([LIST_URL]);
+    expect(JSON.parse(api.history.post[0].data).display_name).toBe(created.display_name);
+
+    // The Members guard may still be checking permissions with the dialog mounted.
+    let allowBack!: () => void;
+    const guard = new Promise<void>((resolve) => { allowBack = resolve; });
+    if (action === 'pending Back') {
+      router.beforeEach((to) => to.path === members ? guard : undefined);
+    }
+    if (left) {
+      router.back();
+      await flushPromises();
+      expect(wrapper.findComponent(OrganizationsSettings).exists()).toBe(action === 'pending Back');
+    }
+    pending.release();
+    await flushPromises();
+    allowBack();
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe(left ? members : '/org/on_new');
+    expect(store.organizations.map((org) => org.objid)).toEqual([own.objid, created.objid]);
+    expect(store.currentOrganization?.objid).toBe(left ? own.objid : created.objid);
+    const selections = api.history.post.filter((request) => request.url === sync);
+    expect(selections.map((request) => JSON.parse(request.data).organization_id)).toEqual(
+      left ? [] : [created.objid]
+    );
+  });
+});
 
 describe('OrganizationsSettings list recovery', () => {
   it('hides cached workspaces on refresh failure and reloads the current names once', async () => {
