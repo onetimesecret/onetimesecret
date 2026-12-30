@@ -143,6 +143,39 @@ describe('SplitButton Keyboard Shortcuts', () => {
       expect(enter.defaultPrevented).toBe(true);
     });
 
+    it.each([
+      ['Control', 'create-link', 'generate-password'],
+      ['Meta', 'generate-password', 'create-link'],
+    ] as const)('pauses %s+Enter while choosing an action and resumes after Escape', async (modifier, action, other) => {
+      const { submit } = mountInForm({ withGenerate: true, action });
+      const toggle = wrapper.get<HTMLButtonElement>('[data-testid="split-button-dropdown-toggle"]');
+      await toggle.trigger('click');
+      const option = wrapper.get<HTMLButtonElement>(`[data-testid="split-button-option-${other}"]`);
+      option.element.focus();
+
+      const enter = await pressShortcut(option.element, modifier);
+
+      expect(submit).not.toHaveBeenCalled();
+      expect(enter.defaultPrevented).toBe(true);
+      expect(toggle.attributes('aria-expanded')).toBe('true');
+      expect(document.activeElement).toBe(option.element);
+
+      await option.trigger('keydown', { key: 'Escape' });
+      await pressShortcut(toggle.element, modifier);
+      expect(submit).toHaveBeenCalledTimes(1);
+    });
+
+    it('prevents native submission from the primary button while the menu is open', async () => {
+      const { submit, button } = mountInForm({ withGenerate: true });
+      await wrapper.get('[data-testid="split-button-dropdown-toggle"]').trigger('click');
+      button.focus();
+
+      const enter = await pressShortcut(button, 'Control');
+
+      expect(enter.defaultPrevented).toBe(true);
+      expect(submit).not.toHaveBeenCalled();
+    });
+
     it.each(['Control', 'Meta'] as const)('honors an editor that consumes %s+Enter', async (modifier) => {
       const { content, submit } = mountInForm();
       content.focus();

@@ -226,9 +226,10 @@
     const button = submitButtonRef.value;
     if (!button || !isShortcutForThisForm(event, button)) return;
 
-    // Prevent native activation if the submit button already has focus.
+    // The focused option can differ from the selected action. While the menu
+    // is open, block both the shortcut and native Enter on the submit button.
     event.preventDefault();
-    if (!event.repeat) button.click();
+    if (!event.repeat && !isDropdownOpen.value) button.click();
   }
 </script>
 
