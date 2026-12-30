@@ -10,8 +10,8 @@ module Onetime
   # made from these secrets, so a session that moves to a new id starts new
   # ones. Every path that renews the id and keeps the session data calls
   # {drop!}: Onetime::Session::Rotation, Onetime::Logic::Base#rotate_session!
-  # and the full-mode password change hook. A path that clears the session
-  # needs nothing.
+  # and the full-mode hooks of a password change and a passkey removal. A path
+  # that clears the session needs nothing.
   #
   # Nothing has to be created here. Rack::Protection makes a new secret when
   # the session has none, and Onetime::Middleware::CsrfResponseHeader sends a

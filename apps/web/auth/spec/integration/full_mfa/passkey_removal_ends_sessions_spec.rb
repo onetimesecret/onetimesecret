@@ -7,7 +7,8 @@
 # =============================================================================
 #
 # The removal of a passkey ends every other session of the account
-# (after_webauthn_remove, config/hooks/webauthn.rb), as a password change does.
+# (after_webauthn_remove and after_two_factor_disable,
+# config/hooks/webauthn.rb), as a password change does.
 # Both use Auth::Config::Hooks::CredentialChange.
 #
 # Two browsers: one signed in with the passkey alone, one with the password and
@@ -131,6 +132,39 @@ RSpec.describe 'Passkey removal ends the other sessions', :full_auth_mode, type:
     expect(remove_passkey.status).to eq(500), last_response.body
     expect(passkeys).to eq(1)
     expect(account_status_for(current_sid)).to eq(200)
+  end
+
+  describe 'the removal of every second factor' do
+    def disable_every_factor
+      csrf_json_post('/auth/multifactor-disable', password: AuthTestConstants::TEST_PASSWORD)
+      last_response
+    end
+
+    it 'signs out the session that the passkey opened', :aggregate_failures do
+      expect(disable_every_factor.status).to eq(200), last_response.body
+      expect(passkeys).to eq(0)
+
+      expect(account_status_for(other_sid)).to eq(401)
+      expect(current_sid).not_to eq(own_sid)
+      expect(account_status_for(current_sid)).to eq(200)
+    end
+
+    it 'keeps the passkey when the other sessions cannot be refused', :aggregate_failures do
+      allow_any_instance_of(Auth::Operations::UpdatePasswordMetadata)
+        .to receive(:call).and_raise(Redis::CannotConnectError)
+
+      expect(disable_every_factor.status).to eq(500), last_response.body
+      expect(passkeys).to eq(1)
+    end
+
+    it 'leaves the sessions of an account without a passkey alone', :aggregate_failures do
+      auth_db[:account_webauthn_keys].where(account_id: account_id).delete
+      expect(auth_db[:account_recovery_codes].where(id: account_id).count).to be > 0
+
+      expect(disable_every_factor.status).to eq(200), last_response.body
+      expect(account_status_for(other_sid)).to eq(200)
+      expect(account_status_for(own_sid)).to eq(200)
+    end
   end
 
   it 'leaves the API key as it is' do

@@ -285,7 +285,9 @@ RSpec.describe 'Rodauth hook ownership (static guard)' do
     #                          Connect authorization ahead of it. Being hookless
     #                          does not leave it unguarded: the wrapper invariant
     #                          above pins it.
-    allowed_hookless_files = %w[password.rb billing.rb omniauth_connect.rb]
+    #   credential_change.rb — helper methods that account.rb and webauthn.rb call
+    #                          from the hooks they own
+    allowed_hookless_files = %w[password.rb billing.rb omniauth_connect.rb credential_change.rb]
 
     it 'permits only the documented non-owner files to define zero hooks' do
       hooks_files = Dir.glob(File.join(config_dir, 'hooks', '*.rb'))

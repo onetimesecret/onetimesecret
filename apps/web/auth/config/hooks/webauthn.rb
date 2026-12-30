@@ -467,25 +467,31 @@ module Auth::Config::Hooks
       # the proof is cleared here (#4420). Fires inside Rodauth's remove
       # transaction, after the row is deleted.
       #
-      # A session does not tell another request which passkey opened it, so all
-      # other sessions of the account end, as they do at a password change
-      # (Hooks::CredentialChange). The session that removes the passkey goes on
-      # under a new id.
-      #
-      # The watermark is required here: without it the removal could report
-      # success while a session that the passkey opened is still accepted. When
-      # it cannot be written, the removal rolls back and can be tried again.
-      #
-      # The API key is not changed. A password change or a new key replaces it.
+      # Then the other sessions end: see
+      # CredentialChange#end_other_sessions_after_passkey_removal.
       #
       auth.after_webauthn_remove do
         Onetime::Session::RecentReauth.clear(session)
+        end_other_sessions_after_passkey_removal(hook: :after_webauthn_remove)
+      end
 
-        stamp_credential_watermark(hook: :after_webauthn_remove, required: true)
-        end_other_sessions_after_credential_change(
-          hook: :after_webauthn_remove,
-          revoked_event: :sessions_revoked_on_passkey_removal,
-        )
+      # ========================================================================
+      # HOOKS: Removal of every second factor at once
+      # ========================================================================
+      #
+      # POST /auth/multifactor-disable deletes the passkeys with the other
+      # factors and does not call after_webauthn_remove. An account without a
+      # passkey loses no way to sign in here, so its sessions go on.
+      #
+      auth.before_two_factor_disable do
+        @two_factor_disable_removes_passkeys = webauthn_setup?
+      end
+
+      auth.after_two_factor_disable do
+        next unless @two_factor_disable_removes_passkeys
+
+        Onetime::Session::RecentReauth.clear(session)
+        end_other_sessions_after_passkey_removal(hook: :after_two_factor_disable)
       end
         end
   end

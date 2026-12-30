@@ -12,7 +12,8 @@ module Auth::Config::Hooks
   #
   # Defines NO hook. The owners call these methods, in this order:
   #   - after_change_password (account.rb)
-  #   - after_webauthn_remove (webauthn.rb)
+  #   - after_webauthn_remove and after_two_factor_disable (webauthn.rb), through
+  #     end_other_sessions_after_passkey_removal
   # after_reset_password (account.rb) has its own steps: nobody is signed in
   # there, so there is no session to keep.
   #
@@ -24,9 +25,30 @@ module Auth::Config::Hooks
 
     private
 
+    # A session does not tell another request which passkey opened it, so all
+    # other sessions of the account end. The current one goes on under a new id,
+    # unless Rodauth has already ended it because the removed passkey was its
+    # only proof.
+    #
+    # The watermark is required here: without it the removal could report success
+    # while a session that the passkey opened is still accepted. When it cannot
+    # be written, the removal rolls back and can be tried again.
+    #
+    # The API key is not changed. A password change or a new key replaces it.
+    #
     # @param hook [Symbol] the calling hook, for the log
-    # @param required [Boolean] raise when the stamp cannot be written, so that
-    #   the transaction rolls back and the credential stays as it was
+    def end_other_sessions_after_passkey_removal(hook:)
+      stamp_credential_watermark(hook: hook, required: true)
+      end_other_sessions_after_credential_change(
+        hook: hook,
+        revoked_event: :sessions_revoked_on_passkey_removal,
+      )
+    end
+
+    # @param hook [Symbol] the calling hook, for the log
+    # @param required [Boolean] raise when the write fails, so that the
+    #   transaction rolls back and the credential stays as it was. An account
+    #   without a customer record is only logged: no session of it is accepted
     def stamp_credential_watermark(hook:, required: false)
       # Rodauth is the source of truth for credentials. Here, we sync metadata
       # to the customer record: the credential watermark
