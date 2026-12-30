@@ -34,7 +34,8 @@ module OrganizationAPI::Logic
 
       def process_params
         @extid = sanitize_identifier(params['extid'])
-        @email = sanitize_email(params['email'])
+        # The form that the invitation stores, so the mail goes to it.
+        @email = OT::Utils.canonical_email(sanitize_email(params['email']))
         @role  = sanitize_plain_text(params['role'])
         @role  = 'member' if @role.empty?
       end
@@ -55,7 +56,10 @@ module OrganizationAPI::Logic
         if @email.empty?
           raise_form_error(error_key: 'api.organizations.invitations.errors.email_required', field: 'email', error_type: :missing)
         end
-        unless valid_email?(@email)
+        # The invitation opens an account for its stored address, which is the
+        # normalized one. Refuse an address that is a different mailbox there
+        # (ß -> ss): the mail would go to one and the account to the other.
+        unless OT::Utils.normalized_email?(@email) && valid_email?(@email)
           raise_form_error(error_key: 'api.organizations.invitations.errors.invalid_email_format', field: 'email', error_type: :invalid)
         end
 

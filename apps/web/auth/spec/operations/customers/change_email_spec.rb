@@ -334,6 +334,14 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
       )
     end
 
+    # Folded, both are plausible ASCII addresses that nobody asked for.
+    it 'returns :invalid_email for an address that case folding turns into a different one' do
+      ["new@stra\u00DFe.example.com", "\uFB01rst@example.com"].each do |address|
+        expect(op(new_email: address).call.status).to eq(:invalid_email)
+      end
+      expect(trace).to eq([])
+    end
+
     # #4337: nothing moves, but the attempt is recorded — this is the
     # highest-value verb in the trail, and a :no_change answer confirms the
     # account currently holds the requested address, so a repeated

@@ -206,6 +206,18 @@ module Onetime
         email.downcase(:fold) == email
       end
 
+      # Is this address already in the form that an account stores
+      # (normalize_email)? A link that proves a mailbox must be mailed to the
+      # same characters that the account gets afterwards. Normalization can
+      # give a different address (ß -> ss, U+1FEF -> `), so a caller that mails
+      # an address and stores it later refuses one that is not normalized.
+      #
+      # @param email [String]
+      # @return [Boolean]
+      def normalized_email?(email)
+        normalize_email(email) == email
+      end
+
       # Do two stored addresses name the same mailbox? They do when their
       # normalize_email forms agree (case, NFC, surrounding whitespace), the
       # normalization the Customer email index and Rodauth logins use, unless
