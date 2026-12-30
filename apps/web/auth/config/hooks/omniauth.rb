@@ -197,6 +197,37 @@ module Auth::Config::Hooks
       Onetime::Session::Sidecar.write(sid, 'sso_connect_intent', intent)
     end
 
+    # Keep what the browser sends with an SSO start request out of the session.
+    #
+    # The start request needs no account, and its parameters have no length
+    # limit of their own. By default OmniAuth stores all of them under
+    # 'omniauth.params', and the `origin` parameter or else the Referer under
+    # 'omniauth.origin'. Google's strategy also stores a `state` parameter in
+    # place of the random one. Nothing here reads the first two at the callback:
+    # a Connect return path travels in its intent (capture_connect_intent!).
+    #
+    # Called from omniauth_before_request_phase: after OmniAuth stored the
+    # parameters, before it stores the origin and before the strategy makes its
+    # state. The strategy is OmniAuth's copy for this request, so the options
+    # are assigned, never changed in place.
+    #
+    # @param session [#delete] the Rack session (or a Hash standing in)
+    # @param strategy [OmniAuth::Strategy] the strategy of this request
+    # @return [void]
+    def self.keep_request_params_out_of_session!(session, strategy)
+      session.delete('omniauth.params')
+      # An origin that an earlier release stored.
+      session.delete('omniauth.origin')
+
+      options                = strategy.options
+      options[:origin_param] = false
+
+      overridable = options[:overridable_authorize_options]
+      return unless overridable
+
+      options[:overridable_authorize_options] = overridable.reject { |name| name.to_s == 'state' }
+    end
+
     # Whether an SSO sign-in may be linked to an existing account located by
     # its email address: only on the platform surface, only for a provider the
     # operator trusts for that, and only when email_verification_hold is nil
@@ -1168,6 +1199,12 @@ module Auth::Config::Hooks
         # gate verified, so the callback can refuse a surface-mismatched
         # intent positively instead of relying on the router alone.
         Auth::Config::Hooks::OmniAuth.capture_connect_intent!(self)
+      end
+
+      # Runs after OmniAuth stored the request parameters in the session and
+      # before the strategy's own request phase.
+      auth.omniauth_before_request_phase do
+        Auth::Config::Hooks::OmniAuth.keep_request_params_out_of_session!(session, omniauth_strategy)
       end
 
       # NOTE: before_omniauth_callback_route is OWNED by omniauth_tenant.rb
