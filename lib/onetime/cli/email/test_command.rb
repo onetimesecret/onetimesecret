@@ -19,6 +19,7 @@
 require 'json'
 require 'socket'
 require 'onetime/operations/email/send_test'
+require 'onetime/utils/email_format'
 
 module Onetime
   module CLI
@@ -54,6 +55,11 @@ module Onetime
 
         def call(to:, dry_run: false, format: 'text', enqueue: false, **)
           boot_application!
+
+          unless Onetime::Utils::EmailFormat.single_recipient?(to)
+            warn 'Error: Recipient must be a single mailbox'
+            exit 1
+          end
 
           # Build the exact diagnostic email through the extracted op — the SINGLE
           # implementation shared with the colonel API (ticket #44). The op owns
