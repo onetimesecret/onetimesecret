@@ -207,8 +207,12 @@
   // Replace the map on loss of access so in-flight callbacks can only update
   // the old map. Only the freshly authorized rows supply addresses and times.
   const resendResults = ref(new Map<string, 'success' | 'error'>());
+  let previousPendingIds: OrganizationInvitation['id'][] = [];
   watch(canManageInvitations, (allowed) => {
-    if (allowed === false || allowed === null) resendResults.value = new Map();
+    if (allowed === false || allowed === null) {
+      resendResults.value = new Map();
+      previousPendingIds = [];
+    }
   });
   let invitationVisit = 0;
   const clearInvitationAccess = (permission?: false) => {
@@ -603,6 +607,16 @@
     (isAxiosError(err) && !err.response && !isCancel(err)) ||
     (typeof code === 'number' && code >= 500);
 
+  // The parallel roster read may predate an acceptance. A missing
+  // invitation could also have been revoked, so ask for the roster once.
+  const reconcileRoster = (records: OrganizationInvitation[]) => {
+    if (!previousPendingIds.length) return;
+    const currentIds = new Set(records.map(row => row.id));
+    const disappeared = previousPendingIds.some(id => !currentIds.has(id));
+    previousPendingIds = [];
+    if (disappeared && !membersStore.loadFailed) refreshMembers();
+  };
+
   // A send can finish while the list fetched on returning to Members is still in flight.
   let invitationRequest = 0;
   const loadInvitations = async (retryTransient = false): Promise<void> => {
@@ -616,6 +630,7 @@
       if (stillViewingInvitations(target, visit) && canManageInvitations.value) {
         // The store also updates its array when mutations finish on other pages.
         invitations.value = [...records];
+        reconcileRoster(records);
       }
     } catch (err) {
       if (!stillViewingInvitations(target, visit)) return;
@@ -1056,8 +1071,12 @@
   // its panel is v-if'd on the active tab, so SecretActivityTable mounts on
   // activation and fetches its own first page (refetching fresh on each visit —
   // desirable for an audit trail).
-  watch(activeTab, async (newTab) => {
+  watch(activeTab, async (newTab, oldTab) => {
     if (isLoading.value) return;
+    // Keep only IDs across visits, including a quick switch during the next read.
+    if (oldTab === 'members' && invitations.value.length) {
+      previousPendingIds = invitations.value.map(row => row.id);
+    }
     clearInvitationAccess();
     ssoVisit++;
     if (newTab === 'members') {
@@ -1082,6 +1101,7 @@
   watch(orgId, (newOrgId, oldOrgId) => {
     if (newOrgId && newOrgId !== oldOrgId) {
       clearInvitationAccess();
+      previousPendingIds = [];
       resendResults.value = new Map();
       resetInviteForm();
       ssoVisit++;
