@@ -101,8 +101,25 @@ RSpec.describe 'Values an SSO start request leaves in the session', :oauth_flow,
     expect(rack_session['account_id']).not_to be_nil
   end
 
-  # Test mode skips the strategy's own request phase, so this one drives the
-  # strategy itself, with its real defaults.
+  # The examples above run in OmniAuth's test mode, which has a request phase of
+  # its own. This one runs the real one. It needs no network: the answer is the
+  # redirect to Google.
+  it 'keeps only the random state in the real request phase', :aggregate_failures do
+    OmniAuth.config.test_mode = false
+    clear_body_headers
+    header 'Host', canonical_host
+    header 'Referer', "http://#{canonical_host}/#{marker}"
+    post '/auth/sso/google', { 'state' => long_value, 'origin' => long_value, 'anything' => long_value }
+
+    expect(last_response.status).to eq(302), last_response.body
+    location = URI.parse(last_response.location)
+    expect(location.host).to eq('accounts.google.com')
+    expect(rack_session['omniauth.state']).to match(/\A\h{48}\z/)
+    expect(Rack::Utils.parse_query(location.query)['state']).to eq(rack_session['omniauth.state'])
+    expect_nothing_kept
+  end
+
+  # Drives the strategy itself, with its real defaults.
   describe 'the state of a Google sign-in' do
     let(:session) { { 'omniauth.params' => { 'state' => marker }, 'omniauth.origin' => marker } }
     let(:registered) do
