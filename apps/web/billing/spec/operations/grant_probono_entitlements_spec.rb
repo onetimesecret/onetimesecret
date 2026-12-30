@@ -396,7 +396,7 @@ RSpec.describe Billing::Operations::GrantProbonoEntitlements do
       allow(org).to receive(:complimentary=) { |_| call_order << :complimentary_set }
       allow(org).to receive(:save) { call_order << :org_save }
       allow(customer).to receive(:planid=) { |_| call_order << :clear_customer_planid }
-      allow(customer).to receive(:persist_fields!) { call_order << :customer_save }
+      allow(customer).to receive(:persist_fields!).with(:planid) { call_order << :customer_save }
 
       described_class.call(customer)
 

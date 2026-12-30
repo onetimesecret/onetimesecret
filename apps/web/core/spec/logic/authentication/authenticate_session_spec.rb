@@ -39,7 +39,7 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
       passphrase: '$argon2id$...'
     )
     allow(cust).to receive(:role=)
-    allow(cust).to receive(:save)
+    allow(cust).to receive(:persist_fields!)
     cust
   end
 
@@ -310,8 +310,8 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
           expect(session_data['authenticated_at']).to be_a(Integer)
         end
 
-        it 'saves customer' do
-          expect(customer).to receive(:save)
+        it 'records the activity, and writes no other field' do
+          expect(customer).to receive(:persist_fields!).with(no_args)
           logic.process
         end
 
@@ -529,7 +529,7 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
         expect { logic.process }.to raise_error(Onetime::Session::Rotation::Incomplete, /marker_not_written/)
         expect(session_data).to be_empty
         expect(logic.greenlighted).to be_nil
-        expect(customer).not_to have_received(:save)
+        expect(customer).not_to have_received(:persist_fields!)
       end
 
       it 'refuses a pending account before resending its verification email' do

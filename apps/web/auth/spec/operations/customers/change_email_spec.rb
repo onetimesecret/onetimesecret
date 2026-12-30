@@ -55,7 +55,10 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
     allow(cust).to receive(:email=) { |value| trace << [:customer_email_assigned, value] }
     allow(cust).to receive(:update_in_class_email_index) { |old| trace << [:class_index_rekey, old] }
     allow(cust).to receive(:update_in_organization_email_index) { |org, old| trace << [:org_index_rekey, org, old] }
+    # The op stores the fields it names (Customer#persist_fields!). The examples
+    # follow each of these writes as :save, whichever fields it names.
     allow(cust).to receive(:save) { trace << [:customer_save] }
+    allow(cust).to receive(:persist_fields!) { cust.save }
     # Verification state, only consulted on the forced-clear fallback.
     # `stored_verified?` is the PERSISTED field and is what the fallback reads;
     # `verified?` is the in-memory predicate. They are deliberately separate

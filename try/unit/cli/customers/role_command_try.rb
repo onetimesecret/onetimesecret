@@ -375,8 +375,8 @@ reset_role(@colonel_email, 'colonel')
 
 # -------------------------------------------------------------------
 # Reconcile: repairs drift between the role field and the index (#3974).
-# In familia 2.12, targeted writers (save_fields, multi_field_update,
-# commit_fields) route multi_index maintenance through the ADD-ONLY
+# In familia 2.12, targeted writers (multi_field_update, commit_fields)
+# route multi_index maintenance through the ADD-ONLY
 # add_to_class_role_index -- the previous value's bucket member is
 # retained on a value change, so a role change persisted this way leaves
 # the customer in TWO buckets until reconciled. (The other drift source,
@@ -384,14 +384,13 @@ reset_role(@colonel_email, 'colonel')
 # spec/cli/customers_role_reconcile_command_spec.rb.)
 # -------------------------------------------------------------------
 
-## A role change persisted via a targeted writer (save_fields) lands in the
+## A role change persisted via a targeted writer (multi_field_update) lands in the
 ## new role's bucket...
 @drifted_email = "drifted_#{@test_suffix}@test.example.com"
 @drifted = Onetime::Customer.create!(email: @drifted_email)
 @drifted.role = 'customer'
 @drifted.save
-@drifted.role = 'colonel'
-@drifted.save_fields(:role)
+@drifted.multi_field_update(role: 'colonel')
 Onetime::Customer.role_index_for('colonel').member?(@drifted.objid)
 #=> true
 

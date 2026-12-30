@@ -80,7 +80,11 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
       :verified_by= => nil,
       save: true,
       clear_unverified_expiration!: true,
-    )
+    ).tap do |customer|
+      # The op stores the two fields it changes (Customer#persist_fields!). The
+      # examples follow that write as :save.
+      allow(customer).to receive(:persist_fields!).with(:verified, :verified_by) { customer.save }
+    end
   end
 
   def insert_account(email:, status_id:, external_id: nil)
@@ -322,8 +326,10 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
     def verified_customer(extid:, email:)
       build_customer(extid: extid, email: email, verified: true).tap do |customer|
         allow(customer).to receive_messages(verified_by: 'sso', mailbox_verified?: false,
-          dbclient: double('Redis', eval: 1), dbkey: 'customer:stamp:object')
+          dbclient: double('Redis', eval: 1, hmget: [JSON.generate(email), '"true"']),
+          dbkey: 'customer:stamp:object', stored_flag_verified?: true)
         allow(customer).to receive(:serialize_value) { |value| JSON.generate(value) }
+        allow(customer).to receive(:deserialize_value) { |value, **| JSON.parse(value) }
       end
     end
 
