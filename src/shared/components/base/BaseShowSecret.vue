@@ -60,6 +60,23 @@
   const content = ref<HTMLElement>();
   const retryButton = ref<HTMLButtonElement>();
 
+  // The confirmation form owns Help. Replacing it while the reader is
+  // still in the dialog would dismiss Help and show the result immediately.
+  const readingHelp = ref(false);
+  const resultReady = computed(() => previewGone.value || !!details.value?.show_secret);
+  const showSecret = computed(() => !readingHelp.value && !!details.value?.show_secret);
+
+  const handleHelpChange = async (open: boolean) => {
+    readingHelp.value = open;
+    if (open || !resultReady.value) return;
+
+    // The dialog's original trigger disappears with the confirmation form.
+    await nextTick();
+    if (document.activeElement === document.body) {
+      content.value?.querySelector<HTMLElement>('h1, h2')?.focus();
+    }
+  };
+
   // Retry the preview only. Loading replaces the button with a skeleton.
   const retryPreview = async () => {
     if (state.isLoading) return;
@@ -77,13 +94,15 @@
   });
 
   const handleUserConfirmed = async (passphrase: string) => {
+    if (readingHelp.value || resultReady.value) return;
+
     // Disabling the submit button can drop keyboard focus before the reply.
     const trigger = content.value?.querySelector<HTMLElement>(':focus-visible');
     await reveal(passphrase);
     await nextTick();
 
     // Respect a reader who moved on, or a field focused by validation.
-    if (document.activeElement !== document.body) return;
+    if (readingHelp.value || document.activeElement !== document.body) return;
 
     if (previewGone.value || (trigger && details.value?.show_secret)) {
       content.value?.querySelector<HTMLElement>('h1, h2')?.focus();
@@ -93,6 +112,7 @@
   };
 
   onBeforeRouteUpdate((to, from, next) => {
+    readingHelp.value = false;
     load();
     next();
   });
@@ -162,7 +182,7 @@
       </template>
 
       <!-- Unknown Secret State -->
-      <template v-else-if="!record || previewGone">
+      <template v-else-if="!record || (previewGone && !readingHelp)">
         <slot
           name="unknown"
           :branded="branded"
@@ -178,11 +198,11 @@
           :record="record"
           :details="details"
           :is-owner="details.is_owner"
-          :show-secret="details.show_secret"
+          :show-secret="showSecret"
           :ui-config="uiConfig"
           :actor-role="actorRole"></slot>
 
-        <template v-if="!details.show_secret">
+        <template v-if="!showSecret">
           <!-- Confirmation form slot -->
           <slot
             name="confirmation"
@@ -191,7 +211,8 @@
             :details="details"
             :error="state.error"
             :error-code="state.errorCode"
-            :is-loading="state.isLoading"
+            :is-loading="state.isLoading || resultReady"
+            :on-help-change="handleHelpChange"
             :on-confirm="handleUserConfirmed"></slot>
 
           <!-- Optional onboarding/marketing slot -->
