@@ -69,6 +69,7 @@
       <div class="mb-4 flex items-start justify-between">
         <div>
           <h1
+            tabindex="-1"
             class="text-xl font-bold text-gray-800 dark:text-gray-200"
             id="secret-display-heading">
             {{ t('web.shared.post_reveal_default') }}
