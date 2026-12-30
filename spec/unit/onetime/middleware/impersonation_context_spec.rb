@@ -337,14 +337,43 @@ RSpec.describe Onetime::Middleware::ImpersonationContext do
       end
     end
 
-    it 'serves an HTML denial to a page navigation' do
-      env = env_for('POST', '', '/dashboard', 'HTTP_ACCEPT' => 'text/html,application/xhtml+xml')
+    [
+      'text/html,application/xhtml+xml',
+      'Text/HTML',
+      'text/html;q=0.9, application/json;q=0.5',
+    ].each do |accept|
+      it "serves an HTML denial for #{accept}", :aggregate_failures do
+        env = env_for('POST', '', '/dashboard', 'HTTP_ACCEPT' => accept)
 
-      status, headers, body = middleware.call(env)
+        status, headers, body = middleware.call(env)
 
-      expect(status).to eq(403)
-      expect(headers['content-type']).to start_with('text/html')
-      expect(body.first).to include('Read-only session')
+        expect(status).to eq(403)
+        expect(observed[:called]).to be_nil
+        expect(headers['content-type']).to start_with('text/html')
+        expect(body.first).to include('Read-only session')
+      end
+    end
+
+    [
+      'application/json, text/html;q=0',
+      'text/html;q=0',
+      'application/json;profile="text/html"',
+      'text/plain;note="plain,text/html,other"',
+      'text/htmlx',
+      'text/html, application/json',
+      'text/html;q=0.5, application/json;q=0.9',
+      '*/*',
+    ].each do |accept|
+      it "keeps the JSON denial for #{accept}", :aggregate_failures do
+        env = env_for('POST', '', '/dashboard', 'HTTP_ACCEPT' => accept)
+
+        status, headers, body = middleware.call(env)
+
+        expect(status).to eq(403)
+        expect(observed[:called]).to be_nil
+        expect(headers['content-type']).to eq('application/json')
+        expect(json_error(body)['error_code']).to eq('impersonation_read_only')
+      end
     end
 
     it 'keeps the JSON contract for an API path even when the client accepts HTML' do
