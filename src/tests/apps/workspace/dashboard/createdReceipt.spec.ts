@@ -76,9 +76,9 @@ async function dashboard(records: ReturnType<typeof receipt>[] = [], receiptPage
   });
   await flushPromises();
 
-  async function create(row: ReturnType<typeof receipt>) {
+  async function create(row: ReturnType<typeof receipt>, beforeReply?: () => Promise<void>) {
     const reads = get.mock.calls.length;
-    post.mockResolvedValueOnce({
+    const response = {
       data: {
         record: {
           receipt: { identifier: row.identifier, shortid: row.shortid },
@@ -86,6 +86,10 @@ async function dashboard(records: ReturnType<typeof receipt>[] = [], receiptPage
           share_domain: row.share_domain,
         },
       },
+    };
+    post.mockImplementationOnce(async () => {
+      await beforeReply?.();
+      return response;
     });
     await wrapper.get('textarea').setValue('synthetic draft');
     await wrapper.get('form').trigger('submit');
@@ -134,7 +138,7 @@ describe('Stay on page confirmation', () => {
     expect(writeText.mock.calls[0][0] === 'https://own.invalid/secret/secret-own').toBe(true);
   });
 
-  it('hides the previous actions until the new list arrives', async () => {
+  it('hides previous link actions without interrupting an unfinished memo', async () => {
     const now = Math.floor(Date.now() / 1000);
     const { wrapper, create, records, get, list } = await dashboard([receipt('prior', now - 1)]);
     let finish!: () => void;
@@ -143,14 +147,24 @@ describe('Stay on page confirmation', () => {
     }));
     const own = receipt('own', now);
     records.unshift(own);
-    await create(own);
+    await vi.waitFor(() => expect(wrapper.find(copy).exists()).toBe(true));
+    const editor = () => wrapper.get<HTMLInputElement>('li input[type="text"]');
+    await create(own, async () => {
+      await wrapper.get('button[title="web.LABELS.edit_memo"]').trigger('click');
+      await editor().setValue('In progress');
+    });
     expect(wrapper.get(confirmation).get('a').attributes('to')).toBe('/receipt/receipt-own');
-    expect(wrapper.findAll(copy).some((button) => button.isVisible())).toBe(false);
+    expect(editor().isVisible()).toBe(true);
+    expect(document.activeElement).toBe(editor().element);
+    expect(wrapper.find(copy).exists()).toBe(false);
+    expect(wrapper.find('li a[target="_blank"]').exists()).toBe(false);
     expect(wrapper.find(retry).exists()).toBe(false);
     finish();
     await flushPromises();
     expect(wrapper.find(confirmation).exists()).toBe(false);
     expect(wrapper.get('[data-testid="created-receipt"]').isVisible()).toBe(true);
+    expect(document.activeElement).toBe(editor().element);
+    expect(editor().element.value).toBe('In progress');
   });
 
   it('offers retry without a disabled receipt route', async () => {

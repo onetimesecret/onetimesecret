@@ -95,6 +95,14 @@
   });
   const receiptRoute = computed(() => receiptRouteFor({ extid: unlistedReceipt.value }));
 
+  // Hiding the entire table blurs an open memo editor and can save a
+  // partial draft. Omit only the share links from the displayed rows.
+  const displayRecords = computed(() =>
+    unlistedReceipt.value
+      ? records.value.map((record) => ({ ...record, secretExtid: undefined }))
+      : records.value
+  );
+
   const showLoading = computed(
     () => isAuthenticated.value && !initialLoadDone.value && !hasRecords.value
   );
@@ -102,6 +110,11 @@
     if (!isAuthenticated.value) return records.value.some((record) => record.statusUnknown);
     if (unlistedReceipt.value) return listLoadFailed.value;
     return initialLoadDone.value && !hasRecords.value && listLoadFailed.value;
+  });
+  const showTable = computed(() => {
+    if (hasRecords.value) return true;
+    if (!isAuthenticated.value) return !guestStorageFailed.value;
+    return !showLoading.value && !showRetry.value && !unlistedReceipt.value;
   });
   const retryingList = ref(false);
   const retrying = computed(() =>
@@ -387,11 +400,10 @@
           {{ unlistedReceipt ? t('web.secrets.guest_read_retry') : t('web.secrets.receipt_load_retry') }}
         </button>
       </div>
-      <!-- Keep guest rows mounted during an outage, including any open memo editor. -->
+      <!-- Keep existing rows mounted during an outage, including any open memo editor. -->
       <SecretLinksTable
-        v-if="hasRecords || (isAuthenticated ? !showLoading && !showRetry : !guestStorageFailed)"
-        v-show="!unlistedReceipt"
-        :records="records"
+        v-if="showTable"
+        :records="displayRecords"
         :created-receipt-id="createdReceiptId"
         :aria-labelledby="'recent-secrets-heading'"
         @update:memo="handleUpdateMemo" />
