@@ -17,6 +17,7 @@
 # - BurnSecret: guest burn toggle
 # - ShowSecret: guest show toggle
 # - ShowReceipt: guest receipt toggle
+# - ShowSecretStatus, ListSecretStatus: guest show toggle (in the V2 classes)
 
 require_relative '../../v2/logic/secrets'
 require_relative 'base'

@@ -251,7 +251,15 @@ site:
     api:
       enabled: <%= ENV['API_ENABLED'] != 'false' %>
       # Guest API routes for anonymous access
-      # When enabled, /api/v3/guest/* endpoints allow unauthenticated requests
+      # When enabled, /api/v3/guest/* endpoints allow unauthenticated requests.
+      # A request with no credentials on a secret or receipt route of /api/v2
+      # needs the same toggles: docs/architecture/guest-routes.md has the list.
+      # The secret status routes of /api/v3 need the show toggle from a request
+      # with no session.
+      # The incoming routes (/api/incoming) read none of these toggles: see
+      # features.incoming.
+      # API v1 (/api/v1) has no guest routes and reads none of these toggles:
+      # see apps/api/v1/COMPAT.md.
       guest_routes:
         # Global toggle - disables all guest routes when false
         enabled: <%= ENV['API_GUEST_ROUTES_ENABLED'] != 'false' %>
