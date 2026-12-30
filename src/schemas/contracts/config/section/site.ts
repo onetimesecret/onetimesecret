@@ -171,7 +171,8 @@ const siteAdminRateLimitSchema = z.object({
 });
 
 /**
- * Idle + absolute bounds on the ADMIN API SURFACE (/api/colonel) only (#4331).
+ * Idle + absolute bounds on the ADMIN API SURFACE (/api/colonel) (#4331). Past
+ * the absolute one the colonel role is not in force on other routes either.
  * They do not shorten the shared onetime.session cookie and do not gate the
  * /colonel SPA shell. `0` disables a bound and is a legitimate value here rather
  * than a typo'd env var, so neither number is `.positive()` in the shape file.
