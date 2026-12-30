@@ -240,9 +240,11 @@
               <OIcon
                 collection="mdi"
                 name="email-outline"
-                class="mr-2 size-5 text-brand-500 dark:text-brand-400" />
+                class="mr-2 size-5 shrink-0 text-brand-500 dark:text-brand-400" />
               <span class="mr-2 text-gray-500 dark:text-gray-400">{{ t('web.COMMON.sent_to') }}</span>
-              <span class="break-words">{{ record.recipient_name || record.recipients }}</span>
+              <span class="min-w-0 wrap-anywhere">{{
+                record.recipient_name || record.recipients
+              }}</span>
             </h3>
 
             <!-- Memo (secondary): supporting context -->
@@ -258,7 +260,7 @@
                 name="text-box-outline"
                 class="mr-2 mt-0.5 size-4 shrink-0 text-gray-400 dark:text-gray-500" />
               <span class="mr-1 text-gray-500 dark:text-gray-400">{{ t('incoming.memo_label') }}:</span>
-              <span class="break-words">{{ record.memo }}</span>
+              <span class="min-w-0 wrap-anywhere">{{ record.memo }}</span>
             </p>
           </div>
 
