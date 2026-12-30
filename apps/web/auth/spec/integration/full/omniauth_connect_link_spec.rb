@@ -90,6 +90,7 @@
 
 require_relative '../../spec_helper'
 require_relative '../../support/oauth_flow_helper'
+require 'climate_control'
 require 'onetime/operations/sessions/store'
 
 RSpec.describe 'OmniAuth authenticated identity connect (#3840 Phase 2)', type: :integration do
@@ -1453,6 +1454,59 @@ RSpec.describe 'OmniAuth authenticated identity connect (#3840 Phase 2)', type: 
         .with(:omniauth_identity_connected, anything)
       expect(Auth::Logging).not_to have_received(:log_auth_event)
         .with(:tenant_connect_membership_authorized, anything)
+    end
+
+    # An identity that the main site accepts too would sign in to the whole
+    # account there (Auth::Config::Features::OmniAuth.platform_accepts_issuer?).
+    context 'when the main site has the same provider and issuer' do
+      around do |example|
+        ClimateControl.modify(OIDC_ISSUER: OmniAuthTestHelper::MOCK_ISSUER, OIDC_CLIENT_ID: 'platform-client') { example.run }
+      end
+
+      it 'refuses an account that was not created on the domain, and binds nothing', :aggregate_failures do
+        tenant_connect_callback
+
+        expect_connect_refused('main_site_identity')
+        expect(identities.where(uid: uid).count).to eq(0)
+      end
+
+      it 'binds for an account that was created on the domain' do
+        customer.signup_domain_id!(@tenant[:domain].identifier)
+        tenant_connect_callback
+
+        expect(identities.where(tuple).all).to contain_exactly(hash_including(account_id: actor_id))
+      end
+    end
+
+    # The same identity would sign in to the other organization there.
+    context 'when a domain of another organization has the same provider and issuer' do
+      let!(:other_tenant) { setup_oauth_test_domain("other-#{SecureRandom.hex(6)}.tenant.example.com") }
+
+      # The fixture leaves the domain out of the organization's list.
+      before { other_tenant[:org].domains.add(other_tenant[:domain].objid) }
+
+      it 'refuses a member of both, and binds nothing', :aggregate_failures do
+        Onetime::OrganizationMembership.ensure_membership(other_tenant[:org], customer, role: 'member')
+        tenant_connect_callback
+
+        expect_connect_refused('other_organization_identity')
+        expect(identities.where(uid: uid).count).to eq(0)
+      end
+
+      it 'binds for a member of both when the issuers differ' do
+        Onetime::OrganizationMembership.ensure_membership(other_tenant[:org], customer, role: 'member')
+        other_tenant[:sso_config].issuer = 'https://another-idp.example.com'
+        other_tenant[:sso_config].save
+        tenant_connect_callback
+
+        expect(identities.where(tuple).all).to contain_exactly(hash_including(account_id: actor_id))
+      end
+
+      it 'binds for an account that does not belong to the other organization' do
+        tenant_connect_callback
+
+        expect(identities.where(tuple).all).to contain_exactly(hash_including(account_id: actor_id))
+      end
     end
 
     it 'binds an unclaimed exact tuple to the session account, ignoring another account email' do
