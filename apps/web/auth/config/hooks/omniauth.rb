@@ -62,6 +62,11 @@ module Auth::Config::Hooks
         # email into an address.
         return value unless value.is_a?(String)
 
+        # Too long for an account, so the creation guard refuses it. The gem
+        # reads this value again inside the write transaction, and
+        # normalizing a very long one there would keep the database waiting.
+        return value if value.bytesize > Onetime::SignupValidation::MAX_EMAIL_BYTES
+
         OT::Utils.canonical_email(value)
       end
     end

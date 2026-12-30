@@ -238,6 +238,37 @@ module Auth::Config::Features
     # nil (a NULL vs '' split breaks the (provider, issuer, uid) unique index).
     ISSUER_SENTINEL = ''
 
+    # Longest identity key that a NEW identity may have, in bytes. The provider
+    # chooses the uid and a tenant chooses its issuer, and the columns have no
+    # limit of their own, so without one a single sign-in could store
+    # megabytes in the auth database.
+    #
+    # The specifications ask for less: an OIDC `sub` has at most 255
+    # characters, a persistent SAML NameID 256 and a SAML EntityID 1024 (a
+    # tenant's is stored with its domain id in front, Saml.tenant_issuer).
+    # Together the two stay below the largest entry that a PostgreSQL btree
+    # index accepts (2704 bytes), which the unique index on (provider, issuer,
+    # uid) needs.
+    IDENTITY_UID_MAX_BYTES    = 1024
+    IDENTITY_ISSUER_MAX_BYTES = 1280
+
+    # Longest part of a uid copied into a log line.
+    LOGGED_UID_MAX = 255
+
+    # @param uid [Object] the uid as the provider sent it
+    # @param issuer [String, nil] resolved issuer
+    # @return [Boolean] true when a new identity with this key is refused
+    def self.identity_key_too_long?(uid:, issuer:)
+      uid.to_s.bytesize > IDENTITY_UID_MAX_BYTES ||
+        issuer.to_s.bytesize > IDENTITY_ISSUER_MAX_BYTES
+    end
+
+    # @param uid [Object] the uid as the provider sent it
+    # @return [String, nil]
+    def self.loggable_uid(uid)
+      uid&.to_s&.slice(0, LOGGED_UID_MAX)
+    end
+
     # Teach OmniAuth to build absolute URLs from the request's PUBLIC host.
     #
     # `OmniAuth::Strategy#full_host` normally derives from `request.url` —

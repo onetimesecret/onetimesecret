@@ -265,7 +265,9 @@ module Auth
               target,
               :error,
               'the canonical address is not structurally valid (local@domain.tld without ' \
-              'whitespace, commas or semicolons), so ChangeEmail would refuse it; left for the operator',
+              'whitespace, commas or semicolons, at most ' \
+              "#{Onetime::SignupValidation::MAX_EMAIL_BYTES} bytes), so " \
+              'ChangeEmail would refuse it; left for the operator',
             )
           end
 
