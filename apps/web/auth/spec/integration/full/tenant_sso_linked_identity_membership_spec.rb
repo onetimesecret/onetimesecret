@@ -146,6 +146,18 @@ RSpec.describe 'Linked identity of an account on a custom domain', :oauth_flow, 
     expect_refused
   end
 
+  # The check reads the domain id that the callback validated, not the config.
+  it "refuses when the domain's SSO config is not in the request any more", :aggregate_failures do
+    allow_any_instance_of(Auth::Config).to receive(:account_from_omniauth_identity).and_wrap_original do |original|
+      original.receiver.request.env.delete('onetime.tenant_sso_config')
+      original.call
+    end
+
+    tenant_sign_in
+
+    expect_refused
+  end
+
   it 'refuses a member whose access is limited to a sibling domain', :aggregate_failures do
     Onetime::OrganizationMembership.ensure_membership(
       org, customer, role: 'member', domain_scope_id: 'sibling-domain'
