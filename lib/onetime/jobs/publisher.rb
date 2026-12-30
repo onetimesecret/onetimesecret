@@ -356,6 +356,7 @@ module Onetime
             stored, = Onetime::CustomDomain::MailerConfig.record_job_result!(
               domain_id, mailer_config.from_address, refuted: outcome == false
             ) do |config|
+              config.assign_sender_domain_proof(result[:records])
               config.dns_verified           = outcome
               config.dns_check_status       = 'completed'
               config.dns_check_completed_at = Familia.now.to_i
@@ -609,8 +610,9 @@ module Onetime
             outcome          = nil if outcome && no_answer
 
             unless outcome.nil? && stored.verified?
-              stored.verification_status = outcome ? 'verified' : 'failed'
-              stored.verified_at         = outcome ? now.to_s : nil
+              stored.assign_sender_domain_proof(result.dns_records)
+              stored.verification_status = stored.permitted_verification_status(outcome ? 'verified' : 'failed')
+              stored.verified_at         = stored.verified? ? now.to_s : nil
             end
           end
           stored.updated = now

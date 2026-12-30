@@ -50,7 +50,9 @@ DnsRecordsWrapper = Struct.new(:value)
   {'type' => 'TXT',   'name' => '_dmarc.config-test.example.com', 'value' => 'v=DMARC1;p=none'},
 ])
 
-MockConfig = Struct.new(:domain_id, :provider, :from_address, :dns_records)
+MockConfig = Struct.new(:domain_id, :provider, :from_address, :dns_records) do
+  def sender_dns_records = dns_records&.value || []
+end
 
 @ses_config = MockConfig.new('cd:ses-test', 'ses', 'noreply@config-test.example.com', @ses_dns)
 @sg_config  = MockConfig.new('cd:sg-test', 'sendgrid', 'noreply@config-test.example.com', @sg_dns)

@@ -193,6 +193,12 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
     JSON.parse(last_response.body)
   end
 
+  # The records of the mail provider: without the one that proves the sender
+  # domain for the organization (sender_domain_proof_spec.rb).
+  def provider_records(body)
+    body.fetch('record').fetch('dns_records').reject { |record| record['name'].start_with?('_onetime-sender.') }
+  end
+
   # Replaces the provider teardown with the block, which runs at the moment
   # the teardown would.
   def stub_teardown
@@ -620,7 +626,7 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
           expect(last_response.status).to eq(200)
           record = json_body.fetch('record')
           expect(record.dig('provider_dns_data', 'status')).to eq(status.downcase)
-          expect(record.fetch('dns_records').map { |r| r['provider_verified'] }).to eq(expected)
+          expect(provider_records(json_body).map { |r| r['provider_verified'] }).to eq(expected)
         end
       end
 
@@ -738,7 +744,7 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         existing_config.dns_records.value       = records
         existing_config.dns_check_results.value = checks
         json_get api_path(test_custom_domain.extid)
-        json_body.fetch('record').fetch('dns_records')
+        provider_records(json_body)
       end
 
       it 'keeps MX and SPF check results separate on the same SES mail host' do
@@ -1667,7 +1673,8 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
 
         body = json_body
         expect(body['dns_records']).to be_an(Array)
-        expect(body['dns_records'].size).to eq(3)
+        expect(body['dns_records'].map { |record| record['type'] }).to eq(%w[CNAME CNAME CNAME TXT])
+        expect(body['dns_records'].last['name']).to eq('_onetime-sender.acme-corp.example.com')
       end
 
       it 'returns dns_records with type, name, value keys' do

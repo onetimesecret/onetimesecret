@@ -37,6 +37,7 @@ module Onetime
         puts '  bin/ots domains strategy DOMAIN --set NAME # Per-domain validation strategy'
         puts '  bin/ots domains remove DOMAIN              # Permanently delete a domain'
         puts '  bin/ots domains orphaned                   # Domains with no organization'
+        puts '  bin/ots domains shared-senders             # Sender domains used by several organizations'
         puts '  bin/ots domains repair DOMAIN --org-id X   # Fix org relationship issues'
         puts '  bin/ots domains doctor --all               # Check all domains'
         puts '  bin/ots domains inspect-vhost EVENT_ID     # Check a virtual host after lease loss'

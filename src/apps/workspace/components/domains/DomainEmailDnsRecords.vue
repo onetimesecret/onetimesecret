@@ -248,6 +248,7 @@ const formatDate = (date: Date): string => new Intl.DateTimeFormat(undefined, {
               <span class="text-xs font-medium">{{ t('web.domains.email.dns_check_label') }}</span>
             </span>
             <span
+              v-if="!record.proves_ownership"
               class="inline-flex items-center gap-1"
               :class="(record.provider_verified ?? (effectiveStatus === 'verified')) ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-300 dark:text-gray-600'">
               <OIcon
@@ -332,6 +333,14 @@ const formatDate = (date: Date): string => new Intl.DateTimeFormat(undefined, {
             {{ record.value }}
           </code>
         </div>
+
+        <!-- What the organization's own record is for -->
+        <p
+          v-if="record.proves_ownership"
+          class="mt-3 text-xs text-gray-500 dark:text-gray-400"
+          data-testid="dns-record-ownership-hint">
+          {{ t('web.domains.email.dns_ownership_hint') }}
+        </p>
 
         <!-- Advisory hint for optional records -->
         <p

@@ -109,7 +109,9 @@ module Onetime
 
         # Checks DNS record propagation for provisioned sender records.
         #
-        # Reads the provisioned DNS records from mailer_config.dns_records
+        # Reads the provisioned DNS records, and the organization's proof of
+        # the sender domain when it needs one, from
+        # mailer_config.sender_dns_records
         # and performs live DNS lookups to determine whether each record
         # exists and whether its value matches what was provisioned.
         #
@@ -148,8 +150,8 @@ module Onetime
         #   - :checked_at [Time] When the check was performed
         #
         def check_dns_records(mailer_config, credentials: {}) # rubocop:disable Lint/UnusedMethodArgument
-          provisioned = mailer_config.dns_records&.value
-          return { records: [], checked_at: Time.now } if provisioned.nil? || provisioned.empty?
+          provisioned = mailer_config.sender_dns_records
+          return { records: [], checked_at: Time.now } if provisioned.empty?
 
           resolver = Onetime::DomainValidation::RecordResolver.build(timeout: DNS_LOOKUP_TIMEOUT)
 

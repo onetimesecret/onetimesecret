@@ -42,6 +42,7 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
       :last_error= => nil,
       :updated= => nil,
       derive_verification_status: nil,
+      assign_sender_domain_proof: nil,
       provider_check_status: 'pending',
       dns_check_results: dns_check_results_key,
     )

@@ -328,8 +328,9 @@ module Onetime
         ) do |config|
           next false if result.dns_outcome.nil? && config.verified?
 
-          config.verification_status = result.verification_status
-          config.verified_at         = result.verified_at&.to_i&.to_s
+          config.assign_sender_domain_proof(result.dns_records)
+          config.verification_status = config.permitted_verification_status(result.verification_status)
+          config.verified_at         = config.verified? ? result.verified_at&.to_i&.to_s : nil
           config.updated             = Familia.now.to_i
           true
         end
