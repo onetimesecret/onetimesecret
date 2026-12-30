@@ -632,34 +632,37 @@ module Auth::Config::Hooks
           # Array) is rejected by safe_internal_path? rather than coerced:
           # `.to_s` on an Array produces a plausible-looking string that no
           # user ever typed.
-          raw_redirect = request.params['redirect']
+          # Optional like the plan intent above, so rescued like it.
+          Onetime::ErrorHandler.safe_execute('capture_auth_redirect', external_id: customer.extid) do
+            raw_redirect = request.params['redirect']
 
-          if raw_redirect.is_a?(String) && !raw_redirect.strip.empty?
-            if OT::Utils.safe_internal_path?(raw_redirect)
-              customer.pending_auth_redirect = raw_redirect
+            if raw_redirect.is_a?(String) && !raw_redirect.strip.empty?
+              if OT::Utils.safe_internal_path?(raw_redirect)
+                customer.pending_auth_redirect = raw_redirect
 
-              # Log the leading path segment, NOT the value. An accepted
-              # redirect is routinely a live bearer credential here
-              # (`/invite/<token>`, `/secret/<key>`), so the accept branch
-              # needs the same discipline as the reject branch below.
-              Auth::Logging.log_auth_event(
-                :auth_redirect_captured,
-                level: :debug,
-                customer_extid: customer.extid,
-                redirect_prefix: OT::Utils.loggable_path(raw_redirect),
-                value_length: raw_redirect.length,
-              )
-            else
-              # Log the LENGTH, not the value: the rejected value is an
-              # attacker-supplied URL (that is why it was rejected) and
-              # echoing it into the log stream just moves the payload.
-              Auth::Logging.log_auth_event(
-                :auth_redirect_rejected,
-                level: :info,
-                customer_extid: customer.extid,
-                reason: 'not_a_safe_internal_path',
-                value_length: raw_redirect.length,
-              )
+                # Log the leading path segment, NOT the value. An accepted
+                # redirect is routinely a live bearer credential here
+                # (`/invite/<token>`, `/secret/<key>`), so the accept branch
+                # needs the same discipline as the reject branch below.
+                Auth::Logging.log_auth_event(
+                  :auth_redirect_captured,
+                  level: :debug,
+                  customer_extid: customer.extid,
+                  redirect_prefix: OT::Utils.loggable_path(raw_redirect),
+                  value_length: raw_redirect.length,
+                )
+              else
+                # Log the LENGTH, not the value: the rejected value is an
+                # attacker-supplied URL (that is why it was rejected) and
+                # echoing it into the log stream just moves the payload.
+                Auth::Logging.log_auth_event(
+                  :auth_redirect_rejected,
+                  level: :info,
+                  customer_extid: customer.extid,
+                  reason: 'not_a_safe_internal_path',
+                  value_length: raw_redirect.length,
+                )
+              end
             end
           end
         end
