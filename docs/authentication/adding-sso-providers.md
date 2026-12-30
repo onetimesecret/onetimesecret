@@ -280,7 +280,8 @@ tenant's own IdP EntityID.
   - **Tenant identities are scoped to the domain.** On a tenant surface the
     issuer half of the key is
     `Onetime::SsoProvider::Saml.tenant_issuer(domain_id, idp_entity_id)`
-    — `"<domain_id>|<EntityID>"` — not the bare EntityID. A SAML EntityID is
+    — `"<domain_id>|<EntityID>"`, or `"<domain_id>~<n>|<EntityID>"` once the
+    domain was transferred to another organization — not the bare EntityID. A SAML EntityID is
     an unauthenticated name a tenant admin asserts alongside their **own**
     signing certificate (nothing like OIDC discovery ties it to an origin),
     so on a bare-EntityID key tenant B could configure tenant A's EntityID

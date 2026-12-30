@@ -34,7 +34,7 @@ module Onetime
           authenticated authenticated_at authenticated_by auth_method
           account_id external_id account_external_id email role locale
           ip_address user_agent last_seen
-          active_session_id
+          active_session_id authenticated_surface_generation
           awaiting_mfa mfa_verification_start two_factor_auth_setup
           auth_correlation_id mfa_correlation_id
           remember_until remember_me_pending

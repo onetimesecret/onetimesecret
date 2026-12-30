@@ -1077,6 +1077,13 @@ RSpec.describe 'OmniAuth hooks' do
             )
           end
 
+          it 'adds the ownership generation once the domain has changed organization' do
+            args = { **hostile, saml_issuer: 'urn:Example:IdP', saml_scope_domain_id: 'cd_1' }
+
+            expect(feature.resolve_issuer(**args, saml_scope_generation: 0)).to eq('cd_1|urn:Example:IdP')
+            expect(feature.resolve_issuer(**args, saml_scope_generation: 2)).to eq('cd_1~2|urn:Example:IdP')
+          end
+
           it 'keeps the EntityID half byte-for-byte' do
             expect(feature.resolve_issuer(**hostile, saml_issuer: ' urn:Example:IdP', saml_scope_domain_id: 'cd_1'))
               .to eq('cd_1| urn:Example:IdP')

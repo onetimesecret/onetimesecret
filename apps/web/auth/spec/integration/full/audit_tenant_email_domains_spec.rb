@@ -295,6 +295,13 @@ RSpec.describe 'Tenant SSO email domain audit (#4734)', type: :integration do
     end
   end
 
+  it 'reads the rows of the current ownership generation of a transferred saml domain' do
+    saml = build_tenant(provider_type: 'saml')
+    saml.domain.ownership_generation = 2
+
+    expect(new_operation(saml).issuer).to eq(saml.issuer.sub('|', '~2|'))
+  end
+
   describe 'issuer override' do
     it 'uses the stripped override in place of the derived issuer, for oidc and saml alike' do
       oidc = build_tenant

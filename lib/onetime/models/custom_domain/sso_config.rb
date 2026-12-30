@@ -920,6 +920,25 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
       exists?(domain_id)
     end
 
+    # Queues the deletion of a domain's config and of its sign-in outcome in
+    # the MULTI the caller has open (CustomDomain::IdentityGuard
+    # #start_new_ownership). Outside of one the commands run one by one: use
+    # remove_for_domain! there.
+    #
+    # Deletes whatever is stored at EXEC, a config saved after the caller's
+    # last read included.
+    #
+    # @param domain_id [String] CustomDomain identifier
+    # @return [void]
+    def queue_removal(domain_id)
+      config = new(domain_id: domain_id)
+      config.dbclient.del(config.dbkey)
+      instances.remove(domain_id)
+      outcome = Onetime::CustomDomain::SsoSigninOutcome.new(domain_id: domain_id)
+      outcome.dbclient.del(outcome.dbkey)
+      nil
+    end
+
     # Create a new SSO config for a domain.
     #
     # @param domain_id [String] CustomDomain identifier

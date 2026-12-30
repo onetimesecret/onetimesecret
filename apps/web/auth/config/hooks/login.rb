@@ -269,6 +269,7 @@ module Auth::Config::Hooks
                 customer: customer,
                 domain_id: domain_id,
                 address_hold: hooks.invited_address_hold(account, customer, current_hold: current_hold),
+                ownership_generation: (omniauth_identity_scope_generation if via_omniauth),
               ).call
             end
           end

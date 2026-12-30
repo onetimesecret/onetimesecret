@@ -69,7 +69,9 @@ For the tenant domain given (display domain or CustomDomain extid) it
 1. resolves the organization, the SSO configuration, the provider route and
    the identity issuer the live callback writes: the configured issuer for
    OIDC, `https://login.microsoftonline.com/<tenant_id>/v2.0` for Entra ID,
-   `<domain_id>|<IdP EntityID>` for SAML, and refuses a `provider_type`
+   `<domain_id>|<IdP EntityID>` for SAML (`<domain_id>~<n>|<IdP EntityID>`
+   once the domain was transferred, where `n` is its `ownership_generation`),
+   and refuses a `provider_type`
    outside `oidc`, `entra_id` and `saml` before deriving or accepting any
    issuer; `--issuer ISSUER` replaces that derived value (see
    [Issuer-exact scan](#issuer-exact-scan));

@@ -270,7 +270,8 @@ module Auth
       # (features/omniauth.rb) writes it at callback time:
       #   oidc     -> sso_config.issuer, byte-exact
       #   entra_id -> https://login.microsoftonline.com/{tenant_id}/v2.0
-      #   saml     -> "<domain_id>|<IdP EntityID>" (Saml.tenant_issuer)
+      #   saml     -> "<domain_id>|<IdP EntityID>" (Saml.tenant_issuer), with
+      #               the domain's ownership generation once it was transferred
       # Any other provider_type is refused first, override or not (as the
       # issuer backfill refuses saml): the live callback resolves no
       # tenant-scoped issuer for it, so no row under this domain's key exists.
@@ -302,7 +303,7 @@ module Auth
             entity_id = sso_config.reveal_saml_field(:idp_entity_id)
             raise Onetime::Problem, "SAML SSO config for #{domain.display_domain} has no IdP EntityID" if entity_id.empty?
 
-            Onetime::SsoProvider::Saml.tenant_issuer(domain.identifier, entity_id)
+            Onetime::SsoProvider::Saml.tenant_issuer(domain.identifier, entity_id, generation: domain.ownership_generation)
           end
 
         if resolved.to_s.strip.empty?

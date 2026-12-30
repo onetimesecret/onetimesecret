@@ -42,17 +42,22 @@ module Auth
     class JoinDomainOrganization
       include Onetime::LoggerMethods
 
-      attr_reader :customer, :domain_id, :address_hold
+      attr_reader :customer, :domain_id, :address_hold, :ownership_generation
 
       # @param customer [Onetime::Customer] The authenticated customer
       # @param domain_id [String] The custom domain identifier (domainid)
       # @param address_hold [String, nil] why the customer's address is in
       #   doubt (Auth::Config::Hooks::OmniAuth.invited_address_hold), nil when
       #   it is not
-      def initialize(customer:, domain_id:, address_hold: nil)
-        @customer     = customer
-        @domain_id    = domain_id
-        @address_hold = address_hold
+      # @param ownership_generation [Integer, nil] the domain's
+      #   ownership_generation when the sign-in was validated. The provider
+      #   that vouched for the person belongs to that organization, so nobody
+      #   joins the one that received the domain since. nil is not checked.
+      def initialize(customer:, domain_id:, address_hold: nil, ownership_generation: nil)
+        @customer             = customer
+        @domain_id            = domain_id
+        @address_hold         = address_hold
+        @ownership_generation = ownership_generation
       end
 
       # Execute the operation
@@ -67,6 +72,10 @@ module Auth
         # It returns nil for a missing key and never raises RecordNotFound.
         domain = Onetime::CustomDomain.find_by_identifier(domain_id)
         return skip_result("Domain not found: #{domain_id}") unless domain
+
+        if ownership_generation && domain.ownership_generation.to_i != ownership_generation
+          return skip_result("Domain changed organization during the sign-in: #{domain_id}")
+        end
 
         # Get the domain's primary organization
         organization = domain.primary_organization

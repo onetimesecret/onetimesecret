@@ -94,6 +94,19 @@ RSpec.describe Onetime::CustomDomain, '.claim_orphaned_domain ASCII claim', :dat
     expect([claimed.identifier, reload(id).org_id, index.get(ascii_name)]).to eq([id, org_b.objid, id])
   end
 
+  # What the earlier owner's identity provider vouched for is not the new
+  # owner's (CustomDomain#ownership_generation).
+  it 'removes the SSO config the earlier owner left and starts a new ownership generation' do
+    id = legacy_orphan
+    Onetime::CustomDomain::SsoConfig.new(domain_id: id, enabled: 'true').save
+
+    register(ascii_name, org_b)
+
+    expect(Onetime::CustomDomain::SsoConfig.find_by_domain_id(id)).to be_nil
+    expect(Onetime::CustomDomain::SsoConfig.instances.member?(id)).to be(false)
+    expect(reload(id).ownership_generation).to eq(1)
+  end
+
   it 'keeps the entry of an orphan that already holds it' do
     id = legacy_orphan
     index.put(ascii_name, id)

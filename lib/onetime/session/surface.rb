@@ -18,6 +18,14 @@ module Onetime
     # Session data must remain stable across JSON persistence.
     KEY = 'authenticated_surface'
 
+    # The custom domain's ownership_generation at login, beside the
+    # descriptor and not in it: passkeys and re-authentication proofs are
+    # compared by descriptor and stay valid when a domain changes
+    # organization. Only sessions opened through SSO are held to it
+    # ({former_owner_sso?}). Absent on sessions from before the key existed,
+    # which reads as generation 0.
+    GENERATION_KEY = 'authenticated_surface_generation'
+
     CANONICAL = { 'kind' => 'canonical' }.freeze
 
     # Memo for the re-classification of an `:invalid` request.
@@ -52,7 +60,17 @@ module Onetime
       # @param env [Hash] Rack env
       # @return [Hash, nil] the stored descriptor
       def record(session, env)
-        session[KEY] = for_env(env)
+        surface    = for_env(env)
+        generation = custom?(surface) ? ownership_generation(env) : 0
+        if generation.positive?
+          session[GENERATION_KEY] = generation
+        else
+          session.delete(GENERATION_KEY)
+        end
+        session[KEY] = surface
+      rescue Unavailable
+        session.delete(GENERATION_KEY)
+        session[KEY] = nil
       end
 
       # Compares the session's stored surface with the current request's.
@@ -62,7 +80,10 @@ module Onetime
       #   every key does — the same rule for canonical (kind only),
       #   subdomain (kind + host), and custom (kind + id).
       # - `:mismatch` — no stored marker, a request we do not serve, or a
-      #   different surface. Definitive: the session does not belong here.
+      #   different surface. Also a session that SSO opened on this custom
+      #   domain while another organization had it: that organization's
+      #   provider vouched for the person. Definitive: the session does not
+      #   belong here.
       # - `:unavailable` — the session has a marker, but the request's
       #   surface could not be determined because the datastore failed.
       #
@@ -76,7 +97,9 @@ module Onetime
         current = classify_request(env)
         return :mismatch if current.nil?
 
-        stored == current ? :match : :mismatch
+        return :mismatch unless stored == current
+
+        former_owner_sso?(session, env, current) ? :mismatch : :match
       rescue Unavailable
         :unavailable
       end
@@ -101,10 +124,41 @@ module Onetime
       # Clear the marker. Called from logout and from any code path that
       # deliberately un-authenticates a session without destroying it.
       def clear(session)
+        session.delete(GENERATION_KEY)
         session.delete(KEY)
       end
 
       private
+
+      # Whether SSO opened this session on a custom domain that has changed
+      # organization since.
+      #
+      # @raise [Unavailable] when the domain record cannot be read
+      def former_owner_sso?(session, env, surface)
+        return false unless custom?(surface) && opened_through_sso?(session)
+
+        session[GENERATION_KEY].to_i != ownership_generation(env)
+      end
+
+      def custom?(surface)
+        !surface.nil? && surface['kind'] == 'custom'
+      end
+
+      # Rodauth's authenticated_by has the login method and any second factor.
+      def opened_through_sso?(session)
+        Array(session['authenticated_by']).include?('omniauth') || session['auth_method'] == 'omniauth'
+      end
+
+      # From the record DomainStrategy published for the request, so no
+      # further read in the usual case.
+      #
+      # @raise [Unavailable] when the lookup failed
+      def ownership_generation(env)
+        lookup = Onetime::CustomDomain::Lookup.for(env)
+        raise Unavailable if lookup.read_failed?
+
+        lookup.record&.ownership_generation.to_i
+      end
 
       # @raise [Unavailable] when an :invalid request cannot be re-classified
       def classify_request(env)

@@ -1467,6 +1467,7 @@ module Auth::Config::Hooks
               customer: customer,
               domain_id: domain_id,
               address_hold: address_hold,
+              ownership_generation: omniauth_identity_scope_generation,
             ).call
           end
 

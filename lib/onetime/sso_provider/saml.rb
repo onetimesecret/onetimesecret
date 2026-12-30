@@ -156,6 +156,10 @@ module Onetime
       # contain this character and the key splits unambiguously.
       TENANT_ISSUER_SEPARATOR = '|'
 
+      # Separator between the domain id and its ownership generation inside
+      # that key. Not a base-36 character either.
+      TENANT_GENERATION_SEPARATOR = '~'
+
       # The FULL ruby-saml security hash — see the header for why it can never
       # be partial. We sign nothing (no SP key is configured), so every
       # *_signed / embed_sign key is false; what we REQUIRE of the IdP is
@@ -212,19 +216,31 @@ module Onetime
       # is the env, one per deployment), so a tenant's rows can never match a
       # platform row in either direction.
       #
+      # WHY THE OWNERSHIP GENERATION IS PART OF IT. A transferred domain keeps
+      # its identifier, and the organization that receives it configures its
+      # own EntityID and certificate. On the domain id alone it could name the
+      # former organization's EntityID and resolve that organization's rows.
+      # CustomDomain#ownership_generation counts the changes of organization
+      # and scopes the key to one of them. A domain that never changed hands
+      # has generation 0, which is left out, so its existing rows match.
+      #
       # Written by resolve_issuer (features/omniauth.rb) at callback time —
       # the only writer. The EntityID is NOT stripped or normalized here for
       # the same reason strategy_options_for does not.
       #
       # @param domain_id [String] the CustomDomain identifier (`domainid`)
       # @param idp_entity_id [String] the validated IdP EntityID
-      # @return [String] "<domain_id>|<idp_entity_id>"
+      # @param generation [Integer, nil] CustomDomain#ownership_generation
+      # @return [String] "<domain_id>|<idp_entity_id>", or
+      #   "<domain_id>~<generation>|<idp_entity_id>" from generation 1 on
       # @raise [ArgumentError] when either half is blank
-      def self.tenant_issuer(domain_id, idp_entity_id)
+      def self.tenant_issuer(domain_id, idp_entity_id, generation: 0)
         raise ArgumentError, 'tenant SAML issuer needs a domain id' if domain_id.to_s.strip.empty?
         raise ArgumentError, 'tenant SAML issuer needs an IdP EntityID' if idp_entity_id.to_s.strip.empty?
 
-        "#{domain_id}#{TENANT_ISSUER_SEPARATOR}#{idp_entity_id}"
+        scope = domain_id.to_s
+        scope = "#{scope}#{TENANT_GENERATION_SEPARATOR}#{generation.to_i}" if generation.to_i.positive?
+        "#{scope}#{TENANT_ISSUER_SEPARATOR}#{idp_entity_id}"
       end
 
       # Everything about the strategy that is NOT per-IdP. A fresh, unfrozen

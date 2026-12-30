@@ -476,8 +476,15 @@ module Auth::Config::Hooks
         # Resolve current request's tenant context
         current_domain = HELPERS.resolve_custom_domain(HELPERS.public_host(request), request.env)
 
-        # Validate tenant context matches - domain_id must match exactly
-        domain_mismatch = current_domain&.identifier != expected_domain_id
+        # Validate tenant context matches - domain_id must match exactly.
+        #
+        # The domain record was read when the request came in and the SSO
+        # config after it, so a transfer in between gives this callback one
+        # organization's config under another's identity scope. The stored
+        # record decides: a domain that changed organization since it was read
+        # is a mismatch too.
+        domain_mismatch = current_domain&.identifier != expected_domain_id ||
+                          !current_domain.ownership_unchanged?
 
         if domain_mismatch
           Auth::Logging.log_auth_event(
@@ -578,6 +585,7 @@ module Auth::Config::Hooks
         session[:validated_omniauth_domain_id] = expected_domain_id
         @validated_omniauth_domain_id          = expected_domain_id
         @omniauth_identity_scope_domain_id     = expected_domain_id
+        @omniauth_identity_scope_generation    = current_domain.ownership_generation.to_i
 
         Auth::Logging.log_auth_event(
           :omniauth_tenant_callback_validated,

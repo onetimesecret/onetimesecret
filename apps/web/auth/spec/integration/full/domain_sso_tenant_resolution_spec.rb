@@ -114,9 +114,9 @@ RSpec.describe 'Domain SSO Tenant Resolution', type: :integration do
       end
     end
 
-    # An orphaned record (no org_id) adopted by an operator keeps its
-    # SsoConfig, but the adoption resets its ownership verification, so the
-    # SsoConfig is not used until the new organization verifies the domain.
+    # The SsoConfig on an orphaned record (no org_id) is of the organization
+    # that had it. An adoption by an operator removes it, so the new
+    # organization's members are not signed in by that provider.
     context 'when an orphaned domain that has a CustomDomain::SsoConfig is adopted' do
       include_context 'tenant fixtures'
 
@@ -128,7 +128,7 @@ RSpec.describe 'Domain SSO Tenant Resolution', type: :integration do
         adopter.destroy! if adopter.exists?
       end
 
-      it 'refuses tenant SSO on the domain as unverified' do
+      it 'removes the SsoConfig, so tenant SSO on the domain is refused' do
         domain_id = test_custom_domain.identifier
         reason    = ->(id) { Onetime::CustomDomain::SsoConfig.tenant_sso_unavailable_reason(id) }
         before    = reason.call(domain_id)
@@ -140,7 +140,7 @@ RSpec.describe 'Domain SSO Tenant Resolution', type: :integration do
 
         expect([before == :domain_unverified, reason.call(domain_id),
                 Onetime::CustomDomain::SsoConfig.exists_for_domain?(domain_id)])
-          .to eq([false, :domain_unverified, true])
+          .to eq([false, :no_sso_config, false])
       end
     end
 

@@ -125,11 +125,12 @@ module Onetime
       def persistent? = false
     end
 
-    # Loaded, and left as stored by every save (see removal_started_at).
-    class RemovalMarkField < Onetime::Models::FieldTypes::IntegerFieldType
+    # Loaded, and left as stored by every save (see removal_started_at and
+    # ownership_generation).
+    class GuardWrittenField < Onetime::Models::FieldTypes::IntegerFieldType
       def persistent? = false
     end
-    private_constant :LegacyOwnershipField, :RemovalMarkField
+    private_constant :LegacyOwnershipField, :GuardWrittenField
 
     register_field_type LegacyOwnershipField.new(:verified, as: :legacy_verified, storage: :native, fast_method: false)
 
@@ -138,7 +139,18 @@ module Onetime
     # it is deleted with it. Only IdentityGuard writes it
     # (mark_removal_started, clear_removal_mark): a save neither stores nor
     # removes it, whatever the saved copy was loaded with.
-    register_field_type RemovalMarkField.new(:removal_started_at, fast_method: false)
+    register_field_type GuardWrittenField.new(:removal_started_at, fast_method: false)
+
+    # How many times this record was given to another organization: nil (read
+    # as 0) for a record that never was, else 1 and up. Raised by a transfer
+    # and by the adoption of an orphan, in the transaction that changes org_id
+    # (IdentityGuard#start_new_ownership). What an organization's identity
+    # provider vouched for on this domain counts for that organization only:
+    # the SAML identity key (SsoProvider::Saml.tenant_issuer) and the sessions
+    # opened through SSO (Session::Surface) carry the generation, so both stop
+    # matching when the domain changes hands. A save does not write it, so a
+    # copy loaded before a transfer cannot set it back.
+    register_field_type GuardWrittenField.new(:ownership_generation, fast_method: false)
     boolean_field :ownership_verified, storage: :native # ownership accepted by the validation strategy or operator
     boolean_field :resolving, storage: :native # the strategy reports the domain as resolving
     # An operator asserted ownership via the Colonel override. While set, a
@@ -1653,6 +1665,9 @@ module Onetime
           raise Onetime::RecordNotFound, 'Organization not found'
         end
 
+        # Read under the outer WATCH, before the MULTI.
+        next_generation = existing.stored_ownership_generation + 1
+
         # The outer WATCH owns this key: a discarded EXEC makes
         # atomic_write return false, and claim_orphaned_domain refuses the
         # adoption. Tell IdentityGuard not to watch the key itself. Familia
@@ -1662,8 +1677,8 @@ module Onetime
         Fiber[:custom_domain_external_watch] = existing
         begin
           existing.atomic_write do
-            existing.org_id  = org_id
-            existing.updated = OT.now.to_i
+            existing.org_id               = org_id
+            existing.updated              = OT.now.to_i
             existing.reset_verification_for_adoption
             # Certificate events recorded while the record was an orphan
             # are not the new owner's. Queued in this MULTI, so an event
@@ -1671,6 +1686,8 @@ module Onetime
             # the claim. Only here: a repeat claim by the owning
             # organization returns above and keeps its events.
             existing.clear_certificate_issuance!
+            existing.ownership_generation = next_generation
+            existing.start_new_ownership(next_generation)
             existing.add_to_organization_domains(org) if org
 
             # Update owners hash (Location E) to reflect new org ownership

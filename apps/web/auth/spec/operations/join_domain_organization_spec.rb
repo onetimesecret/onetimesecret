@@ -84,6 +84,38 @@ RSpec.describe Auth::Operations::JoinDomainOrganization do
     expect(customer).to have_received(:save)
   end
 
+  # The provider that vouched for the person belongs to the organization that
+  # had the domain when the sign-in was validated.
+  context 'when the domain changed organization since the sign-in was validated' do
+    subject(:result) do
+      described_class.new(customer: customer, domain_id: 'dom_1', ownership_generation: validated_at).call
+    end
+
+    before do
+      allow(domain).to receive(:ownership_generation).and_return(1)
+      allow(domain_org).to receive(:member?).with(customer).and_return(false)
+      allow(Onetime::OrganizationMembership).to receive(:ensure_membership)
+    end
+
+    let(:validated_at) { 0 }
+
+    it 'joins nobody to the new organization' do
+      expect(result[:joined]).to be(false)
+      expect(Onetime::OrganizationMembership).not_to have_received(:ensure_membership)
+      expect(customer).not_to have_received(:save)
+    end
+
+    context 'when it was validated after the change' do
+      let(:validated_at) { 1 }
+
+      it 'joins' do
+        allow(Onetime::CustomDomain::SsoConfig).to receive(:find_by_domain_id).and_return(nil)
+
+        expect(result[:joined]).to be(true)
+      end
+    end
+  end
+
   context 'with no explicit preference (implicit fallback)' do
     it 'repoints to the domain org from the owned default (not the foreign one listed first) and archives nothing' do
       expect_pointer_only_adoption(previous: owned_default)

@@ -1005,8 +1005,16 @@ domain whose record pinned the certificate — rather than on the bare
 EntityID, which platform rows and other domains' rows would share. Two domains
 that name the same IdP therefore get separate identities and accounts, and a
 domain that configures another IdP's EntityID with its own certificate can
-match nothing but its own rows. `bin/ots sso backfill-issuer` refuses `saml`
-domains outright, with or without `--issuer` (see below).
+match nothing but its own rows.
+
+A domain keeps its id when an operator transfers it to another organization,
+so the key also has a generation from the first transfer on:
+`"<domain_id>~<n>|<EntityID>"`. The identities of the former organization stay
+in the database and match nothing. See
+[Transferring a domain](#transferring-a-domain).
+
+`bin/ots sso backfill-issuer` refuses `saml` domains outright, with or without
+`--issuer` (see below).
 
 ### What to register at the IdP
 
@@ -1093,7 +1101,8 @@ SAML from being enabled with a placeholder in `SAML_IDP_ENTITY_ID`.
   is saved. Only one certificate is trusted at a time; there is no overlap
   window for rotation.
 - **Identity key** is `(route, "<domain_id>|<idp_entity_id>", NameID)` — the
-  EntityID scoped to this domain, never the bare EntityID (see the identity
+  EntityID scoped to this domain, with `~<n>` after the domain id once it was
+  [transferred](#transferring-a-domain), never the bare EntityID (see the identity
   key discussion at the top of this section). Changing
   `idp_entity_id` changes the key for this domain only and orphans the
   domain's existing identities. `bin/ots sso backfill-issuer` refuses `saml`
@@ -1218,6 +1227,48 @@ records are migrated deliberately.
 issuer onto legacy identity rows whose issuer is `''`. Sovereign tenants could
 not have worked through `entra_id`, so this is migration debt only for a
 previously configured tenant that was pointed at the wrong cloud.
+
+## Transferring a domain
+
+An operator can give a domain to another organization (`bin/ots domains
+transfer`, or the admin console), or give a domain without an organization to
+one (`bin/ots domains transfer`, `domains create`, `domains repair --org-id`).
+The identity provider that was configured belongs to the organization that had
+the domain, so in the same write:
+
+- the domain's SSO configuration and its last sign-in result are deleted;
+- sessions that were opened through SSO on the domain stop working, and a
+  sign-in that is in progress is refused;
+- the domain's SAML identities stop matching, also when the new organization
+  configures the same EntityID (see the identity key under
+  [SAML 2.0 for a Custom Domain](#saml-20-for-a-custom-domain)).
+
+This is so for two organizations of one customer too. Configure SSO again in
+the receiving organization. An existing account whose SAML identity no longer
+matches is not linked by its email address. For such a person:
+
+1. Add them to the receiving organization. A transfer does not move
+   memberships, and linking needs an active one.
+2. Enable a sign-in method other than SSO on the domain (they are off by
+   default), keep SSO enabled there, and let them sign in with that method.
+3. They connect the identity under
+   [Connected Identities](#requirements-for-authenticated-tenant-linking-3849).
+
+Sessions opened with a password, an emailed link or a passkey stay. So do
+memberships, and the domain's other settings. If those settings restrict
+sign-in to SSO, nobody can sign in on the domain until SSO is configured again;
+the receiving organization does that on the main host. OIDC and Entra identities are
+keyed on the issuer that the provider proves, not on the domain, and still
+match if the same issuer is configured again.
+
+A domain that was transferred before this rule existed is not changed: the
+former organization's SSO configuration, SAML identities and SSO sessions can
+still be in effect. To end them, transfer the domain to another organization
+and back, then configure SSO again. This also ends the SAML identities and SSO
+sessions of the organization that has the domain now, so its members follow the
+steps above. The audit log helps to find such domains, as far back as it goes:
+look for `domain.transfer`, and for `domain.create` and `domain.repair` with
+`adopted_orphan`.
 
 ## Troubleshooting
 
