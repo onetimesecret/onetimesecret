@@ -15,4 +15,4 @@ Security
   before this release are not changed. To end the former organization's SSO on
   such a domain, transfer it to another organization and back, then configure
   SSO again. This also ends the SAML identities of the organization that has
-  the domain now, so its members connect theirs again.
+  the domain now, so its members connect theirs again. (!5526)
