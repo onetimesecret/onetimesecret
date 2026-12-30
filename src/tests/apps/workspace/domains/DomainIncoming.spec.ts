@@ -50,6 +50,7 @@ const createMockIncomingConfigState = (overrides = {}) => ({
   initialize: mockInitializeIncomingConfig,
   saveConfig: mockSaveConfig,
   needsReload: ref(false),
+  reloadReason: ref<string | null>(null),
   deleteConfig: mockDeleteConfig,
   addRecipient: mockAddRecipient,
   removeRecipient: mockRemoveRecipient,
@@ -457,6 +458,17 @@ describe('DomainIncoming', () => {
       await flushPromises();
 
       expect(mockDeleteConfig).toHaveBeenCalled();
+    });
+
+    it('asks for review instead of offering a blind retry of a stale recipient list', async () => {
+      mockIncomingConfigState = createMockIncomingConfigState({
+        needsReload: ref(true), reloadReason: ref('recipients'),
+      });
+      wrapper = mountComponent();
+      await flushPromises();
+      expect(wrapper.get('#incoming-changed').text()).toContain('web.domains.incoming.recipient_conflict');
+      expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined();
+      expect(mockSaveConfig).not.toHaveBeenCalled();
     });
 
     it('locks stale settings until the owner reloads without retrying the deletion', async () => {

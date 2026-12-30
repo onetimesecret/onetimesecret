@@ -41,6 +41,11 @@ export interface IncomingConfigResponse {
   record: CustomDomainIncomingConfig;
 }
 
+function isConflict(err: unknown) {
+  return isAxiosError(err) && err.response?.status === 422 &&
+    err.response.data?.error_type === 'conflict';
+}
+
 export const IncomingConfigService = {
   /**
    * Get the incoming configuration for a domain.
@@ -66,25 +71,23 @@ export const IncomingConfigService = {
   },
 
   /**
-   * Replace the incoming configuration for a domain.
-   *
-   * Carries the full intended state: enabled flag + complete recipients
-   * list. The backend preserves existing recipients only when the
-   * `recipients` key is omitted from the body; the frontend always
-   * sends the full list, so this is a straight replacement.
-   *
-   * @param domainExtId - Domain external ID
-   * @param payload - Full intended state (enabled + recipients)
+   * A supplied list replaces all recipients. Let the editor review a
+   * conflict before trying again with a different revision.
    */
   async putConfigForDomain(
     domainExtId: string,
     payload: PutDomainIncomingConfigRequest,
-  ): Promise<IncomingConfigResponse> {
-    const response = await $api.put(`/api/domains/${domainExtId}/incoming-config`, payload, {
-      timeout: WRITE_TIMEOUT_MS,
-    });
-    const validated = strictParse(putDomainIncomingConfigResponseSchema, response.data);
-    return { record: validated.record };
+  ): Promise<IncomingConfigResponse | 'changed'> {
+    try {
+      const response = await $api.put(`/api/domains/${domainExtId}/incoming-config`, payload, {
+        timeout: WRITE_TIMEOUT_MS,
+      });
+      const validated = strictParse(putDomainIncomingConfigResponseSchema, response.data);
+      return { record: validated.record };
+    } catch (err) {
+      if (payload.recipients && isConflict(err)) return 'changed';
+      throw err;
+    }
   },
 
   /**
@@ -103,10 +106,7 @@ export const IncomingConfigService = {
       });
       return 'deleted';
     } catch (err) {
-      if (isAxiosError(err) && err.response?.status === 422 &&
-          err.response.data?.error_type === 'conflict') {
-        return 'changed';
-      }
+      if (isConflict(err)) return 'changed';
       throw err;
     }
   },

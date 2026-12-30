@@ -28,6 +28,10 @@
     "text": "Incoming settings changed. Review the current settings before deleting.",
     "content_hash": "94a6f178"
   },
+  "api.domains.errors.incoming_recipients_changed": {
+    "text": "Incoming settings changed. Review the current recipients before saving.",
+    "content_hash": "8f17f6f8"
+  },
   "api.domains.errors.incoming_config_not_found": {
     "text": "Incoming configuration not found for domain: %{extid}",
     "context": "Returned by DELETE /api/domains/:extid/incoming-config when no IncomingConfig record exists for the domain",

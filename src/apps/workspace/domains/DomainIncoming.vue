@@ -69,6 +69,7 @@ const {
   isSaving,
   isDeleting,
   needsReload,
+  reloadReason,
   error: incomingError,
   formState,
   savedFormState,
@@ -295,6 +296,7 @@ watch(canManageIncoming, allowed => {
               :is-loading="incomingLoading"
               :is-saving="isSaving"
               :is-deleting="isDeleting"
+              :needs-reload="needsReload"
               :has-unsaved-changes="hasUnsavedChanges"
               :max-recipients="maxRecipients"
               :error="needsReload ? undefined : incomingError?.message"
@@ -314,7 +316,9 @@ watch(canManageIncoming, allowed => {
           </fieldset>
           <div v-if="needsReload" class="space-y-3">
             <p id="incoming-changed" role="alert">
-              {{ t('web.domains.incoming.delete_conflict') }}
+              {{ reloadReason === 'recipients'
+                ? t('web.domains.incoming.recipient_conflict')
+                : t('web.domains.incoming.delete_conflict') }}
             </p>
             <BasicFormAlerts v-if="incomingError" :error="incomingError.message" />
             <button

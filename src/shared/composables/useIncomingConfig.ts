@@ -112,9 +112,21 @@ export function hasIncomingSettings(saved: IncomingConfigFormState | null): bool
 
 type ImmediateAction = 'enabled' | 'recipients';
 
+// After a conflict keep only local additions. Never reintroduce a removed
+// recipient or replace the name of an address already saved elsewhere.
+function pendingAdditions(
+  proposed: DomainIncomingRecipient[],
+  original: DomainIncomingRecipient[],
+  latest: DomainIncomingRecipient[],
+) {
+  const known = new Set([...original, ...latest].map((r) => r.email.toLowerCase()));
+  return proposed.filter((r) => !known.has(r.email.toLowerCase()));
+}
+
 function buildPayload(
   current: IncomingConfigFormState,
   saved: IncomingConfigFormState,
+  revision: string | undefined,
   action?: ImmediateAction
 ): PutDomainIncomingConfigRequest {
   // Always send the intended action, even when undoing a failed update.
@@ -123,6 +135,7 @@ function buildPayload(
   const payload: PutDomainIncomingConfigRequest = action ? {} : changedSettings(current, saved);
   if (action === 'recipients' || !recipientsEqual(current.recipients, saved.recipients)) {
     payload.recipients = current.recipients.map((r) => ({ ...r }));
+    payload.revision = revision ?? null;
     payload.enabled = current.enabled;
   } else if (current.enabled !== saved.enabled) {
     payload.enabled = current.enabled;
@@ -163,7 +176,8 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
   const savedFormState = ref<IncomingConfigFormState | null>(null);
 
   let savedRevision: string | undefined;
-  const needsReload = ref(false);
+  const reloadReason = ref<'recipients' | 'delete' | null>(null);
+  const needsReload = computed(() => reloadReason.value !== null);
 
   /** Maximum recipients allowed (from server response or default). */
   const maxRecipients = ref<number>(DEFAULT_MAX_RECIPIENTS);
@@ -227,7 +241,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
 
   function resetForm(record?: CustomDomainIncomingConfig) {
     savedRevision = record?.revision;
-    needsReload.value = false;
+    reloadReason.value = null;
     if (record) maxRecipients.value = record.max_recipients;
     formState.value = toFormState(record);
     savedFormState.value = cloneFormState(formState.value);
@@ -250,9 +264,29 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
       if (scope?.active === false) return;
       const { record } = await IncomingConfigService.getConfigForDomain(extid);
 
+      const saved = savedFormState.value;
+      const additions = reloadReason.value === 'recipients' && saved
+        ? pendingAdditions(formState.value.recipients, saved.recipients, record.recipients)
+        : [];
       resetForm(record);
+      formState.value.recipients.push(...additions);
       isInitialized.value = true;
     });
+
+  function acceptSave(
+    record: CustomDomainIncomingConfig,
+    saved: IncomingConfigFormState,
+    draft: Partial<IncomingConfigFormState>,
+  ) {
+    // A toggle can return a newer list while a failed edit is still
+    // pending. Never attach its newer revision to that stale proposal.
+    if (draft.recipients && !recipientsEqual(saved.recipients, record.recipients)) {
+      reloadReason.value = 'recipients';
+      return;
+    }
+    resetForm(record);
+    Object.assign(formState.value, draft);
+  }
 
   // A recipient edit or pause must never publish a half-written memo or
   // discard it when the server returns the saved settings.
@@ -266,13 +300,22 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
 
     try {
       const current = formState.value;
-      const recipientsChanged = !recipientsEqual(current.recipients, saved.recipients);
-      const draft = immediate ? changedSettings(current, saved) : {};
-      const payload = buildPayload(current, saved, immediate);
+      const draft: Partial<IncomingConfigFormState> = immediate
+        ? changedSettings(current, saved)
+        : {};
+      if (immediate === 'enabled' && !recipientsEqual(current.recipients, saved.recipients)) {
+        draft.recipients = current.recipients;
+      }
+      const payload = buildPayload(current, saved, savedRevision, immediate);
       if (!Object.keys(payload).length) return true;
       const result = await writeConfig((extid) =>
         IncomingConfigService.putConfigForDomain(extid, payload)
       );
+
+      if (result === 'changed') {
+        reloadReason.value = 'recipients';
+        return false;
+      }
 
       if (!result) {
         // A lost response does not tell us whether the toggle took effect.
@@ -280,13 +323,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
         return false;
       }
 
-      savedRevision = result.record.revision;
-      maxRecipients.value = result.record.max_recipients;
-      savedFormState.value = toFormState(result.record);
-      formState.value = { ...cloneFormState(savedFormState.value), ...draft };
-      if (immediate === 'enabled' && recipientsChanged) {
-        formState.value.recipients = current.recipients;
-      }
+      acceptSave(result.record, saved, draft);
       if (!immediate) {
         notifications.show(t('web.domains.incoming.update_success'), 'success', 'top');
       }
@@ -315,7 +352,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
         ? await writeConfig((extid) => IncomingConfigService.deleteConfigForDomain(extid, revision))
         : 'changed';
       if (result !== 'deleted') {
-        needsReload.value = result === 'changed';
+        if (result === 'changed') reloadReason.value = 'delete';
         return false;
       }
       resetForm();
@@ -391,6 +428,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     formState,
     savedFormState,
     needsReload,
+    reloadReason,
 
     // Computed
     isConfigured,

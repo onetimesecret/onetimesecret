@@ -24,6 +24,9 @@ module DomainsAPI
       #   leaves it as stored.
       # - recipients: Array of {email, name} objects. Omit to keep the stored list.
       #   A name is cut at IncomingConfig::MAX_NAME_LENGTH characters.
+      # - revision: When replacing recipients, send the version from GET or PUT,
+      #   or null if unconfigured. A mismatch returns a conflict. Older clients
+      #   can omit this check.
       # - passphrase_required: Require passphrase protection for Incoming submissions.
       # - memo_label, memo_prompt: Optional plain text. Blank restores the translated default.
       # - memo_required: Require a memo on submissions to this domain.
@@ -124,21 +127,17 @@ module DomainsAPI
               # Update existing, re-read under WATCH (GuardedConfigWrites) so
               # omitted recipients keep a concurrent writer's list.
               model.update_for_domain!(@custom_domain.identifier) do |config|
+                check_recipient_revision!(config)
                 config.created  ||= Familia.now.to_i # repair missing created from legacy records
                 # A request editing only the new settings leaves delivery as
                 # configured. Older recipient-only PUTs retain their semantics.
                 config.enabled    = @enabled.to_s if params.key?('enabled') || @settings.empty?
-                # Only update recipients if explicitly provided in the request.
-                # This allows toggling enabled state without wiping recipients.
-                # The admin frontend always sends the full recipients list, so the
-                # provided branch is the standard path; the omitted branch supports
-                # toggle-only callers (e.g. future PATCH).
                 config.recipients = @recipients if @recipients_provided
                 config.apply_settings(@settings)
                 config.updated    = Familia.now.to_i
               end.first
             else
-              # Create new
+              check_recipient_revision!(nil)
               model.create!(
                 domain_id: @custom_domain.identifier,
                 enabled: @enabled,
@@ -161,6 +160,20 @@ module DomainsAPI
         end
 
         private
+
+        def check_recipient_revision!(config)
+          return unless @recipients_provided && params.key?('revision')
+
+          current = config && serialize_incoming_config_admin(config).fetch(:revision)
+          return if current == params['revision']
+
+          raise_form_error(
+            'Incoming settings changed. Review the current recipients before saving.',
+            error_key: 'api.domains.errors.incoming_recipients_changed',
+            field: :revision,
+            error_type: :conflict,
+          )
+        end
 
         def validate_settings
           model       = Onetime::CustomDomain::IncomingConfig
