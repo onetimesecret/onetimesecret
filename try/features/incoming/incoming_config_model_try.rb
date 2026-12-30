@@ -522,6 +522,48 @@ config.destroy!
 result
 #=> []
 
+# --- LENGTH OF A RECIPIENT NAME ---
+
+## A long name is cut when it is saved, in the list and through add_recipient
+config = IncomingConfig.create!(
+  domain_id: "name_#{@ts}_1",
+  recipients: [{ email: 'long@example.com', name: 'n' * 3_000 }],
+)
+config.add_recipient(email: 'added@example.com', name: 'a' * 3_000)
+result = config.recipients.map { it[:name].length }
+config.destroy!
+result
+#=> [100, 100]
+
+## A name taken from a long address is cut too
+config = IncomingConfig.create!(
+  domain_id: "name_#{@ts}_2",
+  recipients: [{ email: "#{'l' * 300}@example.com", name: '' }],
+)
+result = config.recipients.first[:name]
+config.destroy!
+result == 'l' * 100
+#=> true
+
+## A name of 100 characters stays as it is
+config = IncomingConfig.create!(
+  domain_id: "name_#{@ts}_3",
+  recipients: [{ email: 'exact@example.com', name: 'ü' * 100 }],
+)
+result = config.recipients.first[:name]
+config.destroy!
+result == 'ü' * 100
+#=> true
+
+## A long name that is already stored is cut when it is shown
+config = IncomingConfig.create!(domain_id: "name_#{@ts}_4")
+config.recipients_json = JSON.generate([{ email: 'old@example.com', name: 'o' * 50_000 }])
+config.save
+result = config.public_recipients.first['display_name'].length
+config.destroy!
+result
+#=> 100
+
 # --- TEARDOWN ---
 
 ## Cleanup test fixtures

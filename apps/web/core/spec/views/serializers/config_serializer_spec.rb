@@ -1231,6 +1231,14 @@ RSpec.describe Core::Views::ConfigSerializer do
           expect(result['connect_providers']).to eq(result['providers'])
         end
 
+        it 'cuts a display name that was saved before the limit' do
+          allow(domain_sso_config).to receive(:display_name).and_return('n' * 50_000)
+
+          result = described_class.build_sso_config(custom_domain_view_vars)
+
+          expect(result['providers'][0]['display_name']).to eq('n' * 100)
+        end
+
         it 'keeps tenant providers available for Connect when platform fallback is allowed' do
           allow(mock_auth_config).to receive(:allow_platform_fallback_for_tenants?).and_return(true)
 
