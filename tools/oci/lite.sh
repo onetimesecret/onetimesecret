@@ -135,6 +135,8 @@ healthy() { in_app curl -sf --max-time 5 "${BASE_URL}/health"; }
 
 # "<pid> <seconds up> <command line>" of a service's process.
 process_of() { # <service>
+  # The container's shell expands this script.
+  # shellcheck disable=SC2016
   in_app bash -c '
     read -r pid up < <(/command/s6-svstat -o pid,updownfor "/run/service/$1") && [ "$pid" -gt 1 ] || exit 1
     printf "%s %s " "$pid" "$up"
@@ -185,6 +187,8 @@ mailbox_has() { [ "$(mails_to "$1")" = "$2" ]; }
 # POST to the authentication API with a session's CSRF token. The body is read
 # from stdin and the status is printed.
 auth_post() { # <path>
+  # The container's shell expands this script.
+  # shellcheck disable=SC2016
   in_app bash -c '
     token="$(curl -sf -c /tmp/oci-jar "$1/bootstrap/me" | sed -nE "s/.*\"shrimp\":\"([^\"]+)\".*/\1/p")"
     curl -s -o /tmp/oci-answer -w "%{http_code}" -b /tmp/oci-jar -H "Content-Type: application/json" \
