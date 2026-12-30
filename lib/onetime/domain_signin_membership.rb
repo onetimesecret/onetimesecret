@@ -21,12 +21,18 @@ module Onetime
   #   1. The domain has no record or no organization: refused. Nobody is a
   #      member of an organization that is not there.
   #   2. A sign-in through the domain's own SSO provider by an account that
-  #      is not in the organization yet: allowed. The join that follows
-  #      (Auth::Operations::JoinDomainOrganization) creates the membership,
-  #      so a check here would refuse every first sign-in. An account that
-  #      is in the organization already gets rules 4 and 5 like every other
-  #      method: the join does nothing for it, so a membership scoped to a
-  #      sibling domain must not pass here.
+  #      is not in the organization: allowed when the account was created on
+  #      this domain, or when the stored identity names this domain (SAML).
+  #      The join that follows (Auth::Operations::JoinDomainOrganization)
+  #      creates the membership. Every other account is refused, also with an
+  #      open invitation. An OIDC or Entra identity is stored with the issuer
+  #      alone, and domains of different organizations can use one issuer, so
+  #      a match does not show that the identity was connected here. A first
+  #      sign-in that creates the account is a member by now (the create hook
+  #      joins it) and gets rule 4. An account that is in the organization
+  #      already gets rules 4 and 5 like every other method: the join does
+  #      nothing for it, so a membership scoped to a sibling domain must not
+  #      pass here.
   #   3. An account that signed up on this domain and was never joined: it is
   #      joined now, with access to this domain alone (.join_signup_domain!),
   #      unless the domain's sign-up is off now or the organization has an
@@ -36,7 +42,8 @@ module Onetime
   #      (the membership migration is incomplete, see
   #      CustomDomain#accessible_by?): allowed, and logged.
   #   6. A pending invitation from the organization, not expired, for the
-  #      account's address: allowed, so that the person can accept it.
+  #      account's address: allowed, so that the person can accept it. Not
+  #      for a sign-in that rule 2 refuses.
   #   7. Everyone else: refused.
   #
   # Requests on a canonical host are not read at all.
@@ -65,30 +72,31 @@ module Onetime
       # @param customer [Onetime::Customer, nil] the account that presented a
       #   valid credential
       # @param env [Hash] Rack env, as DomainStrategy left it
-      # @param tenant_sso_domain_id [String, nil] the CustomDomain identifier
-      #   of a validated tenant SSO sign-in, nil for every other method
       # @return [Decision]
-      def decide(customer:, env:, tenant_sso_domain_id: nil)
+      def decide(customer:, env:)
         return allow(:not_a_custom_domain) unless env.is_a?(Hash)
 
         decide_for(
           customer: customer,
           domain_strategy: env['onetime.domain_strategy'],
           domain: env['onetime.custom_domain'],
-          tenant_sso_domain_id: tenant_sso_domain_id,
         )
       end
 
       # The same decision for a caller that has no Rack env, only what the
-      # auth strategy copied out of it (Onetime::Logic::Base).
+      # auth strategy copied out of it (Onetime::Logic::Base), and for a
+      # tenant SSO sign-in, whose domain is that of the provider.
       #
       # @param customer [Onetime::Customer, nil]
       # @param domain_strategy [Symbol, String, nil] DomainStrategy's
       #   classification of the request
       # @param domain [Onetime::CustomDomain, nil] the request's custom domain
-      # @param tenant_sso_domain_id [String, nil] see .decide
+      # @param tenant_sso_domain_id [String, nil] the CustomDomain identifier
+      #   of a validated tenant SSO sign-in, nil for every other method
+      # @param identity_names_domain [Boolean] whether the identity of that
+      #   tenant SSO sign-in is stored with the domain it belongs to (SAML)
       # @return [Decision]
-      def decide_for(customer:, domain_strategy:, domain:, tenant_sso_domain_id: nil)
+      def decide_for(customer:, domain_strategy:, domain:, tenant_sso_domain_id: nil, identity_names_domain: false)
         return allow(:not_a_custom_domain) unless custom_domain_request?(domain_strategy)
         return refuse(:domain_not_found) unless domain
 
@@ -99,11 +107,14 @@ module Onetime
         tenant_sso = !tenant_sso_domain_id.to_s.empty? && tenant_sso_domain_id.to_s == domain.identifier.to_s
         membership = find_membership(organization, customer)
 
-        # First tenant SSO sign-in: the join that follows creates the
-        # membership. An account that is in the organization already is not
-        # touched by that join, so it is decided below like every other.
-        if tenant_sso && membership.nil? && !organization.member?(customer)
-          return allow(:tenant_sso, domain, organization)
+        # The join that follows creates the membership. An account that is in
+        # the organization already is not touched by that join, so it is
+        # decided below like every other.
+        if tenant_sso && !membership&.active? && !organization.member?(customer)
+          unless identity_names_domain || created_on?(customer, domain)
+            return refuse(:linked_identity_of_non_member, domain, organization)
+          end
+          return allow(:tenant_sso, domain, organization) if membership.nil?
         end
 
         invited = open_invitation?(organization, customer)

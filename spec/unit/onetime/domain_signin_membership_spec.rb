@@ -42,8 +42,14 @@ RSpec.describe Onetime::DomainSigninMembership do
     allow(organization).to receive(:member?).with(customer).and_return(in_member_set)
   end
 
-  def decide(strategy: :custom, on: domain, sso: nil)
-    described_class.decide_for(customer: customer, domain_strategy: strategy, domain: on, tenant_sso_domain_id: sso)
+  def decide(strategy: :custom, on: domain, sso: nil, names_domain: false)
+    described_class.decide_for(
+      customer: customer,
+      domain_strategy: strategy,
+      domain: on,
+      tenant_sso_domain_id: sso,
+      identity_names_domain: names_domain,
+    )
   end
 
   def membership_double(active: true, access: true)
