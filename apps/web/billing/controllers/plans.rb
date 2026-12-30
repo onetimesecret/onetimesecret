@@ -300,6 +300,15 @@ module Billing
       def customer_portal_redirect
         res.do_not_cache!
 
+        # On a custom domain, only the portal of the organization that owns the
+        # domain. Checked before the self-healing create below.
+        if billing_target_out_of_reach?(default_organization_for(cust))
+          billing_logger.warn 'Customer portal denied: organization out of reach on this custom domain',
+            { customer_extid: cust.extid }
+          res.redirect '/account?billing_error=not_authorized'
+          return
+        end
+
         # Load default organization for customer
         org = find_or_create_default_organization(cust)
 
@@ -390,6 +399,12 @@ module Billing
       # @param default_org [Onetime::Organization, nil] the caller's default org
       # @return [String, nil] path to redirect to, or nil to proceed to Stripe
       def checkout_guard_redirect(default_org)
+        # On a custom domain the session reaches only the organization that
+        # owns the domain, so it starts no checkout for another one, and none
+        # that would create one. Before the check for no organization, which
+        # would skip the guards below.
+        return '/account?billing_error=not_authorized' if billing_target_out_of_reach?(default_org)
+
         # No organization: nothing to authorize against and no subscription to
         # duplicate. The caller creates and owns an org at completion.
         return nil unless default_org
@@ -442,6 +457,15 @@ module Billing
         end
 
         nil
+      end
+
+      # Whether the session is on a custom domain that `organization` does not
+      # own. True there for no organization as well.
+      #
+      # @param organization [Onetime::Organization, nil]
+      # @return [Boolean]
+      def billing_target_out_of_reach?(organization)
+        session_scope.restricted? && !session_scope.admits?(organization)
       end
 
       # Detect region from request

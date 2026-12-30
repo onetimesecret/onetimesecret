@@ -115,7 +115,7 @@ module Onetime
           # cookie jar), nil for a stateless call; see BasicAuthStrategy for
           # why no `{}` fallback is fabricated here.
           session     = env['rack.session']
-          org_context = load_organization_context(cust, session, env)
+          org_context = load_organization_context(cust, session, env, session_auth: false)
 
           token_metadata = {
             auth_type: 'paseto',

@@ -246,8 +246,13 @@ module Core
           domains_enabled = features.dig('domains', 'enabled')
           return unless domains_enabled
 
-          cust                     = view_vars['cust']
-          output['custom_domains'] = cust.custom_domains_list.filter_map { |obj| serialize_domain_entry(obj) }.sort
+          # On a custom domain, only the domains of the organization that owns
+          # it: the session does not reach the account's other organizations.
+          cust    = view_vars['cust']
+          scope   = view_vars['session_scope'] || Onetime::Session::OrganizationScope::UNRESTRICTED
+          domains = cust.custom_domains_list.select { |obj| scope.admits_domain?(obj) }
+
+          output['custom_domains'] = domains.filter_map { |obj| serialize_domain_entry(obj) }.sort
         end
 
         # Returns the display_domain for a custom domain entry, or nil to leave

@@ -131,7 +131,7 @@ module Onetime
           OT.ld "[dev_basic_auth] Authenticated dev user '#{cust.custid}'"
 
           session     = env['rack.session']
-          org_context = load_organization_context(cust, session, env)
+          org_context = load_organization_context(cust, session, env, session_auth: false)
 
           metadata_hash = build_metadata(env, { auth_type: 'dev_basic' }).merge(
             organization_context: org_context,

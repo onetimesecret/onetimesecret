@@ -389,10 +389,10 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
       # The account belongs to the organization that owns the tenant domain
       # and has another organization as its own default. Behind a proxy that
       # rewrites Host the loader sees the origin target with the setting off,
-      # finds no custom domain for it and falls to the account's default;
-      # with the setting on it sees the tenant domain and selects its owner.
-      it "HP-ORG-01: records #{rewrite ? "the tenant domain's organization" : "the account's default organization"} " \
-         'as the session\'s active organization for a tenant sign-in' do
+      # and takes the tenant domain from DomainStrategy's record; with the
+      # setting on it sees the tenant domain in Host. A session on a custom
+      # domain gets the domain's owner either way.
+      it "HP-ORG-01: records the tenant domain's organization as the session's active organization for a tenant sign-in" do
         home = Onetime::Organization.create!("Home #{test_run_id}", account_customer, account_email)
         Onetime::OrganizationMembership.ensure_membership(test_organization, account_customer, role: 'member')
         account_customer.default_org_id = home.objid
@@ -403,8 +403,7 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
         expect(last_response.status).to eq(200)
         expect(last_request.env.key?(Onetime::Middleware::PublicHostRewrite::ORIGINAL_HTTP_HOST)).to eq(rewrite)
 
-        expected = rewrite ? test_organization.objid : home.objid
-        expect(Onetime::SessionMetadata.load(@sid).org_id).to eq(expected)
+        expect(Onetime::SessionMetadata.load(@sid).org_id).to eq(test_organization.objid)
       ensure
         home&.destroy!
       end

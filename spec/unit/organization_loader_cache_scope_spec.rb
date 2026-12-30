@@ -35,8 +35,8 @@ RSpec.describe Onetime::Application::OrganizationLoader do
       display_name: 'Scoped organization', archived?: false, is_default: false,
       receipts: receipt_index, planid: 'test_plan')
   end
-  let(:allowed_domain) { double('allowed domain', objid: 'domain_allowed', primary_organization: organization) }
-  let(:denied_domain) { double('denied domain', objid: 'domain_denied', primary_organization: organization) }
+  let(:allowed_domain) { double('allowed domain', objid: 'domain_allowed', org_id: 'org_scoped', primary_organization: organization) }
+  let(:denied_domain) { double('denied domain', objid: 'domain_denied', org_id: 'org_scoped', primary_organization: organization) }
   # Exercise the real scope predicate; only storage and entitlement grants are
   # stubbed. The audit grant is an explicit precondition, not a member default.
   let(:membership) { Onetime::OrganizationMembership.new(domain_scope_id: allowed_domain.objid) }
@@ -80,9 +80,9 @@ RSpec.describe Onetime::Application::OrganizationLoader do
     env
   end
 
-  def load_context(domain, hostname, rewrite:, header:)
+  def load_context(domain, hostname, rewrite:, header:, **)
     loader.load_organization_context(customer, session,
-      request_env(domain, hostname, rewrite: rewrite, header: header))
+      request_env(domain, hostname, rewrite: rewrite, header: header), **)
   end
 
   [false, true].each do |rewrite|
@@ -477,7 +477,7 @@ RSpec.describe Onetime::Application::OrganizationLoader do
     let(:other_org) do
       double('other organization', objid: 'org_other', archived?: false, is_default: false)
     end
-    let(:foreign_domain) { double('foreign domain', objid: 'domain_foreign', primary_organization: other_org) }
+    let(:foreign_domain) { double('foreign domain', objid: 'domain_foreign', org_id: 'org_other', primary_organization: other_org) }
 
     before do
       allow(other_org).to receive(:member?).with(customer).and_return(false)
@@ -492,10 +492,31 @@ RSpec.describe Onetime::Application::OrganizationLoader do
       end
     end
 
-    it 'is selected by the fallback steps for an org-scoped member' do
+    # A session on a custom domain reaches only the organization that owns it
+    # (Onetime::Session::OrganizationScope), however wide the membership is.
+    it 'is not selected for the session of an org-scoped member, by any step', :aggregate_failures do
       membership.domain_scope_id = nil
-      context = load_context(foreign_domain, 'foreign.example.com', rewrite: false, header: false)
+      session['organization_id'] = organization.objid
+      [false, true].each do |header|
+        context = load_context(foreign_domain, 'foreign.example.com', rewrite: false, header: header)
+        expect(context[:organization]).to be_nil
+        expect(context[:domain_scope_refused]).to be(true)
+        expect(loader.select_organization(customer, session, organization.objid, context)).to be_nil
+      end
+      # Kept: it is valid on the main site.
+      expect(session['organization_id']).to eq(organization.objid)
+    end
+
+    it 'is selected by the fallback steps for an org-scoped member with an API key' do
+      membership.domain_scope_id = nil
+      context = load_context(foreign_domain, 'foreign.example.com', rewrite: false, header: false, session_auth: false)
       expect(context[:organization]).to eq(organization)
+    end
+
+    it 'refuses the session of a customer with no organization, so that none is created there' do
+      allow(customer).to receive(:organization_instances).and_return([])
+      context = load_context(foreign_domain, 'foreign.example.com', rewrite: false, header: false)
+      expect(context[:domain_scope_refused]).to be(true)
     end
   end
 
@@ -507,7 +528,7 @@ RSpec.describe Onetime::Application::OrganizationLoader do
       double('archived organization', objid: 'org_archived', archived?: true, is_default: false)
     end
     let(:archived_domain) do
-      double('archived-org domain', objid: 'domain_archived', primary_organization: archived_org)
+      double('archived-org domain', objid: 'domain_archived', org_id: 'org_archived', primary_organization: archived_org)
     end
     let(:customer) do
       double('customer', objid: 'customer_scoped', custid: 'scoped@example.com',
@@ -524,17 +545,23 @@ RSpec.describe Onetime::Application::OrganizationLoader do
         .with(archived_org.objid, customer.objid).and_return(Onetime::OrganizationMembership.new)
     end
 
-    it 'is not given by the domain-based step; an active organization is chosen' do
-      context = load_context(archived_domain, 'archived.example.com', rewrite: true, header: false)
+    it 'is not given by the domain-based step; with an API key an active organization is chosen' do
+      context = load_context(archived_domain, 'archived.example.com', rewrite: true, header: false, session_auth: false)
       expect(context[:organization]).to eq(organization)
       expect(context).not_to have_key(:domain_scope_refused)
+    end
+
+    it 'leaves a session with no organization there' do
+      context = load_context(archived_domain, 'archived.example.com', rewrite: true, header: false)
+      expect(context[:organization]).to be_nil
+      expect(context[:domain_scope_refused]).to be(true)
     end
 
     it 'is not reached through a refused session selection' do
       session['organization_id'] = archived_org.objid
 
       context = load_context(archived_domain, 'archived.example.com', rewrite: true, header: false)
-      expect(context[:organization]).to eq(organization)
+      expect(context[:organization]).to be_nil
       expect(session).not_to have_key('organization_id')
     end
 
@@ -543,7 +570,7 @@ RSpec.describe Onetime::Application::OrganizationLoader do
       env['HTTP_O_ORGANIZATION_ID'] = archived_org.objid
 
       context = loader.load_organization_context(customer, session, env)
-      expect(context[:organization]).to eq(organization)
+      expect(context[:organization]).to be_nil
     end
   end
 
@@ -753,6 +780,7 @@ RSpec.describe Onetime::Application::OrganizationLoader do
       end
 
       it 'accepts the same organization on the domain its membership is scoped to' do
+        allow(allowed_domain).to receive(:org_id).and_return(selected_org.objid)
         allow(Onetime::OrganizationMembership).to receive(:find_by_org_customer)
           .with(selected_org.objid, customer.objid)
           .and_return(Onetime::OrganizationMembership.new(domain_scope_id: allowed_domain.objid))

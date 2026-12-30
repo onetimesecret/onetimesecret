@@ -329,6 +329,7 @@ module Onetime
       # @param domain [Onetime::CustomDomain, nil] nil for the org-wide stream
       # @return [Boolean]
       def membership_scope_reaches?(organization, domain = nil)
+        return false unless organization.nil? || session_scope.admits?(organization)
         return true if has_system_role?('colonel')
         return false if organization.nil? || anonymous_user?
 
@@ -355,8 +356,17 @@ module Onetime
 
       # A verified site operator can act without a membership. Other callers
       # need an active membership in the specific organization.
+      # On a custom domain nobody acts in an organization that does not own
+      # the domain, a site operator included.
       def target_membership!(organization)
         raise Onetime::Problem, 'Organization context unavailable' if organization.nil?
+
+        unless session_scope.admits?(organization)
+          raise Onetime::Forbidden.new(
+            'You must be a member of this organization',
+            error_key: 'api.organizations.errors.organization_member_required',
+          )
+        end
         return if has_system_role?('colonel')
 
         if anonymous_user?

@@ -34,7 +34,9 @@ RSpec.describe 'Tenant Connect re-authentication with MFA (#4411/#3849)',
       domain_id: tenant[:domain].identifier, enabled: true, signin_enabled: true, sso_enabled: true,
     )
 
-    header 'Host', host
+    # On the main site: the account was not created on the tenant domain, so it
+    # does not change its second factor there (Auth::AccountWideRoutes).
+    header 'Host', canonical_host
     secret, _recovery_codes = provision_totp(email)
     header 'Host', host
     allow_immediate_otp_reuse!(account_id)

@@ -92,6 +92,7 @@ module DomainsAPI
 
         return nil unless org
         return nil unless org.member?(@cust)
+        return nil unless session_scope.admits?(org)
 
         org
       end

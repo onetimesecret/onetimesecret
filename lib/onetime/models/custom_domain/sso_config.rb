@@ -342,6 +342,23 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
     ENV.fetch(mapping[:env_var], mapping[:default])
   end
 
+  # Whether a sign-in through this configuration resolves to `issuer`, the
+  # issuer stored with an identity. Always false for SAML, whose stored issuer
+  # names the domain, so an identity of another domain never matches it.
+  #
+  # @param issuer [String]
+  # @return [Boolean]
+  def accepts_issuer?(issuer)
+    case provider_type
+    when 'oidc'
+      self.issuer.to_s == issuer.to_s
+    when 'entra_id'
+      !tenant_id.to_s.empty? && issuer.to_s.downcase.include?(tenant_id.to_s.downcase)
+    else
+      false
+    end
+  end
+
   # Enable SSO for this domain.
   # @return [void]
   def enable!

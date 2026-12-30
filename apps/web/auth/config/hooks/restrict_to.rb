@@ -56,6 +56,7 @@
 # away the gate's 404 stands whatever the params hold, as an undefined path's
 # does (ADR-034#reject-as-not-found-not-forbidden, SEC-B11).
 
+require_relative '../../account_wide_routes'
 require_relative '../../param_encoding'
 require_relative '../../restrict_to'
 require_relative '../../signin_enabled'
@@ -92,6 +93,9 @@ module Auth::Config::Hooks
         # restrict_to runs first so the narrower method-level verdict is the one
         # that stands where both apply.
         Auth::SigninGate.enforce_route!(self)
+        # Which ACCOUNT, not which method: a session on a custom domain changes
+        # the password of, or closes, only an account created there.
+        Auth::AccountWideRoutes.enforce_route!(self)
         # LAST, after every gate: a request whose params hold an
         # invalid-encoding String gets one 400 before any route hook or
         # account lookup (SEC-B01/SEC-B08). Ahead of the gates it would turn a

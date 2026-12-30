@@ -112,7 +112,8 @@ module AccountAPI::Logic
         return false unless domains_enabled
 
         cust.custom_domains_list.any? do |custom_domain|
-          custom_domain.display_domain == domain && custom_domain.served_as_tenant?
+          custom_domain.display_domain == domain && custom_domain.served_as_tenant? &&
+            session_scope.admits_domain?(custom_domain)
         end
       end
 

@@ -65,6 +65,7 @@ module AccountAPI::Logic
 
       def raise_concerns
         require_non_sso_only!
+        require_account_wide_session!
         super
       end
 

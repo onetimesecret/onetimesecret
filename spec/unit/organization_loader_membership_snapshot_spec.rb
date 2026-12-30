@@ -71,7 +71,7 @@ RSpec.describe Onetime::Application::OrganizationLoader do
 
   describe 'the domain-filtered selection' do
     let(:default_org_id) { foreign_default.objid }
-    let(:domain) { instance_double(Onetime::CustomDomain, objid: 'domain-1') }
+    let(:domain) { instance_double(Onetime::CustomDomain, objid: 'domain-1', org_id: owned_default.objid) }
     let(:foreign_membership) { instance_double(Onetime::OrganizationMembership) }
     let(:owned_membership) { instance_double(Onetime::OrganizationMembership) }
 
@@ -102,7 +102,7 @@ RSpec.describe Onetime::Application::OrganizationLoader do
 
       select_on_domain
       select_on_domain
-      loader.send(:scope_withheld_any?, customer, [domain])
+      loader.send(:scope_withheld_any?, customer, [domain], Onetime::Session::OrganizationScope::UNRESTRICTED)
     end
   end
 

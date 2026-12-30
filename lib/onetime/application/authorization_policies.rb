@@ -300,7 +300,9 @@ module Onetime
       # @return [Onetime::Organization]
       def load_organization(extid)
         organization = Onetime::Organization.find_by_extid(extid)
-        if organization.nil?
+        # An organization that the session does not reach on this host is
+        # answered as one that does not exist.
+        if organization.nil? || !session_scope.admits?(organization)
           raise_not_found(
             "Organization not found: #{extid}",
             error_key: 'api.organizations.errors.organization_not_found',
@@ -334,7 +336,7 @@ module Onetime
       # @return [Onetime::Organization]
       def load_organization_for_domain(domain)
         organization = domain.primary_organization
-        return organization if organization
+        return organization if organization && session_scope.admits?(organization)
 
         yield domain if block_given?
 

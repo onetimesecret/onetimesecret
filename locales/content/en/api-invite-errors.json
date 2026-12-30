@@ -43,5 +43,10 @@
     "text": "You are already a member of this organization",
     "context": "Returned when the accepting user is already a member",
     "content_hash": "f56ad547"
+  },
+  "api.invite.errors.other_organization_on_custom_domain": {
+    "text": "Open this invitation on the main site",
+    "context": "Returned when an invitation is accepted on a custom domain that belongs to a different organization",
+    "content_hash": "66c45a10"
   }
 }

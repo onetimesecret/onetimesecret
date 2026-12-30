@@ -135,6 +135,10 @@ module V2::Logic
 
         # Every non-personal scope withholds capability tokens from non-owners.
         receipt_objects = Onetime::Receipt.load_multi(query_results).compact
+        # The personal list spans every organization the account works in. On a
+        # custom domain the session reaches only the domain's organization, and
+        # a receipt filed in another one, or in none, is left out.
+        receipt_objects = receipt_objects.select { |receipt| session_scope.admits_id?(receipt.org_id) }
         @records        = serialize_receipts(receipt_objects)
 
         @has_items              = records.any?
