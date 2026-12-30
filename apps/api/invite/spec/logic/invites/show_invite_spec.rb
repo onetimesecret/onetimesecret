@@ -285,6 +285,7 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
         Onetime::CustomDomain,
         identifier: 'domain-acme-123',
         display_domain: display_domain,
+        primary_organization: organization,
         brand_settings: brand_settings,
         brand: { 'name' => 'Acme' },
         logo: {},
@@ -313,6 +314,29 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
         .with('domain-acme-123').and_return(signin_config)
       allow(Onetime::CustomDomain).to receive(:from_display_domain)
         .with(display_domain).and_raise(lookup_error)
+    end
+
+    # ADR-055: POST /:token/signup answers 404 there for this invitation.
+    context "with another organization's invitation" do
+      let(:custom_domain) do
+        instance_double(
+          Onetime::CustomDomain,
+          identifier: 'domain-acme-123',
+          display_domain: display_domain,
+          primary_organization: build_mock_organization(objid: 'org-of-the-domain'),
+          brand_settings: brand_settings,
+          brand: { 'name' => 'Acme' },
+          logo: {},
+          icon: {},
+        )
+      end
+
+      it 'reports sign-in as off and offers no password', :aggregate_failures do
+        payload = record
+
+        expect(payload[:signin_allowed]).to be(false)
+        expect(Array(payload[:auth_methods]).map { |entry| entry[:type] }).not_to include('password', 'magic_link')
+      end
     end
 
     it 'uses the resolved identity for policy, branding and allowed methods despite a later outage' do
@@ -463,6 +487,7 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
         Onetime::CustomDomain,
         identifier: 'domain-acme-123',
         display_domain: display_domain,
+        primary_organization: organization,
         verified: true,
         sso_config: sso_config,
         brand_settings: nil

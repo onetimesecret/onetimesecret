@@ -70,4 +70,16 @@ module AccountSeedHelper
     auth_db[:account_password_hashes].insert(id: account_id, password_hash: hasher.create(password))
     account_id
   end
+
+  # Make a seeded account a member of `organization`. On a custom domain only
+  # a member of the domain's organization with access to that domain signs in
+  # (ADR-055), so a spec that signs a seeded account in on a tenant host
+  # seeds this first. Pass domain_scope_id: to limit the membership to one
+  # domain.
+  #
+  # @return [Onetime::OrganizationMembership]
+  def seed_membership(email, organization, role: 'member', **attrs)
+    customer = Onetime::Customer.find_by_email(OT::Utils.normalize_email(email))
+    Onetime::OrganizationMembership.ensure_membership(organization, customer, role: role, **attrs)
+  end
 end

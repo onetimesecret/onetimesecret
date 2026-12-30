@@ -954,6 +954,8 @@ RSpec.describe 'OmniAuth authenticated identity connect (#3840 Phase 2)', type: 
       )
       seed_account_with_password(other_email)
       enable_platform_fallback
+      # Only a member of the domain's organization signs in there (ADR-055).
+      seed_membership(actor_email, @fallback_tenant[:org])
 
       header 'Host', host
       csrf_login(actor_email)
@@ -1266,6 +1268,8 @@ RSpec.describe 'OmniAuth authenticated identity connect (#3840 Phase 2)', type: 
       Onetime::CustomDomain::SigninConfig.create!(
         domain_id: @tenant[:domain].identifier, enabled: true, signin_enabled: true, sso_enabled: true,
       )
+      # Only a member of the domain's organization signs in there (ADR-055).
+      seed_membership(email, @tenant[:org])
       header 'Host', host
       allow(Auth::Logging).to receive(:log_auth_event).and_call_original
       setup_mock_auth(email: email, uid: "sub-#{SecureRandom.hex(8)}")

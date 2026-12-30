@@ -365,6 +365,13 @@ module Onetime
     # for paths that don't set it (CLI, tests, migrations).
     field :provisioning_origin
 
+    # When the sign-up join was done for this account (epoch seconds): the
+    # one time an account that signed up on a custom domain is made a member
+    # of the domain's organization (Onetime::DomainSigninMembership,
+    # ADR-055). Blank until then. A value stops a later sign-in from joining
+    # a member the owner removed.
+    field :domain_signup_joined_at
+
     # Persisted, non-sensitive account provisioning failure state. The code is
     # stable for routing/alerting, classification is the bounded workspace
     # collision category, and the timestamp records when support should begin

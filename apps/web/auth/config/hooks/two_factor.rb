@@ -238,6 +238,13 @@ module Auth::Config::Hooks
               ),
               login_at: Time.now.utc.iso8601,
               locale: locale,
+              # The host the sign-in was made on, for the subject and the
+              # link: a custom domain for a member of its organization, the
+              # canonical host otherwise. The same recipient-bound origin as
+              # the credential emails (overrides/public_base_url.rb), read
+              # without the raise: an alert is not worth a failed sign-in.
+              baseuri: Auth::PublicHost.credential_base_url(request.env, account),
+              display_domain: public_display_domain,
             },
             fallback: :async_thread,
           )

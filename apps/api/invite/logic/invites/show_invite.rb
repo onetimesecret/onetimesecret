@@ -107,7 +107,13 @@ module InviteAPI::Logic
         #
         # SSO is not on this axis: false here says nothing about SSO, which
         # auth_methods still lists when the host has it.
-        signin_allowed                   = Auth::SigninGate.signin_allowed?(restrict_to_env)
+        #
+        # An invitation from another organization gets no session on a custom
+        # domain (ADR-055): POST /:token/signup answers 404 for it there, so
+        # the page must not show the form. The page then points to the main
+        # site, as it does where sign-in is off.
+        signin_allowed                   = Auth::SigninGate.signin_allowed?(restrict_to_env) &&
+                                           invitation_for_request_domain?(@invitation)
         result[:record][:signin_allowed] = signin_allowed
 
         if custom_domain?

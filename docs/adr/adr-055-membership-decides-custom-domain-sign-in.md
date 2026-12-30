@@ -89,17 +89,75 @@ the robust fix and lives in this ADR going forward.
 These notes describe the code on the date given. They are not part of the
 decision.
 
+### Sign-in check and sign-up join (2026-12-29)
+
+The two gaps that #4138 tracked are closed. `Onetime::DomainSigninMembership`
+applies the rule once the credential is accepted and before there is a session.
+Full mode calls it from `before_login`, which every sign-in method goes through
+(password, emailed link, passkey, SSO and the two link routes). Simple mode
+calls it from `AuthenticateSession`. A sign-in on a canonical host is not read.
+
+- **Refusal:** an account that is not a member gets status 403 with the reason
+  `not_a_domain_member` in the body. A sign-in that is not a JSON request, such
+  as an SSO callback, is sent to `/signin?auth_error=not_a_domain_member`.
+  Simple mode answers with its usual status
+  for a refused sign-in, 401, and the error type `not_a_domain_member`. The
+  answer comes after the credential check, so it
+  tells nobody else anything about the account. The account can still sign in on
+  the canonical host. No role is exempt: an operator account that is not a member
+  is refused too.
+- **The domain's own SSO:** the first sign-in of an account that is not in the
+  organization is let through, and the join that follows creates the
+  membership. An account that is in the organization already is checked like
+  every other, because the join does nothing for it: a membership that is
+  limited to a sibling domain does not pass. A platform provider used on a
+  custom domain is checked like a password.
+- **Invitations:** an account with a pending invitation that is not expired is
+  let through, and the invitation stays pending until the person accepts it.
+  The address of the account is not proved again here. The session gives no
+  membership, and to accept needs the token from the invitation email.
+- **Invitation sign-up:** `POST /api/invite/:token/signup` makes a session
+  without `before_login`. On a custom domain it answers 404 unless the
+  invitation is from the organization that owns the domain, and
+  `GET /api/invite/:token` reports `signin_allowed: false` for it there.
+- **Account verification:** the session that the verification link opens does
+  not go through `before_login`. It reaches only the account routes under
+  `/auth`, not the application, until the person signs in.
+- **Sign-up on the domain:** the account becomes a member, with access to that
+  domain alone, at its first sign-in and not when it is created. An address
+  that nobody has verified is therefore never listed as a member. The join runs
+  one time for an account (`Customer#domain_signup_joined_at`), so a member that
+  an owner removed is not added again. The default organization of the account
+  stays its own workspace. The join needs sign-up to be on for the domain at
+  that sign-in: an owner who turned sign-up off does not get the accounts of
+  the open period as members. An account that has an open invitation from the
+  organization is not joined, so that the invitation, with its own role and
+  scope, can be accepted.
+- **Accounts from before this change:** an account with a recorded sign-up
+  domain and the origin `domain_signup` is joined at its next sign-in on that
+  domain. Full mode recorded the domain only from #4980, so older full-mode
+  sign-ups cannot be told from other accounts. They are refused, and an owner
+  can invite them.
+- **Members without a membership record:** an account in the member set of the
+  organization that has no `OrganizationMembership` record is let through, as
+  `CustomDomain#accessible_by?` does, because the membership migration is not
+  complete.
+- **Sessions:** the rule is applied at sign-in. A session that is open on the
+  domain when the membership ends continues until it expires or is ended.
+
 ### Known gaps (2026-12-29)
 
-The code does not fully match the decision yet. These known gaps are tracked in
-#4138 as implementation work, not as an open architectural question.
+- An SSO sign-in is refused after rodauth-omniauth has saved the identity, and
+  for a new address the account. The account is not a member and gets no
+  session on the domain. It can sign in on the canonical host.
+- The join after the domain's own SSO sign-in does not stop the sign-in when it
+  fails. The account then has a session and no membership, as before this
+  change.
 
-- An account that is not a member can still sign in on a custom domain that has
-  sign-in turned on. The sign-in gates check the domain's settings, not
-  membership.
-- Sign-up on a custom domain does not join the organization. The account gets its
-  own default workspace instead. A membership created without a domain scope
-  covers the whole organization, so the change must set the scope to the domain.
+- The join reads the organization that owns the domain at the sign-in. If a
+  domain record moves to a different organization, an account that signed up
+  on it before the move, and never signed in, joins the new organization.
+
 - No operation gives a member whose membership is limited to one domain access to
   the whole organization. An owner has to remove the member and invite them
   again: an invitation to someone who is a member already is refused.
@@ -142,4 +200,6 @@ The code does not fully match the decision yet. These known gaps are tracked in
 - `apps/web/auth/operations/join_domain_organization.rb`
 - `lib/onetime/models/organization_membership.rb`
 - `lib/onetime/application/auth_strategies/basic_auth_strategy.rb`
+- `lib/onetime/domain_signin_membership.rb`
+- `apps/web/core/logic/authentication/authenticate_session.rb`
 - [Domain permissions for secret creation](../specs/domain-permissions/domain-permissions.md)

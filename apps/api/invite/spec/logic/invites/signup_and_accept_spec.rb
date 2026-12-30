@@ -1165,7 +1165,12 @@ RSpec.describe InviteAPI::Logic::Invites::SignupAndAccept do
     let(:display_domain) { 'secrets.acme.example' }
     let(:domain_strategy) { :custom }
     let(:custom_domain) do
-      instance_double(Onetime::CustomDomain, identifier: 'domain-acme-123', display_domain: display_domain)
+      instance_double(
+        Onetime::CustomDomain,
+        identifier: 'domain-acme-123',
+        display_domain: display_domain,
+        primary_organization: organization
+      )
     end
     let(:custom_domain_lookup) { Onetime::CustomDomain::Lookup.found(display_domain, custom_domain) }
     let(:signin_config) { nil }
@@ -1336,6 +1341,34 @@ RSpec.describe InviteAPI::Logic::Invites::SignupAndAccept do
         it 'raises' do
           expect { logic.raise_concerns }.to raise_error(Onetime::SigninPolicyUnavailable)
         end
+      end
+    end
+
+    # ADR-055: the invitation must be from the organization of the domain.
+    context "on a custom domain that turned sign-in on, for another organization's invitation" do
+      let(:signin_config) do
+        instance_double(
+          Onetime::CustomDomain::SigninConfig,
+          enabled?: true, signin_enabled?: true, sso_enabled?: false,
+        )
+      end
+      let(:custom_domain) do
+        instance_double(
+          Onetime::CustomDomain,
+          identifier: 'domain-acme-123',
+          display_domain: display_domain,
+          primary_organization: build_mock_organization(objid: 'org-of-the-domain'),
+        )
+      end
+
+      before { allow(Auth::SigninGate).to receive(:signin_allowed?).and_return(true) }
+
+      it 'answers as it answers a token that does not exist', :aggregate_failures do
+        allow(Auth::Logging).to receive(:log_auth_event)
+
+        expect { logic.raise_concerns }.to raise_error(Onetime::RecordNotFound)
+        expect(Auth::Logging).to have_received(:log_auth_event)
+          .with(:invite_signup_refused_other_organization, hash_including(host: display_domain))
       end
     end
 

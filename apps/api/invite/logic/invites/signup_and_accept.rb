@@ -103,6 +103,12 @@ module InviteAPI::Logic
 
         @invitation = load_invitation(@token)
 
+        # On a custom domain the invitation must be from the organization the
+        # domain belongs to (ADR-055). Before every other answer about the
+        # invitation, so that a token of another organization tells nothing
+        # about its state.
+        enforce_invitation_for_this_domain!
+
         # Email is derived from the invitation — not user-provided
         # This prevents email mismatch attacks where a user could try to claim
         # an account with a different email than the one they were invited with
@@ -313,6 +319,28 @@ module InviteAPI::Logic
         # Same body as enforce_restrict_to!, so the answer does not tell which
         # of the two gates refused.
         raise_not_found('Not found')
+      end
+
+      # ADR-055: on a custom domain only a member of the domain's organization
+      # gets a session. This endpoint creates the account and the session
+      # without Rodauth's before_login, so the membership rule is applied
+      # here: the invitation that makes the account a member must be from the
+      # organization that owns the request's domain. Without this, an
+      # invitation from any organization gave a session on any custom domain
+      # that has sign-in on.
+      #
+      # The answer is the "invitation not found" one, so a token of another
+      # organization looks like no token at all on this host.
+      def enforce_invitation_for_this_domain!
+        return if invitation_for_request_domain?(@invitation)
+
+        Auth::Logging.log_auth_event(
+          :invite_signup_refused_other_organization,
+          level: :warn,
+          domain_strategy: domain_strategy,
+          host: display_domain,
+        )
+        raise_not_found(error_key: 'api.invite.errors.invitation_not_found_or_expired')
       end
 
       def normalize_email(email)
