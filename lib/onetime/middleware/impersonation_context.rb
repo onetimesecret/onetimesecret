@@ -173,9 +173,10 @@ module Onetime
           Onetime::Session::Impersonation.preload_target(env, marker)
         end
 
-        # The request that ends an impersonation because of where it comes from
-        # is guarded too. It was sent from a page that shows the customer, and
-        # without the guard its write would change the operator's own account.
+        # The request that ends an impersonation because the system roles are
+        # not in force is guarded too. It was sent from a page that shows the
+        # customer, and without the guard its write would change the operator's
+        # own account.
         if marker || ending
           # Normalized ONCE per request: the forms are the input to the
           # verdict, and the most normalized one to the denial's content

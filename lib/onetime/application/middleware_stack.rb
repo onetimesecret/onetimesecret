@@ -15,6 +15,7 @@ require_relative '../middleware/public_host_rewrite'
 require_relative '../middleware/strip_forwarded_host'
 require_relative '../middleware/health_access_control'
 require_relative '../middleware/admin_network_isolation'
+require_relative '../middleware/admin_session_reach'
 require_relative '../middleware/registry'
 require_relative '../middleware/csrf_response_header'
 require_relative '../middleware/normalize_content_type'
@@ -749,6 +750,12 @@ module Onetime
           # see Onetime::Middleware::SessionSkip.
           builder.use Onetime::Middleware::SessionSkip,
             skip_paths: session_config['skip_paths']
+
+          # Serves a request outside the admin surfaces with the system roles
+          # not in force when its sign-in is older than an admin session may
+          # be. Below the session it reads, and above every reader of
+          # Onetime::AdminReach.
+          builder.use Onetime::Middleware::AdminSessionReach
 
           # Identity resolution middleware (after session)
           builder.use Onetime::Middleware::IdentityResolution

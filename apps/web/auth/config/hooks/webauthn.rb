@@ -100,6 +100,7 @@ module Auth::Config::Hooks
       # #4466).
       #
       auth.before_webauthn_setup do
+        refuse_setup_past_admin_session!
         Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
         note_two_factor_state_before_setup
       end
