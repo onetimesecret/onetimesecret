@@ -394,7 +394,7 @@ into one chronological feed tagged with a `trail` field.
 
 | Sub-stream | Written by | Holds | Retention |
 |---|---|---|---|
-| `events` | `record` | operator MUTATIONS | newest 10,000, no TTL |
+| `events` | `record` | operator MUTATIONS, and two bounded non-operator events (a preview that ended because its account is not a colonel, and an impersonation that stopped) | newest 10,000, no TTL |
 | `security_events` | `record_security` | events an **unauthenticated** caller can cause — rate-limiter cap-hits, failed colonel sign-ins (#4339) — and customer **self-service** actions (listed below) | newest 1,000, 7 days |
 | `access_events` | `record_access` | authenticated **observations** — curated sensitive reads and dry-run previews | newest 5,000, 30 days |
 
@@ -689,6 +689,64 @@ path do not here, because a caller-drivable abort-on-write-failure is an
 abort primitive (see `record_security`). An op's failure wrapper (`audit_failures`) is off for
 a self-service call, so a raise there leaves no audit row on either trail;
 the exception still propagates.
+
+### A plan preview that the middleware ended
+
+A plan preview (ADR-020) applies only while the session's account is a
+mailbox-verified colonel. When the account is not, the preview middleware
+(`Onetime::Middleware::EntitlementPreviewContext`) removes the preview from
+the session and writes `entitlement_preview.end`. The event is best-effort:
+it shows that a preview ended, and it is not an exact record of each end.
+
+| Verb | Emitted by | Trail |
+|---|---|---|
+| `entitlement_preview.set`, `entitlement_preview.clear` | `SetEntitlementPreview` | `events` |
+| `entitlement_preview.end` | `EntitlementPreviewContext` | `events` |
+
+The request that ends a preview comes from an account that is not an
+operator, but the event is in the operator trail, next to the set and clear
+events. It cannot be minted on demand to evict an operator record: the end
+claim below keeps it to one write per account and preview. The
+`entitlement_preview` filter of the console returns the three verbs together.
+
+- **Actor and target are the account's extid**, as in the set event. `detail`
+  carries the `planid` of the preview and `ended_by`: `role_removed`,
+  `mailbox_unverified` or `account_missing`. It carries no session
+  identifier, no key name of an override set and no email address.
+- **The event is best-effort.** The middleware tries to write one event for
+  each ended preview. This is not a guarantee. An ended preview can have no
+  event, or more than one event. The cases are listed below. Do not use the
+  events as an exact count of ended previews.
+- **How the middleware keeps the event to one.** The middleware removes the
+  preview keys from the session, then writes the event. The next request of
+  the session has no preview key and writes nothing. Requests that are in
+  flight together each have the keys: one atomic claim (`SET NX`, 60 seconds,
+  key `entitlement_preview:end:<digest>`) lets one of them write the event.
+- **A probe request writes no event.** A request that is marked not to save
+  the session (a probe path, `Onetime::Middleware::SessionSkip`) does not
+  apply the preview, leaves the keys in the stored session and writes no
+  event. The next request of the session that is not marked writes the
+  event. A session that sends only probe requests after the end gets no
+  event.
+- **Other cases with no event.** A failed audit write (see "Fail-open"
+  below). A session that cannot remove its keys: each request writes an
+  error line and no event. A preview with a plan id only has one claim for
+  the account and the plan: a second end of that preview in the 60 seconds
+  is not recorded.
+- **Cases with more than one event.** The event is written before the
+  session is saved. If the stored session has the keys again after the
+  60 seconds (the save failed, or a request that loaded the session earlier
+  saved it afterwards), a later request records the end again. A datastore
+  error on the claim does not stop the event, so requests in flight together
+  can then each write one.
+- **A session that names no account writes a log line and no event.** There
+  is no account to record as actor or target.
+- **Nothing is recorded where nothing ends**: a request on which the system
+  roles are not in force (`Onetime::AdminReach`), and a request on which the
+  account cannot be loaded. The preview keys stay in the session.
+- **Fail-open.** The preview is removed before the write, so an audit failure
+  cannot keep a preview active. A failed write leaves no stored event, and
+  the request is still served.
 
 ### Write-failure posture (#4333)
 
