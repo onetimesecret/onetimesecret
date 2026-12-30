@@ -1,5 +1,11 @@
 <!-- src/shared/components/ui/CopyButton.vue -->
 
+<script lang="ts">
+  // All buttons write to the same clipboard. Share only how to dismiss
+  // the previous confirmation, never the text that was copied.
+  let dismissLastCopy: (() => void) | undefined;
+</script>
+
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
@@ -45,32 +51,38 @@
     }
   };
 
+  const dismissCopy = () => {
+    if (dismissLastCopy === dismissCopy) dismissLastCopy = undefined;
+    if (tooltipTimeout !== undefined) clearTimeout(tooltipTimeout);
+    tooltipTimeout = undefined;
+    copied.value = false;
+    showTooltip.value = false;
+  };
+
   const showCopied = () => {
+    // Writes can finish out of order, even after this button disappears.
+    dismissLastCopy?.();
+    if (unmounted) return;
+
     copied.value = true;
     showTooltip.value = true;
+    dismissLastCopy = dismissCopy;
+    tooltipTimeout = setTimeout(dismissCopy, props.interval);
     emit('copied');
-
-    tooltipTimeout = setTimeout(() => {
-      copied.value = false;
-      showTooltip.value = false;
-      tooltipTimeout = undefined;
-    }, props.interval);
   };
 
   const copyToClipboard = async () => {
     if (copying) return;
-    if (tooltipTimeout !== undefined) clearTimeout(tooltipTimeout);
-    copied.value = false;
+    dismissCopy();
 
     copying = true;
     const focusAtStart = document.activeElement;
     const succeeded = await writeToClipboard();
     copying = false;
 
-    if (unmounted) return;
     if (succeeded) {
       showCopied();
-    } else {
+    } else if (!unmounted) {
       showTooltip.value = false;
       emit('copyFailed', document.activeElement === focusAtStart);
     }
@@ -78,7 +90,7 @@
 
   onBeforeUnmount(() => {
     unmounted = true;
-    if (tooltipTimeout !== undefined) clearTimeout(tooltipTimeout);
+    dismissCopy();
   });
 </script>
 
@@ -108,6 +120,7 @@
         'translate-x-0 opacity-100': showTooltip,
       }">
       <OIcon
+        v-if="copied"
         collection="material-symbols"
         name="check-circle-outline"
         class="size-4 text-green-400" />

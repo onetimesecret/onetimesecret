@@ -19,6 +19,35 @@ function mountPanel() {
 }
 
 describe('GeneratedPasswordPanel', () => {
+  it.each([false, true])(
+    'clears the password confirmation when a delayed link copy finishes (link removed: %s)',
+    async (removed) => {
+      let finish!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const writeText = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(undefined);
+      vi.spyOn(window, 'navigator', 'get').mockReturnValue({
+        clipboard: { writeText },
+      } as unknown as Navigator);
+      const wrapper = mountPanel();
+      const link = wrapper.get('[data-testid="generated-password-copy-link"]');
+      const value = wrapper.get('[data-testid="generated-password-copy-password"]');
+      await link.trigger('click');
+      await value.trigger('click');
+      await flushPromises();
+      expect(value.attributes('aria-label')).toBe('web.STATUS.copied');
+      expect(link.attributes('aria-label')).toBe('web.LABELS.copy_to_clipboard');
+
+      if (removed) await wrapper.setProps({ password: { ...password, shareUrl: null } });
+      finish();
+      await flushPromises();
+      expect(value.attributes('aria-label')).toBe('web.LABELS.copy_to_clipboard');
+      if (!removed) expect(link.attributes('aria-label')).toBe('web.STATUS.copied');
+      expect(wrapper.text().includes('web.STATUS.copied')).toBe(!removed);
+    }
+  );
+
   it.each(['password', 'link'])(
     'selects the %s for the keyboard when the clipboard refuses it',
     async (field) => {
