@@ -203,7 +203,7 @@ RSpec.describe AccountAPI::Logic::Account::UpdateOrganizationContext do
   # The membership's domain scope, on a request for a custom domain. The
   # predicate is the real OrganizationMembership#can_access_domain?.
   describe 'domain scope on a custom domain' do
-    let(:request_domain) { double('request domain', objid: 'domain-request') }
+    let(:request_domain) { double('request domain', objid: 'domain-request', org_id: target_org.objid) }
     let(:other_domain)   { double('other domain', objid: 'domain-other') }
     let(:scope_domains)  { [request_domain] }
     let(:membership)     { Onetime::OrganizationMembership.new(domain_scope_id: scoped_to) }
@@ -245,6 +245,15 @@ RSpec.describe AccountAPI::Logic::Account::UpdateOrganizationContext do
 
       it 'accepts the selection' do
         expect { logic.raise_concerns }.not_to raise_error
+      end
+    end
+
+    context 'when another organization owns the request domain' do
+      let(:scoped_to) { nil }
+      let(:request_domain) { double('request domain', objid: 'domain-request', org_id: 'org-owner') }
+
+      it 'raises form error, whatever the scope of the membership' do
+        expect { logic.raise_concerns }.to raise_error(Onetime::FormError, /Invalid organization/)
       end
     end
 
