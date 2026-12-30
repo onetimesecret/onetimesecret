@@ -250,7 +250,7 @@ operation = Auth::Operations::DisableMfa.new(email: 'user@example.com')
 success = operation.call  # Returns boolean
 
 # Class method (convenience)
-Auth::Operations::DisableMfa.call('user@example.com')
+Auth::Operations::DisableMfa.call(email: 'user@example.com')
 ```
 
 **Return values:**

@@ -119,6 +119,32 @@ RSpec.describe 'New recovery codes replace the old ones', :full_auth_mode, type:
     expect(stored_codes).to match_array(@old_codes)
   end
 
+  # The other session turned MFA off after this one had used its second factor.
+  it 'adds no codes when MFA has been turned off in another session', :aggregate_failures do
+    sign_in
+    auth_db[:account_otp_keys].where(id: account_id).delete
+    auth_db[:account_recovery_codes].where(id: account_id).delete
+
+    ask_for_new_codes
+
+    expect(last_response.status).to eq(403), last_response.body
+    expect(json_body['error']).to eq('This account has not been setup for multifactor authentication')
+    expect(json_body).not_to have_key('codes')
+    expect(stored_codes).to be_empty
+  end
+
+  it 'replaces the codes of an account that has a passkey and no authenticator', :aggregate_failures do
+    sign_in
+    auth_db[:account_otp_keys].where(id: account_id).delete
+    auth_db[:account_webauthn_keys].insert(account_id: account_id, webauthn_id: 'passkey', public_key: 'key', sign_count: 0)
+
+    ask_for_new_codes
+
+    expect(last_response.status).to eq(200), last_response.body
+    expect(stored_codes).to match_array(json_body.fetch('codes'))
+    expect(stored_codes & @old_codes).to be_empty
+  end
+
   it 'keeps the old codes when the new ones cannot be stored', :aggregate_failures do
     sign_in
     allow_any_instance_of(Auth::Config).to receive(:add_recovery_code).and_raise(Sequel::DatabaseError, 'not stored')
@@ -126,6 +152,17 @@ RSpec.describe 'New recovery codes replace the old ones', :full_auth_mode, type:
     ask_for_new_codes
 
     expect(last_response.status).to eq(500), last_response.body
+    expect(stored_codes).to match_array(@old_codes)
+  end
+
+  # In between, a request for new codes would find no lock (hooks/mfa.rb).
+  it 'keeps the authenticator when an operator cannot remove the codes', :aggregate_failures do
+    operation = Auth::Operations::DisableMfa.new(email: email, db: auth_db)
+    allow(operation).to receive(:disable_recovery_codes).and_raise(Sequel::DatabaseError, 'not removed')
+
+    expect(operation.call).to be(false)
+
+    expect(auth_db[:account_otp_keys].where(id: account_id).count).to eq(1)
     expect(stored_codes).to match_array(@old_codes)
   end
 end

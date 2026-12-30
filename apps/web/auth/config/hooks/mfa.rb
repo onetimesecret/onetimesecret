@@ -359,12 +359,28 @@ module Auth::Config::Hooks
       # end here, so Rodauth then adds a full set. If the new codes cannot be
       # stored, the old ones stay.
       #
-      # The accounts row is locked first: without it, two requests at the same
-      # moment on PostgreSQL would each add a set and leave both in place.
-      # SQLite ignores the clause; its transactions already run one at a time.
+      # The accounts row is locked before the second factor is read and any code
+      # is removed: without it, two requests at the same moment on PostgreSQL
+      # would each add a set and leave both in place. SQLite ignores the clause;
+      # its transactions already run one at a time.
+      #
+      # Rodauth checks the second factor before the transaction, and for a
+      # session that has used one it does not read the database. MFA can have
+      # been turned off since, here or in another session. Codes for an account
+      # without a second factor would make every later sign-in ask for one, so
+      # the request is then refused as Rodauth refuses it without a setup.
       #
       auth.before_add_recovery_codes do
+        Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
         db[accounts_table].where(account_id_column => account_id).for_update.get(account_id_column)
+
+        if otp_key_ds.empty? && !(features.include?(:webauthn) && webauthn_setup?)
+          set_redirect_error_status(two_factor_not_setup_error_status)
+          set_error_reason :two_factor_not_setup
+          set_redirect_error_flash two_factor_not_setup_error_flash
+          redirect two_factor_need_setup_redirect
+        end
+
         recovery_codes_remove
         @recovery_codes = nil
       end
