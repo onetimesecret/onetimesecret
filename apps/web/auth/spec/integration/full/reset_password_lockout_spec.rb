@@ -99,9 +99,32 @@ RSpec.describe 'Password reset of a locked account', :aggregate_failures, type: 
     fail_sign_in(5)
     expect(reset_password(emailed_reset_key).status).to eq(200)
 
-    fail_sign_in(5)
+    fail_sign_in(4)
+    expect(locked_out?(account_id)).to be(false)
+
+    fail_sign_in(1)
     expect(locked_out?(account_id)).to be(true)
     expect(sign_in_status(new_password)).to eq(403)
+  end
+
+  it 'changes nothing when the lock cannot be removed, and the link still works' do
+    fail_sign_in(5)
+    key    = emailed_reset_key
+    broken = true
+    allow_any_instance_of(Auth::Config).to receive(:clear_invalid_login_attempts).and_wrap_original do |original|
+      raise Sequel::DatabaseError, 'not available' if broken
+
+      original.call
+    end
+
+    expect(reset_password(key).status).to eq(500)
+    expect(locked_out?(account_id)).to be(true)
+    expect(login_failures).to eq(5)
+
+    broken = false
+    expect(reset_password(key).status).to eq(200)
+    expect(locked_out?(account_id)).to be(false)
+    expect(sign_in_status(new_password)).to eq(200)
   end
 
   it 'keeps the lock when the link is requested but not used' do
