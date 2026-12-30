@@ -2,8 +2,6 @@
 #
 # frozen_string_literal: true
 
-require 'onetime/models'
-
 module Onetime
   # Which accounts may sign in on a custom domain (ADR-055, #4138).
   #
