@@ -265,9 +265,12 @@ module Auth::Config::Hooks
         # after_login asks for a factor that is there. On PostgreSQL neither
         # sees what the other has not committed, so without the lock a sign-in
         # that is under way during the setup would go on without the factor.
-        # Locked before the session row is written, not after. SQLite ignores
-        # the clause; its transactions already run one at a time.
-        db[accounts_table].where(account_id_column => account_id).for_update.get(account_id_column)
+        # Locked before the session row is written, not after. NO KEY UPDATE, not
+        # UPDATE: each insert of a row that refers to the account, such as one of
+        # the audit log, would wait for the latter, and a sign-out that has
+        # deleted its session row by then would end in a deadlock with the setup.
+        # SQLite gets no clause; its transactions already run one at a time.
+        db[accounts_table].where(account_id_column => account_id).lock_style(:no_key_update).get(account_id_column)
 
         # The sign-in link was mailed to the address. On an account that an SSO
         # sign-in opened without a verified address, the sign-in methods from

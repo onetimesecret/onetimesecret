@@ -140,6 +140,7 @@ module Auth::Config::Hooks
       auth.after_webauthn_setup do
         # First, so a refused setup stamps nothing (hooks/two_factor.rb, #4466).
         renew_session_id_after_factor_setup('webauthn')
+        end_other_sessions_after_first_factor
 
         # Rodauth exposes no accessor for the credential it just stored, and
         # `webauthn_setup_webauthn_id_param` never existed in the gem (the
