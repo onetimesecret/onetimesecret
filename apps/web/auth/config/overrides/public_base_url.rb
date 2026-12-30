@@ -8,11 +8,13 @@ module Auth::Config::Overrides
   # Rodauth credential links and their branding use the recipient account's
   # authorized tenant origin, or a configured canonical origin. A verified
   # custom domain is insufficient without active membership authorizing that
-  # exact domain. SSO and WebAuthn keep their browser-origin resolvers.
+  # exact domain, for an account that was created on it. SSO and WebAuthn keep
+  # their browser-origin resolvers.
   #
-  # Nonmember tenant requests receive canonical links, including ordinary
-  # password signups: their personal workspace is not membership in the tenant
-  # organization. This resolver does not check destination route availability
+  # Every other tenant request receives canonical links. That includes invited
+  # members, the owner who signed up on the main site, and password signups
+  # that are not joined yet: their personal workspace is not membership in the
+  # tenant organization. This resolver does not check destination route availability
   # or widen its policy. Global sign-in flags gate tenants too; disabling them
   # does not create a tenant-only password/email deployment.
   module PublicBaseUrl

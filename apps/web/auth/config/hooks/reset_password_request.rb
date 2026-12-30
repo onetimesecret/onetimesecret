@@ -89,7 +89,7 @@ module Auth::Config::Hooks
           client_ip = Onetime::Security::NoClientIp.request_subject(request)
 
           enforce_reset_request_rate_limit!(client_ip, param_or_nil(login_param))
-          # Account-independent host preflight. Recipient membership is checked
+          # Account-independent host preflight. The recipient account is checked
           # by create_reset_password_key before any credential key is written.
           Auth::PublicHost.required_base_url!(request.env)
         end
