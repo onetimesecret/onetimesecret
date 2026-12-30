@@ -295,7 +295,8 @@ describe('domain settings unsaved edits', () => {
         expect.objectContaining({
           primary_color: '#ABCDEF',
           ...(fromDelivery ? { instructions_pre_reveal: 'Read this first' } : {}),
-        })
+        }),
+        brandSettingsSchema.parse(mockDefaultBranding)
       );
     } finally {
       wrapper.unmount();
@@ -353,7 +354,8 @@ describe('domain settings unsaved edits', () => {
       await flushPromises();
       expect(brandStore.updateSettings).toHaveBeenCalledExactlyOnceWith(
         domain.extid,
-        expect.objectContaining({ [key]: exact })
+        expect.objectContaining({ [key]: exact }),
+        brandSettingsSchema.parse(mockDefaultBranding)
       );
     } finally {
       wrapper.unmount();
@@ -362,6 +364,28 @@ describe('domain settings unsaved edits', () => {
 });
 
 describe('Brand editor during an update', () => {
+  it.each(['conflict', 'unavailable'] as const)('keeps Delivery edits after %s', async (reason) => {
+    const { wrapper, brandStore, domain } = await mountSettings('brand', DomainBrand);
+    vi.mocked(brandStore.updateSettings).mockResolvedValueOnce(reason);
+    try {
+      await wrapper.findAll('[role="tab"]')[1].trigger('click');
+      const input = wrapper.get<HTMLInputElement>('label input[type="text"]');
+      await input.setValue('Check in here');
+      const update = wrapper.getComponent(DomainHeader);
+      update.vm.$emit('save');
+      await flushPromises();
+      expect(brandStore.updateSettings).toHaveBeenCalledExactlyOnceWith(
+        domain.extid,
+        expect.objectContaining({ instructions_pre_reveal: 'Check in here' }),
+        brandSettingsSchema.parse(mockDefaultBranding)
+      );
+      expect(input.element.value).toBe('Check in here');
+      expect(update.props('saveDisabled')).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it('keeps the Brand editor covered until the Delivery save finishes', async () => {
     const { wrapper, brandStore, domainsStore } = await mountSettings('brand', DomainBrand);
     const saving = deferred();
