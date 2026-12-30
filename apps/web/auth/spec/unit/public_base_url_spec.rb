@@ -298,27 +298,56 @@ RSpec.describe Auth::Config::Overrides::PublicBaseUrl do
       let(:env) { env_for(host: 'nz.onetime.co', display_domain: 'secret.asi.nz') }
       let(:recipient) { { id: 7, external_id: 'recipient-extid' } }
       let(:organization) { instance_double(Onetime::Organization, objid: 'domain-org') }
-      let(:customer) { instance_double(Onetime::Customer, objid: 'recipient-customer') }
+      let(:signup_domain_id) { 'domain-1' }
+      let(:customer) do
+        instance_double(Onetime::Customer, objid: 'recipient-customer', signup_domain_id: signup_domain_id)
+      end
       let(:domain) do
-        instance_double(Onetime::CustomDomain, verified: true, serving_authorized?: true, primary_organization: organization)
+        instance_double(Onetime::CustomDomain, identifier: 'domain-1', verified: true, serving_authorized?: true, primary_organization: organization)
       end
       let(:membership) { instance_double(Onetime::OrganizationMembership, active?: true, can_access_domain?: true) }
 
       before do
+        allow(Onetime::Middleware::DomainStrategy).to receive(:domains_enabled?).and_return(true)
         allow(Onetime::CustomDomain).to receive(:from_display_domain).with('secret.asi.nz').and_return(domain)
         allow(Onetime::Customer).to receive(:find_by_extid).with('recipient-extid').and_return(customer)
         allow(Onetime::OrganizationMembership).to receive(:find_by_org_customer)
           .with('domain-org', 'recipient-customer').and_return(membership)
       end
 
-      it 'retains the tenant for the target account with active exact-domain authorization' do
+      it 'retains the tenant for a member whose account was created on the domain' do
         expect(described_class.credential_base_url(env, recipient)).to eq('https://secret.asi.nz')
-        expect(membership).to have_received(:can_access_domain?).with(domain)
+        expect(described_class.credential_display_host(env, recipient)).to eq('secret.asi.nz')
+        expect(membership).to have_received(:can_access_domain?).with(domain).at_least(:once)
       end
 
-      it 'uses the canonical origin when the recipient has no membership' do
+      [nil, '', 'domain-2'].each do |other|
+        context "when the member's sign-up domain is #{other.inspect}" do
+          let(:signup_domain_id) { other }
+
+          it 'uses the canonical origin and branding for credentials', :aggregate_failures do
+            expect(described_class.credential_base_url(env, recipient)).to eq('https://onetimesecret.com')
+            expect(described_class.credential_display_host(env, recipient)).to eq('onetimesecret.com')
+          end
+
+          it 'keeps the tenant for a mail with no credential', :aggregate_failures do
+            expect(described_class.notice_base_url(env, recipient)).to eq('https://secret.asi.nz')
+            expect(described_class.notice_display_host(env, recipient)).to eq('secret.asi.nz')
+          end
+        end
+      end
+
+      it 'uses the canonical origin when custom domains are off', :aggregate_failures do
+        allow(Onetime::Middleware::DomainStrategy).to receive(:domains_enabled?).and_return(false)
+        expect(described_class.credential_base_url(env, recipient)).to eq('https://onetimesecret.com')
+        expect(described_class.credential_display_host(env, recipient)).to eq('onetimesecret.com')
+        expect(described_class.notice_base_url(env, recipient)).to eq('https://onetimesecret.com')
+      end
+
+      it 'uses the canonical origin when the recipient has no membership', :aggregate_failures do
         allow(Onetime::OrganizationMembership).to receive(:find_by_org_customer).and_return(nil)
         expect(described_class.credential_base_url(env, recipient)).to eq('https://onetimesecret.com')
+        expect(described_class.notice_base_url(env, recipient)).to eq('https://onetimesecret.com')
       end
 
       it 'uses the canonical origin for inactive membership' do

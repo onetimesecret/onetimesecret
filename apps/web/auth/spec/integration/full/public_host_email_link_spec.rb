@@ -225,6 +225,53 @@ RSpec.describe 'delivered email links use the public host (#4221)', type: :integ
     end
   end
 
+  # Membership does not say that the account belongs to the organization: an
+  # invited person, or the owner, usually signed up on the main site.
+  describe 'a member whose account was not created on the domain' do
+    let(:signup_domain) { nil }
+
+    def expect_canonical_reset_mail
+      expect(URI.parse(reset_link).host).to eq(URI.parse(Auth::PublicHost.canonical_base_url).host)
+      expect(delivered_email[:subject].to_s).to include(Auth::PublicHost.canonical_host)
+      expect(delivered_email[:subject].to_s).not_to include(tenant_domain)
+      expect(delivered_email[:body].to_s).not_to include(tenant_domain)
+    end
+
+    it 'gets the link and the branding of the main site behind a proxy', :aggregate_failures do
+      request_password_reset(host: origin_host, forwarded: tenant_domain)
+      expect_canonical_reset_mail
+    end
+
+    it 'gets the link and the branding of the main site with the domain in Host', :aggregate_failures do
+      request_password_reset(host: tenant_domain)
+      expect_canonical_reset_mail
+    end
+
+    context 'when the account was created on another custom domain' do
+      let(:signup_domain) { instance_double(Onetime::CustomDomain, identifier: "other-#{run_id}") }
+
+      it 'gets the link and the branding of the main site', :aggregate_failures do
+        request_password_reset(host: tenant_domain)
+        expect_canonical_reset_mail
+      end
+    end
+  end
+
+  # DomainStrategy serves the request as the main site then, but the host the
+  # browser asked for is still in the env (Rack::DetectHost).
+  describe 'when custom domains are off' do
+    it 'does not build the link on a registered domain', :aggregate_failures do
+      OT.conf.get('features')['domains'] = OT.conf.get('features.domains').merge('enabled' => false)
+      Onetime::Middleware::DomainStrategy.initialize_from_config
+
+      request_password_reset(host: origin_host, forwarded: tenant_domain)
+
+      expect(last_request.env[Rack::DetectHost.result_field_name]).to eq(tenant_domain)
+      expect(URI.parse(reset_link).host).to eq(URI.parse(Auth::PublicHost.canonical_base_url).host)
+      expect(delivered_email[:body].to_s).not_to include(tenant_domain)
+    end
+  end
+
   describe 'a password account registered through the tenant, without an invitation' do
     # Override the eager parent fixture: these accounts must come from HTTP signup,
     # not seed_account_with_password or the parent's membership injection.
