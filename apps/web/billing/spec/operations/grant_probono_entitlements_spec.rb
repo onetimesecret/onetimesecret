@@ -39,7 +39,7 @@ RSpec.describe Billing::Operations::GrantProbonoEntitlements do
       default_org_id: nil,
       anonymous?: false,
       :planid= => nil,
-      save: true,
+      persist_fields!: true,
     )
   end
 
@@ -396,7 +396,7 @@ RSpec.describe Billing::Operations::GrantProbonoEntitlements do
       allow(org).to receive(:complimentary=) { |_| call_order << :complimentary_set }
       allow(org).to receive(:save) { call_order << :org_save }
       allow(customer).to receive(:planid=) { |_| call_order << :clear_customer_planid }
-      allow(customer).to receive(:save) { call_order << :customer_save }
+      allow(customer).to receive(:persist_fields!) { call_order << :customer_save }
 
       described_class.call(customer)
 
@@ -415,7 +415,7 @@ RSpec.describe Billing::Operations::GrantProbonoEntitlements do
       expect(org).not_to receive(:complimentary=)
       expect(org).not_to receive(:save)
       expect(customer).not_to receive(:planid=)
-      expect(customer).not_to receive(:save)
+      expect(customer).not_to receive(:persist_fields!)
 
       expect {
         described_class.call(customer)
