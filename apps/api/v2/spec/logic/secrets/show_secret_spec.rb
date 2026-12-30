@@ -425,19 +425,20 @@ RSpec.describe V2::Logic::Secrets::ShowSecret, type: :integration do
           .with(an_object_having_attributes(extid: owner.extid), own_address_only: true)
       end
 
-      # A link sent to an earlier address, before an operator changed it,
-      # proves that mailbox only; one minted before the delivery address was
-      # recorded says nothing about which. Both verify the owner, as the
-      # direct stamp did, and run no claim (RevealSecret is pinned the same
-      # way, end to end, in reveal_secret_spec.rb).
-      it 'verifies the owner without the claim for a link sent to another address' do
+      # A link sent to an earlier address proves that mailbox only. One minted
+      # before the delivery address was recorded says nothing about which: it
+      # verifies the owner, as the direct stamp did, and runs no claim
+      # (RevealSecret is pinned the same way, end to end, in
+      # reveal_secret_spec.rb).
+      it 'refuses a link sent to another address, and leaves the owner unverified', :aggregate_failures do
         record_delivery!(secret, "show-elsewhere-#{SecureRandom.hex(6)}@example.com")
         logic = build_logic({ 'identifier' => secret.identifier, 'continue' => 'true' })
         logic.process_params
-        logic.process
 
-        expect(logic.secret_value).to eq('a secret value')
-        expect(Onetime::Customer.load(owner.objid).verified_by).to eq('email')
+        expect { logic.process }.to raise_error(Onetime::FormError, /verification is not valid/i)
+
+        expect(logic.secret_value).to be_nil
+        expect(Onetime::Customer.load(owner.objid).verified?).to be(false)
         expect(Auth::Operations::EnsureDefaultWorkspace).not_to have_received(:claim_pending_federation_for)
       end
 

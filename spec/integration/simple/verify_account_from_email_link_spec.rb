@@ -37,6 +37,7 @@
 # =============================================================================
 
 require_relative '../integration_spec_helper'
+require 'auth/operations/customers/change_email'
 
 RSpec.describe 'Verify a simple-mode account from the emailed link without a customer (#4831)', type: :integration do
   include Rack::Test::Methods
@@ -180,6 +181,29 @@ RSpec.describe 'Verify a simple-mode account from the emailed link without a cus
       cust.refresh!
       expect(cust.verified?).to be(true)
       expect(Onetime::Secret.load(secret_id)&.viewable?).to be_falsey
+    end
+
+    # The pointer names the last link only, and for a day; the link works for
+    # weeks. So an address change cannot find each one, and it is refused here.
+    it "refuses a link that went to an earlier address through #{route}", :aggregate_failures do
+      cust, secret_id = sign_up
+      cust.reset_secret.delete!
+      new_email       = "moved-#{cust.email}"
+      @created_emails << new_email
+      change          = Auth::Operations::Customers::ChangeEmail.new(
+        customer: Onetime::Customer.load(cust.objid), new_email: new_email, actor: 'cli', dry_run: false,
+      ).call
+      expect(change.status).to eq(:success)
+
+      token = anonymous_visit
+      instance_exec(secret_id, token, &reveal)
+
+      expect(last_response.status).to be_between(400, 499)
+      expect(last_response.body).not_to include('fortune cookie')
+      stored = Onetime::Customer.load(cust.objid)
+      expect(stored.email).to eq(new_email)
+      expect(stored.verified?).to be(false)
+      expect(stored.verified_by.to_s).to eq('')
     end
   end
 

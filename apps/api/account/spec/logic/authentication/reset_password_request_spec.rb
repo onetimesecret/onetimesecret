@@ -69,6 +69,8 @@ RSpec.describe AccountAPI::Logic::Authentication::ResetPasswordRequest do
 
     # Customer lookup: default to an existing, non-pending (normal reset) account
     allow(Onetime::Customer).to receive(:find_by_email).with(email).and_return(customer)
+    # The read after the pointer is written: the address is still the same.
+    allow(Onetime::Customer).to receive(:load).with(customer.objid).and_return(customer)
     allow(customer).to receive(:pending?).and_return(false)
     allow(customer).to receive(:reset_secret=)
 

@@ -4,6 +4,7 @@
 
 # Loaded from the auth app AND from the CLI (which runs outside the auth app's
 # autoloader), so every dependency is required explicitly.
+require 'sequel'
 require 'onetime/models/colonel_audit_event'
 require 'onetime/audited_failure'
 require 'onetime/audit_reason'
@@ -14,6 +15,7 @@ require 'onetime/signup_validation'
 require 'auth/account_statuses'
 require 'auth/account_email_verification'
 require 'auth/operations/customers/set_verification'
+require 'auth/operations/retire_mailed_keys'
 
 module Auth
   module Operations
@@ -131,6 +133,20 @@ module Auth
       # status that is already `:partial`, so it carries the identical signal as
       # the `:verification_not_reset` WARNING instead.
       #
+      # ## Links that were emailed to the old address stop working
+      #
+      # A link for a password reset or a sign-in proves the mailbox it was sent
+      # to, and the account has another one now. In full mode the keys go in the
+      # transaction that writes the address (RetireMailedKeys), so a rolled-back
+      # swap keeps them. A swap that is compensated does not bring them back:
+      # the owner asks for a new link. In simple mode the link is the secret
+      # that Customer#reset_secret names (Customer#revoke_reset_link!). It is
+      # ended in full mode too, for an install that changes its mode. An
+      # account-verification link that nothing names any more is refused when it
+      # is used (SetCustomerVerification.record_mailbox_proof). A request
+      # that is under way sends no link once the address has changed
+      # (Auth::Config::Email::Delivery, ResetPasswordRequest).
+      #
       # ## Canonicalization is a change too (opt-in, #4726)
       #
       # rodauth-omniauth stored SSO addresses in the provider's casing while
@@ -186,6 +202,12 @@ module Auth
         include Onetime::Operations::AuditAttempt
 
         AUDIT_VERB = 'customer.change_email'
+
+        # The address is written first and the keys of the mailed links after
+        # it (RetireMailedKeys). A link that is being used locks its key first
+        # and the account second. PostgreSQL ends one of the two; if it is this
+        # one, it runs again.
+        DEADLOCK_RETRY = { retry_on: Sequel::SerializationFailure, num_retries: 3 }.freeze
 
         # A privileged mutation was asked for and REFUSED before anything moved.
         # Each records one `result: :failure` event. `:no_change` and `:planned`
@@ -460,9 +482,9 @@ module Auth
           customer_committed = false
           begin
             customer_committed = rekey_customer!(old_email)
+            end_customer_links(old_email)
             @orgs_reindexed    = reindex_orgs(old_email)
             rewrite_default_org_contacts(old_email)
-            clear_pending_change unless same_mailbox_rewrite?(old_email)
           rescue StandardError => ex
             return partial(old_email, auth_row_updated, customer_committed, ex)
           end
@@ -670,13 +692,17 @@ module Auth
           baseline = @expected_auth_email || @auth_row_email
           target   = target.where(email: baseline) if @allow_canonicalization && baseline
 
-          rows = db.transaction do
+          rows = db.transaction(**DEADLOCK_RETRY) do
             @prior_auth_verification = auth_verification_snapshot(db, target)
             target.update(
               email: @new_email,
               updated_at: Sequel::CURRENT_TIMESTAMP,
               **auth_verification_update(db, baseline),
-            )
+            ).tap do |updated|
+              next unless updated.to_i.positive? && !OT::Utils.same_mailbox?(baseline, @new_email)
+
+              Auth::Operations::RetireMailedKeys.call(db: db, account_id: account_id)
+            end
           end
           rows.to_i.positive?
         end
@@ -739,6 +765,8 @@ module Auth
             db[:accounts]
               .where(id: account_id)
               .update(restore)
+            # Those mailed to the new address in the meantime.
+            Auth::Operations::RetireMailedKeys.call(db: db, account_id: account_id)
           end
           true
         rescue StandardError => ex
@@ -868,6 +896,17 @@ module Auth
               exception: ex
             @warnings << :org_contact_email_failed
           end
+        end
+
+        # Right after the address is stored: from then on a second run of the
+        # change is :no_change, so what is left here is not done later.
+        # `partial` calls it again when it did not finish.
+        def end_customer_links(old_email)
+          return if @customer_links_ended || same_mailbox_rewrite?(old_email)
+
+          @customer.revoke_reset_link!
+          clear_pending_change
+          @customer_links_ended = true
         end
 
         # A live self-service pending change points at a DIFFERENT new address; if
@@ -1480,6 +1519,7 @@ module Auth
             # Authoritative stores agree on the NEW address; only secondary
             # indexes are behind. `customers doctor` repairs those.
             @warnings << :secondary_writes_incomplete
+            retry_ending_customer_links(old_email)
 
             # The swap LANDED in this sub-case, so the follow-up work is owed in
             # FULL, exactly as it is on :success — same three calls, same order,
@@ -1527,6 +1567,16 @@ module Auth
             verification_reset: verification_state == :reset,
             warnings: @warnings.uniq,
           )
+        end
+
+        # Does not raise: the audit event comes after it.
+        def retry_ending_customer_links(old_email)
+          end_customer_links(old_email)
+        rescue StandardError => ex
+          auth_logger.error '[customer.change_email] links mailed to the old address may still work',
+            extid: @customer.extid,
+            exception: ex
+          @warnings << :old_links_not_ended
         end
 
         # Undo of our own HSETNX claim, by the compare-and-delete above. Only

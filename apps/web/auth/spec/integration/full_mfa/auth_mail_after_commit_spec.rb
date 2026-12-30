@@ -226,6 +226,19 @@ RSpec.describe 'Auth emails and the auth database transaction',
       auth_db.run('DROP TRIGGER IF EXISTS refuse_resent_key')
     end
 
+    it 'answers as usual and keeps the earlier link when the address cannot be read before the email' do
+      email   = address('unread')
+      account = unverified_account(email)
+      before  = verification_key_row(account[:id])
+      # The comparison stands in for the read: a dataset is frozen.
+      allow(OT::Utils).to receive(:same_mailbox?).and_raise(Sequel::DatabaseDisconnectError)
+
+      expect(post_auth('verify-account-resend', login: email).status).to eq(200)
+
+      expect(deliveries).to be_empty
+      expect(verification_key_row(account[:id])).to eq(before)
+    end
+
     it 'still records the time when the address already got its email for the window' do
       email   = address('window')
       account = unverified_account(email)

@@ -193,7 +193,11 @@ module V2::Logic
           # (SetCustomerVerification#mailbox_proof_reaffirmed?) and still
           # retries the claim; a stamp that is not mailbox proof
           # ('stripe_payment', 'autoverify') is still upgraded to 'email'.
-          Auth::Operations::SetCustomerVerification.record_mailbox_proof(owner, secret) if owner.mailbox_proof_secret?(secret)
+          if owner.mailbox_proof_secret?(secret) &&
+             Auth::Operations::SetCustomerVerification.record_mailbox_proof(owner, secret) == :other_address
+            # Sent to an address that the account no longer has.
+            raise_form_error I18n.t('web.COMMON.verification_not_valid', locale: @locale, default: 'Verification not valid')
+          end
           # sess.clear wipes session data for this request. sess.destroy! does
           # not exist here — OT::Session::RackStore wraps Rack::Session::Abstract::PersistedSecure,
           # which exposes no public destroy method. clear is the correct call.
