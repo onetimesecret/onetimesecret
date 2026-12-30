@@ -738,6 +738,69 @@ describe('OrganizationSettings', () => {
     });
   });
 
+  describe('an invitation accepted between the two Members reads', () => {
+    const joined = { ...ownerRow, extid: 'member-2', email: pending.email, role: 'member' };
+    const replacement = { ...pending, id: 'invitation-2', email: 'next@example.com' };
+
+    beforeEach(async () => {
+      mockRouteParams.tab = 'members';
+      mockMembers.push(ownerRow);
+      mockFetchInvitations.mockResolvedValueOnce([pending]);
+      await mountComponent();
+      await switchToSettingsTab(wrapper);
+      mockGetPermissions.mockResolvedValueOnce(singlePermission(true));
+    });
+
+    it.each(['roster', 'invitations'])('rechecks once when the %s response arrives first', async first => {
+      // The roster snapshot predates acceptance, even when it arrives last.
+      mockRoster.fetchMembers.mockImplementationOnce(async () => {
+        mockRoster.loading = first === 'invitations';
+      }).mockImplementationOnce(async () => {
+        mockMembers.push(joined);
+      });
+      // A new invitation can leave the count unchanged.
+      mockFetchInvitations.mockResolvedValueOnce([replacement]);
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
+      if (first === 'invitations') {
+        expect(mockRoster.fetchMembers).toHaveBeenCalledTimes(2);
+        mockRoster.loading = false;
+        await flushPromises();
+      }
+
+      expect(panel().getComponent({ name: 'MembersTable' }).props('members')).toEqual([ownerRow, joined]);
+      expect(panel().get('h3 + p').text()).toContain('2 web.organizations.members.member_plural');
+      expect(panel().get('[data-testid="org-invitation-row"]').text()).toContain(replacement.email);
+      expect(mockRoster.fetchMembers).toHaveBeenCalledTimes(3);
+      expect(mockFetchInvitations).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not recheck when the same invitation is still pending', async () => {
+      mockFetchInvitations.mockResolvedValueOnce([pending]);
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
+      expect(mockRoster.fetchMembers).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not add a member if the invitation disappeared for another reason', async () => {
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
+      expect(mockRoster.fetchMembers).toHaveBeenCalledTimes(3);
+      expect(panel().find('[data-testid="org-invitation-row"]').exists()).toBe(false);
+      expect(panel().getComponent({ name: 'MembersTable' }).props('members')).toEqual([ownerRow]);
+    });
+
+    it('leaves a failed roster read for an explicit retry', async () => {
+      mockRoster.fetchMembers.mockImplementationOnce(async () => {
+        Object.assign(mockRoster, { isInitialized: false, loadFailed: true });
+      });
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
+      expect(panel().get('[role="alert"] + button').text()).toBe('web.organizations.audit.retry');
+      expect(mockRoster.fetchMembers).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('switching tabs during an invitation', () => {
     const open = () => panel().findAll('button').find(button => button.text() === invite)!.trigger('click');
     const email = () => panel().get<HTMLInputElement>('#invite-email');
