@@ -223,6 +223,18 @@ module Onetime::Customer::Features
         result == 1
       end
 
+      # End the emailed link that reset_secret names, a password reset or an
+      # account verification, because the account's address changes.
+      #
+      # @return [void]
+      def revoke_reset_link!
+        recorded = reset_secret.value.to_s
+        # The pointer first: without it no password reset is accepted, also
+        # when the secret cannot be destroyed.
+        reset_secret.delete!
+        Onetime::Secret.find_by_identifier(recorded)&.destroy! unless recorded.empty?
+      end
+
       def valid_reset_secret!(secret)
         if is_valid = release_reset_pointer(secret)
           OT.ld "[valid_reset_secret!] Reset secret is valid for #{custid} #{secret.shortid}"

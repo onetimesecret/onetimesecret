@@ -56,6 +56,36 @@ module Auth::Config::Email
         put_in_outbox(deliver)
       end
 
+      # Whether the account still has the address it had when the email was
+      # made. The emails sent here have a link that signs a person in or lets
+      # them set a password, and an address change ends the links mailed before
+      # it (Auth::Operations::RetireMailedKeys). A request that is under way at
+      # that moment can write its key afterwards, so the link is not mailed.
+      #
+      # The caller asks after the key is committed. FOR UPDATE waits for an
+      # address change that has not committed yet, which can have looked for
+      # keys before this one was there. On SQLite such a change has the write
+      # lock, so the key could not be written in between.
+      #
+      # An account that is gone has no address to compare, and its link does
+      # not work.
+      def mailed_address_current?(account_id, address)
+        current = db[:accounts].where(id: account_id).for_update.get(:email)
+        return true if current.nil? || OT::Utils.same_mailbox?(current, address)
+
+        Auth::Logging.log_auth_event(:auth_email_withheld_address_changed, level: :info, account_id: account_id)
+        false
+      rescue Sequel::Error => ex
+        # No email, and no error for the caller: only an account that exists
+        # gets here.
+        Auth::Logging.log_error(:auth_email_withheld_address_unknown, exception: ex, account_id: account_id)
+        return false unless @resending_verify_account_email
+
+        # A resend stores its new key unless it hears that nothing was mailed,
+        # and answers as usual itself (VerificationKey).
+        raise Onetime::Mail::DeliveryError.new('The address of the account could not be read', original_error: ex, transient: true)
+      end
+
       def put_in_outbox(deliver)
         @auth_email_outbox ? @auth_email_outbox << deliver : deliver.call
       end
@@ -97,7 +127,12 @@ module Auth::Config::Email
         # hear that a synchronous delivery failed (VerificationKey).
         fallback = @resending_verify_account_email ? :sync_raise : :sync
 
+        # Read now: the block runs when `account` can be another one.
+        mailed_to = account && [account[:id], account[:email]]
+
         once_transaction_is_over do
+          next if mailed_to && !mailed_address_current?(*mailed_to)
+
           Onetime::Jobs::Publisher.enqueue_email_raw(message, fallback: fallback)
         end
       end
