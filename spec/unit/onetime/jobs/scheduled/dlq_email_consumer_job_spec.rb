@@ -79,6 +79,35 @@ RSpec.describe Onetime::Jobs::Scheduled::DlqEmailConsumerJob do
       end
     end
 
+    describe 'raw recipient validation' do
+      before { allow(queue).to receive(:message_count).and_return(1) }
+
+      [nil, [], 'a,b@example.com', ['a,b@example.com'], '=?utf-8?q?Ops?= <ops@example.com>'].each do |recipient|
+        context "with #{recipient.inspect}" do
+          let(:payload) { JSON.generate(raw: true, email: { to: recipient }) }
+
+          it 'commits a discard without reserving or publishing a replay' do
+            expect(described_class).not_to receive(:reserve_replay)
+            expect(exchange).not_to receive(:publish)
+            expect(channel).to receive(:nack).with(1, false, false).ordered
+            expect(channel).to receive(:tx_commit).once.ordered
+            expect(logger).to receive(:info).with(/discarded_invalid_recipient=1/)
+            run_batch
+          end
+        end
+      end
+
+      context 'with a quoted display name in a Rodauth address array' do
+        let(:payload) { JSON.generate(raw: true, email: { to: ['"Doe, Jane" <jane@example.com>'] }) }
+
+        it 'still replays the original message' do
+          expect(exchange).to receive(:publish).with(payload, anything).once
+          expect(channel).to receive(:ack).with(1)
+          run_batch
+        end
+      end
+    end
+
     it 'selects transactions before popping, commits the publish, then commits the ack' do
       allow(queue).to receive(:message_count).and_return(1)
       expect(channel).to receive(:tx_select).ordered
@@ -497,7 +526,7 @@ RSpec.describe Onetime::Jobs::Scheduled::DlqEmailConsumerJob do
       double(message_id: message_id, content_type: 'application/json',
         headers: { 'x-death' => [{ 'queue' => 'email.message.send' }] })
     end
-    let(:payload) { JSON.generate('raw' => true, 'body' => 'test auth email') }
+    let(:payload) { JSON.generate('raw' => true, 'email' => { 'to' => 'test@example.com', 'body' => 'test auth email' }) }
     let(:exchange) { double(publish: nil, on_return: nil) }
     let(:channel) { tx_channel(exchange) }
     let(:results) { described_class.send(:new_results) }
