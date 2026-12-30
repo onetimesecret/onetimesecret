@@ -98,7 +98,7 @@ RSpec.describe 'auth and account route failure-code coverage (#4469)' do
         route.table == 'apps/web/core/routes.txt' && route.verb == 'POST' && route.path == '/auth/login'
       end
       expect(login.auth).to eq(%w[noauth])
-      expect(declaration.codes_for(login)).to contain_exactly(:invalid_credentials, :suspended_credentials)
+      expect(declaration.codes_for(login)).to contain_exactly(:invalid_credentials, :suspended_credentials, :account_unverified)
     end
 
     it 'uses only codes from the one vocabulary' do

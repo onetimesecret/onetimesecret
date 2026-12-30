@@ -67,7 +67,8 @@ export const SESSION_FAILURE_CODES = {
   api_token_expired: 'credential',
   suspended_credentials: 'credential',
   // Answered with 403 by Rodauth (lockout, unverified account); the only
-  // 403s that carry the pair.
+  // 403s that carry the pair. The simple-mode sign-in answers an unverified
+  // account with 401 when sign-ups are verified automatically.
   account_locked: 'credential',
   account_unverified: 'credential',
 } as const satisfies Record<string, SessionFailureScope>;

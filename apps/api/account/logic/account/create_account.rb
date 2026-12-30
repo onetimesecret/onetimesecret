@@ -169,7 +169,8 @@ module AccountAPI::Logic
               # The email could not be handed over. A delivery that fails later
               # is logged where it happens (Logic::Base#send_verification_email).
               OT.lw "[signup] Verification email failed for #{cust.obscure_email} — account is unverified and cannot sign in. " \
-                    'Fix emailer config (EMAILER_MODE/SMTP_HOST), set AUTH_AUTOVERIFY=true, or run: bin/ots customers verify EMAIL'
+                    'Fix emailer config (EMAILER_MODE/SMTP_HOST), or run: bin/ots customers verify EMAIL. ' \
+                    'AUTH_AUTOVERIFY=true applies to later sign-ups only'
             when :throttled
               # Not a mail problem: the per-address window
               # (Onetime::Security::VerificationEmailWindow) held it back.

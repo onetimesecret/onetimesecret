@@ -79,6 +79,46 @@ RSpec.describe 'Credential failure codes on the simple-mode sign-in (#4469)', ty
     )
   end
 
+  # Under autoverify no verification email is sent, so an account that is still
+  # unverified is refused instead of being told to check its email.
+  it 'codes a valid password on an unverified account as account_unverified under autoverify', :aggregate_failures do
+    unverify_matrix_customer
+    allow(OT.conf).to receive(:get).and_call_original
+    allow(OT.conf).to receive(:get).with('site.authentication.autoverify').and_return('true')
+
+    post_json '/auth/login', { login: @matrix_email, password: matrix_password }
+
+    expect(last_response.status).to eq(401)
+    expect(json_response).to include(
+      'error' => 'This account is not verified. Contact support for assistance.',
+      'field-error' => %w[email unverified],
+      'code' => 'account_unverified',
+      'code_scope' => 'credential',
+    )
+    expect(json_response).not_to have_key('next_action')
+
+    post_json '/auth/login', { login: @matrix_email, password: 'not-the-password' }
+    expect(json_response).to include('code' => 'invalid_credentials')
+  end
+
+  it 'answers the same account with verify_email when autoverify is off', :aggregate_failures do
+    unverify_matrix_customer
+    allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_return(true)
+
+    post_json '/auth/login', { login: @matrix_email, password: matrix_password }
+
+    expect(last_response.status).to eq(200), last_response.body
+    expect(json_response).to include('next_action' => 'verify_email')
+    expect(json_response).not_to have_key('code')
+  ensure
+    Onetime::Security::VerificationEmailWindow.reset!(@matrix_email)
+  end
+
+  def unverify_matrix_customer
+    @matrix_customer.verified = 'false'
+    @matrix_customer.save
+  end
+
   it 'carries no code on a successful login' do
     post_json '/auth/login', { login: @matrix_email, password: matrix_password }
 

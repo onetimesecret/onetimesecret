@@ -145,6 +145,7 @@ distinguishes an unknown account from a wrong password or an unverified one.
 | `suspended_credentials` | `credential` | A valid API key, or the simple-mode password, on a suspended account. Only observable to a holder of the valid credential | 401 |
 | `account_locked` | `credential` | `POST /auth/login` on a locked-out account (Rodauth lockout; `lockout_error_status`, rodauth 2.45.0 `lib/rodauth/features/base.rb:54`). Rodauth already answers it with its own message | 403 |
 | `account_unverified` | `credential` | `POST /auth/login` on an account that has not completed verification (`unopen_account_error_status`, base.rb:81), with the generic message `config/rodauth_overrides.rb` returns; `POST /auth/sso-link-confirm` for the same account (`routes/sso_link_confirm.rb`) | 403 |
+| `account_unverified` | `credential` | The simple-mode `POST /auth/login` with the correct password on an unverified account, when `AUTH_AUTOVERIFY=true`: no verification email is sent then, so the sign-in is refused. Only observable to a holder of the password | 401 |
 
 The 403 rows are the one case the pair is rendered onto a 403: only for a
 credential-scope reason, never for a bare 403 and never for a session reason.
@@ -164,8 +165,8 @@ stashes are challenged with the RFC 6750
 `Bearer realm="onetimesecret", error="invalid_token"` (expiry adds
 `error_description="The access token expired"`). Every other credential refusal
 (`invalid_credentials` from Rodauth, the re-authentication and SSO-linking
-routes, and `invalid_credentials` or `suspended_credentials` from the
-simple-mode sign-in) is challenged with `Session realm="onetimesecret"`, as
+routes, and `invalid_credentials`, `suspended_credentials` or
+`account_unverified` from the simple-mode sign-in) is challenged with `Session realm="onetimesecret"`, as
 a session refusal is, even when that request also carried an
 `Authorization` header no strategy examined: a `Basic` challenge on the
 response to a browser fetch opens the browser's native credentials dialog,

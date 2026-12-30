@@ -286,9 +286,9 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
             }))
           end
 
-          it 'does not send verification email' do
+          it 'refuses the sign-in and does not send verification email' do
             expect(logic).not_to receive(:send_verification_email)
-            logic.process
+            expect { logic.process }.to raise_error(Onetime::FormError, /not verified/)
           end
         end
       end

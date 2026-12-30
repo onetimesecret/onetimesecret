@@ -58,7 +58,7 @@ module Onetime
       # deliver, for a template whose recipient is stuck without it.
       DELIVERY_FAILURE_HINTS = {
         welcome: 'The account is unverified and cannot sign in. Fix emailer config (EMAILER_MODE/SMTP_HOST), ' \
-                 'set AUTH_AUTOVERIFY=true, or run: bin/ots customers verify EMAIL',
+                 'or run: bin/ots customers verify EMAIL. AUTH_AUTOVERIFY=true applies to later sign-ups only',
       }.freeze
 
       class << self

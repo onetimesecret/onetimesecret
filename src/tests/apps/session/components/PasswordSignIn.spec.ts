@@ -121,6 +121,11 @@ describe.each(['standalone', 'tabbed'])('%s password sign-in', (variant) => {
       { error: 'Verify your account.', code: 'account_unverified', code_scope: 'credential' },
     ],
     [
+      'an unverified account that gets no email',
+      401,
+      { error: 'Not verified.', code: 'account_unverified', code_scope: 'credential' },
+    ],
+    [
       'a suspended account',
       401,
       { error: 'Suspended.', code: 'suspended_credentials', code_scope: 'credential' },

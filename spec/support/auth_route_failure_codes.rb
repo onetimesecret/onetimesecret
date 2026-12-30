@@ -101,8 +101,9 @@ module AuthRouteFailureCodes
   HANDLER_CODES = {
     # Simple-mode sign-in: Core::Controllers::Authentication#perform_authentication
     # (`failure_codes:`). `invalid` is the single non-enumerating rejection;
-    # `suspended` is only raised past a verified password.
-    ['apps/web/core/routes.txt', 'POST', '/auth/login'] => %i[invalid_credentials suspended_credentials].freeze,
+    # `suspended` and `unverified` are only raised past a verified password.
+    ['apps/web/core/routes.txt', 'POST', '/auth/login'] =>
+      %i[invalid_credentials suspended_credentials account_unverified].freeze,
   }.freeze
 
   OttoRoute = Struct.new(:table, :verb, :path, :definition, :auth, :line, keyword_init: true) do

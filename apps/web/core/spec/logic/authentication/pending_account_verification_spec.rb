@@ -168,30 +168,39 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
                                               )
       end
 
-      it 'does NOT send verification email for pending account' do
+      # No verification email is ever sent under autoverify, so "Check your
+      # email" would point at nothing (!5188, MR5188-R1).
+      it 'refuses the sign-in as unverified and sends no email', :aggregate_failures do
         expect(logic).not_to receive(:send_verification_email)
 
         logic.raise_concerns
-        logic.process
+        expect { logic.process }.to raise_error(Onetime::FormError, /not verified/) { |ex|
+          expect(ex.field).to eq('email')
+          expect(ex.error_type).to eq('unverified')
+        }
+        expect(logic.greenlighted).to be_nil
+        expect(Onetime::Session::Rotation).not_to have_received(:rotate!)
+        expect(session_data).to be_empty
       end
 
-      it 'still logs pending customer login' do
-        logger = double('Logger')
+      it 'logs the refusal with the command that verifies the account' do
+        logger = double('Logger', info: nil)
         allow(logic).to receive(:auth_logger).and_return(logger)
-        allow(logger).to receive(:info)
 
-        expect(logger).to receive(:info).with(
-          'Login pending customer verification',
-          hash_including(customer_id: 'cust_pending123', status: :pending),
-        )
-        # Should NOT log resending email
-        expect(logger).not_to receive(:info).with(
-          'Resending verification email (autoverify disabled)',
-          anything,
+        expect(logger).to receive(:warn).with(
+          'Login rejected: account unverified and autoverify sends no email',
+          hash_including(user_id: 'cust_pending123', reason: :unverified, hint: 'bin/ots customers verify EMAIL'),
         )
 
         logic.raise_concerns
-        logic.process
+        expect { logic.process }.to raise_error(Onetime::FormError)
+      end
+
+      it 'answers a suspended account as suspended' do
+        allow(pending_customer).to receive(:suspended?).and_return(true)
+
+        logic.raise_concerns
+        expect { logic.process }.to raise_error(Onetime::FormError, /suspended/)
       end
     end
 
