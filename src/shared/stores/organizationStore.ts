@@ -17,6 +17,7 @@ import { updateSharingPolicyRequestSchema } from '@/schemas/api/organizations/re
 import type { SharingPolicy } from '@/schemas/contracts/sharing-policy';
 import { loggingService } from '@/services/logging.service';
 import { useApi } from '@/shared/composables/useApi';
+import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
 import type {
   CreateInvitationPayload,
   CreateOrganizationPayload,
@@ -33,7 +34,7 @@ import {
 import { gracefulParse } from '@/utils/schemaValidation';
 import { CanceledError, isAxiosError, isCancel } from 'axios';
 import { defineStore } from 'pinia';
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { z } from 'zod';
 
 import { useAuthStore } from './authStore';
@@ -458,8 +459,17 @@ export const useOrganizationStore = defineStore('organization', () => {
     readsAtSend?: number;
     refreshedPlan?: PlanFields & { updated: number };
   }
-  const pendingUpdates = new Set<PendingUpdate>();
+  const pendingUpdates = shallowReactive(new Set<PendingUpdate>());
   let readSequence = 0;
+
+  // A Sharing save can outlive its form. Keep the reload warning through
+  // the wait for an earlier visit's reply and the subsequent PUT.
+  const sharingSaves = computed(() => [...pendingUpdates].filter(update => update.kind === 'sharing'));
+  useUnsavedInputGuard(() => sharingSaves.value.length > 0);
+
+  function hasQueuedSharingSave(extid: string): boolean {
+    return sharingSaves.value.filter(update => update.extid === extid).length > 1;
+  }
 
   // A rename or billing reply includes a snapshot of unrelated sharing settings.
   // Carry forward only reads started after the PUT went out, even for queued saves.
@@ -1343,6 +1353,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     hasNonDefaultOrganizations,
     getOrganizationById,
     getOrganizationByExtid,
+    hasQueuedSharingSave,
     defaultOrganization,
     defaultUnconfirmed,
     isInitialized,

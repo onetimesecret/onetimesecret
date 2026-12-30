@@ -5,9 +5,11 @@ import type { SharingPolicy } from '@/schemas/contracts/sharing-policy';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { createTestingPinia } from '@pinia/testing';
-import { flushPromises, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createTestI18n } from '@tests/setup';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+enableAutoUnmount(afterEach);
 
 // The server substitutes this policy when the stored one cannot be read.
 const strictest: SharingPolicy = {
@@ -80,6 +82,40 @@ describe('SharingPolicyForm save feedback', () => {
     expect(wrapper.text()).not.toContain(success);
     expect(wrapper.text()).not.toContain(unsaved);
     expect(store.updateSharingPolicy).toHaveBeenCalledOnce();
+  });
+
+  it('announces the wait separately from sending the save', async () => {
+    const { wrapper, store } = mountForm();
+    let finish!: () => void;
+    vi.mocked(store.updateSharingPolicy).mockReturnValueOnce(
+      new Promise(resolve => { finish = () => resolve({ extid: 'on1abc' } as never); })
+    );
+    vi.mocked(store.hasQueuedSharingSave).mockReturnValue(true);
+    await wrapper.get('input[type="number"]').setValue('300');
+    await wrapper.get('form').trigger('submit');
+    const button = wrapper.get<HTMLButtonElement>('button[type="submit"]');
+    expect(button.element.disabled).toBe(true);
+    expect(button.text()).toBe('web.COMMON.save_changes');
+    expect(wrapper.get('[role="status"]').text()).toBe('web.organizations.sharing_policy.waiting_for_save');
+    expect(store.hasQueuedSharingSave).toHaveBeenCalledWith('on1abc');
+    finish();
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('web.organizations.sharing_policy.waiting_for_save');
+  });
+
+  it('warns before reloading a rejected lifetime edit until it is undone', async () => {
+    const { wrapper, store } = mountForm();
+    const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    vi.mocked(store.updateSharingPolicy).mockRejectedValueOnce(new Error('Rejected'));
+    const lifetime = wrapper.get('input[type="number"]');
+    expect(canReload()).toBe(true);
+    await lifetime.setValue('300');
+    expect(canReload()).toBe(false);
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(canReload()).toBe(false);
+    await lifetime.setValue('60');
+    expect(canReload()).toBe(true);
   });
 
   it('clears a failure if a later refresh confirms the same draft', async () => {

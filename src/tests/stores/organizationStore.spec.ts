@@ -2433,6 +2433,51 @@ describe('Organization Store', () => {
         return release;
       }
 
+      const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+      it('guards reload while a second Sharing save waits and until its own reply arrives', async () => {
+        const url = path + '/sharing-policy';
+        const releaseFirst = delayFirst(url);
+        let releaseSecond!: () => void;
+        const gate = new Promise<void>((resolve) => { releaseSecond = resolve; });
+        axiosMock?.onPut(url).reply(async ({ data }) => {
+          await gate;
+          return [200, { record: { ...mockOrganizationRaw, ...JSON.parse(data) } }];
+        });
+        expect(canReload()).toBe(true);
+        const first = lifetime(1800);
+        const second = lifetime(300);
+        try {
+          await vi.waitFor(() => expect(axiosMock?.history.put).toHaveLength(1));
+          expect(canReload()).toBe(false);
+          expect(store.hasQueuedSharingSave('on123abc')).toBe(true);
+          expect(store.hasQueuedSharingSave('on2')).toBe(false);
+
+          releaseFirst();
+          await vi.waitFor(() => expect(axiosMock?.history.put).toHaveLength(2));
+          expect(store.hasQueuedSharingSave('on123abc')).toBe(false);
+          expect(canReload()).toBe(false);
+        } finally {
+          releaseFirst();
+          releaseSecond();
+          await Promise.all([first, second]);
+        }
+        expect(canReload()).toBe(true);
+      });
+
+      it('clears the Sharing warning on reset even before a delayed reply arrives', async () => {
+        const release = delayFirst(path + '/sharing-policy');
+        const save = lifetime(1800);
+        try {
+          expect(canReload()).toBe(false);
+          store.$reset();
+          expect(canReload()).toBe(true);
+        } finally {
+          release();
+          await save;
+        }
+      });
+
       it.each(['name', 'lifetime'])('applies the last %s after a delayed save', async (field) => {
         const name = field === 'name';
         const release = delayFirst(name ? path : `${path}/sharing-policy`);
