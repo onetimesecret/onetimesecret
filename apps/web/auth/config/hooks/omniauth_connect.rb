@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'auth/account_wide_routes'
 require 'auth/operations/authorize_tenant_connect'
 require 'auth/operations/bind_sso_identity'
 require 'onetime/session/recent_reauth'
@@ -157,6 +158,8 @@ module Auth::Config::Hooks
           refuse_omniauth_connect!('tenant_issuerless', wrong_domain: true)
         end
 
+        refuse_identity_that_reaches_further!(customer, domain_id, issuer) if domain_id
+
         { session_account: session_account, issuer: issuer }
       rescue StandardError => ex
         Auth::Logging.log_auth_event(
@@ -165,6 +168,38 @@ module Auth::Config::Hooks
           error_class: ex.class.name,
         )
         refuse_omniauth_connect!('lookup_error')
+      end
+
+      # An OIDC or Entra identity is stored without the domain it was connected
+      # on, so it also signs in wherever the same provider and issuer are
+      # accepted. A session on a custom domain therefore connects one that the
+      # main site, or a domain of another organization of the account, accepts
+      # only for an account that was created on that domain.
+      def refuse_identity_that_reaches_further!(customer, domain_id, issuer)
+        return if Auth::AccountWideRoutes.allowed?(self)
+
+        if Auth::Config::Features::OmniAuth.platform_accepts_issuer?(provider: omniauth_provider, issuer: issuer)
+          refuse_omniauth_connect!('main_site_identity', wrong_domain: true)
+        end
+        return unless identity_of_another_organization?(customer, domain_id, issuer)
+
+        refuse_omniauth_connect!('other_organization_identity', wrong_domain: true)
+      end
+
+      # Whether a domain of another organization the customer belongs to has SSO
+      # configured, in use or not, with this provider and issuer. A failed read
+      # raises, and the caller refuses.
+      def identity_of_another_organization?(customer, domain_id, issuer)
+        owner_id = Onetime::CustomDomain.find_by_identifier(domain_id)&.org_id.to_s
+
+        customer.organization_instances.to_a.any? do |organization|
+          next false if organization.objid.to_s == owner_id
+
+          organization.list_domains.any? do |domain|
+            config = domain.sso_config
+            config && config.platform_route_name.to_s == omniauth_provider.to_s && config.accepts_issuer?(issuer)
+          end
+        end
       end
 
       # No rescue here. Once BindSsoIdentity has written the row, an exception

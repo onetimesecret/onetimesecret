@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/session/surface'
 require 'onetime/utils/client_ip'
 require 'onetime/security/login_source_rate_limiter'
 
@@ -289,7 +290,33 @@ module Auth::Config::Hooks
               webauthn_user_verification_required_message,
             )
           end
+          refuse_passkey_of_another_domain!(credential.id)
           credential
+        end
+
+        # A passkey registered on a custom domain signs in on that domain
+        # only. A browser keeps to that by itself, because the RP ID is the
+        # domain; this is the same rule on the server. A session on a custom
+        # domain can register one, and must not gain the rest of the account
+        # with it (Onetime::Session::OrganizationScope). Answered like an
+        # assertion that does not verify. A passkey from another host, or from
+        # before the surface was recorded, is left to the RP ID.
+        def refuse_passkey_of_another_domain!(webauthn_id)
+          recorded = webauthn_keys_ds.where(webauthn_keys_webauthn_id_column => webauthn_id).get(:surface_scope)
+          return if recorded.to_s.empty?
+
+          surface = JSON.parse(recorded)
+          return unless surface['kind'] == 'custom'
+          return if surface == Onetime::Session::Surface.for_env(request.env)
+
+          Onetime.get_logger('Auth::WebAuthn').warn 'Passkey refused: registered on another custom domain',
+            account_id: account && account[:id]
+          throw_error_reason(
+            :invalid_webauthn_auth_param,
+            invalid_key_error_status,
+            webauthn_auth_param,
+            webauthn_invalid_auth_param_message,
+          )
         end
 
         # The route reports webauthn_login_error_flash as the JSON `error`,
