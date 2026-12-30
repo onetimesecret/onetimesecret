@@ -55,6 +55,12 @@ module Auth::Config::Features
       auth.auto_add_recovery_codes? true  # Automatically generate recovery codes
       auth.recovery_codes_limit RECOVERY_CODES_LIMIT
 
+      # A request for new recovery codes replaces the whole set
+      # (before_add_recovery_codes in hooks/mfa.rb), so it is accepted at any
+      # number of unused codes. Rodauth's default accepts it only below the
+      # limit, because Rodauth only adds the codes that are missing.
+      auth.can_add_recovery_codes? { true }
+
       # Critical: Orphaned recovery codes create a "zombie MFA state"
       # where Rodauth still considers MFA active because recovery codes
       # count as an authentication method.

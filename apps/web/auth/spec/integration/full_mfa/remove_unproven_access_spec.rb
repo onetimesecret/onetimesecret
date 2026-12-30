@@ -381,6 +381,28 @@ RSpec.describe 'First mailed link on an account opened without a verified addres
         expect(last_response.status).to eq(503)
         expect(sign_in_methods[:otp]).to eq(0)
       end
+
+      it 'refuses new recovery codes', :aggregate_failures do
+        remove_second_factors
+        sso_sign_in(first_uid, email_verified: false)
+        csrf_json_post('/auth/otp-setup', {})
+        setup = json_body
+        csrf_json_post(
+          '/auth/otp-setup',
+          otp_setup: setup['otp_setup'],
+          otp_raw_secret: setup['otp_raw_secret'],
+          otp_code: ROTP::TOTP.new(setup['otp_setup']).now,
+        )
+        expect(last_response.status).to eq(200), last_response.body
+        codes = auth_db[:account_recovery_codes].where(id: row[:id]).select_order_map(:code)
+
+        overtake_at_next_check { csrf_json_post('/auth/recovery-codes', add: 'true') }
+
+        expect(last_response.status).to eq(503), last_response.body
+        expect(json_body).not_to have_key('codes')
+        # The rollback brings back what the removal deleted (see above).
+        expect(auth_db[:account_recovery_codes].where(id: row[:id]).select_order_map(:code)).to eq(codes)
+      end
     end
 
     it 'keeps the removal when the identity of an emailed SSO link belongs to another account', :aggregate_failures do

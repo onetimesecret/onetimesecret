@@ -61,8 +61,8 @@
 #   mfa.rb              before_otp_setup_route, after_otp_disable,
 #                       before_otp_setup, after_otp_setup, before_otp_auth_route,
 #                       before_otp_authentication, after_otp_authentication_failure,
-#                       before_recovery_auth, after_add_recovery_codes,
-#                       before_view_recovery_codes
+#                       before_recovery_auth, before_add_recovery_codes,
+#                       after_add_recovery_codes, before_view_recovery_codes
 #   two_factor.rb       after_two_factor_authentication (completion of ANY
 #                       second factor — OTP, recovery code, or WebAuthn
 #                       passkey; registered when mfa OR webauthn is enabled,

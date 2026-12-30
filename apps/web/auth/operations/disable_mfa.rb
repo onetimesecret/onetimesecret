@@ -13,7 +13,7 @@
 #   Auth::Operations::DisableMfa.new(email: 'user@example.com').call
 #
 # Or via the convenience class method:
-#   Auth::Operations::DisableMfa.call('user@example.com')
+#   Auth::Operations::DisableMfa.call(email: 'user@example.com')
 #
 
 module Auth
@@ -31,10 +31,7 @@ module Auth
       def call
         return false unless validate_customer
         return false unless validate_account
-        return false unless mfa_enabled?
-
-        disable_otp_authentication
-        disable_recovery_codes
+        return false unless remove_second_factor
 
         log_success
         notify_customer
@@ -100,6 +97,22 @@ module Auth
 
         @account_id = @account[:id]
         true
+      end
+
+      # Removes the authenticator and the recovery codes together. The accounts
+      # row is locked first, so that a request for new recovery codes at the
+      # same moment (before_add_recovery_codes, config/hooks/mfa.rb) leaves no
+      # codes behind: it ends before this, or it finds the authenticator gone.
+      # @return [Boolean] false when there was nothing to remove
+      def remove_second_factor
+        @db.transaction do
+          @db[:accounts].where(id: @account_id).for_update.get(:id)
+          next false unless mfa_enabled?
+
+          disable_otp_authentication
+          disable_recovery_codes
+          true
+        end
       end
 
       # Checks if MFA is enabled for this account
