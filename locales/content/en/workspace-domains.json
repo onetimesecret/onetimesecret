@@ -1107,7 +1107,7 @@
   "web.domains.email.dns_ownership_hint": {
     "text": "This record proves that your organization may send from this domain. Other organizations that use the domain need their own record.",
     "context": "Help text under a TXT record in the list of DNS records for a custom email sender. The record is not from the mail provider: its value is different for each organization.",
-    "content_hash": "PLACEHOLDER_HASH"
+    "content_hash": "9f0685da"
   },
   "web.domains.email.copy": {
     "text": "Copy",
