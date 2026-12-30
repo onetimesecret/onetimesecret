@@ -372,7 +372,14 @@ module Auth::Config::Hooks
         # Called from before_*_setup, inside the setup transaction and before
         # Rodauth decides whether to mark the session (the same
         # two_factor_authenticated? test, in the same request).
+        #
+        # The accounts row is locked until the commit, as a sign-in locks it
+        # (before_login, hooks/login.rb). A sign-in that came first has
+        # committed its session row by now, and Rodauth's active_sessions
+        # deletes it after the setup of a first factor. One that comes later
+        # waits, and then finds the new factor.
         def note_two_factor_state_before_setup
+          db[accounts_table].where(account_id_column => account_id).for_update.get(account_id_column)
           @two_factor_setup_marks_session = !two_factor_authenticated?
         end
 

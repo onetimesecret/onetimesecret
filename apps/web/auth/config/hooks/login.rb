@@ -259,6 +259,16 @@ module Auth::Config::Hooks
         Auth::Config::Hooks::Login.refuse_account_of_removed_customer!(self)
         Auth::Config::Hooks::Login.refuse_non_member_on_custom_domain!(self)
 
+        # One at a time with the setup of a second factor, which takes the same
+        # lock (note_two_factor_state_before_setup, hooks/two_factor.rb). The
+        # setup of the first factor ends the other sessions of the account, and
+        # after_login asks for a factor that is there. On PostgreSQL neither
+        # sees what the other has not committed, so without the lock a sign-in
+        # that is under way during the setup would go on without the factor.
+        # Locked before the session row is written, not after. SQLite ignores
+        # the clause; its transactions already run one at a time.
+        db[accounts_table].where(account_id_column => account_id).for_update.get(account_id_column)
+
         # The sign-in link was mailed to the address. On an account that an SSO
         # sign-in opened without a verified address, the sign-in methods from
         # before go now: ahead of the second-factor check in after_login, and
