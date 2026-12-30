@@ -156,6 +156,14 @@ module Auth::Config::Hooks
         )
           refuse_omniauth_connect!('tenant_issuerless', wrong_domain: true)
         end
+        # One that is already stored is no new identity: BindSsoIdentity
+        # answers for its owner, as it does for a shorter one.
+        if Auth::Config::Features::OmniAuth.identity_key_too_long?(uid: omniauth_uid, issuer: issuer) &&
+           db[omniauth_identities_table].where(
+             provider: omniauth_provider.to_s, issuer: issuer.to_s, uid: omniauth_uid,
+           ).empty?
+          refuse_omniauth_connect!('identity_key_too_long')
+        end
 
         { session_account: session_account, issuer: issuer }
       rescue StandardError => ex

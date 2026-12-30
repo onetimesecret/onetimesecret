@@ -48,6 +48,42 @@ module Auth::Config::Hooks
       value.nil? || (value.is_a?(String) && trimmed_claim(value).empty?)
     end
 
+    # Longest raw claim that is trimmed. More than an address can have, so
+    # that a padded one still gets through.
+    RAW_EMAIL_CLAIM_MAX_BYTES = 1024
+
+    # Stands for a claim that is no text (a list, an object). Not a String
+    # itself, so the guards still refuse it as invalid_email.
+    NON_STRING_EMAIL_CLAIM = :non_string_email_claim
+
+    # The email claim, trimmed, or a short placeholder when it is longer than
+    # the address of an account can be. The provider chooses the length. Every
+    # consumer reads the claim through omniauth_email, some of them inside the
+    # gem's write transaction, where a pattern that runs over megabytes keeps
+    # the whole auth database waiting. The placeholder is no address, so each
+    # check answers invalid_email, and the log shows the size.
+    #
+    # A claim that is no String gets a placeholder too, whatever its size: the
+    # guards and the log lines call to_s on it.
+    #
+    # @param value [Object] the raw claim as the IdP supplied it
+    # @return [String, Symbol, nil] trimmed claim, placeholder, or nil for nil
+    def self.bounded_email_claim(value)
+      return value if value.nil?
+      return NON_STRING_EMAIL_CLAIM unless value.is_a?(String)
+      return overlong_email_placeholder(value) if value.bytesize > RAW_EMAIL_CLAIM_MAX_BYTES
+
+      email = trimmed_claim(value)
+      return email if email.bytesize <= Onetime::SignupValidation::MAX_EMAIL_BYTES
+
+      overlong_email_placeholder(value)
+    end
+
+    def self.overlong_email_placeholder(value)
+      "[address of #{value.bytesize} bytes]"
+    end
+    private_class_method :overlong_email_placeholder
+
     # Rodauth builds the account from omniauth_email BEFORE the creation guard
     # validates it, and rodauth-omniauth persists it without normalize_login.
     # Canonicalize at the accessor so the domain gates, the account lookup,
@@ -500,7 +536,9 @@ module Auth::Config::Hooks
       # (features/omniauth.rb:152), which the per-hook approach missed.
       #
       # Returns the resolved claim with SURROUNDING WHITESPACE TRIMMED, nil
-      # when the IdP supplied neither field, or a non-String claim unchanged.
+      # when the IdP supplied neither field. A claim that is too long for an
+      # account or is no String gives a placeholder that every check refuses
+      # (bounded_email_claim).
       #
       # WHY TRIM HERE AND NOT DOWNSTREAM: this accessor is the value Rodauth
       # INSERTS. omniauth_create_account -> omniauth_new_account ->
@@ -530,8 +568,8 @@ module Auth::Config::Hooks
       # '["user@contoso.com"]' — which satisfies both the structural guard below
       # AND the valid_email CHECK, so it would be INSERTED as the account's
       # login: a junk, unreachable account created silently on a 302. Only a
-      # String is an email claim; anything else is returned unchanged (and
-      # does not trigger the mail fallback), so the claim.is_a?(String) check
+      # String is an email claim; anything else gives a placeholder that is no
+      # String (and does not trigger the mail fallback), so the claim.is_a?(String) check
       # in before_omniauth_create_account refuses it as invalid_email rather
       # than the missing_email an absent claim gets.
       #
@@ -556,14 +594,14 @@ module Auth::Config::Hooks
       auth.auth_class_eval do
         def omniauth_email
           info  = omniauth_info || {}
-          claim = info['email']
+          claim = Auth::Config::Hooks::OmniAuth.bounded_email_claim(info['email'])
           if Auth::Config::Hooks::OmniAuth.blank_claim?(claim)
             raw   = (omniauth_extra && omniauth_extra['raw_info']) || {}
-            claim = raw['mail']
+            claim = Auth::Config::Hooks::OmniAuth.bounded_email_claim(raw['mail'])
           end
           return nil if Auth::Config::Hooks::OmniAuth.blank_claim?(claim)
 
-          Auth::Config::Hooks::OmniAuth.trimmed_claim(claim)
+          claim
         end
       end
       # rubocop:enable Lint/NestedMethodDefinition
@@ -1156,6 +1194,7 @@ module Auth::Config::Hooks
         end
 
         # Reject present but malformed emails, distinct from policy rejection:
+        # an address longer than an account can have, and
         # any shape the accounts.valid_email CHECK
         # constraint would reject (internal spaces, comma/semicolon in either
         # part, a dotless domain, etc. — see SignupValidation::VALID_EMAIL_PATTERN).
