@@ -765,7 +765,7 @@ module Auth::Config::Features
           redirect '/signin?auth_error=sso_not_configured'
         end
 
-        Auth::Config::Features::OmniAuth.lookup_identity(
+        identity = Auth::Config::Features::OmniAuth.lookup_identity(
           ds: omniauth_identities_ds,
           id_col: omniauth_identities_id_column,
           provider_col: omniauth_identities_provider_column,
@@ -777,6 +777,27 @@ module Auth::Config::Features
           platform_path: platform_path,
           saml_strategy: omniauth_saml_strategy?,
         )
+
+        # Everything that stores this key for a callback without an identity
+        # comes after this lookup: a new account, a trusted-email link and the
+        # two pending links in the datastore. An identity that is already
+        # stored keeps signing in, whatever its length. Connect does not look
+        # up here and has the same check (hooks/omniauth_connect.rb).
+        if identity.nil? &&
+           Auth::Config::Features::OmniAuth.identity_key_too_long?(uid: uid, issuer: issuer)
+          Auth::Logging.log_auth_event(
+            :omniauth_identity_key_too_long_refused,
+            level: :warn,
+            provider: provider,
+            surface: platform_path ? 'platform' : 'tenant',
+            uid_bytes: uid.to_s.bytesize,
+            issuer_bytes: issuer.to_s.bytesize,
+          )
+          record_tenant_sso_failure('account', 'sso_failed') if respond_to?(:record_tenant_sso_failure)
+          redirect '/signin?auth_error=sso_failed'
+        end
+
+        identity
       end
 
       # Persist the resolved issuer when a NEW identity row is created.

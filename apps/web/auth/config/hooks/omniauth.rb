@@ -1173,6 +1173,7 @@ module Auth::Config::Hooks
         end
 
         # Reject present but malformed emails, distinct from policy rejection:
+        # an address longer than an account can have, and
         # any shape the accounts.valid_email CHECK
         # constraint would reject (internal spaces, comma/semicolon in either
         # part, a dotless domain, etc. — see SignupValidation::VALID_EMAIL_PATTERN).

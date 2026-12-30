@@ -157,6 +157,9 @@ module Auth::Config::Hooks
         )
           refuse_omniauth_connect!('tenant_issuerless', wrong_domain: true)
         end
+        if Auth::Config::Features::OmniAuth.identity_key_too_long?(uid: omniauth_uid, issuer: issuer)
+          refuse_omniauth_connect!('identity_key_too_long')
+        end
 
         refuse_identity_that_reaches_further!(customer, domain_id, issuer) if domain_id
 
