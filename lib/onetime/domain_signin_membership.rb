@@ -22,11 +22,17 @@ module Onetime
   #
   #   1. The domain has no record or no organization: refused. Nobody is a
   #      member of an organization that is not there.
-  #   2. A sign-in through the domain's own SSO provider: allowed. The join
-  #      that follows (Auth::Operations::JoinDomainOrganization) creates the
-  #      membership, so a check here would refuse every first sign-in.
+  #   2. A sign-in through the domain's own SSO provider by an account that
+  #      is not in the organization yet: allowed. The join that follows
+  #      (Auth::Operations::JoinDomainOrganization) creates the membership,
+  #      so a check here would refuse every first sign-in. An account that
+  #      is in the organization already gets rules 4 and 5 like every other
+  #      method: the join does nothing for it, so a membership scoped to a
+  #      sibling domain must not pass here.
   #   3. An account that signed up on this domain and was never joined: it is
-  #      joined now, with access to this domain alone (.join_signup_domain!).
+  #      joined now, with access to this domain alone (.join_signup_domain!),
+  #      unless the domain's sign-up is off now or the organization has an
+  #      open invitation for the account.
   #   4. An active membership that can access the domain: allowed.
   #   5. A member in the organization's member set with no membership record
   #      (the membership migration is incomplete, see
@@ -92,13 +98,27 @@ module Onetime
         return refuse(:domain_without_organization, domain) unless organization
         return refuse(:no_customer, domain, organization) unless customer
 
-        if !tenant_sso_domain_id.to_s.empty? && tenant_sso_domain_id.to_s == domain.identifier.to_s
+        tenant_sso = !tenant_sso_domain_id.to_s.empty? && tenant_sso_domain_id.to_s == domain.identifier.to_s
+        membership = find_membership(organization, customer)
+
+        # First tenant SSO sign-in: the join that follows creates the
+        # membership. An account that is in the organization already is not
+        # touched by that join, so it is decided below like every other.
+        if tenant_sso && membership.nil? && !organization.member?(customer)
           return allow(:tenant_sso, domain, organization)
         end
 
-        join_signup_domain!(customer, domain: domain, organization: organization)
+        invited = open_invitation?(organization, customer)
 
-        decide_for_member(customer, domain, organization)
+        # An open invitation has its own role and scope. A join here would
+        # make the account a member first, and the invitation could then not
+        # be accepted. The join is not recorded as done, so it can run on a
+        # later sign-in when the invitation is gone.
+        if !invited && join_signup_domain!(customer, domain: domain, organization: organization) == :joined
+          membership = find_membership(organization, customer)
+        end
+
+        decide_for_member(customer, domain, organization, membership, invited)
       end
 
       # Make an account that signed up on a custom domain a member of the
@@ -120,8 +140,13 @@ module Onetime
       # @param domain [Onetime::CustomDomain, nil] the sign-up domain when the
       #   caller has it already
       # @param organization [Onetime::Organization, nil]
+      # The domain must offer sign-up NOW (an enabled SignupConfig with
+      # sign-up on, and the install's sign-up on). An owner who closed
+      # sign-up does not get the accounts of the open period as members. That
+      # is not recorded as done either: the owner can open sign-up again.
+      #
       # @return [Symbol] :not_a_domain_signup, :already_done, :other_domain,
-      #   :domain_gone, :already_member or :joined
+      #   :domain_gone, :signup_closed, :already_member or :joined
       def join_signup_domain!(customer, domain: nil, organization: nil)
         return :not_a_domain_signup unless customer.provisioning_origin.to_s == DOMAIN_SIGNUP_ORIGIN
 
@@ -135,6 +160,7 @@ module Onetime
         # Not recorded as done: the record of a domain that is being moved
         # between organizations can be back on a later sign-in.
         return :domain_gone unless domain && organization
+        return :signup_closed unless signup_open?(domain)
 
         outcome = :already_member
         unless organization.member?(customer)
@@ -159,16 +185,28 @@ module Onetime
 
       private
 
-      def decide_for_member(customer, domain, organization)
-        membership = Onetime::OrganizationMembership.find_by_org_customer(organization.objid, customer.objid)
+      def find_membership(organization, customer)
+        Onetime::OrganizationMembership.find_by_org_customer(organization.objid, customer.objid)
+      end
 
+      # Sign-up on a custom domain is off by default, and the install's
+      # switch can only narrow it (SignupConfig).
+      def signup_open?(domain)
+        config = Onetime::CustomDomain::SignupConfig.find_by_domain_id(domain.identifier)
+        Onetime::CustomDomain::SignupConfig.resolve_signup_enabled_for_custom_domain(
+          Onetime::CustomDomain::SignupConfig.global_signup_enabled,
+          config,
+        )
+      end
+
+      def decide_for_member(customer, domain, organization, membership, invited)
         if membership
           return allow(:member, domain, organization) if membership.active? && membership.can_access_domain?(domain)
         elsif organization.member?(customer)
           return allow(:member_without_record, domain, organization)
         end
 
-        return allow(:invited, domain, organization) if open_invitation?(organization, customer)
+        return allow(:invited, domain, organization) if invited
 
         refuse(membership&.active? ? :membership_for_another_domain : :not_a_member, domain, organization)
       end

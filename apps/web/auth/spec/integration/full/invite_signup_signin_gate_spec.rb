@@ -241,6 +241,36 @@ RSpec.describe 'Invitation signup on a host with sign-in off (ADR-024)', type: :
       end
     end
 
+    # ADR-055: a session on a custom domain is for a member of the domain's
+    # organization. An invitation from another organization does not make
+    # the account one.
+    context "with sign-in on, for another organization's invitation" do
+      let(:host) { build_host(org_and_owner.first, signin: true) }
+      let(:invitation) { invite(*build_organization('other')) }
+
+      it 'answers 404, creates nothing and leaves the visitor signed out', :aggregate_failures do
+        token    = invitation.token
+        response = signup_on(host, token)
+
+        expect(response.status).to eq(404), response.body
+        expect_nothing_created(token)
+        expect(last_request.env['rack.session'].to_h).not_to include('authenticated', 'account_id')
+      end
+
+      it 'answers the token as it answers one that does not exist' do
+        real    = answer(signup_on(host, invitation.token))
+        unknown = answer(signup_on(host, SecureRandom.hex(24)))
+
+        expect(real).to eq(unknown)
+      end
+
+      it 'still signs the invitee up on the main site' do
+        token = invitation.token
+
+        expect_signed_up(signup_on(canonical_host, token), token)
+      end
+    end
+
     # An invitation works where self-registration is closed.
     context 'with sign-in on and self-registration off' do
       let(:host) { build_host(org_and_owner.first, signin: true, signup: false) }

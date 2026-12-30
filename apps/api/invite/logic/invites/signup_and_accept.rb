@@ -113,6 +113,10 @@ module InviteAPI::Logic
           raise_form_error('Organization no longer exists', field: :token)
         end
 
+        # On a custom domain the invitation must be from the organization the
+        # domain belongs to (ADR-055).
+        enforce_invitation_for_this_domain!
+
         # Check if invitation is still pending
         raise_already_processed(@invitation) unless @invitation.pending?
 
@@ -313,6 +317,36 @@ module InviteAPI::Logic
         # Same body as enforce_restrict_to!, so the answer does not tell which
         # of the two gates refused.
         raise_not_found('Not found')
+      end
+
+      # ADR-055: on a custom domain only a member of the domain's organization
+      # gets a session. This endpoint creates the account and the session
+      # without Rodauth's before_login, so the membership rule is applied
+      # here: the invitation that makes the account a member must be from the
+      # organization that owns the request's domain. Without this, an
+      # invitation from any organization gave a session on any custom domain
+      # that has sign-in on.
+      #
+      # The answer is the "invitation not found" one, so a token of another
+      # organization looks like no token at all on this host.
+      def enforce_invitation_for_this_domain!
+        return unless custom_domain?
+
+        # A host with no domain record offers no sign-in, and
+        # enforce_signin_gate! has answered for it already.
+        domain = custom_domain_lookup&.record!
+        return unless domain
+
+        owner = domain.primary_organization
+        return if owner && owner.objid.to_s == @invitation.organization&.objid.to_s
+
+        Auth::Logging.log_auth_event(
+          :invite_signup_refused_other_organization,
+          level: :warn,
+          domain_strategy: domain_strategy,
+          host: display_domain,
+        )
+        raise_not_found(error_key: 'api.invite.errors.invitation_not_found_or_expired')
       end
 
       def normalize_email(email)

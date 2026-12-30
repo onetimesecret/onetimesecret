@@ -132,6 +132,38 @@ RSpec.describe Onetime::DomainSigninMembership do
       it "does not allow for another domain's provider" do
         expect(decide(sso: 'dom-2').allowed?).to be(false)
       end
+
+      context 'when the account has a membership that is limited to a sibling domain' do
+        let(:membership) { membership_double(access: false) }
+        let(:in_member_set) { true }
+
+        it 'refuses, because the SSO join does nothing for a member' do
+          expect(decide(sso: 'dom-1')).to have_attributes(allowed: false, reason: :membership_for_another_domain)
+        end
+      end
+
+      context 'when the account has a membership that can access the domain' do
+        let(:membership) { membership_double }
+        let(:in_member_set) { true }
+
+        it 'allows as a member' do
+          expect(decide(sso: 'dom-1')).to have_attributes(allowed: true, reason: :member)
+        end
+      end
+    end
+
+    context 'with an account that signed up on the domain and an open invitation' do
+      let(:invitation) { instance_double(Onetime::OrganizationMembership, pending?: true, expired?: false) }
+
+      before do
+        allow(customer).to receive_messages(provisioning_origin: 'domain_signup', signup_domain_id: 'dom-1')
+        allow(Onetime::OrganizationMembership).to receive(:ensure_membership)
+      end
+
+      it 'does not join, so that the invitation can be accepted', :aggregate_failures do
+        expect(decide).to have_attributes(allowed: true, reason: :invited)
+        expect(Onetime::OrganizationMembership).not_to have_received(:ensure_membership)
+      end
     end
   end
 
@@ -147,9 +179,16 @@ RSpec.describe Onetime::DomainSigninMembership do
       )
     end
 
+    let(:signup_open) { true }
+
     before do
       allow(customer).to receive(:domain_signup_joined_at!)
       allow(Onetime::OrganizationMembership).to receive(:ensure_membership)
+      allow(Onetime::CustomDomain::SignupConfig).to receive(:find_by_domain_id).with('dom-1').and_return(nil)
+      allow(Onetime::CustomDomain::SignupConfig).to receive_messages(
+        global_signup_enabled: true,
+        resolve_signup_enabled_for_custom_domain: signup_open,
+      )
     end
 
     def join
@@ -198,6 +237,16 @@ RSpec.describe Onetime::DomainSigninMembership do
       expect(join).to eq(:already_member)
       expect(Onetime::OrganizationMembership).not_to have_received(:ensure_membership)
       expect(customer).to have_received(:domain_signup_joined_at!)
+    end
+
+    context 'when the domain does not offer sign-up now' do
+      let(:signup_open) { false }
+
+      it 'does not join and does not record it as done', :aggregate_failures do
+        expect(join).to eq(:signup_closed)
+        expect(Onetime::OrganizationMembership).not_to have_received(:ensure_membership)
+        expect(customer).not_to have_received(:domain_signup_joined_at!)
+      end
     end
 
     it 'leaves the account for a later sign-in when the sign-up domain is gone', :aggregate_failures do

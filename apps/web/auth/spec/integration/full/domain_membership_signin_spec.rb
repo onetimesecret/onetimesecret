@@ -89,6 +89,7 @@ RSpec.describe 'membership decides sign-in on a custom domain (ADR-055, #4138)',
       expect(response.status).to eq(403)
       body = JSON.parse(response.body)
       expect(body['error']).to eq(Auth::Config::Hooks::Login::NOT_A_DOMAIN_MEMBER)
+      expect(body['reason']).to eq('not_a_domain_member')
       expect(body['success']).to be_nil
       expect(membership_of(stranger)).to be_nil
     end
@@ -224,6 +225,35 @@ RSpec.describe 'membership decides sign-in on a custom domain (ADR-055, #4138)',
         cust.signup_domain_id    = domain.identifier
         cust.save
       end
+    end
+    let(:signup_open) { true }
+
+    before do
+      fixtures << Onetime::CustomDomain::SignupConfig.create!(
+        domain_id: domain.identifier, enabled: true, signup_enabled: signup_open,
+      )
+    end
+
+    context 'when the owner turned sign-up off after the sign-up' do
+      let(:signup_open) { false }
+
+      it 'is refused and not joined', :aggregate_failures do
+        expect(sign_in_on(domain.display_domain, signup).status).to eq(403)
+        expect(organization.member?(signup)).to be(false)
+        expect(Onetime::Customer.load(signup.objid).domain_signup_joined_at.to_s).to be_empty
+      end
+    end
+
+    it 'keeps an open invitation instead of the join', :aggregate_failures do
+      invitation = Onetime::OrganizationMembership.create_invitation!(
+        organization: organization, email: signup.email, inviter: organization.owner, role: 'admin',
+      )
+
+      expect(sign_in_on(domain.display_domain, signup).status).to eq(200)
+      expect(organization.member?(signup)).to be(false)
+      expect(Onetime::Customer.load(signup.objid).domain_signup_joined_at.to_s).to be_empty
+    ensure
+      invitation&.destroy_with_index_cleanup!
     end
 
     it 'becomes a member with access to that domain alone at its first sign-in', :aggregate_failures do
