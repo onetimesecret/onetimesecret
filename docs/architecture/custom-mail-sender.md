@@ -78,11 +78,32 @@ The one mechanism difference worth internalizing: **SES's custom MAIL FROM and L
 
 | What the check found | Verified sender | Any other sender |
 |---|---|---|
-| Every DNS record matches and the provider says verified | `verified` | `verified` |
+| Every DNS record matches and the provider says verified | `verified` | `verified`, if the sender domain is proven (see below), else `failed` |
 | A DNS record is missing or has another value, or the provider says not verified | `failed`, or `pending` while the other check runs | `failed` once both checks have ended |
 | No answer: a DNS timeout or server failure, a provider error, a provider that cannot determine the status (SES `TEMPORARY_FAILURE`), the rate limit, or a check that did not finish | `verified`, with `last_check_inconclusive` in the API and a notice on the page | `failed` once both checks have ended |
 
 A new `from_address` puts the status back to `pending` and clears both outcomes. The rule is in `MailerConfig#derive_verification_status`, which every write of a check result calls.
+
+### Proof of the sender domain
+
+A provider has one identity per sender domain and returns the same DNS records to everybody who names that domain. The records show that the domain is set up for the installation, not which organization set it up. An organization therefore publishes one more record on the sender domain:
+
+```
+_onetime-sender.<sender domain>.  TXT  "onetime-sender-verification=<value>"
+```
+
+The value is different for each organization and sender domain. It is not a secret. `MailerConfig#sender_dns_records` adds the record to the provider's records, so both checks look it up and the page shows it. `MailerConfig#derive_verification_status` gives `verified` only when the last DNS check found the value that the organization needs now. The rule applies to each provider.
+
+| Sender | Needs the record |
+|---|---|
+| The sender domain is the custom domain itself and its ownership is verified | No |
+| Any other sender domain, also a parent domain of the custom domain | Yes |
+| Verified before the record existed (`sender_domain_proof` is blank) | Not while it stays verified. Yes after a definite no or a new `from_address` |
+
+- Two organizations can prove one domain, each with its own record. Custom domains of one organization that share a sender domain need one record.
+- After a custom domain moves to a different organization, the next check asks for the record of that organization.
+- Without the proof, a test email is refused too.
+- `bin/ots domains shared-senders` lists the sender domains that more than one organization uses, or that the installation sends from as well. The Proven column shows who has the proof. The command changes nothing.
 
 ## Key Files
 
@@ -99,6 +120,7 @@ A new `from_address` puts the status back to `pending` and clears both outcomes.
 | `lib/onetime/operations/provision_sender_domain.rb` | Orchestrates provisioning with platform credentials |
 | `lib/onetime/operations/validate_sender_domain.rb` | DNS verification via provider strategy |
 | `lib/onetime/models/custom_domain/mailer_config.rb` | Per-domain sender config model (from_address, dns_records, verification state) |
+| `lib/onetime/models/custom_domain/sender_domain_proof.rb` | The organization's proof of a sender domain |
 
 ## DNS Record Normalization
 
