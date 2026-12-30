@@ -332,10 +332,12 @@ export function useEmailConfig(domainExtId: string) {
     const expected = senderPayload(submitted);
     expected.from_name = expected.from_name.replace(/[ \t\n\r\f\v]+/g, ' ');
     const confirmed = config !== null && sameSender(configToFormState(config), expected);
-    // The submitted text is still a draft. Only refresh the fields that the
-    // owner has not changed since the sender was last read.
-    if (!confirmed && previous && savedFormState.value) {
-      formState.value = mergeSender(formState.value, previous, savedFormState.value);
+    // The submitted text is still a draft. Only refresh the fields that were
+    // not changed before the save or after it, so a field that was changed back
+    // stays an edit. Keep the full draft if the sender was removed elsewhere.
+    if (config && !confirmed && previous && savedFormState.value) {
+      const draft = mergeSender(submitted, previous, savedFormState.value);
+      formState.value = mergeSender(formState.value, submitted, draft);
     }
     return confirmed;
   };

@@ -456,6 +456,44 @@ describe('useEmailConfig', () => {
       );
     });
 
+    it('keeps a field that was changed back after an uncertain save', async () => {
+      mockGetEmailConfig
+        .mockResolvedValueOnce(mockEmailConfigData)
+        .mockRejectedValueOnce(new Error('Offline'))
+        .mockResolvedValueOnce({ ...mockDisabledConfig, reply_to: 'updated@example.com' });
+      mockPatchEmailConfig.mockRejectedValueOnce(new Error('Network error'));
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.enabled = false;
+      await editor.saveConfig();
+      editor.formState.value.enabled = true;
+      await editor.retrySaveCheck();
+
+      expect(editor.needsSaveCheck.value).toBe(false);
+      expect(editor.formState.value.enabled).toBe(true);
+      expect(editor.formState.value.reply_to).toBe('updated@example.com');
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      editor.discardChanges();
+      expect(editor.formState.value.enabled).toBe(false);
+    });
+
+    it('keeps the draft when an uncertain save finds that the sender was removed', async () => {
+      mockGetEmailConfig.mockResolvedValueOnce(mockEmailConfigData).mockResolvedValueOnce(null);
+      mockPatchEmailConfig.mockRejectedValueOnce(new Error('Network error'));
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.from_name = 'Support';
+      const draft = { ...editor.formState.value };
+      await editor.saveConfig();
+
+      expect(editor.isConfigured.value).toBe(false);
+      expect(editor.formState.value).toEqual(draft);
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      mockPutEmailConfig.mockResolvedValueOnce({ ...mockEmailConfigData, from_name: 'Support' });
+      await editor.saveConfig();
+      expect(mockPutEmailConfig).toHaveBeenCalledExactlyOnceWith('dm-ext-123', draft);
+    });
+
     it('keeps the draft pending if confirmation fails and retries just the read', async () => {
       mockGetEmailConfig
         .mockResolvedValueOnce(mockEmailConfigData)
