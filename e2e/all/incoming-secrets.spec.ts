@@ -602,6 +602,39 @@ test.describe('Incoming Secrets - Happy Path Flow', () => {
     await expect(page.getByTestId('incoming-copy-reference-btn')).toBeVisible();
   });
 
+  test('keeps a late result with a long recipient name on screen after Back', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 600 });
+    const name = 'W'.repeat(100);
+    await mockIncomingConfig(page, {
+      config: { enabled: true, recipients: [{ digest: 'team', display_name: name }] },
+    });
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/incoming/secret', async (route) => {
+      await pending;
+      await route.fulfill({ json: MOCK_SUCCESS_RESPONSE });
+    });
+
+    await page.goto('/incoming/previous-receipt');
+    const another = page.getByTestId('incoming-send-another-btn');
+    await another.click();
+    await expectFormReady(page);
+    await page.getByTestId('incoming-form').locator('textarea').first().fill('Example draft');
+    const submit = page.getByTestId('incoming-form-submit');
+    await submit.click();
+    await expect(submit).toContainText('#1');
+    await page.goBack();
+    await expect(another).toBeVisible();
+    release();
+
+    const notice = page.getByRole('status').filter({ hasText: name });
+    await expect(notice).toContainText('#1');
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    expect(await notice.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  });
+
   test('create another button returns to form', async ({ page }) => {
     await mockIncomingConfig(page, MOCK_CONFIG_ENABLED);
 

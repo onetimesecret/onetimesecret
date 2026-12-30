@@ -79,7 +79,7 @@ const iconClasses = computed(() => {
     :leave-to-class="enterFromClasses">
     <div
       v-if="show"
-      class="fixed z-50 flex items-center gap-2 px-3 py-1.5 shadow-md ring-1 backdrop-blur-sm transition-all duration-200"
+      class="fixed z-50 flex max-w-[calc(100vw-2rem)] items-center gap-2 px-3 py-1.5 shadow-md ring-1 backdrop-blur-sm transition-all duration-200"
       :class="[
         positionClasses,
         colorConfig.bgClasses,
@@ -99,7 +99,7 @@ const iconClasses = computed(() => {
 
       <span
         v-if="showLabel && message"
-        class="max-w-sm break-words text-sm font-medium transition-all duration-200"
+        class="max-w-sm min-w-0 text-sm font-medium wrap-anywhere transition-all duration-200"
         :class="colorConfig.textClasses">
         {{ message }}
       </span>
