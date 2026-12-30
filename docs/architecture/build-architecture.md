@@ -143,9 +143,9 @@ These three tags move forward only. `.github/scripts/image-tags.sh` compares the
 
 - `vX.Y` moves to the newest release of that line.
 - `latest` moves to the newest release of all, so v1.1.9 after v1.2.3 moves `v1.1` and not `latest`.
-- `next` moves to a pre-release only when no version is newer and its own version is not released.
+- `next` moves to the newest pre-release of a version that is not released, when no version is newer. A manual dispatch from `develop` moves it too, without this check.
 
-The workflow runs from the tagged commit. A release branch cut before this script has the old rule, which moves `latest` for every release, until the change is on that branch too.
+The workflow runs from the tagged commit. Tags and release branches from before this script have the old rule, which moves `latest` for every release. A release branch needs this change before its next tag.
 
 `REGISTRY_MODE=custom` routes all tags to a single private registry instead of GHCR+DockerHub.
 

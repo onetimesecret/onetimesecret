@@ -28,7 +28,8 @@ name: Build and Publish OCI Images
 # Scheduled (nightly):            nightly
 #
 # v1.2, latest and next move forward only: a fix for an older line moves its
-# own v1.1 and not latest (.github/scripts/image-tags.sh has the rules).
+# own v1.1 and not latest (.github/scripts/image-tags.sh has the rules). The
+# exception is a manual dispatch from develop, which moves next.
 #
 # IMAGE_TAG carries the v-prefixed version for release builds;
 # empty for non-release builds (only EXTRA_TAGS apply).
@@ -364,7 +365,8 @@ jobs:
 
           # Release tag (v1.2.3 → v1.2 and latest) or pre-release
           # (v1.2.3-rc1, v1.2.3-beta1 → next). The script compares the tag
-          # with the others in this checkout, so none of these moves back.
+          # with the others in this checkout (fetch-depth: 0), so none of
+          # these moves back.
           # tools/testsuite/github-release-test.sh checks that it and the
           # release pages agree on what a pre-release is.
           if [[ "$GITHUB_REF" =~ ^refs/tags/v ]]; then
@@ -379,7 +381,7 @@ jobs:
             EXTRA_TAGS="${EXTRA_TAGS:+${EXTRA_TAGS},}${BRANCH_TAG},edge"
           fi
 
-          # develop branch → next
+          # develop branch → next (a manual dispatch from it)
           if [[ "$GITHUB_REF" == "refs/heads/develop" ]]; then
             EXTRA_TAGS="${EXTRA_TAGS:+${EXTRA_TAGS},}next"
           fi

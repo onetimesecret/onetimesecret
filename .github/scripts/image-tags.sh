@@ -21,10 +21,11 @@
 # them. A release tag counts from its push, also when its pipeline failed and
 # it has no images: an older release does not take its place.
 #
-# Two pre-releases of one version (rc1, rc2) are not compared: the one built
-# last has `next`.
+# The comparison is made when the build starts. Two tags pushed within one
+# build's time are not ordered by it: check the moving tags after that.
 #
-# Exit status: 0; 1 the tag is not in this checkout; 64 not a release tag.
+# Exit status: 0; 1 the checkout is shallow or lacks the tag; 64 not a release
+# tag.
 set -euo pipefail
 
 tag="${1:-}"
@@ -37,6 +38,12 @@ line="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
 version="${line}.${BASH_REMATCH[3]}"
 suffix="${BASH_REMATCH[4]}"
 
+# A shallow checkout can have this tag and no other. This one would then be the
+# newest of all.
+if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+  echo "image-tags.sh: this checkout is shallow. It needs every tag (fetch-depth: 0)." >&2
+  exit 1
+fi
 if ! git rev-parse --quiet --verify "refs/tags/${tag}" > /dev/null; then
   echo "image-tags.sh: ${tag} is not in this checkout. It needs every tag (fetch-depth: 0)." >&2
   exit 1
@@ -57,9 +64,12 @@ if [ -z "$suffix" ]; then
   fi
 else
   # The versions with a release or a pre-release. The pre-release has `next`
-  # when no version is newer than its own, and its own is not released.
+  # when no version is newer than its own, its own is not released, and it is
+  # the newest pre-release of it (rc10 after rc9).
   versions="$(grep -E "$version_re" <<< "$tags" | sed 's/-.*//')"
-  if [ "$(newest <<< "$versions")" = "$version" ] && ! grep -qxF "$version" <<< "$releases"; then
+  if [ "$(newest <<< "$versions")" = "$version" ] \
+    && ! grep -qxF "$version" <<< "$releases" \
+    && [ "$(grep -E "$version_re" <<< "$tags" | grep -F "${version}-" | newest)" = "$tag" ]; then
     moves+=(next)
   fi
 fi

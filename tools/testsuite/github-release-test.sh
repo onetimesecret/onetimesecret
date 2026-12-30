@@ -807,6 +807,8 @@ v1.3.0-rc0|v1.2.2|next|is of the next line
 v1.1.22-rc1|v1.1.21 v1.2.2||is of an older line: nothing
 v1.2.3-rc0|v1.2.2 v1.3.0-rc0||comes after a newer version's pre-release: nothing
 v1.2.2-rc1|v1.2.2||is built again after its release: nothing
+v1.2.2-rc1|v1.2.1 v1.2.2-rc2||is built again after rc2: nothing
+v1.2.2-rc10|v1.2.1 v1.2.2-rc9|next|comes after rc9
 v1.2.2|v1.2.1 v1.0.1b v1|v1.2,latest|is not compared with tags that are not versions
 TAGS
 tagged_checkout v1.2.1
@@ -814,5 +816,20 @@ tagged_checkout v1.2.1
 assert_eq "a checkout without the tag fails" 1 "$?"
 (cd "$WORK/checkout" && ./.github/scripts/image-tags.sh v1.2) > /dev/null 2>&1
 assert_eq "a line's own name is not a release tag" 64 "$?"
+# A checkout of one commit has the pushed tag and no other, so every tag would
+# be the newest.
+tagged_checkout v1.1.22 v1.2.2
+git clone --quiet --depth 1 --branch v1.1.22 "file://$WORK/checkout" "$WORK/shallow" 2> /dev/null
+(cd "$WORK/shallow" && "$IMAGE_TAGS" v1.1.22) > /dev/null 2>&1
+assert_eq "a shallow checkout fails" 1 "$?"
+build_job="$(awk '/^  build-and-publish:$/ { job = 1; next } job && /^  [a-z]/ { exit } job' "$OCI_WORKFLOW")"
+assert_eq "the build checks out every tag" "fetch-depth: 0" "$(sed -nE 's/^ +(fetch-depth: .*)$/\1/p' <<< "$build_job")"
+# The step must stop when the script does, or the images go out without the
+# moving tags and the run is green.
+rm "$WORK/checkout/.github/scripts/image-tags.sh"
+(cd "$WORK/checkout" && env PATH="$WORK/stubs:$PATH" STUB_VERSION=1.2.2 GITHUB_REF=refs/tags/v1.2.2 \
+  EVENT_NAME=push INPUT_VERSION_TAG='' GITHUB_OUTPUT="$WORK/tags.output" \
+  bash -e -c "$tags_step") > /dev/null 2>&1 && step=passed || step=failed
+assert_eq "the workflow's step fails when the script does" failed "$step"
 
 finish
