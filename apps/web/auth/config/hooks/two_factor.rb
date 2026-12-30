@@ -41,6 +41,15 @@ module Auth::Config::Hooks
       # authentication of any type.
       #
       auth.after_two_factor_authentication do
+        # The second factor was accepted and has been removed since. Rodauth has
+        # marked the session by now, so it goes.
+        begin
+          Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
+        rescue Onetime::TemporarilyUnavailable
+          clear_session
+          raise
+        end
+
         correlation_id = session[:auth_correlation_id]
 
         # Calculate verification duration if we have start time

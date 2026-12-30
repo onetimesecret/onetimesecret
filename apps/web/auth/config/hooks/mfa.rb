@@ -181,6 +181,7 @@ module Auth::Config::Hooks
       # (hooks/two_factor.rb, #4466).
       #
       auth.before_otp_setup do
+        Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
         note_two_factor_state_before_setup
       end
 

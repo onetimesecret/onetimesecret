@@ -7,6 +7,7 @@ require 'auth/lib/logging'
 require 'auth/operations/bind_sso_identity'
 require 'auth/operations/mfa_state_checker'
 require 'auth/operations/detect_mfa_requirement'
+require 'auth/operations/remove_unproven_access'
 
 #
 # Consume a mailbox-proof SsoLinkVerification token and bind the SSO identity

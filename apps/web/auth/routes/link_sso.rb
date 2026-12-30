@@ -302,13 +302,18 @@ module Auth
               # bind primitive (#3840 Phase 4): idempotent, issuer-scoped insert
               # whose column shape mirrors omniauth_identity_insert_hash
               # (config/features/omniauth.rb): { account_id, provider, uid, issuer }.
-              bind_result = Auth::Operations::BindSsoIdentity.call(
-                db: rodauth.db,
-                account_id: account_id,
-                provider: challenge.provider,
-                issuer: challenge.issuer,
-                uid: challenge.uid,
-              )
+              bind_result = rodauth.db.transaction do
+                Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(
+                  db: rodauth.db, account_id: account_id, env: request.env,
+                )
+                Auth::Operations::BindSsoIdentity.call(
+                  db: rodauth.db,
+                  account_id: account_id,
+                  provider: challenge.provider,
+                  issuer: challenge.issuer,
+                  uid: challenge.uid,
+                )
+              end
               if bind_result == :conflict
                 # Item 3 defence-in-depth: the (provider, issuer, uid) row is already
                 # owned by a DIFFERENT account. Never report success (that would log

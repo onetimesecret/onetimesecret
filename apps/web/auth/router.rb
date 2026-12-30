@@ -350,6 +350,9 @@ module Auth
 
     # Main routing logic
     route do |r|
+      # Before anything about the session or a credential is read.
+      Auth::Operations::RemoveUnprovenAccess.note_request_start!(r.env)
+
       # Debug logging for development
       Onetime.development? do
         http_logger.debug 'Auth router request',

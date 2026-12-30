@@ -30,9 +30,11 @@ module Auth
     # address (Customer#verification_hold) was open before anything was proven,
     # so there they may not be. An SSO sign-in does not verify such an account
     # (omniauth_verify_account?, config/features/omniauth.rb), so it does not
-    # get here. One whose hold was not recorded does, and cannot be told apart:
-    # created by a release before the field, or its customer record was lost
-    # and made again.
+    # get here. RemoveUnprovenAccess removes them, and calls this, when the
+    # owner first uses a link that was mailed to the address. An account whose
+    # hold was not recorded does get here, and cannot be told apart: created by
+    # a release before the field, or its customer record was lost and made
+    # again.
     #
     # Not called for a verification by an operator, which removes the password
     # of a pending sign-up only (SetCustomerVerification).

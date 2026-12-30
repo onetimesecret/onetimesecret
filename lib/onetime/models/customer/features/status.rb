@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'openssl'
+
 require_relative '../../field_types'
 
 module Onetime::Customer::Features

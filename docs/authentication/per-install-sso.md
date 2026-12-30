@@ -523,7 +523,7 @@ Set the value to the string `true` to enable; anything else (or unset) is disabl
 **Except when nobody has proven the address of the account.** An account that was opened by such a sign-in is open, and records the reason (`verification_hold` on the Customer, `email_verification_hold` on the `accounts` row). Whoever opened it need not own the address. Until the address is proven, by a link mailed to it or by an operator, a trusted provider that finds the account by its address needs a sign-in to the account first: an account with a password gets the [sign-in interstitial](#sign-in-interstitial-password-challenge-linking), and one without gets `account_exists_link_required`. No link is mailed. The `omniauth_trusted_link_held` event has the reason as `recorded_hold`. Nothing on the account changes. The ways in are:
 
 - the provider that opened the account, which still signs in to it;
-- a password reset, which mails the address and gives its owner a password for the interstitial;
+- a password reset, which mails the address and gives its owner a password for the interstitial (and closes the first way, see below);
 - an operator, who looks at the account and then runs `bin/ots customers verify`. The trusted provider links it at the next sign-in.
 
 Everything that was set up on the account before stays on it. If the owner of the address did not open it, the operator should look at `external_identities` in `bin/ots customers diagnose` first. See [the runbook](../runbooks/sso-accounts-unverified.md).

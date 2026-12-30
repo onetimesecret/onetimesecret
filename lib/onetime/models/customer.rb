@@ -246,6 +246,12 @@ module Onetime
     # Values: queued, sent, failed. Expires with the pending change.
     string :pending_email_delivery_status, default_expiration: 24.hours
 
+    # Set while the sign-in methods from before the first mailed link are
+    # removed, and for a while after: when that ended, for requests that were
+    # under way (Auth::Operations::RemoveUnprovenAccess). A key of its own, so
+    # that a save of the record cannot put an older value back.
+    string :unproven_access_removal, default_expiration: 1.hour
+
     # Persists plan selection through email verification flow.
     # JSON structure: {"product": "identity_plus_v1", "interval": "yearly",
     #                  "captured_at": "2026-05-14T10:30:00Z", "source_url": "/billing/plans/..."}

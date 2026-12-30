@@ -258,6 +258,26 @@ module Auth::Config::Hooks
 
         Auth::Config::Hooks::Login.refuse_account_of_removed_customer!(self)
         Auth::Config::Hooks::Login.refuse_non_member_on_custom_domain!(self)
+
+        # The sign-in link was mailed to the address. On an account that an SSO
+        # sign-in opened without a verified address, the sign-in methods from
+        # before go now: ahead of the second-factor check in after_login, and
+        # ahead of the session of this sign-in, which stays. Not rescued: when
+        # it fails, nobody is signed in. The emailed SSO link does this before
+        # it gets here (ConfirmSsoLink).
+        #
+        # Every other sign-in is refused when that happened after its request
+        # came in: its credential was accepted, and is gone.
+        case (login_auth_type if respond_to?(:login_auth_type))
+        when 'email_auth'
+          Auth::Operations::RemoveUnprovenAccess.call(
+            db: db, account_id: account_id, link: 'email_auth', except_session_id: session.id&.public_id,
+          )
+        when 'sso_link_confirm'
+          nil
+        else
+          Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
+        end
       end
 
       #

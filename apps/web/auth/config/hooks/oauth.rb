@@ -53,6 +53,17 @@ module Auth::Config::Hooks
     # prove that the invitee controls the mailbox.
     OIDC_EMAIL_VERIFIED_BY = %w[email colonel_admin cli_provision].freeze
 
+    module BeforeAuthorize
+      private
+
+      def before_authorize
+        Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(
+          db: db, account_id: session_value, env: request.env,
+        )
+        super
+      end
+    end
+
     def self.configure(auth)
       # ========================================================================
       # JSON Mode Override for OAuth/OIDC Endpoints — now centralized

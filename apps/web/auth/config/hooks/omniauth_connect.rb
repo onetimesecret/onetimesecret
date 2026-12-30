@@ -217,9 +217,11 @@ module Auth::Config::Hooks
         # Do NOT call the ordinary identity lookup: its platform-only legacy
         # issuer backfill is a write, and Connect ownership is the exact tuple.
         tuple    = { provider: omniauth_provider.to_s, issuer: issuer.to_s, uid: omniauth_uid }
-        outcome  = Auth::Operations::BindSsoIdentity.call(
-          db: db, account_id: session_account[account_id_column], **tuple,
-        )
+        bound_id = session_account[account_id_column]
+        outcome  = db.transaction do
+          Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: bound_id, env: request.env)
+          Auth::Operations::BindSsoIdentity.call(db: db, account_id: bound_id, **tuple)
+        end
         refuse_omniauth_connect!('identity_owned_elsewhere') unless outcome == :ok
         # Cheap guarantee (#4420): the proof was already consumed at initiation;
         # a second bind within max_age needs a fresh ceremony.

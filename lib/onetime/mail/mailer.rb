@@ -323,6 +323,8 @@ module Onetime
             Templates::MfaEnabled
           when :mfa_disabled
             Templates::MfaDisabled
+          when :sign_in_methods_removed
+            Templates::SignInMethodsRemoved
           when :password_changed
             Templates::PasswordChanged
           when :role_changed

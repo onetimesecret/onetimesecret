@@ -1728,7 +1728,7 @@ module Auth::Config::Hooks
     # @param customer [Onetime::Customer, nil] its customer record
     # @return [String, nil]
     def self.recorded_verification_hold(account, customer = Auth::Config::Hooks::Account.resolve_customer(account))
-      [account[:email_verification_hold], customer&.verification_hold].map(&:to_s).find { |reason| !reason.empty? }
+      Auth::UnprovenAddress.recorded_hold(account, customer)
     end
 
     # The recorded reason, when nobody has proven the address since. A proof is
