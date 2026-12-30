@@ -77,6 +77,7 @@ RSpec.describe 'Linked identity of an account on a custom domain', :oauth_flow, 
   def expect_refused
     expect(last_response.location.to_s).to end_with('/signin?auth_error=sso_account_not_a_member')
     expect(signed_in_account_id).to be_nil
+    expect(last_request.env['rack.session'][:validated_omniauth_domain_id]).to be_nil
     expect(org.member?(customer)).to be(false)
     expect(Onetime::OrganizationMembership.find_by_org_customer(org.objid, customer.objid)).to be_nil
     expect(Onetime::Customer.load(customer.objid).default_org_id.to_s).to eq(customer.default_org_id.to_s)

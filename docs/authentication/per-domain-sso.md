@@ -934,6 +934,14 @@ would use it without the person. The person accepts the invitation after another
 sign-in, on the domain or on the main site, and can then use SSO on the domain.
 The refusal is in the domain's SSO settings as the last sign-in.
 
+This includes accounts of the same install that were created on the main site.
+After an upgrade from a version without this rule, look at the members with the
+source `sso` on the Members page. An account that joined through a shared
+provider before the upgrade stays a member until an owner removes it. Also see
+[ADR-055](../adr/adr-055-membership-decides-custom-domain-sign-in.md) for accounts
+of a domain that moved to a different organization: they still count as created
+on the domain.
+
 A SAML identity is stored with its domain, so this rule does not apply to it.
 
 #### Why issuer backfill has an additional provenance gate
