@@ -536,7 +536,9 @@ module Auth::Config::Hooks
       # (features/omniauth.rb:152), which the per-hook approach missed.
       #
       # Returns the resolved claim with SURROUNDING WHITESPACE TRIMMED, nil
-      # when the IdP supplied neither field, or a non-String claim unchanged.
+      # when the IdP supplied neither field. A claim that is too long for an
+      # account or is no String gives a placeholder that every check refuses
+      # (bounded_email_claim).
       #
       # WHY TRIM HERE AND NOT DOWNSTREAM: this accessor is the value Rodauth
       # INSERTS. omniauth_create_account -> omniauth_new_account ->
