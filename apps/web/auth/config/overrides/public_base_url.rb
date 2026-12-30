@@ -23,7 +23,7 @@ module Auth::Config::Overrides
       # existing key's email_last_sent; an email-time failure alone is too late.
       #
       # On the public request route the refusal depends on the recipient
-      # (membership), so it answers with the generic response used for missing,
+      # (membership, sign-up domain), so it answers with the generic response used for missing,
       # unopen and throttled accounts (LoginRequestEnumeration). A 500 here
       # would tell an unauthenticated caller the login names an open account.
       # Halts before the key write; direct/internal callers still get the raise.

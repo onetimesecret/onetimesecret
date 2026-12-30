@@ -74,11 +74,15 @@ RSpec.describe 'delivered email links use the public host (#4221)', type: :integ
     domain
   end
 
+  # The domain the recipient's account was created on, if any.
+  let(:signup_domain) { tenant }
+
   before do
     if authorized_recipient
       organization = @fixtures.first[0]
       customer = Onetime::Customer.find_by_extid(auth_db[:accounts].where(id: account_id).get(:external_id))
       organization.add_members_instance(customer, through_attrs: { role: 'member', status: 'active' })
+      customer.signup_domain_id!(signup_domain.identifier) if signup_domain
     end
     # The delivery seam. Auth::Config::Email::Delivery's send_email hook hands
     # Rodauth's rendered Mail object to the publisher as a plain hash; capturing
