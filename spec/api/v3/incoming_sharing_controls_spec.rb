@@ -50,6 +50,12 @@ RSpec.describe 'Incoming Secrets creation controls', type: :integration do
     })
   end
 
+  it 'identifies a recipient that is no longer configured so the sender can choose again' do
+    expect { incoming_secret(nil, 'recipient' => 'former').raise_concerns }.to raise_error(Onetime::FormError) do |error|
+      expect(error.to_h).to include(field: :recipient, error_key: 'api.incoming.errors.invalid_recipient')
+    end
+  end
+
   it 'returns the effective lifetime and prompt, keeping delivery settings private' do
     expect(Onetime::CustomDomain::IncomingConfig.load(domain.identifier).settings).to include(email_disabled: true)
     expect(public_config).to include(passphrase_input_required: true, default_ttl: 60)

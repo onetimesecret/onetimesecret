@@ -12,8 +12,9 @@
    * recipient must never lose the value to a rendering bug.
    */
   import { loggingService } from '@/services/logging.service';
+  import { withoutChunkReload } from '@/utils/preloadError';
   import { watchDebounced } from '@vueuse/core';
-  import { ref } from 'vue';
+  import { getCurrentScope, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
 
   const props = withDefaults(
@@ -38,7 +39,9 @@
   let loading: Promise<RenderFn> | null = null;
 
   const loadRenderer = (): Promise<RenderFn> => {
-    loading ??= import('@/shared/utils/markdown')
+    // Vite reports a failed chunk before the import rejects. Keep the page
+    // even if this preview has closed and the sender has begun another draft.
+    loading ??= withoutChunkReload(() => import('@/shared/utils/markdown'))
       .then((mod) => {
         // A failed chunk import can also resolve, with undefined: Vite's
         // preload helper does that when a vite:preloadError handler calls
@@ -60,22 +63,35 @@
     return loading;
   };
 
-  // Monotonic ticket: a slow first load must not overwrite a newer render.
+  // Ignore delayed callbacks and results after the preview closes.
+  const scope = getCurrentScope();
   let latest = 0;
 
   const render = async (source: string) => {
+    if (!scope?.active) return;
     const ticket = ++latest;
+    const isCurrent = () => scope.active && ticket === latest;
     try {
       const fn = renderFn ?? (await loadRenderer());
-      if (ticket !== latest) return;
+      if (!isCurrent()) return;
       html.value = fn(source);
       failed.value = false;
     } catch (error) {
-      if (ticket !== latest) return;
+      if (!isCurrent()) return;
       failed.value = true;
       loggingService.error(error instanceof Error ? error : new Error(String(error)));
     } finally {
-      if (ticket === latest) isLoading.value = false;
+      if (isCurrent()) isLoading.value = false;
+    }
+  };
+
+  // Outside markers can extend past the scroll box and lose their leading
+  // digits. Keep the hanging indent and size it for the last number, plus
+  // the period and space. Short lists keep the typography plugin's spacing.
+  const vListIndent = (body: HTMLElement) => {
+    for (const list of body.querySelectorAll('ol')) {
+      const digits = String(list.start + list.childElementCount - 1).length;
+      if (digits > 2) list.style.paddingInlineStart = `${digits + 2}ch`;
     }
   };
 
@@ -113,6 +129,7 @@
     <!-- prettier-ignore-attribute class -->
     <div
       v-else
+      v-list-indent
       class="markdown-body prose prose-sm max-w-none wrap-break-word contain-inline-size
         sm:prose-base dark:prose-invert"
       data-testid="markdown-rendered"

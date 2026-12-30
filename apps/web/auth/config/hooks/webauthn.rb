@@ -2,8 +2,10 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/session/surface'
 require 'onetime/utils/client_ip'
 require 'onetime/security/login_source_rate_limiter'
+require_relative 'credential_change'
 
 #
 # ==============================================================================
@@ -77,6 +79,8 @@ require 'onetime/security/login_source_rate_limiter'
 module Auth::Config::Hooks
       module WebAuthn
         def self.configure(auth)
+      CredentialChange.configure(auth)
+
       # CONFIGURATION NOTE:
       # Passwordless WebAuthn login is enabled by default - users can sign in
       # with ONLY their biometric/security key, no password required.
@@ -96,6 +100,7 @@ module Auth::Config::Hooks
       # #4466).
       #
       auth.before_webauthn_setup do
+        Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
         note_two_factor_state_before_setup
       end
 
@@ -135,6 +140,7 @@ module Auth::Config::Hooks
       auth.after_webauthn_setup do
         # First, so a refused setup stamps nothing (hooks/two_factor.rb, #4466).
         renew_session_id_after_factor_setup('webauthn')
+        end_other_sessions_after_first_factor
 
         # Rodauth exposes no accessor for the credential it just stored, and
         # `webauthn_setup_webauthn_id_param` never existed in the gem (the
@@ -289,7 +295,33 @@ module Auth::Config::Hooks
               webauthn_user_verification_required_message,
             )
           end
+          refuse_passkey_of_another_domain!(credential.id)
           credential
+        end
+
+        # A passkey registered on a custom domain signs in on that domain
+        # only. A browser keeps to that by itself, because the RP ID is the
+        # domain; this is the same rule on the server. A session on a custom
+        # domain can register one, and must not gain the rest of the account
+        # with it (Onetime::Session::OrganizationScope). Answered like an
+        # assertion that does not verify. A passkey from another host, or from
+        # before the surface was recorded, is left to the RP ID.
+        def refuse_passkey_of_another_domain!(webauthn_id)
+          recorded = webauthn_keys_ds.where(webauthn_keys_webauthn_id_column => webauthn_id).get(:surface_scope)
+          return if recorded.to_s.empty?
+
+          surface = JSON.parse(recorded)
+          return unless surface['kind'] == 'custom'
+          return if surface == Onetime::Session::Surface.for_env(request.env)
+
+          Onetime.get_logger('Auth::WebAuthn').warn 'Passkey refused: registered on another custom domain',
+            account_id: account && account[:id]
+          throw_error_reason(
+            :invalid_webauthn_auth_param,
+            invalid_key_error_status,
+            webauthn_auth_param,
+            webauthn_invalid_auth_param_message,
+          )
         end
 
         # The route reports webauthn_login_error_flash as the JSON `error`,
@@ -402,6 +434,7 @@ module Auth::Config::Hooks
       # - If last credential: Warning about losing passwordless access
       # - May need to use password or add new credential
       # - Cannot undo removal (must re-register if needed)
+      # - Every other session of the account ends
       #
       # COMMON SCENARIOS:
       # - Lost device (remove compromised credential)
@@ -435,8 +468,31 @@ module Auth::Config::Hooks
       # the proof is cleared here (#4420). Fires inside Rodauth's remove
       # transaction, after the row is deleted.
       #
+      # Then the other sessions end: see
+      # CredentialChange#end_other_sessions_after_passkey_removal.
+      #
       auth.after_webauthn_remove do
         Onetime::Session::RecentReauth.clear(session)
+        end_other_sessions_after_passkey_removal(hook: :after_webauthn_remove)
+      end
+
+      # ========================================================================
+      # HOOKS: Removal of every second factor at once
+      # ========================================================================
+      #
+      # POST /auth/multifactor-disable deletes the passkeys with the other
+      # factors and does not call after_webauthn_remove. An account without a
+      # passkey loses no way to sign in here, so its sessions go on.
+      #
+      auth.before_two_factor_disable do
+        @two_factor_disable_removes_passkeys = webauthn_setup?
+      end
+
+      auth.after_two_factor_disable do
+        next unless @two_factor_disable_removes_passkeys
+
+        Onetime::Session::RecentReauth.clear(session)
+        end_other_sessions_after_passkey_removal(hook: :after_two_factor_disable)
       end
         end
   end

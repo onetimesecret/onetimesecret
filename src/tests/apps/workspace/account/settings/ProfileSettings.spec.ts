@@ -4,6 +4,7 @@
 // preference.
 
 import ProfileSettings from '@/apps/workspace/account/settings/ProfileSettings.vue';
+import LocaleLoadNotice from '@/shared/components/ui/LocaleLoadNotice.vue';
 import { organizationSchema } from '@/schemas/shapes/organizations/organization';
 import type { Organization } from '@/types/organization';
 import { createTestingPinia } from '@pinia/testing';
@@ -29,7 +30,7 @@ vi.mock('@/shared/components/icons/OIcon.vue', () => ({
   default: { name: 'OIcon', template: '<span class="o-icon" />', props: ['collection', 'name', 'class'] },
 }));
 vi.mock('@/shared/components/ui/LanguageToggle.vue', () => ({
-  default: { name: 'LanguageToggle', template: '<div class="language-toggle" />' },
+  default: { name: 'LanguageToggle', template: '<button class="language-toggle" />' },
 }));
 vi.mock('@/shared/components/ui/ThemeToggle.vue', () => ({
   default: {
@@ -43,24 +44,33 @@ vi.mock('@/apps/workspace/layouts/SettingsLayout.vue', () => ({
   default: { name: 'SettingsLayout', template: '<div class="mock-settings-layout"><slot /></div>' },
 }));
 
-// useAccount composable
-const fetchAccountInfo = vi.fn().mockResolvedValue(undefined);
-vi.mock('@/shared/composables/useAccount', () => ({
-  useAccount: () => ({
-    accountInfo: ref({ email_verified: true, created_at: '2024-01-01T00:00:00Z' }),
-    fetchAccountInfo,
-  }),
-}));
+// Exercise useAccount and its response validation with a local API stub.
+const getAccount = vi.fn();
+const account = {
+  id: 1,
+  email: 'user@example.com',
+  created_at: '2024-01-01T00:00:00Z',
+  status: 2,
+  email_verified: true,
+  mfa_enabled: false,
+  recovery_codes_count: 0,
+};
 
 // Bootstrap store — exposes i18n_enabled / has_password via storeToRefs
 const bootstrapStore = {
   authenticated: true,
   email: 'user@example.com',
   i18n_enabled: ref(false),
+  ui: ref({}),
   has_password: ref(true),
 };
 vi.mock('@/shared/stores/bootstrapStore', () => ({
   useBootstrapStore: () => bootstrapStore,
+}));
+
+const localeSaveFailure = ref<{ locale: string; accountExtid: string } | null>(null);
+vi.mock('@/shared/stores/languageStore', () => ({
+  useLanguageStore: () => ({ localeLoadFailure: ref(null), localeSaveFailure }),
 }));
 
 // Identity store: the row reads isCustom (hidden on custom domains).
@@ -76,6 +86,7 @@ const organizationStore = reactive({
   organizations: [] as Organization[],
   isListFetched: true,
   isListLoading: false,
+  defaultUnconfirmed: false,
   loading: false,
   fetchOrganizations: vi.fn(),
   setDefaultOrganization: vi.fn(),
@@ -113,13 +124,16 @@ let wrapper: VueWrapper | undefined;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getAccount.mockReset().mockResolvedValue({ data: account });
   bootstrapStore.authenticated = true;
   bootstrapStore.has_password.value = true;
   bootstrapStore.i18n_enabled.value = false;
+  localeSaveFailure.value = null;
   isCustomRef.value = false;
   organizationStore.organizations = [];
   organizationStore.isListFetched = true;
   organizationStore.isListLoading = false;
+  organizationStore.defaultUnconfirmed = false;
   organizationStore.loading = false;
   organizationStore.fetchOrganizations.mockResolvedValue([]);
   organizationStore.setDefaultOrganization.mockReset();
@@ -130,9 +144,11 @@ afterEach(() => {
   wrapper = undefined;
 });
 
-const mountComponent = () => {
+const mountComponent = (attachTo?: HTMLElement) => {
   wrapper = mount(ProfileSettings, {
+    attachTo,
     global: {
+      provide: { api: { get: getAccount } },
       plugins: [i18n, createTestingPinia({ createSpy: vi.fn, stubActions: false })],
     },
   });
@@ -145,15 +161,99 @@ describe('ProfileSettings', () => {
       mountComponent();
       await flushPromises();
 
-      expect(fetchAccountInfo).toHaveBeenCalledTimes(1);
+      expect(getAccount).toHaveBeenCalledTimes(1);
+      expect(getAccount).toHaveBeenCalledWith('/auth/account');
     });
+  });
+
+  const mountWithLanguageNotice = () => {
+    bootstrapStore.i18n_enabled.value = true;
+    wrapper = mount(
+      {
+        components: { LocaleLoadNotice, ProfileSettings },
+        template: '<div><LocaleLoadNotice /><ProfileSettings /></div>',
+      },
+      {
+        attachTo: document.body,
+        global: {
+          provide: { api: { get: getAccount } },
+          plugins: [i18n, createTestingPinia({ createSpy: vi.fn })],
+        },
+      }
+    );
+    return wrapper;
+  };
+
+  const alert = '[data-testid="locale-save-notice"]';
+  const retry = '[data-testid="locale-save-notice-retry"]';
+
+  it.each(['before', 'after'])(
+    'keeps a save failure received %s Profile mounts at the top until a local choice',
+    async (timing) => {
+      const failure = { locale: 'de', accountExtid: 'account' };
+      if (timing === 'before') localeSaveFailure.value = failure;
+      const page = mountWithLanguageNotice();
+      await flushPromises();
+      if (timing === 'after') localeSaveFailure.value = failure;
+      await nextTick();
+
+      const profile = page.getComponent(ProfileSettings);
+      expect(profile.find('.language-toggle').exists()).toBe(true);
+      expect(profile.find(alert).exists()).toBe(false);
+      expect(page.findAll(retry)).toHaveLength(1);
+    }
+  );
+
+  it('puts the single save alert and retry after Language for a local choice', async () => {
+    const page = mountWithLanguageNotice();
+    await flushPromises();
+    const profile = page.getComponent(ProfileSettings);
+    const toggle = profile.getComponent({ name: 'LanguageToggle' });
+    toggle.vm.$emit('localeSelected', 'de');
+    await nextTick();
+    localeSaveFailure.value = { locale: 'de', accountExtid: 'account' };
+    await nextTick();
+
+    const picker = profile.get<HTMLButtonElement>('.language-toggle').element;
+    expect(page.findAll(alert)).toHaveLength(1);
+    expect(profile.get(alert).attributes('role')).toBe('alert');
+    const position = picker.compareDocumentPosition(profile.get(retry).element);
+    expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // The footer can cover Retry on a short screen. Follow the picker
+    // only if it still has focus when the menu finishes closing.
+    const target = profile.get(alert).element.parentElement!;
+    target.scrollIntoView = vi.fn();
+    picker.parentElement!.scrollIntoView = vi.fn();
+    picker.focus();
+    toggle.vm.$emit('localeChanged', 'de');
+    await new Promise(requestAnimationFrame);
+    expect(target.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(document.activeElement).toBe(picker);
+
+    toggle.vm.$emit('localeChanged', 'de');
+    profile.get<HTMLButtonElement>(retry).element.focus();
+    await new Promise(requestAnimationFrame);
+    expect(target.scrollIntoView).toHaveBeenCalledTimes(1);
+
+    bootstrapStore.i18n_enabled.value = false;
+    await flushPromises();
+    expect(profile.find(alert).exists()).toBe(false);
+    expect(page.findAll(alert)).toHaveLength(1);
+
+    bootstrapStore.i18n_enabled.value = true;
+    await flushPromises();
+    expect(profile.find(retry).exists()).toBe(true);
+    expect(page.findAll(alert)).toHaveLength(1);
   });
 
   describe('Email verification status', () => {
     // green-600 small text on the translucent card is ~3.2:1 and fails the
     // axe color-contrast rule; green-700 (light) / green-400 (dark) pass AA.
-    it('renders the verified label with AA-contrast green classes', () => {
-      const label = mountComponent()
+    it('renders the verified label with AA-contrast green classes', async () => {
+      const profile = mountComponent();
+      await flushPromises();
+      const label = profile
         .findAll('span.text-sm')
         .find((el) => el.text().includes('web.auth.account.verified'));
       expect(label).toBeDefined();
@@ -161,6 +261,62 @@ describe('ProfileSettings', () => {
         expect.arrayContaining(['text-green-700', 'dark:text-green-400'])
       );
       expect(label!.classes()).not.toContain('text-green-600');
+    });
+
+    it('waits for an explicit false before showing the unverified label', async () => {
+      getAccount.mockResolvedValueOnce({ data: { ...account, email_verified: false } });
+      const profile = mountComponent();
+      expect(profile.text()).not.toContain('web.auth.account.not_verified');
+      expect(profile.text()).toContain('web.auth.account.checking_verification');
+      await flushPromises();
+      expect(profile.text()).toContain('web.auth.account.not_verified');
+      expect(profile.text()).not.toContain('web.auth.session.retry');
+    });
+
+    it('offers a retry for a response missing the verification flag', async () => {
+      getAccount.mockResolvedValueOnce({ data: { ...account, email_verified: undefined } });
+      const profile = mountComponent();
+      await flushPromises();
+      expect(profile.text()).not.toContain('web.auth.account.not_verified');
+      expect(profile.text()).toContain('web.auth.account.verification_unavailable');
+      expect(profile.text()).toContain('web.auth.session.retry');
+    });
+
+    it('retries a failed read once and moves focus to the confirmed status', async () => {
+      let finish!: () => void;
+      getAccount
+        .mockRejectedValueOnce(new Error('Service unavailable'))
+        .mockImplementationOnce(() => new Promise((resolve) => {
+          finish = () => resolve({ data: account });
+        }));
+      const profile = mountComponent(document.body);
+      await flushPromises();
+      expect(profile.text()).not.toContain('web.auth.account.not_verified');
+      const status = profile.get('[role="status"]');
+      expect(status.text()).toBe('web.auth.account.verification_unavailable');
+      const retry = profile.get('section button');
+      expect(retry.text()).toBe('web.auth.session.retry');
+      (retry.element as HTMLButtonElement).focus();
+      await retry.trigger('click');
+      expect(status.text()).toBe('web.auth.account.checking_verification');
+      expect(retry.attributes('aria-disabled')).toBe('true');
+      await retry.trigger('click');
+      expect(getAccount).toHaveBeenCalledTimes(2);
+      finish();
+      await flushPromises();
+      expect(status.text()).toBe('web.auth.account.verified');
+      expect(document.activeElement).toBe(status.element);
+      expect(profile.text()).not.toContain('web.auth.session.retry');
+    });
+
+    it('keeps the SSO label without a retry when account details are unavailable', async () => {
+      bootstrapStore.has_password.value = false;
+      getAccount.mockRejectedValueOnce(new Error('Service unavailable'));
+      const profile = mountComponent();
+      await flushPromises();
+      expect(profile.text()).toContain('web.auth.account.sso_linked');
+      expect(profile.text()).not.toContain('web.auth.account.verification_unavailable');
+      expect(profile.text()).not.toContain('web.auth.session.retry');
     });
   });
 });
@@ -226,6 +382,21 @@ describe('ProfileSettings default workspace', () => {
     await mountWith([org('a', { is_current_user_default: true })]);
 
     expect(row().exists()).toBe(false);
+  });
+
+  it('distinguishes the saved and proposed default without changing option values', async () => {
+    await mountWith([
+      org('a', { extid: 'on1234', display_name: 'Studio', is_current_user_default: true }),
+      org('b', { extid: 'on5678', display_name: 'Studio' }),
+    ]);
+
+    expect(select().findAll('option').map((option) => option.text())).toEqual([
+      '[1234] Studio',
+      '[5678] Studio',
+    ]);
+    await select().setValue('b');
+    expect(description()).toContain('[1234] Studio');
+    expect(select().element.value).toBe('b');
   });
 
   it('lists every organization when the user belongs to more than one', async () => {
@@ -322,6 +493,36 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
     expect(saveButton().attributes('aria-disabled')).toBe('true');
   });
 
+  it('lets the user explicitly save the previous default after an unconfirmed change', async () => {
+    await mountWith([org('a', { is_current_user_default: true }), org('b')]);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async () => {
+      organizationStore.defaultUnconfirmed = true;
+      throw new Error('No reply');
+    });
+
+    await choose('b');
+    await save();
+    errorSpy.mockRestore();
+    expect(select().element.value).toBe('b');
+    expect(description()).not.toContain('Org a');
+    expect(description()).toContain('web.organizations.make_default_unconfirmed');
+    await choose('a');
+    expect(saveButton().attributes('aria-disabled')).toBe('false');
+    expect(organizationStore.setDefaultOrganization).toHaveBeenCalledTimes(1);
+
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async () => {
+      organizationStore.defaultUnconfirmed = false;
+      return { organization_id: 'a' };
+    });
+    await save();
+    expect(organizationStore.setDefaultOrganization).toHaveBeenLastCalledWith(
+      expect.objectContaining({ objid: 'a' })
+    );
+    expect(saveButton().attributes('aria-disabled')).toBe('true');
+    expect(description()).not.toContain('web.organizations.make_default_unconfirmed');
+  });
+
   it('marks Save unavailable while the choice is the saved default', async () => {
     await mountWith([org('a', { is_current_user_default: true }), org('b')]);
 
@@ -355,6 +556,69 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
       'success',
       'top'
     );
+  });
+
+  it('confirms the refreshed label if a new workspace takes the old label during save', async () => {
+    const first = org('a', { extid: 'onw1234', display_name: 'Studio' });
+    const second = org('b', { extid: 'one5678', display_name: 'Studio' });
+    const translate = vi.spyOn(i18n.global, 't');
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async () => {
+      organizationStore.organizations = [
+        first,
+        { ...second, is_current_user_default: true },
+        org('c', { display_name: '[5678] Studio' }),
+      ];
+      return { organization_id: 'b' };
+    });
+
+    try {
+      await mountWith([{ ...first, is_current_user_default: true }, second]);
+      await choose('b');
+      await save();
+      expect(translate).toHaveBeenCalledWith('web.organizations.make_default_success', {
+        name: '[e5678] Studio',
+      });
+    } finally {
+      translate.mockRestore();
+    }
+  });
+
+  it('shows the newer default and keeps the queued choice available for retry', async () => {
+    await mountWith([org('a', { is_current_user_default: true }), org('b'), org('c')]);
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async () => {
+      organizationStore.organizations = [org('a'), org('b'), org('c', { is_current_user_default: true })];
+      return { organization_id: 'b', changedElsewhere: true };
+    });
+
+    await choose('b');
+    await save();
+
+    expect(description()).toContain('Org c');
+    expect(select().element.value).toBe('b');
+    expect(saveButton().attributes('aria-disabled')).toBe('false');
+    expect(showMock).toHaveBeenCalledWith('web.organizations.make_default_changed', 'info', 'top');
+  });
+
+  it('keeps a later choice of the old default when another tab saved a third one', async () => {
+    const newer = org('c');
+    await mountWith([org('a', { is_current_user_default: true }), org('b'), newer]);
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async () => {
+      await pending;
+      moveDefaultTo(newer);
+      return { organization_id: 'b', changedElsewhere: true };
+    });
+
+    await choose('b');
+    await save();
+    await choose('a');
+    finish();
+    await flushPromises();
+
+    expect(select().element.value).toBe('a');
+    expect(description()).toContain('Org c');
+    expect(saveButton().attributes('aria-disabled')).toBe('false');
   });
 
   it('marks Save busy and ignores another press while saving', async () => {
@@ -395,6 +659,25 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
       expect.objectContaining({ objid: 'a' })
     );
     expect(saveButton().attributes('aria-disabled')).toBe('true');
+  });
+
+  it('explains when the saved workspace is missing from the refreshed list', async () => {
+    const saved = org('a', { is_current_user_default: true });
+    await mountWith([saved, org('b'), org('c')]);
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async () => {
+      organizationStore.organizations = [org('c'), saved];
+      return { organization_id: 'b', unavailable: true };
+    });
+
+    await choose('b');
+    await save();
+
+    expect(select().element.value).toBe('a');
+    expect(showMock).toHaveBeenCalledExactlyOnceWith(
+      'web.organizations.make_default_unavailable',
+      'info',
+      'top'
+    );
   });
 
   it('follows a refreshed default if the user left the submitted choice alone', async () => {

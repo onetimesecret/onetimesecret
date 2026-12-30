@@ -78,7 +78,10 @@
 # and applies them everywhere a value is ACCEPTED or USED: the API write
 # path, test_connection, the metadata preview (IdpMetadata.parse) and
 # .strategy_options_for, none of which pass it. A new rule of either kind
-# goes under stored: inside the check; the caller does not change.
+# goes under stored: inside the check; the caller does not change. The one
+# exception is MAX_CERT_BYTES, which bounds memory and therefore applies to a
+# saved record as well: such a record can be disabled, and any other edit has to
+# replace the certificate.
 #
 # OPERATOR PREREQUISITE — a Secure session cookie with SameSite=None or Lax.
 # SamlCallbackTransport stages the cross-site POST without a session cookie,
@@ -133,6 +136,7 @@
 require 'openssl'
 require 'time'
 require 'uri'
+require_relative '../security/pem_prompt_guard'
 
 module Onetime
   module SsoProvider
@@ -151,6 +155,10 @@ module Onetime
       # CustomDomain identifier is a base-36 Familia id, so it can never
       # contain this character and the key splits unambiguously.
       TENANT_ISSUER_SEPARATOR = '|'
+
+      # Separator between the domain id and its ownership generation inside
+      # that key. Not a base-36 character either.
+      TENANT_GENERATION_SEPARATOR = '~'
 
       # The FULL ruby-saml security hash — see the header for why it can never
       # be partial. We sign nothing (no SP key is configured), so every
@@ -208,19 +216,31 @@ module Onetime
       # is the env, one per deployment), so a tenant's rows can never match a
       # platform row in either direction.
       #
+      # WHY THE OWNERSHIP GENERATION IS PART OF IT. A transferred domain keeps
+      # its identifier, and the organization that receives it configures its
+      # own EntityID and certificate. On the domain id alone it could name the
+      # former organization's EntityID and resolve that organization's rows.
+      # CustomDomain#ownership_generation counts the changes of organization
+      # and scopes the key to one of them. A domain that never changed hands
+      # has generation 0, which is left out, so its existing rows match.
+      #
       # Written by resolve_issuer (features/omniauth.rb) at callback time —
       # the only writer. The EntityID is NOT stripped or normalized here for
       # the same reason strategy_options_for does not.
       #
       # @param domain_id [String] the CustomDomain identifier (`domainid`)
       # @param idp_entity_id [String] the validated IdP EntityID
-      # @return [String] "<domain_id>|<idp_entity_id>"
+      # @param generation [Integer, nil] CustomDomain#ownership_generation
+      # @return [String] "<domain_id>|<idp_entity_id>", or
+      #   "<domain_id>~<generation>|<idp_entity_id>" from generation 1 on
       # @raise [ArgumentError] when either half is blank
-      def self.tenant_issuer(domain_id, idp_entity_id)
+      def self.tenant_issuer(domain_id, idp_entity_id, generation: 0)
         raise ArgumentError, 'tenant SAML issuer needs a domain id' if domain_id.to_s.strip.empty?
         raise ArgumentError, 'tenant SAML issuer needs an IdP EntityID' if idp_entity_id.to_s.strip.empty?
 
-        "#{domain_id}#{TENANT_ISSUER_SEPARATOR}#{idp_entity_id}"
+        scope = domain_id.to_s
+        scope = "#{scope}#{TENANT_GENERATION_SEPARATOR}#{generation.to_i}" if generation.to_i.positive?
+        "#{scope}#{TENANT_ISSUER_SEPARATOR}#{idp_entity_id}"
       end
 
       # Everything about the strategy that is NOT per-IdP. A fresh, unfrozen
@@ -478,9 +498,17 @@ module Onetime
       CERTIFICATE_CACHE_LOCK = Mutex.new
       CERTIFICATE_CACHE      = {}
 
+      # Longest accepted PEM value, in bytes. An RSA certificate is 1 to 3 KB,
+      # and one with a hundred names stays under 10 KB. A longer value is
+      # refused before it is parsed or cached, for a saved record too, so 32
+      # entries bound the memory that the cache keeps.
+      MAX_CERT_BYTES = 16 * 1024
+
       # Cache only parsing, never availability. Every caller still checks both
       # ends of the validity window and every other configuration input live.
       def self.cached_certificate(pem)
+        return "IdP certificate is longer than #{MAX_CERT_BYTES} bytes" if pem.to_s.bytesize > MAX_CERT_BYTES
+
         key = normalize_pem(pem).to_s.dup.freeze
         CERTIFICATE_CACHE_LOCK.synchronize do
           return CERTIFICATE_CACHE[key] if CERTIFICATE_CACHE.key?(key)

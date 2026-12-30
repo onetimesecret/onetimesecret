@@ -13,6 +13,13 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
+ * Dark styles for the server-rendered pages in apps/web/auth/views. No script
+ * runs on them, so nothing sets the `dark` class there. They follow the system
+ * setting.
+ */
+@custom-variant system-dark (@media (prefers-color-scheme: dark));
+
+/*
  * Source paths Tailwind scans for class names — replaces the `content`
  * array from the former tailwind.config.ts. `source(none)` on the import
  * above disables automatic detection so only these explicit globs are

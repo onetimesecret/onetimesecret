@@ -43,6 +43,17 @@ module Onetime
       # per-domain state the record kept. A transfer between two
       # organizations is not an adoption and keeps the domain's verification.
       #
+      # ## SSO ends with the ownership
+      #
+      # Both kinds of transfer remove the domain's SSO configuration, end the
+      # sessions that SSO opened on the domain and stop its SAML identities
+      # from matching (CustomDomain#ownership_generation): the identity
+      # provider belongs to the organization that gives the domain up. This
+      # is so for two organizations of one customer too. They configure SSO
+      # again. Memberships are not moved: a person with an account is added
+      # to the receiving organization, then links the SAML identity again.
+      # The other per-domain settings stay.
+      #
       # ## Dry-run + exactly-once audit (CONTRACT 4)
       #
       # `dry_run: true` (the safe default) returns the transfer plan (from/to org
@@ -158,6 +169,9 @@ module Onetime
             return build(:planned, original_from_id, original_from_nm)
           end
 
+          removes_sso = original_from_id.to_s != @to_org.org_id.to_s &&
+                        Onetime::CustomDomain::SsoConfig.exists_for_domain?(@domain.identifier)
+
           if original_from_id.to_s.empty?
             adopt_orphan(lease)
           else
@@ -165,7 +179,11 @@ module Onetime
           end
 
           # Exactly one audit event per successful transfer. Non-secret detail only.
-          detail = { from_org_id: original_from_id.to_s, to_org_id: @to_org.org_id.to_s }
+          detail = {
+            from_org_id: original_from_id.to_s,
+            to_org_id: @to_org.org_id.to_s,
+            sso_config_removed: removes_sso,
+          }
           if @adoption
             detail[:adopted_orphan]     = true
             detail[:verification_reset] = true

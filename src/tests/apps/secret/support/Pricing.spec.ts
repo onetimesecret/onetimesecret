@@ -2,6 +2,10 @@
 
 import { mount, VueWrapper, flushPromises } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createMemoryHistory, createRouter, type Router } from 'vue-router';
+import publicRoutes from '@/router/public.routes';
+import { dropRouterMockProvides } from '@tests/utils/routerSetup';
+import { keepsRoutedView } from '@/router/viewKey';
 import { createTestI18n } from '@tests/setup';
 import Pricing from '@/apps/secret/support/Pricing.vue';
 import { createMockPlan, mockPlans } from '@/tests/fixtures/billing.fixture';
@@ -9,27 +13,6 @@ import type { Plan as BillingPlan } from '@/services/billing.service';
 
 // Hoisted mock functions - must use vi.hoisted for proper hoisting
 const mockListPlans = vi.hoisted(() => vi.fn());
-
-// Route state - using mutable objects instead of refs for hoisting compatibility
-let mockRouteParamsValue: Record<string, string> = {};
-let mockRoutePathValue = '/pricing';
-
-// Mock vue-router. The mock exposes the same value for `path` and `fullPath`
-// since none of the tests need to distinguish them; tests that exercise
-// query-preserving behavior can set mockRoutePathValue to include a `?...`.
-vi.mock('vue-router', () => ({
-  useRoute: () => ({
-    get params() { return mockRouteParamsValue; },
-    get path() { return mockRoutePathValue; },
-    get fullPath() { return mockRoutePathValue; },
-    query: {},
-  }),
-  RouterLink: {
-    name: 'RouterLink',
-    template: '<a :href="to" data-testid="signup-link"><slot /></a>',
-    props: ['to'],
-  },
-}));
 
 // RouterLink stub for mounting
 const RouterLinkStub = {
@@ -113,13 +96,21 @@ const defaultPlans: BillingPlan[] = [
 ];
 
 describe('Pricing.vue', () => {
+  let router: Router;
+  let pricingUrl: string;
   let wrapper: VueWrapper;
   let i18n: ReturnType<typeof createTestI18n>;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockRouteParamsValue = {};
-    mockRoutePathValue = '/pricing';
+    dropRouterMockProvides();
+    pricingUrl = '/pricing';
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: publicRoutes
+        .filter(route => route.path.startsWith('/pricing'))
+        .map(({ path, name, meta }) => ({ path, name, meta, component: Pricing })),
+    });
     mockListPlans.mockResolvedValue({ plans: defaultPlans });
     i18n = createTestI18n();
   });
@@ -129,10 +120,11 @@ describe('Pricing.vue', () => {
   });
 
   const mountComponent = async (props: { freePlanStandalone?: boolean } = {}) => {
+    await router.push(pricingUrl);
     wrapper = mount(Pricing, {
       props,
       global: {
-        plugins: [i18n],
+        plugins: [i18n, router],
         stubs: {
           RouterLink: RouterLinkStub,
         },
@@ -146,8 +138,61 @@ describe('Pricing.vue', () => {
   // 1. URL Parameter Handling
   // ============================================================
   describe('URL parameter handling', () => {
+    it.each([
+      ['/pricing', 'yearly', '/pricing?interval=yearly'],
+      ['/pricing?interval=yearly', 'monthly', '/pricing?interval=monthly'],
+      ['/pricing/team_plus/month', 'yearly', '/pricing/team_plus/year'],
+      [
+        '/pricing/team_plus?src=blog#compare',
+        'yearly',
+        '/pricing/team_plus?src=blog&interval=yearly#compare',
+      ],
+      [
+        '/pricing/team_plus/year?interval=yearly&src=blog#compare',
+        'monthly',
+        '/pricing/team_plus/month?src=blog#compare',
+      ],
+    ])('keeps the selected interval on return to %s', async (start, interval, expected) => {
+      pricingUrl = start;
+      await mountComponent();
+      const initial = router.currentRoute.value;
+      const replace = vi.spyOn(router, 'replace');
+      const button = wrapper.get('button[aria-pressed="false"]');
+      await button.trigger('click');
+      await flushPromises();
+
+      const selected = router.currentRoute.value;
+      expect(selected.fullPath).toBe(expected);
+      expect(replace).toHaveBeenCalledOnce();
+      expect(keepsRoutedView(selected, initial)).toBe(true);
+      expect(button.attributes('aria-pressed')).toBe('true');
+      const signup = () => {
+        const link = wrapper.get<HTMLAnchorElement>('a[href*="product=team_plus_v1"]');
+        return new URL(link.element.href).searchParams;
+      };
+      expect(signup().get('interval')).toBe(interval);
+      expect(signup().get('redirect')).toBe(expected);
+
+      wrapper.unmount();
+      pricingUrl = selected.fullPath;
+      await mountComponent();
+      const pressed = wrapper.get('button[aria-pressed="true"]');
+      expect(pressed.text()).toBe(`web.billing.plans.${interval}`);
+      expect(signup().get('interval')).toBe(interval);
+    });
+
+    it.each([
+      ['/pricing?interval=ANNUAL&interval=month', 'yearly'],
+      ['/pricing/team_plus/month?interval=yearly', 'monthly'],
+      ['/pricing?interval=weekly', 'monthly'],
+    ])('parses interval aliases and prefers the path for %s', async (start, interval) => {
+      pricingUrl = start;
+      await mountComponent();
+      const pressed = wrapper.get('button[aria-pressed="true"]');
+      expect(pressed.text()).toBe(`web.billing.plans.${interval}`);
+    });
+
     it('defaults to monthly billing when no interval param', async () => {
-      mockRouteParamsValue = {};
       await mountComponent();
 
       const monthlyButton = wrapper.find('button[aria-pressed="true"]');
@@ -155,7 +200,7 @@ describe('Pricing.vue', () => {
     });
 
     it('parses /pricing/:product/:interval for monthly', async () => {
-      mockRouteParamsValue = { product: 'identity_plus', interval: 'monthly' };
+      pricingUrl = '/pricing/identity_plus/monthly';
       await mountComponent();
 
       const monthlyButton = wrapper.find('button[aria-pressed="true"]');
@@ -163,7 +208,7 @@ describe('Pricing.vue', () => {
     });
 
     it('parses /pricing/:product/:interval for yearly', async () => {
-      mockRouteParamsValue = { product: 'identity_plus', interval: 'yearly' };
+      pricingUrl = '/pricing/identity_plus/yearly';
       await mountComponent();
 
       const yearlyButton = wrapper.find('button[aria-pressed="true"]');
@@ -171,7 +216,7 @@ describe('Pricing.vue', () => {
     });
 
     it('normalizes "annual" to year interval', async () => {
-      mockRouteParamsValue = { interval: 'annual' };
+      pricingUrl = '/pricing/identity_plus/annual';
       await mountComponent();
 
       const yearlyButton = wrapper.find('button[aria-pressed="true"]');
@@ -179,7 +224,7 @@ describe('Pricing.vue', () => {
     });
 
     it('ignores invalid interval params and defaults to month', async () => {
-      mockRouteParamsValue = { interval: 'invalid_interval' };
+      pricingUrl = '/pricing/identity_plus/invalid_interval';
       await mountComponent();
 
       const monthlyButton = wrapper.find('button[aria-pressed="true"]');
@@ -187,7 +232,7 @@ describe('Pricing.vue', () => {
     });
 
     it('highlights matching product from URL param', async () => {
-      mockRouteParamsValue = { product: 'identity_plus' };
+      pricingUrl = '/pricing/identity_plus';
       await mountComponent();
 
       // Identity Plus monthly should be highlighted (matches 'identity_plus' prefix)
@@ -216,7 +261,7 @@ describe('Pricing.vue', () => {
     });
 
     it('shows the actual yearly total for yearly plans', async () => {
-      mockRouteParamsValue = { interval: 'yearly' };
+      pricingUrl = '/pricing/identity_plus/yearly';
       await mountComponent();
 
       // PRICING DISPLAY POLICY (see PlanCard.vue): yearly plans headline the
@@ -237,7 +282,7 @@ describe('Pricing.vue', () => {
       mockListPlans.mockResolvedValueOnce({
         plans: [planWithEquivalent],
       });
-      mockRouteParamsValue = { interval: 'yearly' };
+      pricingUrl = '/pricing/identity_plus/yearly';
 
       await mountComponent();
 
@@ -324,7 +369,7 @@ describe('Pricing.vue', () => {
       });
 
       mockListPlans.mockResolvedValueOnce({ plans: [yearlyPlan] });
-      mockRouteParamsValue = { interval: 'yearly' };
+      pricingUrl = '/pricing/identity_plus/yearly';
       await mountComponent();
 
       const signupLink = wrapper.find('[data-testid="signup-link"]');
@@ -339,8 +384,7 @@ describe('Pricing.vue', () => {
       });
 
       mockListPlans.mockResolvedValueOnce({ plans: [paidPlan] });
-      mockRoutePathValue = '/pricing/identity_plus/yearly';
-      mockRouteParamsValue = { product: 'identity_plus', interval: 'yearly' };
+      pricingUrl = '/pricing/identity_plus/yearly';
       await mountComponent();
 
       const signupLink = wrapper.find('[data-testid="signup-link"]');
@@ -358,7 +402,7 @@ describe('Pricing.vue', () => {
 
       mockListPlans.mockResolvedValueOnce({ plans: [paidPlan] });
       // route.fullPath (not route.path) includes the query string
-      mockRoutePathValue = '/pricing?utm_source=blog';
+      pricingUrl = '/pricing?utm_source=blog';
       await mountComponent();
 
       const signupLink = wrapper.find('[data-testid="signup-link"]');
@@ -398,7 +442,7 @@ describe('Pricing.vue', () => {
       });
 
       mockListPlans.mockResolvedValueOnce({ plans: [plan] });
-      mockRouteParamsValue = { interval: 'yearly' };
+      pricingUrl = '/pricing/identity_plus/yearly';
       await mountComponent();
 
       const signupLink = wrapper.find('[data-testid="signup-link"]');
@@ -441,12 +485,7 @@ describe('Pricing.vue', () => {
       });
       mockListPlans.mockReturnValueOnce(controlledPromise);
 
-      wrapper = mount(Pricing, {
-        global: {
-          plugins: [i18n],
-          stubs: { RouterLink: RouterLinkStub },
-        },
-      });
+      await mountComponent();
 
       // Wait a tick for Vue to process the mount lifecycle
       // This allows onMounted to run and set isLoadingPlans = true
@@ -484,7 +523,7 @@ describe('Pricing.vue', () => {
       // Only monthly plans
       const monthlyOnlyPlans = [mockPlans.single_team];
       mockListPlans.mockResolvedValueOnce({ plans: monthlyOnlyPlans });
-      mockRouteParamsValue = { interval: 'yearly' };
+      pricingUrl = '/pricing/identity_plus/yearly';
 
       await mountComponent();
 
@@ -516,6 +555,7 @@ describe('Pricing.vue', () => {
       // Click yearly button
       const yearlyButton = wrapper.findAll('button').find(b => b.text() === 'web.billing.plans.yearly');
       await yearlyButton?.trigger('click');
+      await flushPromises();
 
       const buttons = wrapper.findAll('button[aria-pressed]');
       const monthlyButton = buttons.find(b => b.text() === 'web.billing.plans.monthly');
@@ -560,7 +600,7 @@ describe('Pricing.vue', () => {
   // ============================================================
   describe('Edge cases', () => {
     it('handles mixed interval params (month vs monthly)', async () => {
-      mockRouteParamsValue = { interval: 'month' };
+      pricingUrl = '/pricing/identity_plus/month';
       await mountComponent();
 
       const monthlyButton = wrapper.find('button[aria-pressed="true"]');
@@ -568,7 +608,7 @@ describe('Pricing.vue', () => {
     });
 
     it('handles year vs yearly interval params', async () => {
-      mockRouteParamsValue = { interval: 'year' };
+      pricingUrl = '/pricing/identity_plus/year';
       await mountComponent();
 
       const yearlyButton = wrapper.find('button[aria-pressed="true"]');
@@ -576,7 +616,7 @@ describe('Pricing.vue', () => {
     });
 
     it('product highlight is case insensitive', async () => {
-      mockRouteParamsValue = { product: 'IDENTITY_PLUS' };
+      pricingUrl = '/pricing/IDENTITY_PLUS';
       await mountComponent();
 
       // Should still highlight the plan
@@ -620,7 +660,7 @@ describe('Pricing.vue', () => {
       mockListPlans.mockResolvedValueOnce({
         plans: [yearlyWithoutEquivalent],
       });
-      mockRouteParamsValue = { interval: 'yearly' };
+      pricingUrl = '/pricing/identity_plus/yearly';
 
       await mountComponent();
 
@@ -658,7 +698,7 @@ describe('Pricing.vue', () => {
       mockListPlans.mockResolvedValueOnce({
         plans: [freePlan, paidPlanYearly],
       });
-      mockRouteParamsValue = { interval: 'yearly' };
+      pricingUrl = '/pricing/identity_plus/yearly';
 
       await mountComponent();
 
@@ -863,7 +903,7 @@ describe('Pricing.vue', () => {
     it('renders exactly ONE free card in the yearly view too', async () => {
       // interval is ignored for free, so switching to yearly must not drop it
       // (the record is stamped 'month') nor render it twice.
-      mockRouteParamsValue = { interval: 'yearly' };
+      pricingUrl = '/pricing/identity_plus/yearly';
       await mountComponent({ freePlanStandalone: false });
 
       expect(wrapper.findAll('[data-testid="plan-card-free_v1"]')).toHaveLength(1);

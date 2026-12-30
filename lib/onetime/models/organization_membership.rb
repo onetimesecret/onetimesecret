@@ -53,6 +53,14 @@ module Onetime
 
     INVITATION_TTL_SECONDS = 7.days.to_i
 
+    # The stored role is not the one the caller's copy was loaded with; see
+    # #change_role!. Load the membership and check it again before a retry.
+    class RoleChanged < Onetime::Problem; end
+
+    # The stored invitation is gone or no longer pending: somebody revoked or
+    # declined it after the caller's copy was loaded. See #activate!.
+    class InvitationNotPending < Onetime::Problem; end
+
     # Replaces the token of a stored, pending invitation; see #rotate_token!.
     # KEYS: the record, its organization's staging set, the token index.
     # ARGV: the invitation's objid as the index stores it (plain) and as the
@@ -95,6 +103,24 @@ module Onetime
       redis.call('HSET', KEYS[1], 'token', ARGV[4], 'invited_at', ARGV[5])
       redis.call('HSET', KEYS[3], ARGV[3], ARGV[1])
       return resends
+    LUA
+
+    # Deletes a stored invitation only while it is pending and was last sent
+    # before the cutoff; see #delete_expired!. KEYS: the record. ARGV: the
+    # cutoff in epoch seconds. Returns the number of records deleted.
+    DELETE_EXPIRED_SCRIPT = <<~LUA
+      local function field(name)
+        local raw = redis.call('HGET', KEYS[1], name)
+        if not raw then return nil end
+        local ok, value = pcall(cjson.decode, raw)
+        if ok then return value end
+        return raw
+      end
+
+      if field('status') ~= 'pending' then return 0 end
+      local sent_at = tonumber(field('invited_at'))
+      if not sent_at or sent_at >= tonumber(ARGV[1]) then return 0 end
+      return redis.call('DEL', KEYS[1])
     LUA
 
     # Role -> Entitlement Templates (ADR-012 Stage 3)
@@ -302,9 +328,21 @@ module Onetime
     # to change a membership's role — direct assignment (self.role = 'admin')
     # does not trigger re-materialization.
     #
+    # The role, updated_at and the entitlement sets are written in one atomic
+    # step, and only if the stored membership still has the role this copy was
+    # loaded with. The caller's checks (not an owner, not the last owner) were
+    # made on that role. A save would write the whole copy: it would store a
+    # removed membership again, which grants access without an entry in the
+    # member list, and undo another role change.
+    #
     # @param new_role [String] The new role ('owner', 'admin', or 'member')
     # @return [Boolean] True if role change and materialization succeeded
-    # @raise [Onetime::Problem] If new_role is invalid
+    # @raise [Onetime::Problem] If new_role is invalid, or the organization is
+    #   gone; nothing was written
+    # @raise [Onetime::RecordNotFound] If the membership was removed since this
+    #   copy was loaded; nothing was written
+    # @raise [RoleChanged] If another request changed the role since this copy
+    #   was loaded; nothing was written
     def change_role!(new_role)
       new_role = new_role.to_s
       unless ROLE_ENTITLEMENTS.key?(new_role)
@@ -313,11 +351,14 @@ module Onetime
 
       return true if role == new_role # No-op if unchanged
 
-      self.role = new_role
+      org = organization
+      raise Onetime::Problem, "Materialization failed for role change to #{new_role}" unless org
 
-      # Re-materialize entitlements with new role template (persists role field)
-      unless materialize_for_role!
-        raise Onetime::Problem, "Materialization failed for role change to #{new_role}"
+      case store_role_entitlements(org, new_role: new_role)
+      when :removed
+        raise Onetime::RecordNotFound, 'The membership no longer exists'
+      when :role_changed
+        raise RoleChanged, 'The role was changed by another request'
       end
 
       true
@@ -352,8 +393,9 @@ module Onetime
     #   pending → active   (when no approval required; via activate!)
     #
     # Side-effect placement matrix:
-    #   accept!   — token consumed, pending indexes cleared
-    #   activate! — joined_at set, customer added to members, entitlements materialized
+    #   activate! — token consumed, invitation removed, joined_at set, customer
+    #     added to members (one step), then entitlements materialized
+    #   accept!   — consumes the token itself only when approval is required
     #
     # @param customer [Onetime::Customer] The customer accepting the invite
     # @param provisioning_source [String, nil] Lifecycle attribution forwarded
@@ -361,6 +403,8 @@ module Onetime
     # @return [Boolean] true if acceptance succeeded
     # @raise [Onetime::Problem] if invitation is expired, declined, or
     #   the accepting customer's email does not match the invited email
+    # @raise [InvitationNotPending] if the invitation was revoked or declined
+    #   since this copy was loaded; nothing was written
     def accept!(customer, provisioning_source: nil)
       # Idempotency guard: if the customer was concurrently added to the org
       # (e.g. by another process calling add_members_instance), return the
@@ -386,29 +430,12 @@ module Onetime
       org = organization
       raise Onetime::Problem, 'Organization not found' unless org
 
-      # Consume the one-shot token so the invite URL stops resolving.
-      old_token = token
-      self.class.token_lookup.remove_field(old_token) if old_token
-
-      begin
-        if org.requires_admin_approval?
-          # Intermediate state: customer consented, awaiting admin approval.
-          # NOTE: the approval endpoint and an `awaiting_approval` staging
-          # set ship in a follow-up. While requires_admin_approval? stays
-          # hardcoded false, this branch is unreachable in production.
-          self.status         = 'accepted'
-          self.customer_objid = customer.objid
-          self.token          = nil
-          save
-        else
-          # Auto-promote: no approval required, activate inline.
-          activate!(customer, provisioning_source: provisioning_source)
-        end
-      rescue Familia::Problem, Redis::BaseError, Onetime::Problem
-        # Restore token so the invitation remains discoverable
-        # if activation fails (e.g. Redis/network error, validation error).
-        self.class.token_lookup[old_token] = objid if old_token
-        raise
+      if org.requires_admin_approval?
+        await_approval(customer)
+      else
+        # Auto-promote: no approval required, activate inline. This consumes
+        # the token in the same step, so a failure leaves the link usable.
+        activate!(customer, provisioning_source: provisioning_source)
       end
 
       true
@@ -421,17 +448,25 @@ module Onetime
     # and (in a follow-up iteration) from an explicit /approve endpoint when
     # approval is required.
     #
-    # Uses Familia's staged relationship activation to atomically:
+    # In one atomic step, and only while the stored invitation is pending:
     # - Add customer to org.members (active sorted set)
     # - Add org to customer's participation reverse index
     # - Remove from org.pending_invitations (staging set)
     # - Create composite-keyed through model
-    # - Destroy UUID-keyed staged model
+    # - Delete UUID-keyed staged model and its token
+    #
+    # So an invitation that is revoked at the same moment is either revoked or
+    # accepted, never both. Familia's activate_members_instance adds the member
+    # first and looks for the invitation afterwards: a revoked one left an
+    # entry in org.members without a membership, which no member list shows and
+    # no removal finds.
     #
     # @param customer [Onetime::Customer] The customer becoming active
     # @param provisioning_source [String, nil] Lifecycle attribution stored
     #   on the activated membership.
     # @return [Boolean] true if activation succeeded
+    # @raise [InvitationNotPending] if the invitation was revoked or declined
+    #   since this copy was loaded; nothing was written
     def activate!(customer, provisioning_source: nil)
       org = organization
       raise Onetime::Problem, 'Organization not found' unless org
@@ -441,32 +476,9 @@ module Onetime
         return true
       end
 
-      carry_role            = role
-      carry_invited_email   = invited_email
-      carry_invited_by      = invited_by
-      carry_invited_at      = invited_at
-      carry_resend_count    = resend_count
-      carry_domain_scope_id = domain_scope_id
-
-      # Activate via Familia staged relationships: handles the three-structure
-      # invariant (active set + reverse index + staging set removal) atomically,
-      # then creates composite-keyed through model and destroys this UUID model.
-      activated = org.activate_members_instance(
-        self,
-        customer,
-        through_attrs: {
-          role: carry_role,
-          status: 'active',
-          invited_email: carry_invited_email,
-          invited_by: carry_invited_by,
-          invited_at: carry_invited_at,
-          joined_at: Familia.now.to_f,
-          resend_count: carry_resend_count,
-          domain_scope_id: carry_domain_scope_id,
-          provisioning_source: provisioning_source,
-          token: nil, # Clear token for security
-        },
-      )
+      activated = store_activated(org, customer, provisioning_source)
+      # Another request accepted this invitation for the same customer.
+      return true unless activated
 
       # Materialize entitlements for the activated membership (ADR-012 Stage 3).
       # Computes org.entitlements ∩ ROLE_ENTITLEMENTS[role] and persists to Redis.
@@ -528,8 +540,12 @@ module Onetime
 
     # Revoke a pending invitation (by org owner/admin)
     #
-    # Uses Familia's unstage to remove from staging set and destroy the model,
-    # plus OTS-specific index cleanup for token_lookup.
+    # The delete of the stored invitation decides against an acceptance at the
+    # same moment: #activate! writes only while that record is there, and
+    # deletes it in the same step. Whoever deletes it has the invitation.
+    #
+    # @return [Boolean] false when the invitation was already gone: accepted,
+    #   or revoked by another request
     def revoke!
       raise Onetime::Problem, 'Can only revoke pending invitations' unless pending?
 
@@ -540,17 +556,33 @@ module Onetime
       # or finishes first and is undone by the cleanup below.
       dbclient.set(invitation_revocation_key, '1', ex: INVITATION_TTL_SECONDS)
 
-      # Clean up OTS-specific indexes before unstaging destroys the model
-      self.class.token_lookup.remove_field(token) if token
+      revoked = dbclient.del(dbkey).to_i.positive?
 
-      if org
-        # Use Familia staged relationship: removes from pending_invitations set
-        # and destroys the UUID-keyed through model
-        org.unstage_members_instance(self)
-      else
-        # Organization was deleted — destroy the orphaned model directly
-        destroy!
-      end
+      # What is left of it: the token, the staging set entry and the indexes.
+      # After an acceptance these are gone already.
+      self.class.token_lookup.remove_field(token) if token
+      org&.pending_invitations&.remove(objid)
+      destroy!
+
+      revoked
+    end
+
+    # Delete a pending invitation whose period has ended.
+    #
+    # The stored record decides, in the same step as the delete: a resend
+    # (#rotate_token!) restarts the period, and an invitation that was resent
+    # since this copy was loaded stays with its new link.
+    #
+    # @return [Boolean] false when the stored invitation is not expired, no
+    #   longer pending or gone; nothing was deleted
+    def delete_expired!(ttl_seconds = INVITATION_TTL_SECONDS)
+      cutoff  = Familia.now.to_f - ttl_seconds
+      deleted = dbclient.eval(DELETE_EXPIRED_SCRIPT, keys: [dbkey], argv: [cutoff.to_s])
+      return false unless deleted.to_i.positive?
+
+      # What is left of it: the token, the staging set entry and the indexes.
+      destroy_with_index_cleanup!
+      true
     end
 
     # Destroy the membership with proper index cleanup
@@ -657,6 +689,101 @@ module Onetime
       clear_dirty!(:token, :invited_at, :resend_count)
       true
     end
+
+    # Records the consent for an organization that approves members first.
+    #
+    # NOTE: the approval endpoint and an `awaiting_approval` staging set ship
+    # in a follow-up. While requires_admin_approval? stays hardcoded false,
+    # this is unreachable in production.
+    def await_approval(customer)
+      # Consume the one-shot token so the invite URL stops resolving.
+      old_token = token
+      self.class.token_lookup.remove_field(old_token) if old_token
+
+      self.status         = 'accepted'
+      self.customer_objid = customer.objid
+      self.token          = nil
+      save
+    rescue Familia::Problem, Redis::BaseError, Onetime::Problem
+      # Restore token so the invitation remains discoverable.
+      self.class.token_lookup[old_token] = objid if old_token
+      raise
+    end
+    private :await_approval
+
+    # The atomic step of #activate!.
+    #
+    # Watches the stored invitation: #revoke! deletes it and #decline! writes
+    # it, so either one before the commit discards the whole step, and the
+    # check runs again.
+    #
+    # @return [OrganizationMembership, nil] the active membership; nil when
+    #   another request made the customer a member with this invitation
+    # @raise [InvitationNotPending]
+    def store_activated(org, customer, provisioning_source)
+      objid_active = self.class.composite_objid(org.objid, customer.objid)
+      activated    = self.class.load(objid_active) || self.class.new(objid: objid_active)
+      now          = Familia.now.to_f
+
+      {
+        organization_objid: org.objid,
+        customer_objid: customer.objid,
+        role: role,
+        status: 'active',
+        invited_email: invited_email,
+        invited_by: invited_by,
+        joined_at: now,
+        updated_at: now,
+        domain_scope_id: domain_scope_id,
+        provisioning_source: provisioning_source,
+        token: nil, # The invitation's token opens nothing from here on
+      }.each { |name, value| activated.public_send(:"#{name}=", value) }
+
+      score        = customer.calculate_participation_score(org.class, :members)
+      stored_token = nil
+      check        = -> do
+        stored = self.class.load(objid)
+        raise InvitationNotPending, 'Invitation is no longer pending' unless stored&.pending?
+
+        # What a resend may have changed since this copy was loaded.
+        stored_token           = stored.token
+        activated.invited_at   = stored.invited_at
+        activated.resend_count = stored.resend_count
+      end
+
+      Onetime.with_pinned_dbclient do
+        activated.atomic_write(watch_keys: [dbkey], pre_check: check) do
+          org.members.add(customer, score)
+          customer.track_participation_in(org.members.dbkey)
+          org.pending_invitations.remove(objid)
+          self.class.token_lookup.remove_field(stored_token) if stored_token
+          delete!
+        end
+      end || raise(Familia::Problem, 'The membership was not written')
+
+      drop_index_entries
+      activated
+    rescue InvitationNotPending
+      raise unless org.member?(customer)
+
+      OT.info "[activate!] Customer #{customer.custid} already active in org #{organization_objid} — skipping"
+      nil
+    ensure
+      Onetime::MembershipSnapshot.forget(customer)
+    end
+    private :store_activated
+
+    # Familia's index entries of the invitation that #store_activated deleted.
+    # They lead to no record. The membership is stored by now, so a failure
+    # here is not one of the acceptance.
+    def drop_index_entries
+      destroy!
+    rescue Redis::BaseError => ex
+      OT.le '[activate!] index entries of an accepted invitation were left behind',
+        exception: ex,
+        membership_objid: objid
+    end
+    private :drop_index_entries
 
     class << self
       # Create a new invitation for an organization
@@ -796,11 +923,11 @@ module Onetime
       # Race safety: Between the member? check (ZSCORE) and mutation
       # (accept! or add_members_instance), another process may complete
       # the same work. Both code paths handle this:
-      # - accept! may raise if the staged model was already activated;
-      #   we rescue and return the now-existing membership.
+      # - accept! may raise if the invitation was revoked or declined in the
+      #   meantime; the customer is then added as if it had not been there.
       # - add_members_instance is idempotent (Familia find_or_create).
-      # - revoke! may raise if another process activated the invitation
-      #   between our check and revoke; we rescue and fall through.
+      # - revoke! returns false if another process activated or revoked the
+      #   invitation between our check and revoke; we fall through.
       #
       # @param organization [Organization]
       # @param customer [Customer]
@@ -813,31 +940,41 @@ module Onetime
       #   on the resulting membership (e.g. 'sso' for JoinDomainOrganization).
       #   Applied to both the activate-pending path and direct-add path so the
       #   caller's intent is preserved regardless of prior invitation state.
+      # @param use_invitation [Boolean] false when nobody has shown that the
+      #   customer's address is theirs. An invitation is for whoever reads that
+      #   mailbox, so it is then neither activated nor cleaned up, and the
+      #   customer is added with the given role and scope.
       # @return [OrganizationMembership] the active membership (composite-keyed)
-      def ensure_membership(organization, customer, role: 'member', domain_scope_id: nil, provisioning_source: nil)
+      def ensure_membership(organization, customer, role: 'member', domain_scope_id: nil, provisioning_source: nil,
+                            use_invitation: true)
         return find_by_org_customer(organization.objid, customer.objid) if organization.member?(customer)
 
-        pending = find_pending_by_email(organization, customer.email)
+        pending = find_pending_by_email(organization, customer.email) if use_invitation
 
+        handled = false
         if pending&.pending? && !pending.expired?
           begin
             pending.accept!(customer, provisioning_source: provisioning_source)
-          rescue Onetime::Problem, Familia::Problem, ArgumentError
-            # Another process already activated this invitation or the staged
-            # model was destroyed mid-flight. The customer may now be a member
-            # — fall through to the final lookup below.
-            nil
+            handled = true
+          rescue InvitationNotPending
+            # Withdrawn or declined since it was loaded, so there is no
+            # invitation to use or to clean up.
+            pending = nil
+          rescue Onetime::Problem, Familia::Problem
+            # The customer may be a member now — fall through to the final
+            # lookup below.
+            handled = true
           end
-        else
+        end
+
+        unless handled
           # Clean up expired/declined pending invitation before direct add
           # to prevent stale entries from counting against quotas.
           if pending&.pending?
             begin
               pending.revoke!
             rescue Onetime::Problem
-              # Another process activated the invitation between our check
-              # and the revoke attempt. No cleanup needed — the invitation
-              # is no longer pending.
+              # No longer pending. No cleanup needed.
               nil
             end
           end

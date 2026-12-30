@@ -75,6 +75,10 @@
     "text": "Regions",
     "content_hash": "610c65d8"
   },
+  "web.regions.confirm_leave": {
+    "text": "If you leave this page, you may not be able to see this information again. Switch regions?",
+    "content_hash": "6ae08927"
+  },
   "web.regions.contact_our_compliance_team": {
     "text": "contact our compliance team",
     "content_hash": "87e6746e"

@@ -1,9 +1,16 @@
 ---
 id: 035
-status: accepted
+status: superseded
 decided: 2026-08-11
 title: "ADR-035: Tenant Identity and Authentication-Policy Scope"
 ---
+
+## Status
+
+Superseded by [ADR-055](adr-055-membership-decides-custom-domain-sign-in.md).
+Membership in the domain's organization now decides which accounts may sign in
+on a custom domain. The rules below for account management and second factors
+are unchanged and continue in ADR-055.
 
 ## Context
 

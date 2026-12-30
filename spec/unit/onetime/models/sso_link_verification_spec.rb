@@ -58,11 +58,22 @@ RSpec.describe Onetime::SsoLinkVerification do
       expect(loaded.issuer).to eq('https://accounts.google.com')
     end
 
-    it 'coerces the account id, watermark, and sid to strings (Familia string round-trip)' do
-      loaded = described_class.load(issue(account_id: 42, password_watermark: 100, sid: 'b' * 64).token)
+    it 'coerces the account id and watermark to strings (Familia string round-trip)' do
+      loaded = described_class.load(issue(account_id: 42, password_watermark: 100).token)
       expect(loaded.account_id).to eq('42')
       expect(loaded.password_watermark).to eq('100')
-      expect(loaded.sid).to eq('b' * 64)
+    end
+
+    it 'refuses to mint a token that names no session' do
+      expect { issue(sid: nil) }.to raise_error(ArgumentError, /needs the session/)
+      expect { issue(sid: '') }.to raise_error(ArgumentError, /needs the session/)
+    end
+
+    it 'stores a digest of the session id, never the id' do
+      loaded = described_class.load(issue(sid: 'b' * 64).token)
+
+      expect(loaded.session_digest).to eq(Digest::SHA256.hexdigest('b' * 64))
+      expect(Familia.dbclient.hgetall(loaded.dbkey).values.join).not_to include('b' * 64)
     end
 
     it 'stores a nil issuer as the empty-string sentinel (never nil)' do
@@ -72,10 +83,22 @@ RSpec.describe Onetime::SsoLinkVerification do
 
     it 'defaults an omitted watermark to "0"' do
       record = described_class.issue(
-        provider: 'oidc', uid: 'u', email: 'x@y.com', account_id: 1,
+        provider: 'oidc', uid: 'u', email: 'x@y.com', account_id: 1, sid: 'a' * 64,
       )
       issued << record
       expect(described_class.load(record.token).password_watermark).to eq('0')
+    end
+  end
+
+  describe '#issued_to?' do
+    let(:loaded) { described_class.load(issue(sid: 'a' * 64).token) }
+
+    it 'is true only for the session the token was minted for', :aggregate_failures do
+      expect(loaded.issued_to?('a' * 64)).to be(true)
+      expect(loaded.issued_to?(Rack::Session::SessionId.new('a' * 64))).to be(true)
+      expect(loaded.issued_to?('b' * 64)).to be(false)
+      expect(loaded.issued_to?(nil)).to be(false)
+      expect(loaded.issued_to?('')).to be(false)
     end
   end
 
@@ -84,9 +107,9 @@ RSpec.describe Onetime::SsoLinkVerification do
       expect(issue.to_display).to eq(provider: 'google', email: 'user@example.com')
     end
 
-    it 'never leaks the account id, uid, issuer, sid, or watermark' do
+    it 'never leaks the account id, uid, issuer, session digest, or watermark' do
       keys = issue.to_display.keys
-      expect(keys).not_to include(:account_id, :uid, :issuer, :sid, :password_watermark)
+      expect(keys).not_to include(:account_id, :uid, :issuer, :session_digest, :password_watermark)
     end
   end
 

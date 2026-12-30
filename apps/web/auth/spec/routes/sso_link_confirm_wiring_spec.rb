@@ -35,6 +35,7 @@ RSpec.describe 'POST /sso-link-confirm feature-flag wiring (Auth::Routes::SsoLin
 
   let(:db) { create_test_database }
   let(:captured) { {} }
+  let(:browser_session) { Struct.new(:id).new('a' * 64) }
 
   def build_confirm_app(features)
     app = build_route_test_app(
@@ -51,6 +52,10 @@ RSpec.describe 'POST /sso-link-confirm feature-flag wiring (Auth::Routes::SsoLin
       def record_failed_login_attempt!(*); end
       def clear_login_rate_limit!(*); end
     end
+    # Roda's cookie session is a Hash without an id. The real router has the
+    # Rack session, whose id the route hands to the op.
+    browser = browser_session
+    app.define_method(:session) { browser }
     app
   end
 
@@ -87,6 +92,7 @@ RSpec.describe 'POST /sso-link-confirm feature-flag wiring (Auth::Routes::SsoLin
       expect(captured[:webauthn_feature_loaded]).to be(false)
       expect(captured[:token]).to eq('tok-under-test')
       expect(captured[:db]).to eq(db)
+      expect(captured[:current_sid]).to eq(browser_session.id)
     end
   end
 

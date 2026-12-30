@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'auth/restrict_to'
+require 'auth/signin_gate'
 require 'onetime/security/invite_token_rate_limiter'
 
 module InviteAPI::Logic
@@ -98,13 +99,30 @@ module InviteAPI::Logic
         # client-side type describes both surfaces.
         result[:record][:effective_restrict_to] = resolution.to_wire
 
+        # The other half of what POST /:token/signup asks: whether this host
+        # offers password and email sign-in at all (ADR-024). On every host for
+        # the same reason as above, since AUTH_SIGNIN=false turns it off on the
+        # canonical host too. Asked once, so the flag and auth_methods below
+        # cannot differ.
+        #
+        # SSO is not on this axis: false here says nothing about SSO, which
+        # auth_methods still lists when the host has it.
+        #
+        # An invitation from another organization gets no session on a custom
+        # domain (ADR-055): POST /:token/signup answers 404 for it there, so
+        # the page must not show the form. The page then points to the main
+        # site, as it does where sign-in is off.
+        signin_allowed                   = Auth::SigninGate.signin_allowed?(restrict_to_env) &&
+                                           invitation_for_request_domain?(@invitation)
+        result[:record][:signin_allowed] = signin_allowed
+
         if custom_domain?
           domain = Onetime::CustomDomain::Lookup.for(restrict_to_env).record!
           auth_logger.debug 'Found custom domain',
             domain: domain&.display_domain
           if domain
             result[:record][:branding]     = serialize_brand_public(domain.brand_settings, domain)
-            result[:record][:auth_methods] = build_auth_methods(domain, resolution)
+            result[:record][:auth_methods] = build_auth_methods(domain, resolution, signin_allowed)
           end
         end
         result
@@ -144,14 +162,20 @@ module InviteAPI::Logic
       # frontend must render that as "sign-in unavailable", never as a reason
       # to fall back to standard mode.
       #
+      # signin_allowed is the host's sign-in opt-in (Auth::SigninGate). It
+      # governs password and magic_link and not SSO, so an SSO-only host with
+      # sign-in off still lists its SSO providers here.
+      #
       # NOTE the naming seam: the wire type is 'magic_link' while the
       # restrict_to value for the same method is 'email_auth'
       # (SigninConfig::RESTRICT_TO_VALUES). Ask the resolution about
       # 'email_auth'.
-      def build_auth_methods(domain, resolution)
+      def build_auth_methods(domain, resolution, signin_allowed)
         methods = []
-        methods << { type: 'password', enabled: true } if resolution.allows?('password')
-        methods << { type: 'magic_link', enabled: true } if email_auth_enabled? && resolution.allows?('email_auth')
+        if signin_allowed
+          methods << { type: 'password', enabled: true } if resolution.allows?('password')
+          methods << { type: 'magic_link', enabled: true } if email_auth_enabled? && resolution.allows?('email_auth')
+        end
         methods.concat(build_sso_auth_methods(domain)) if resolution.allows?('sso')
         methods
       end

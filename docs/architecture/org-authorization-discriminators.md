@@ -93,13 +93,23 @@ See Onetime::Middleware::DomainStrategy.
 ### Current behavior
 
 `signup_domain_id` captures the custom-domain identifier during new account
-creation, including password sign-up and SSO JIT provisioning. It is provenance
-metadata, not current domain state:
+creation, including password sign-up and SSO JIT provisioning. Password sign-up
+in full mode records it since #4980; accounts created that way before have it
+blank, and the value cannot be recovered. It is provenance metadata, not
+current domain state:
 
 - **Written at account creation only** — Existing accounts are not updated when
   they later interact with a tenant domain.
 - **Nil is valid** — An account created without a resolved custom domain has no
-  `signup_domain_id`.
+  `signup_domain_id`. Neither has an invitation sign-up in full mode, because the
+  invitation names an organization and not a domain. In simple mode, a sign-up
+  with an invitation on a custom domain records it.
+- **It does not say how the account was created** — Password sign-up and the
+  domain's SSO record the same value. A reader that needs to know whether SSO
+  created the account must also exclude the password origins in
+  `provisioning_origin` (`domain_signup`, `invite`). It must not require
+  `sso_jit`, because older SSO accounts have a blank origin.
+  `Auth::Operations::TenantSignupProvenance` is the shared check.
 - **No current policy fallback** — The current signup-policy resolver uses the
   request's `display_domain`; it does not read `signup_domain_id`. Do not rely on
   this field for re-verification or background-job policy selection unless that
@@ -143,4 +153,7 @@ not fall back to `signup_domain_id` when request context is unavailable.
 | `lib/onetime/application/auth_strategies/base_session_auth_strategy.rb` | Calls `load_organization_context` |
 | `lib/onetime/application/authorization_policies.rb` | Real auth (no discriminators) |
 | `apps/web/auth/operations/ensure_default_workspace.rb` | Sets `is_default! true` |
-| `apps/api/account/logic/account/create_account.rb` | Sets `signup_domain_id` on new accounts |
+| `apps/api/account/logic/account/create_account.rb` | Sets `signup_domain_id` on new accounts (simple mode) |
+| `apps/web/auth/config/hooks/account.rb` | Passes `signup_domain_id` for password sign-up (full mode) |
+| `apps/web/auth/config/hooks/omniauth.rb` | Passes `signup_domain_id` for SSO JIT accounts |
+| `apps/web/auth/operations/tenant_signup_provenance.rb` | Whether the record supports that a domain's SSO created the account |

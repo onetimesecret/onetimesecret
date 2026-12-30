@@ -23,6 +23,10 @@
     "text": "Brand Color",
     "content_hash": "db3183e3"
   },
+  "web.branding.invalid_hex_color": {
+    "text": "Enter a six-digit hex color, for example 2ACFCF.",
+    "content_hash": "41e1f5f3"
+  },
   "web.branding.secondary_color": {
     "text": "Secondary Color",
     "content_hash": "1f4728f6"
@@ -258,6 +262,10 @@
   "web.branding.saved_successfully": {
     "text": "Brand settings saved successfully",
     "content_hash": "9960c252"
+  },
+  "web.branding.saved_with_newer_edits": {
+    "text": "Earlier changes saved. Select {action} again to save your latest edits.",
+    "content_hash": "37af4aaf"
   },
   "web.branding.failed_to_load_brand_settings": {
     "text": "Failed to load brand settings",

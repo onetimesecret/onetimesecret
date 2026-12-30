@@ -256,7 +256,12 @@ describe('DeliveryPanel', () => {
   const mountDelivery = (i18nEnabled = true) =>
     mount(DeliveryPanel, {
       // LanguageSelector is module-mocked above (severs the i18n/store chain).
-      props: { modelValue: baseSettings(), i18nEnabled, previewI18n },
+      props: {
+        modelValue: baseSettings(),
+        i18nEnabled,
+        previewI18n,
+        overLimitCounts: { pre: null, post: null },
+      },
     });
 
   it('writes reveal instructions to the shared brandSettings record', async () => {

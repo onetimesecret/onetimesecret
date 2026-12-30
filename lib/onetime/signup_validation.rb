@@ -13,6 +13,8 @@
 #   2. If SignupConfig exists and is enabled → use its validation strategy
 #   3. Otherwise → fall back to global allowed_signup_domains config
 #
+require_relative 'utils/email_format'
+
 module Onetime
   module SignupValidation
     extend self
@@ -37,10 +39,22 @@ module Onetime
     # this exists to prevent (#3971).
     VALID_EMAIL_PATTERN = /\A[^,;@ \r\n]+@[^,@; \r\n]+\.[^,@; \r\n]+\z/
 
+    # Longest address an account can have, in bytes. The same limit as
+    # Rodauth's login_maximum_bytes, which applies to a password sign-up but
+    # not to an account that an SSO sign-in creates.
+    MAX_EMAIL_BYTES = 255
+
+    # Stricter than the CHECK in two respects: the address is at most
+    # MAX_EMAIL_BYTES long, and it is one mailbox to a mail parser
+    # (EmailFormat.single_mailbox?). The length comes first, so the patterns
+    # never run on a longer value.
+    #
     # @param email [String] Email address to validate
     # @return [Boolean] true if the email matches the accounts.valid_email shape
     def structurally_valid_email?(email)
-      email.to_s.match?(VALID_EMAIL_PATTERN)
+      return false if email.to_s.bytesize > MAX_EMAIL_BYTES
+
+      email.to_s.match?(VALID_EMAIL_PATTERN) && Onetime::Utils::EmailFormat.single_mailbox?(email)
     end
 
     # Validate an email address for signup, with per-domain strategy support.
@@ -53,6 +67,10 @@ module Onetime
     # @raise [Onetime::SignupPolicyUnavailable] on an unreadable non-operator
     #   policy, including a failed read behind allow_base_domain
     def valid_signup_email?(email, display_domain: nil, custom_domain_lookup: nil, domain_strategy: nil)
+      # The policies below compare the domain after the "@". That says where
+      # the mail goes only if the address is one mailbox.
+      return false unless Onetime::Utils::EmailFormat.single_mailbox?(email)
+
       signup_config, custom_domain = resolve_signup_policy(
         display_domain,
         custom_domain_lookup: custom_domain_lookup,

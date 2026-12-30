@@ -143,11 +143,16 @@ module Auth
       # (create/verify/reset). Prepended, so it chains with the
       # active-sessions update_session override regardless of order.
       Overrides::SurfaceBinding.configure(self)
+      Overrides::LoginAuthType.configure(self)
       RodauthOverrides.configure(self)
 
       # Lockout: brute force protection
       if Onetime.auth_config.lockout_enabled?
         Features::Lockout.configure(self)
+        # Rate limiting for POST /auth/unlock-account-request, per client IP
+        # and per submitted login, before account lookup.
+        # before_unlock_account_request_route exists only with :lockout.
+        Hooks::UnlockAccountRequest.configure(self)
       end
 
       # Password requirements: strength validation

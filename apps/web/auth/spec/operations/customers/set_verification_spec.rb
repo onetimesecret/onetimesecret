@@ -34,7 +34,7 @@ RSpec.describe Auth::Operations::Customers::SetVerification do
     allow(OT).to receive(:le)
     allow(Onetime::ColonelAuditEvent).to receive(:record)
     allow(Auth::Operations::SetCustomerVerification).to receive(:new).and_return(inner)
-    allow(inner).to receive(:federation_claimed?).and_return(false)
+    allow(inner).to receive_messages(federation_claimed?: false, sign_up_password_removed?: false)
   end
 
   it 'delegates to SetCustomerVerification and audits once on :success' do
@@ -46,7 +46,7 @@ RSpec.describe Auth::Operations::Customers::SetVerification do
 
     expect(result).to eq(:success)
     expect(Auth::Operations::SetCustomerVerification).to have_received(:new).with(
-      customer: customer, verified: true, verified_by: 'colonel_admin', db: nil
+      customer: customer, verified: true, verified_by: 'colonel_admin', db: nil, discard_sign_up_password: true
     )
     expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
       actor: 'ur_col',
@@ -100,6 +100,19 @@ RSpec.describe Auth::Operations::Customers::SetVerification do
     )
   end
 
+  it 'records a removed sign-up password on the event and reports it', :aggregate_failures do
+    allow(inner).to receive_messages(call: :success, sign_up_password_removed?: true)
+    op = described_class.new(customer: customer, verified: true, actor: 'x', verified_by: 'colonel_admin')
+
+    expect(op.sign_up_password_removed?).to be(false)
+    op.call
+
+    expect(op.sign_up_password_removed?).to be(true)
+    expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
+      hash_including(result: :success, detail: { verified: true, sign_up_password_removed: true }),
+    )
+  end
+
   it 'records federation_claimed on the applied event too' do
     allow(inner).to receive(:call).and_return(:success)
     allow(inner).to receive(:federation_claimed?).and_return(true)
@@ -138,7 +151,7 @@ RSpec.describe Auth::Operations::Customers::SetVerification do
     ).call
 
     expect(Auth::Operations::SetCustomerVerification).to have_received(:new).with(
-      customer: customer, verified: false, verified_by: nil, db: db
+      customer: customer, verified: false, verified_by: nil, db: db, discard_sign_up_password: false
     )
   end
 
@@ -281,7 +294,7 @@ RSpec.describe Auth::Operations::Customers::SetVerification do
         # arm), then the re-verify rollback carrying the ORIGINAL provenance tag
         # ('colonel_admin') — NOT nil, so the restore does not wipe verified_by (#4328).
         expect(Auth::Operations::SetCustomerVerification).to have_received(:new).with(
-          customer: colonel, verified: false, verified_by: nil, db: nil
+          customer: colonel, verified: false, verified_by: nil, db: nil, discard_sign_up_password: false
         )
         expect(Auth::Operations::SetCustomerVerification).to have_received(:new).with(
           customer: colonel, verified: true, verified_by: 'colonel_admin', db: nil

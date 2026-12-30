@@ -63,7 +63,7 @@ RSpec.describe Onetime::Operations::Org::TransferOwnership do
         extid: 'on_org_ext',
         objid: 'org-obj-1',
         owner_id: 'cust-obj-old',
-        save: true,
+        persist_fields!: true,
       )
     end
 
@@ -175,7 +175,7 @@ RSpec.describe Onetime::Operations::Org::TransferOwnership do
         build.call
 
         expect(org).to have_received(:owner_id=).with('cust-obj-new')
-        expect(org).to have_received(:save)
+        expect(org).to have_received(:persist_fields!).with(:owner_id)
       end
 
       it 'records EXACTLY ONE audit event from the op, public ids only' do
@@ -234,7 +234,7 @@ RSpec.describe Onetime::Operations::Org::TransferOwnership do
         expect(result.demoted).to eq(['ur_old_ext'])
         expect(result.from_owner_id).to eq('ur_old_ext')
         expect(org).not_to have_received(:owner_id=)
-        expect(org).not_to have_received(:save)
+        expect(org).not_to have_received(:persist_fields!)
         expect(Onetime::Operations::Memberships::SetRole).not_to have_received(:new)
         expect(Onetime::ColonelAuditEvent).not_to have_received(:record)
       end
@@ -336,7 +336,7 @@ RSpec.describe Onetime::Operations::Org::TransferOwnership do
         expect(result.status).to eq(:no_change)
         expect(result.demoted).to be_empty
         expect(org).not_to have_received(:owner_id=)
-        expect(org).not_to have_received(:save)
+        expect(org).not_to have_received(:persist_fields!)
         expect(Onetime::Operations::Memberships::SetRole).not_to have_received(:new)
         expect(Onetime::ColonelAuditEvent).not_to have_received(:record)
       end
@@ -600,6 +600,22 @@ RSpec.describe Onetime::Operations::Org::TransferOwnership do
       # D32: owner_id and created_by now disagree by design — the
       # standardize_owner_id chore warns about this org forever.
       expect(org.owner_id).not_to eq(org.created_by)
+    end
+
+    it 'keeps a plan change that arrived after the organization was loaded' do
+      stale        = Onetime::Organization.load(@org.objid)
+      stale.planid = 'identity_plus_v1'
+      stale.save_fields(:planid)
+
+      webhook        = Onetime::Organization.load(@org.objid)
+      webhook.planid = 'free_v1'
+      webhook.save_fields(:planid)
+
+      expect(transfer(org: stale).status).to eq(:success)
+
+      org = Onetime::Organization.load(@org.objid)
+      expect(org.owner_id).to eq(@owner_b.objid)
+      expect(org.planid).to eq('free_v1')
     end
 
     it 'keeps the outgoing owner an ACTIVE member (D27 — customers doctor check 1)' do

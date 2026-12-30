@@ -62,6 +62,7 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::SendTestEmail do
       reply_to: 'reply@example.com',
       effective_provider: 'smtp2go',
       api_key: 'test-api-key',
+      sender_domain_proven?: true,
     )
   end
 
@@ -316,6 +317,16 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::SendTestEmail do
         )
       end
     end
+  end
+
+  # The provider sends for a domain that a different organization has set up
+  # with it, so nothing after this check would refuse the address.
+  it 'refuses a sender domain that the organization has not proven', :aggregate_failures do
+    allow(mailer_config).to receive(:sender_domain_proven?).and_return(false)
+    allow(logic).to receive(:enforce_sender_test_email_rate_limit!)
+
+    expect { logic.raise_concerns }.to raise_error(Onetime::FormError, /TXT record that proves your sender domain/)
+    expect(logic).not_to have_received(:enforce_sender_test_email_rate_limit!)
   end
 
   describe 'per-customer rate limit (SenderTestEmailRateLimiter)' do

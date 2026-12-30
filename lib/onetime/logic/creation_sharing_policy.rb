@@ -54,6 +54,11 @@ module Onetime
       end
 
       def validate_selected_membership(domain, organization)
+        # On a custom domain a session shares only through the domains of the
+        # organization that owns that domain. V1 authenticates with an API key
+        # only and has no session scope.
+        deny_authenticated_domain if respond_to?(:session_scope) && !session_scope.admits?(organization)
+
         membership = Onetime::MembershipSnapshot.for(cust).membership(organization)
         if membership
           return if membership.active? && membership.can_access_domain?(domain)

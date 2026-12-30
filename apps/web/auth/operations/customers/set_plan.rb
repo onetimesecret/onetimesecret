@@ -32,7 +32,7 @@ module Auth
 
         AUDIT_VERB = 'customer.set_plan'
 
-        # `@customer.save` runs BEFORE the success-path record, so a plan change
+        # The write of the plan runs BEFORE the success-path record, so a plan change
         # that half-wrote (or blew up on a datastore error) would otherwise leave
         # the trail claiming nothing happened. Records one `result: :failure` and
         # re-raises. This op has no refusal STATUS — only :success/:no_change.
@@ -66,7 +66,7 @@ module Auth
           end
 
           @customer.planid = @planid
-          @customer.save
+          @customer.persist_fields!(:planid)
 
           # One audit event per successful mutation, emitted from the op layer.
           Onetime::ColonelAuditEvent.record(

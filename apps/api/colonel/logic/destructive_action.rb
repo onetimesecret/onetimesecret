@@ -104,26 +104,6 @@ module ColonelAPI
         )
       end
 
-      # Refuse unless the session holds a live, identity-matched step-up window
-      # (#4327). No-op when elevation is disabled by config.
-      #
-      # Writes NO audit event: a Forbidden-family rejection is drivable on demand
-      # by whoever holds the cookie, and the operator trail is count-capped with
-      # no TTL. The window arithmetic and the identity binding live in
-      # ColonelAPI::Logic::Colonel::Elevation.
-      #
-      # @raise [Onetime::ElevationRequired] 403
-      def require_elevation!
-        return unless elevation_enabled?
-        return if elevated?
-
-        raise Onetime::ElevationRequired.new(
-          'Step-up authentication required. Re-authenticate to continue ' \
-          "(POST /api/colonel/elevation), then retry within #{elevation_window / 60} minutes.",
-          window: elevation_window,
-        )
-      end
-
       # Step 3 of the guard-order contract: elevation (tier 1 only), THEN
       # confirmation.
       #

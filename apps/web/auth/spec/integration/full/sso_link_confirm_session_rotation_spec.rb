@@ -67,8 +67,6 @@ RSpec.describe 'SSO link-confirm sign-in starts a new session id (#4466)', type:
     uid          = "sub-#{SecureRandom.hex(8)}"
     account_id   = seed_existing_account(email) # passwordless: the mailbox-proof subject
     extid        = auth_db[:accounts].where(id: account_id).get(:external_id)
-    verification = mint_verification(email: email, uid: uid, account_id: account_id)
-
     # The anonymous session the browser holds when it follows the link,
     # stored server-side and not signed in.
     clear_cookies
@@ -78,6 +76,8 @@ RSpec.describe 'SSO link-confirm sign-in starts a new session id (#4466)', type:
     expect(blob_for(old_sid)).not_to be_nil
     expect(blob_for(old_sid)['authenticated']).not_to be(true)
 
+    # The token answers in this session only.
+    verification = mint_verification(email: email, uid: uid, account_id: account_id, sid: old_sid)
     result = post_confirm(token: verification.token)
     expect(result.status).to eq(200), "sso-link-confirm: #{result.status} #{result.body}"
     expect(auth_db[:account_identities].where(provider: 'oidc', uid: uid).get(:account_id)).to eq(account_id)

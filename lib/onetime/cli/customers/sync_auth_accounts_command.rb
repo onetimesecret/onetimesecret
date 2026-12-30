@@ -33,14 +33,21 @@
 # An accounts row that has the address of a customer and does not name it is
 # linked only when nothing says that it may belong to somebody else, because
 # everybody who can sign in to the row gets the customer record. A row with an
-# SSO identity, or one that names another customer that still exists, is
-# reported and left alone. An operator who has looked at the row links it with
-# --link-account. The rest (an empty external_id, or that of a customer that
-# is gone) is what the next sign-in with the account's own credential or
+# SSO identity, or one that names another customer, is reported and left alone.
+# That includes a customer that is gone: it was removed while the row stayed,
+# and the customer that has the address now can be somebody else. An operator
+# who has looked at the row links it with --link-account. The rest (an empty
+# external_id) is what the next sign-in with the account's own credential or
 # mailbox repairs as well (Auth::Operations::SyncSession).
+#
+# An accounts row that names its customer and has another address gets the
+# customer's: an address changed in simple mode is changed in Redis alone, and
+# the old mailbox could otherwise still reset the password in full mode
+# (Auth::Operations::Customers::AlignAccountEmail).
 
 # The CLI runs outside the auth app's autoloader.
 require 'auth/operations/sync_session'
+require 'auth/operations/customers/align_account_email'
 require 'onetime/models/colonel_audit_event'
 require_relative 'shared'
 
@@ -49,7 +56,8 @@ module Onetime
     class SyncAuthAccountsCommand < Command
       BATCH_SIZE = 1000
 
-      # The audit event of --link-account. The sweep itself writes none.
+      # The audit event of --link-account. Of what the sweep does, only a
+      # changed address has one (AlignAccountEmail::AUDIT_VERB).
       LINK_AUDIT_VERB = 'customer.link_auth_account'
 
       # A larger number is no accounts.id, and PostgreSQL refuses to compare it.
@@ -167,6 +175,8 @@ module Onetime
           skipped_existing: 0,
           skipped_closing: 0,
           needs_review: [],
+          addresses_changed: [],
+          addresses_kept: [],
           created: 0,
           linked: 0,
           errors: [],
@@ -198,6 +208,8 @@ module Onetime
         puts "  Skipped (review):    #{stats[:needs_review].size}"
         puts "  Linked:              #{stats[:linked]}"
         puts "  Created:             #{stats[:created]}"
+        puts "  Address updated:     #{stats[:addresses_changed].size}"
+        puts "  Address kept:        #{stats[:addresses_kept].size}"
 
         if stats[:skipped_closing].positive?
           puts <<~MESSAGE
@@ -208,6 +220,8 @@ module Onetime
           MESSAGE
         end
 
+        print_changed_addresses(stats[:addresses_changed], dry_run) if stats[:addresses_changed].any?
+        print_kept_addresses(stats[:addresses_kept]) if stats[:addresses_kept].any?
         print_rows_to_review(stats[:needs_review]) if stats[:needs_review].any?
 
         if stats[:errors].any?
@@ -244,9 +258,12 @@ module Onetime
 
       def process_batch(db, batch_ids, batch_start, existing_extids, stats, verbose_level, total, dry_run)
         batch_processed_extids = []
+        aligned                = []
 
         # Batch-load all customers in one pipelined Redis call
         customers = Onetime::Customer.load_multi(batch_ids)
+        # Read after the customers (see AlignAccountEmail, :changed_recently)
+        rows      = open_rows_of(db, customers)
 
         db.transaction do
           customers.each_with_index do |customer, idx|
@@ -283,6 +300,11 @@ module Onetime
             # Skip already-synced (resume support)
             if existing_extids.include?(customer.extid)
               stats[:skipped_existing] += 1
+              row                       = rows[customer.extid]
+              if row && !customer.closing?
+                alignment = align_address(db, customer, row, stats, dry_run)
+                aligned << alignment if alignment.status == :aligned
+              end
               puts "  [#{global_idx+1}/#{total}] Already synced: #{obscure_email(customer.email)}" if verbose_level > 1
               next
             end
@@ -355,6 +377,10 @@ module Onetime
           end
         end
 
+        aligned.each do |alignment|
+          Auth::Operations::Customers::AlignAccountEmail.record_audit(alignment, actor: Customers::Shared::CLI_ACTOR)
+        end
+
         # Transaction succeeded — update skip set for subsequent batches
         existing_extids.merge(batch_processed_extids)
 
@@ -371,13 +397,84 @@ module Onetime
         raise
       end
 
+      # The open rows that name one of these customers, by extid.
+      def open_rows_of(db, customers)
+        extids = customers.compact.map(&:extid)
+        db[:accounts]
+          .where(external_id: extids, status_id: [1, 2])
+          .select(:id, :email, :external_id)
+          .as_hash(:external_id)
+      end
+
+      # @return [Auth::Operations::Customers::AlignAccountEmail::Result]
+      def align_address(db, customer, row, stats, dry_run)
+        result = Auth::Operations::Customers::AlignAccountEmail
+          .new(db: db, customer: customer, account: row, dry_run: dry_run).call
+        line   = "account #{result.account_id}, customer #{result.extid}, #{result.from} → #{result.to}"
+
+        case result.status
+        when :aligned, :planned
+          line                      += ' (unverified: see below)' if result.unproven
+          stats[:addresses_changed] << line
+        when :address_taken
+          stats[:addresses_kept] << "#{line}: account #{result.holder_id} has that address"
+        when :address_refused
+          stats[:addresses_kept] << "#{line}: the database refused that address"
+        when :changed_recently
+          stats[:addresses_kept] << "#{line}: the account was changed a moment ago"
+        end
+        result
+      end
+
+      # Printed with and without --verbose: the person signs in with the other
+      # address from now on.
+      def print_changed_addresses(rows, dry_run)
+        puts <<~MESSAGE
+
+          #{rows.size} account row(s) #{dry_run ? 'would get' : 'got'} the current address of their customer:
+
+          #{rows.map { |row| "  #{row}" }.join("\n")}
+        MESSAGE
+        return unless rows.any? { |row| row.end_with?('(unverified: see below)') }
+
+        puts <<~MESSAGE
+
+          Nobody has proven the address of an unverified customer. Where the install
+          verifies accounts, it cannot sign in. When you know that the address is
+          right:
+            bin/ots customers verify <address>
+        MESSAGE
+      end
+
+      def print_kept_addresses(rows)
+        puts <<~MESSAGE
+
+          #{rows.size} account row(s) still have a different address than their customer.
+          Whoever has the mailbox of that address can reset the password:
+
+          #{rows.map { |row| "  #{row}" }.join("\n")}
+
+          For an account that was changed a moment ago, run this command again in
+          a few minutes. For an address that another account has, see whose it is:
+            bin/ots customers diagnose <external_id>
+          and run this command again when that account has a different address or
+          is closed. When that does not happen (two accounts have each other's
+          address, or the customer of the other account is gone), correct the
+          accounts table by hand.
+        MESSAGE
+      end
+
       # Why the row may belong to somebody other than the customer with its
       # address. Empty when nothing says so.
       def reasons_to_review(db, account)
         reasons = []
         reasons << 'it has an SSO identity' if sso_providers(db, account).any?
         named   = other_customer(account)
-        reasons << "its external_id names another customer, #{named.extid}" if named
+        if named
+          reasons << "its external_id names another customer, #{named.extid}"
+        elsif !account[:external_id].to_s.empty?
+          reasons << "its external_id names a customer that is gone, #{account[:external_id]}"
+        end
         reasons
       end
 
@@ -526,10 +623,13 @@ module Onetime
             - Skips customers whose account closure was interrupted; a deleted
               auth account is never re-created (finish those closures with
               bin/ots customers purge ID)
+            - Gives an account the address of the customer it names, when that was
+              changed in simple mode. Emailed links to the old address stop
+              working. Accounts it has to leave are printed under "Address kept"
             - Links an existing account that has the address of a customer and
-              does not name it, through external_id
+              names no customer, through external_id
             - Leaves such an account alone when it has an SSO identity or names
-              another customer that still exists, and prints it under
+              another customer, also one that is gone, and prints it under
               "Skipped (review)". Everybody who can sign in to an account gets the
               customer it is linked to: look at it with
               bin/ots customers diagnose, then link it with --link-account

@@ -8,7 +8,7 @@
 # password) and the multi-host parser's own format check. Both reach rake
 # output and boot error logs.
 #
-# Also the timestamp readers (.utc_timestamp, .timestamp): the connection
+# Also the timestamp readers (.utc_timestamp, .timestamp): a SQLite connection
 # does not pin a database timezone, so a naive column comes back as the
 # stored wall clock labelled with the host's zone, and the zone it was
 # written in depends on the database and the writer (the module comment in
@@ -116,6 +116,14 @@ RSpec.describe Auth::DatabaseConnection do
 
   describe '.open' do
     let(:url) { 'postgresql://u:p#s3cret@db/auth' }
+
+    it 'leaves the time zone of a SQLite connection alone' do
+      db = described_class.open('sqlite::memory:')
+
+      expect(db.timezone).to eq(Sequel.database_timezone)
+    ensure
+      db&.disconnect
+    end
 
     it 'leaves the password out of the URI parse error' do
       expect { described_class.open(url) }

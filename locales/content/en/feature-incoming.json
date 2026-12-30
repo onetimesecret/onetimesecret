@@ -15,6 +15,11 @@
     "text": "Failed to load configuration",
     "content_hash": "6410ad42"
   },
+  "incoming.retry_settings": {
+    "text": "Reload settings",
+    "context": "Retry loading Incoming settings without sending or clearing the draft.",
+    "content_hash": "7b9e42ee"
+  },
   "incoming.feature_disabled_title": {
     "text": "Feature Not Available",
     "content_hash": "bfd624f7"
@@ -22,6 +27,31 @@
   "incoming.feature_disabled_description": {
     "text": "This feature is currently disabled. Please contact support for assistance.",
     "content_hash": "f13fbf2b"
+  },
+  "incoming.unsent_draft": {
+    "text": "Your secret was not sent. This form is no longer available. Copy any text you need before leaving this page.",
+    "context": "A submission was rejected and the refreshed settings no longer allow sending. The draft is read-only.",
+    "content_hash": "c93050d9"
+  },
+  "incoming.previous_submission_accepted": {
+    "text": "Secret #{number} for {recipient} was submitted.",
+    "context": "A submitted Incoming secret. The number was shown while sending. The recipient is the selected display name. This does not confirm delivery.",
+    "content_hash": "c0245913"
+  },
+  "incoming.previous_submission_unconfirmed": {
+    "text": "We couldn't confirm whether secret #{number} for {recipient} was submitted.",
+    "context": "An Incoming request ended without confirmation. The number and recipient identify the earlier send. It may have succeeded.",
+    "content_hash": "c886a27a"
+  },
+  "incoming.previous_submission_rejected": {
+    "text": "Secret #{number} for {recipient} was not sent.",
+    "context": "The server rejected the reference, recipient or passphrase after the sender left the Incoming form. The number and recipient identify that send.",
+    "content_hash": "89470d44"
+  },
+  "incoming.discard_draft": {
+    "text": "Discard draft",
+    "context": "Remove the unsent text from the Incoming page.",
+    "content_hash": "cb30147e"
   },
   "incoming.memo_label": {
     "text": "Memo",
@@ -38,6 +68,14 @@
   "incoming.recipient_label": {
     "text": "Send to",
     "content_hash": "9bcbb3bc"
+  },
+  "incoming.unnamed_recipient": {
+    "text": "Unnamed recipient",
+    "content_hash": "632e816e"
+  },
+  "incoming.confirm_new_recipient": {
+    "text": "Confirm new recipient",
+    "content_hash": "770247e0"
   },
   "incoming.recipient_placeholder": {
     "text": "Select a recipient",

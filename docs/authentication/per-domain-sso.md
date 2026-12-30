@@ -229,8 +229,10 @@ and public host in the session. At the start of the callback, the tenant hook:
 1. consumes the pending tenant context;
 2. resolves the custom domain from the callback's public host;
 3. requires its identifier to equal the initiating domain ID;
-4. enforces the tenant SSO email-domain policy; and
-5. stores the validated domain ID in
+4. reads the SSO configuration again and requires that it is still available and
+   has the credentials that the request to the provider used;
+5. enforces the tenant SSO email-domain policy; and
+6. stores the validated domain ID in
    `session[:validated_omniauth_domain_id]` for downstream hooks.
 
 A mismatch returns `403 tenant_mismatch`. Missing or unreadable tenant
@@ -242,6 +244,18 @@ is still created only inside a proven domain. With an allowlist
 configured, an Entra ID token that carries `xms_edov: false` (Microsoft has
 not verified that the tenant owns the email's domain) is refused as
 `domain_not_allowed` even when the domain is listed (#4735).
+
+Step 4 is there because a provider can take its time to answer. When SSO was
+deleted, disabled or withheld for the domain in the meantime, the sign-in ends
+with `sso_not_configured`. When only the verification of the domain lapsed, it
+ends with `sso_domain_unverified`, or with a 404 on a domain that has no other
+sign-in method. When the credentials were saved again, or the configuration was
+deleted and created again, it ends with `sso_failed`, and a new sign-in works.
+For OIDC and Entra ID the SSO settings form saves the client ID with every
+change, so any save there has this effect on a sign-in that is under way. The log
+event is `omniauth_tenant_config_not_current`, except for a lapsed verification,
+which has the events it has at the start of a sign-in. The organization join
+makes the same check again before it adds a member.
 
 This validation proves that the SSO transaction was initiated and completed for
 the same custom domain. It does **not** prove that an existing authenticated
@@ -394,7 +408,8 @@ not signed in since. With `--unlink --confirm` it deletes those identity rows
 and nothing else: the account, its credentials and its Customer record stay,
 the address owner can still claim the account through a canonical-host
 password reset, and the tenant identity can no longer sign in to it. A row is
-unlinked only when the account's `signup_domain_id` names this domain,
+unlinked only when the account's `signup_domain_id` names this domain and the
+account is not from a password sign-up (which records the domain too),
 because OIDC and Entra identity keys are shared by every configuration naming
 the same IdP; other rows are reported for manual review. See the
 [audit runbook](../runbooks/sso-tenant-email-domain-audit.md).
@@ -528,6 +543,7 @@ Tenant callbacks run the same pipeline plus the tenant gates described below:
 | Authenticated session with a valid connect intent, tenant callback | Bound by full tuple after the surface, enablement, exact-domain membership, and issuer gates pass. Refused: `identity_connect_conflict` for principal and ownership failures; `identity_connect_wrong_domain` for surface, enablement, membership, or issuer failures |
 | Unlinked tenant identity whose asserted email matches an existing account, or a Customer record with no `accounts` row | `tenant_sso_link_unavailable` |
 | Linked tenant identity whose `accounts` row names no Customer record, while a Customer record has the address of the row | `tenant_sso_link_unavailable` ([what the operator checks](switching-to-full-mode.md#before-you-link-an-existing-row)) |
+| Linked OIDC or Entra identity whose account is not a member of the domain's organization and was not created on the domain | `sso_account_not_a_member` ([why](#linked-identities-of-non-members)) |
 
 The surface refusal in the first row is defence-in-depth behind the host-bound
 session (below): the auth router refuses a platform session on a tenant host
@@ -864,7 +880,8 @@ allowed to access the exact domain whose SSO issuer returned the identity
 ```
 
 `Auth::Operations::JoinDomainOrganization` produces this scope model for SSO
-joins but does not enforce it. A first tenant SSO login creates a membership
+joins but does not enforce it. The first tenant SSO login of an account that it
+creates, or that was created on the domain, creates a membership
 scoped to that domain, unless the domain's `grant_org_scope` setting is on, in
 which case the membership is organization-scoped. Its existing-member
 short-circuit is `organization.member?(customer)`, the check the Acme example
@@ -877,12 +894,25 @@ Memberships created by an organization owner's invitation carry no
 passes `can_access_domain?` for every custom domain the organization owns. An
 SSO join that finds a pending invitation for the same email activates that
 invitation and inherits its organization scope rather than the domain scope.
+It leaves the invitation alone when the IdP reported the address as
+unverified (`email_verified: false`, Entra `xms_edov: false`, no GitLab
+`confirmed_at`, or a claim that could not be read), at this sign-in or at the
+one that created the account, and nobody has proven the address since. The
+person then joins as any other SSO member does, with the `member` role and the
+domain scope (or organization scope with `grant_org_scope`), and the
+invitation stays pending. A member cannot accept it. An organization owner
+can change the member's role, which leaves the scope as it is, and then
+revokes the invitation. For the role and the scope of the invitation, the
+owner instead removes the member, an operator verifies the address
+(`bin/ots customers verify`), and the person signs in again while the
+invitation is pending.
 The domain-scoped case in the Acme example arises from SSO joins, not from
 invitations.
 
 Because the IdP a domain's configuration names creates accounts for every
 email domain the organization has proven, activates pending invitations
-(organization-scoped ones included) and, with `grant_org_scope`, admits new
+for addresses it does not report as unverified (organization-scoped ones
+included) and, with `grant_org_scope`, admits new
 members organization-wide, changing that configuration needs an
 organization-scoped membership: `PUT`, `PATCH` and `DELETE
 /api/domains/:extid/sso` refuse a domain-scoped member with 403
@@ -899,6 +929,35 @@ before changing a legacy identity row, and
 `Auth::Operations::AuthorizeTenantConnect` (#4413) uses it as the pre-bind gate
 for a new tenant connection; the SSO join path does not.
 
+#### Linked identities of non-members
+
+An OIDC or Entra identity is stored with its provider and issuer, and not with
+the domain it was connected on. Domains of different organizations can use the
+same issuer. A match on a custom domain therefore does not show that the
+identity was connected there. `Onetime::DomainSigninMembership` accepts it only
+when one of these is true:
+
+- The account is an active member of the domain's organization with access to
+  the domain.
+- The account was created on the domain (`customer.signup_domain_id`). It joins
+  the organization again if it is not a member.
+
+Every other account is refused with `sso_account_not_a_member`, before anything
+on the account changes. An open invitation is not sufficient, because the join
+would use it without the person. The person accepts the invitation after another
+sign-in, on the domain or on the main site, and can then use SSO on the domain.
+The refusal is in the domain's SSO settings as the last sign-in.
+
+This includes accounts of the same install that were created on the main site.
+After an upgrade from a version without this rule, look at the members with the
+source `sso` on the Members page. An account that joined through a shared
+provider before the upgrade stays a member until an owner removes it. Also see
+[ADR-055](../adr/adr-055-membership-decides-custom-domain-sign-in.md) for accounts
+of a domain that moved to a different organization: they still count as created
+on the domain.
+
+A SAML identity is stored with its domain, so this rule does not apply to it.
+
 #### Why issuer backfill has an additional provenance gate
 
 `Auth::Operations::BackfillTenantIssuer` also requires:
@@ -906,6 +965,11 @@ for a new tenant connection; the SSO join path does not.
 ```ruby
 customer.signup_domain_id.to_s == custom_domain.identifier.to_s
 ```
+
+and refuses an account from a password sign-up (`provisioning_origin`
+`domain_signup` or `invite`), because a password sign-up on the domain records
+the same `signup_domain_id`. A blank origin passes: SSO accounts created before
+that field existed have none.
 
 That operation rewrites a legacy identity whose issuer is the empty-string
 sentinel. Membership alone cannot establish whether such an ambiguous row came
@@ -986,8 +1050,16 @@ domain whose record pinned the certificate — rather than on the bare
 EntityID, which platform rows and other domains' rows would share. Two domains
 that name the same IdP therefore get separate identities and accounts, and a
 domain that configures another IdP's EntityID with its own certificate can
-match nothing but its own rows. `bin/ots sso backfill-issuer` refuses `saml`
-domains outright, with or without `--issuer` (see below).
+match nothing but its own rows.
+
+A domain keeps its id when an operator transfers it to another organization,
+so the key also has a generation from the first transfer on:
+`"<domain_id>~<n>|<EntityID>"`. The identities of the former organization stay
+in the database and match nothing. See
+[Transferring a domain](#transferring-a-domain).
+
+`bin/ots sso backfill-issuer` refuses `saml` domains outright, with or without
+`--issuer` (see below).
 
 ### What to register at the IdP
 
@@ -1074,7 +1146,8 @@ SAML from being enabled with a placeholder in `SAML_IDP_ENTITY_ID`.
   is saved. Only one certificate is trusted at a time; there is no overlap
   window for rotation.
 - **Identity key** is `(route, "<domain_id>|<idp_entity_id>", NameID)` — the
-  EntityID scoped to this domain, never the bare EntityID (see the identity
+  EntityID scoped to this domain, with `~<n>` after the domain id once it was
+  [transferred](#transferring-a-domain), never the bare EntityID (see the identity
   key discussion at the top of this section). Changing
   `idp_entity_id` changes the key for this domain only and orphans the
   domain's existing identities. `bin/ots sso backfill-issuer` refuses `saml`
@@ -1200,6 +1273,48 @@ issuer onto legacy identity rows whose issuer is `''`. Sovereign tenants could
 not have worked through `entra_id`, so this is migration debt only for a
 previously configured tenant that was pointed at the wrong cloud.
 
+## Transferring a domain
+
+An operator can give a domain to another organization (`bin/ots domains
+transfer`, or the admin console), or give a domain without an organization to
+one (`bin/ots domains transfer`, `domains create`, `domains repair --org-id`).
+The identity provider that was configured belongs to the organization that had
+the domain, so in the same write:
+
+- the domain's SSO configuration and its last sign-in result are deleted;
+- sessions that were opened through SSO on the domain stop working, and a
+  sign-in that is in progress is refused;
+- the domain's SAML identities stop matching, also when the new organization
+  configures the same EntityID (see the identity key under
+  [SAML 2.0 for a Custom Domain](#saml-20-for-a-custom-domain)).
+
+This is so for two organizations of one customer too. Configure SSO again in
+the receiving organization. An existing account whose SAML identity no longer
+matches is not linked by its email address. For such a person:
+
+1. Add them to the receiving organization. A transfer does not move
+   memberships, and linking needs an active one.
+2. Enable a sign-in method other than SSO on the domain (they are off by
+   default), keep SSO enabled there, and let them sign in with that method.
+3. They connect the identity under
+   [Connected Identities](#requirements-for-authenticated-tenant-linking-3849).
+
+Sessions opened with a password, an emailed link or a passkey stay. So do
+memberships, and the domain's other settings. If those settings restrict
+sign-in to SSO, nobody can sign in on the domain until SSO is configured again;
+the receiving organization does that on the main host. OIDC and Entra identities are
+keyed on the issuer that the provider proves, not on the domain, and still
+match if the same issuer is configured again.
+
+A domain that was transferred before this rule existed is not changed: the
+former organization's SSO configuration, SAML identities and SSO sessions can
+still be in effect. To end them, transfer the domain to another organization
+and back, then configure SSO again. This also ends the SAML identities and SSO
+sessions of the organization that has the domain now, so its members follow the
+steps above. The audit log helps to find such domains, as far back as it goes:
+look for `domain.transfer`, and for `domain.create` and `domain.repair` with
+`adopted_orphan`.
+
 ## Troubleshooting
 
 ### SSO Tab Not Appearing
@@ -1241,6 +1356,7 @@ previously configured tenant that was pointed at the wrong cloud.
 | Platform SSO used instead of domain SSO | The custom domain has no active tenant SSO configuration and `SSO_ALLOW_PLATFORM_FALLBACK=true` | Configure and enable tenant SSO for the domain, or disable platform fallback. Platform SAML is excluded from this fallback, and so is a domain whose tenant SSO waits only on verification |
 | SSO sign-in lands on `sso_domain_unverified` | The domain's SSO configuration is enabled and permitted, but the domain's ownership is not verified (never verified, or verification lapsed) | Complete domain verification, or have the operator set a verification override. Check the `omniauth_tenant_domain_unverified` log event for the host and domain |
 | SAML sign-in lands on `sso_config_unusable` | The domain's SAML record is unusable: expired certificate, or a field that no longer decrypts | Check the `omniauth_tenant_config_unusable` log event; save a current certificate or re-enter the flagged fields |
+| Entra ID sign-in lands on `sso_config_unusable`, or a save is refused with "Tenant ID must be a valid UUID" | The domain's tenant ID is not a UUID, for example `common` or a domain name | Save the directory (tenant) ID that the Entra admin center shows |
 | SAML save refused: "SAML sign-in cannot complete on this install: site.session.same_site is …" | The install's session cookie is not Secure with SameSite=Lax or None; creation and re-enablement are refused | The operator sets `site.session.same_site: lax` or `none` with `secure: true` (see [per-install-sso.md](per-install-sso.md#saml-20-1)) and restarts; boot logs the same rule as `[OmniAuth] SAML is enabled … but …` only for the tenant placeholder (`ORGS_SSO_ENABLED=true`, no platform `SAML_*` vars) — with platform `SAML_*` vars set the boot line is `[OmniAuth] Skipping SAML provider 'saml': …` instead |
 | SAML save refused: "must have a plain hostname (no spaces, quotes or punctuation in the host)", "must not contain a fragment" or "host must not end with a dot" | The SSO URL's host carries characters the CSP `form-action` directive cannot carry, or a trailing dot that the derived origin would strip (the browser would then POST from an origin that was never admitted) | Enter the IdP's SSO URL with a plain hostname. Private-network IdPs are accepted: the server never fetches this URL |
 | SAML callback returns 403 | The POST's `Origin` is neither the applicable SSO-service origin nor an explicit tenant `callback_origins` entry, or the domain has no active tenant SAML configuration | See [Custom-Domain POST Returns 403](#custom-domain-post-returns-403-httporigin) |

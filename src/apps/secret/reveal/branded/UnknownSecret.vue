@@ -53,6 +53,7 @@ const { t } = useI18n();
         </div>
         <div>
           <h2
+            tabindex="-1"
             class="text-xl font-semibold text-gray-900 dark:text-white"
             :class="headingClass">
             {{ t('web.COMMON.not_found') }}

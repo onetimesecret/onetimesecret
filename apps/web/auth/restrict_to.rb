@@ -170,7 +170,7 @@ module Auth
     # Four reasons appear here:
     #   - ACCOUNT-SCOPED (ADR-034#reject-as-not-found-not-forbidden "Scope"):
     #     reachable only when authenticated, so keying them to the REQUEST HOST
-    #     is the wrong axis. They belong to SsoOnlyGating / ADR-035.
+    #     is the wrong axis. They belong to SsoOnlyGating / ADR-055.
     #   - INSTALL-WIDE SECURITY POSTURE: MFA/lockout are explicitly not
     #     per-domain overridable (ADR-024 scope boundary).
     #   - NOT A SIGN-IN METHOD: logout must never 404.

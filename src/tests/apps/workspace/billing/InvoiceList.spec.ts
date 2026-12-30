@@ -145,6 +145,7 @@ describe('InvoiceList', () => {
 
   const mountComponent = async (waitForLoad = true) => {
     const component = mount(InvoiceList, {
+      attachTo: document.body,
       global: {
         plugins: [i18n, pinia],
         stubs: {
@@ -228,6 +229,20 @@ describe('InvoiceList', () => {
   });
 
   describe('Currency Formatting', () => {
+    it('shows whole yen alongside amounts received in cents', async () => {
+      mockListInvoices.mockResolvedValueOnce({
+        invoices: [
+          { ...mockInvoices[0], currency: 'jpy', amount: 500 },
+          { ...mockInvoices[1], currency: 'jpy', amount: 10 },
+          { ...mockInvoices[2], currency: 'usd', amount: 500 },
+        ],
+      });
+      wrapper = await mountComponent();
+
+      const amounts = wrapper.findAll('tbody tr').map(row => row.get('td:nth-child(3)').text());
+      expect(amounts).toEqual(['¥500', '¥10', '$5.00']);
+    });
+
     it('formats invoice amount correctly', async () => {
       mockListInvoices.mockResolvedValueOnce({ invoices: mockInvoices });
       wrapper = await mountComponent();
@@ -312,13 +327,64 @@ describe('InvoiceList', () => {
   });
 
   describe('Error Handling', () => {
-    it('handles API error gracefully', async () => {
+    it('offers a reload instead of suggesting an upgrade when the request fails', async () => {
       mockListInvoices.mockRejectedValueOnce(new Error('Network error'));
       wrapper = await mountComponent();
 
-      const errorAlert = wrapper.find('[data-testid="error-alert"]');
-      expect(errorAlert.exists()).toBe(true);
-      expect(errorAlert.text()).toContain('Network error');
+      expect(wrapper.text()).not.toContain('web.billing.invoices.no_invoices');
+      expect(wrapper.find('a.router-link').exists()).toBe(false);
+      expect(wrapper.get('[role="alert"]').text()).toContain('Network error');
+      expect(wrapper.get('button').text()).toBe('web.LABELS.reload');
+    });
+
+    it('does not treat a missing invoice list as a successful empty response', async () => {
+      mockListInvoices.mockResolvedValueOnce({});
+      wrapper = await mountComponent();
+
+      expect(wrapper.text()).not.toContain('web.billing.invoices.no_invoices');
+      expect(wrapper.get('[role="alert"]').text()).toContain('web.billing.invoices.load_error');
+    });
+
+    it('reloads once for the same workspace and focuses the recovered table', async () => {
+      let resolveInvoices!: (value: unknown) => void;
+      mockListInvoices
+        .mockRejectedValueOnce(new Error('Network error'))
+        .mockReturnValueOnce(new Promise(resolve => { resolveInvoices = resolve; }));
+      wrapper = await mountComponent();
+
+      const reload = wrapper.get<HTMLButtonElement>('button');
+      reload.element.focus();
+      await reload.trigger('click');
+      expect(reload.attributes('aria-disabled')).toBe('true');
+      await reload.trigger('click');
+      expect(mockListInvoices.mock.calls).toEqual([['org_ext_1'], ['org_ext_1']]);
+      expect(wrapper.text()).not.toContain('web.billing.invoices.no_invoices');
+
+      resolveInvoices({ invoices: mockInvoices });
+      await flushPromises();
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(wrapper.findAll('tbody tr')).toHaveLength(3);
+      expect(document.activeElement).toBe(wrapper.get('table').element);
+    });
+
+    it('keeps Reload focused on failure, then focuses a confirmed empty result', async () => {
+      mockListInvoices
+        .mockRejectedValueOnce(new Error('Network error'))
+        .mockRejectedValueOnce(new Error('Still unavailable'))
+        .mockResolvedValueOnce({ invoices: [] });
+      wrapper = await mountComponent();
+
+      const reload = wrapper.get<HTMLButtonElement>('button');
+      reload.element.focus();
+      await reload.trigger('click');
+      await flushPromises();
+      expect(wrapper.get('[role="alert"]').text()).toContain('Still unavailable');
+      expect(document.activeElement).toBe(reload.element);
+      await reload.trigger('click');
+      await flushPromises();
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(wrapper.get('h3').text()).toBe('web.billing.invoices.no_invoices');
+      expect(document.activeElement).toBe(wrapper.get('h3').element);
     });
 
     it('uses extid from route params for API calls', async () => {

@@ -85,6 +85,7 @@ VISUAL_ENV=(
   "HOST=$CANONICAL_HOST:$PORT"
   INCOMING_ENABLED=true
   "INCOMING_RECIPIENT_1=qa-visual-recipient@example.com,QA Recipient"
+  "INCOMING_RECIPIENT_2=qa-visual-alternate@example.com,QA Alternate"
   # Markdown secrets are opt-in (config default: off). The markdown cells
   # (home--markdown, secret--markdown) need the switch and the rendered
   # reveal; with it off, the homepage also loses its Advanced Options row.

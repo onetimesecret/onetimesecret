@@ -404,7 +404,7 @@ module Auth::Config::Hooks
           :omniauth_callback_start,
           level: :info,
           provider: omniauth_provider,
-          uid: omniauth_uid,
+          uid: Auth::Config::Features::OmniAuth.loggable_uid(omniauth_uid),
           email: OT::Utils.obscure_email(omniauth_email.to_s),
           ip: Onetime::Utils::ClientIp.from_request(request),
         )
@@ -476,8 +476,15 @@ module Auth::Config::Hooks
         # Resolve current request's tenant context
         current_domain = HELPERS.resolve_custom_domain(HELPERS.public_host(request), request.env)
 
-        # Validate tenant context matches - domain_id must match exactly
-        domain_mismatch = current_domain&.identifier != expected_domain_id
+        # Validate tenant context matches - domain_id must match exactly.
+        #
+        # The domain record was read when the request came in and the SSO
+        # config after it, so a transfer in between gives this callback one
+        # organization's config under another's identity scope. The stored
+        # record decides: a domain that changed organization since it was read
+        # is a mismatch too.
+        domain_mismatch = current_domain&.identifier != expected_domain_id ||
+                          !current_domain.ownership_unchanged?
 
         if domain_mismatch
           Auth::Logging.log_auth_event(
@@ -513,6 +520,14 @@ module Auth::Config::Hooks
           )
           request.halt
         end
+
+        # The strategy ran with the record that omniauth_setup loaded, and it
+        # has talked to the provider since. Read the record again: a sign-in
+        # does not outlast the configuration it started with. The current
+        # record replaces the copy for everything that follows.
+        request.env['onetime.tenant_sso_config'] = HELPERS.enforce_current_tenant_config!(
+          current_domain, self, used: injected_config
+        )
 
         # ────────────────────────────────────────────────────────────────
         # TENANT SSO EMAIL-DOMAIN ALLOWLIST
@@ -560,8 +575,8 @@ module Auth::Config::Hooks
         # The original :omniauth_tenant_domain_id is intentionally consumed by
         # session.delete above — separating "pending" from "validated" state.
         #
-        # The session copy serves the PRE-login readers (platform_path?, the
-        # trust-linking guard, the Connect gate, after_omniauth_create_account).
+        # The session copy serves the PRE-login readers (the trust-linking
+        # guard, the Connect gate, after_omniauth_create_account).
         # Rodauth's login_session -> update_session -> clear_session destroys the
         # Rack session before after_login fires, so a key that lives only in the
         # session never reaches the existing-account join in hooks/login.rb.
@@ -569,13 +584,16 @@ module Auth::Config::Hooks
         # read and cleared together by consume_validated_omniauth_domain_id.
         #
         # @omniauth_identity_scope_domain_id is a THIRD copy that nothing
-        # consumes (#4450): the identity-key scope for a tenant SAML callback,
-        # read by omniauth_identity_scope_domain_id (features/omniauth.rb) when
-        # the insert/update hashes are built — which rodauth-omniauth does
-        # AFTER after_omniauth_create_account has consumed the two above.
+        # consumes (#4450): the identity-key scope for a tenant SAML callback
+        # and the tenant/platform gate of the identity lookup. Both read it
+        # through omniauth_identity_scope_domain_id (features/omniauth.rb), and
+        # rodauth-omniauth looks the identity up again and builds the
+        # insert/update hashes AFTER after_omniauth_create_account has consumed
+        # the two above.
         session[:validated_omniauth_domain_id] = expected_domain_id
         @validated_omniauth_domain_id          = expected_domain_id
         @omniauth_identity_scope_domain_id     = expected_domain_id
+        @omniauth_identity_scope_generation    = current_domain.ownership_generation.to_i
 
         Auth::Logging.log_auth_event(
           :omniauth_tenant_callback_validated,
@@ -690,6 +708,46 @@ module Auth::Config::Hooks
       return false if host.to_s.empty?
 
       Onetime::Middleware::DomainStrategy.canonical_host?(host)
+    end
+
+    # Halt the callback when the SSO configuration that the strategy ran with
+    # is no longer the domain's (SsoConfig.sign_in_refusal_reason).
+    #
+    # A configuration that is gone, disabled or withheld gets the answer that
+    # a new sign-in on the domain gets. One with other credentials gets
+    # sso_failed, because a new sign-in works.
+    #
+    # @param custom_domain [Onetime::CustomDomain] the flow's validated domain
+    # @param rodauth [Rodauth] Rodauth instance (for session + redirect)
+    # @param used [Onetime::CustomDomain::SsoConfig, nil] the record that
+    #   omniauth_setup injected on this request
+    # @return [Onetime::CustomDomain::SsoConfig] the record as stored now
+    def self.enforce_current_tenant_config!(custom_domain, rodauth, used:)
+      domain_id = custom_domain.identifier
+      stored    = Onetime::CustomDomain::SsoConfig.find_by_domain_id(domain_id)
+      reason    = Onetime::CustomDomain::SsoConfig.sign_in_refusal_reason(domain_id, used: used, stored: stored)
+      return stored if reason.nil?
+
+      host = public_host(rodauth.request)
+      refuse_if_awaiting_verification(host, custom_domain, stored, reason, rodauth)
+
+      clear_pending_tenant_context(rodauth.session)
+
+      Auth::Logging.log_auth_event(
+        :omniauth_tenant_config_not_current,
+        level: :warn,
+        host: host,
+        domain_id: domain_id,
+        reason: reason,
+      )
+
+      error = reason == :sso_config_changed ? 'sso_failed' : 'sso_not_configured'
+      # With the copy that was used: the outcome belongs to that
+      # configuration, and nothing is recorded once it was replaced.
+      Onetime::CustomDomain::SsoSigninOutcome.record_failure!(
+        domain_id, stage: 'callback', code: error, config: used, provider_type: used&.provider_type
+      )
+      rodauth.send(:redirect, "/signin?auth_error=#{error}")
     end
 
     # Enforce a tenant's SSO email-domain allowlist, halting the callback when
@@ -1446,9 +1504,10 @@ module Auth::Config::Hooks
       # to handle_missing_tenant_config, whose platform-fallback arm would run
       # this tenant's login through the PLATFORM's IdP: a broken record must
       # be reported as broken (sso_config_unusable), never silently downgraded
-      # to a platform sign-in on the tenant's host. Today only the SAML arm raises
-      # here: an unreadable (AAD-bound) or unusable trio — blank field,
-      # non-https URL, unparseable or EXPIRED certificate (#4450). A SAML
+      # to a platform sign-in on the tenant's host. The Entra arm raises for a
+      # tenant_id that is not a UUID. The SAML arm raises for an unreadable
+      # (AAD-bound) or unusable trio — blank field, non-https URL,
+      # unparseable or EXPIRED certificate (#4450). A SAML
       # strategy with a half-known trust anchor must not run at all; ruby-saml
       # answers a blank EntityID by SKIPPING issuer validation.
       options = begin

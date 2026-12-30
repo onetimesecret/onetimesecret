@@ -49,8 +49,7 @@ module ColonelAPI
     class Base < Onetime::Logic::Base
       include Onetime::Application::AuthorizationPolicies
       include Onetime::AuditReason
-      # Elevation first: DestructiveAction#require_elevation! is written against
-      # this module's window arithmetic (#4327).
+      # Elevation first: DestructiveAction asks for the step-up window (#4327).
       include ColonelAPI::Logic::Colonel::Elevation
       include ColonelAPI::Logic::DestructiveAction
       # The four colonel rate-limit buckets (#4329): the tight destructive one

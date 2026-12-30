@@ -105,7 +105,8 @@ module Onetime
       def valid_email?(email)
         return false if email.nil? || email.to_s.empty?
 
-        Truemail.validate(email.to_s).result.valid?
+        Onetime::Utils::EmailFormat.single_mailbox?(email) &&
+          Truemail.validate(email.to_s).result.valid?
       end
     end
 
@@ -151,6 +152,8 @@ require_relative 'cli/customers/purge_inactive_command'
 require_relative 'cli/customers/purge_command'
 require_relative 'cli/customers/prune_closed_accounts_command'
 require_relative 'cli/customers/prune_unverified_accounts_command'
+require_relative 'cli/customers/clear_pending_passwords_command'
+require_relative 'cli/customers/unproven_passwords_command'
 require_relative 'cli/customers/finish_closures_command'
 require_relative 'cli/customers/expire_unverified_command'
 require_relative 'cli/customers/show_command'
@@ -190,6 +193,7 @@ require_relative 'cli/domains/transfer_command'
 require_relative 'cli/domains/strategy_command'
 require_relative 'cli/domains/verify_command'
 require_relative 'cli/domains/orphaned_command'
+require_relative 'cli/domains/shared_senders_command'
 require_relative 'cli/domains/list_command'
 require_relative 'cli/domains/backfill_ascii_index_command'
 require_relative 'cli/domains/resolve_collisions_command'

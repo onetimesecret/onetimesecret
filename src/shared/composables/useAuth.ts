@@ -46,7 +46,7 @@ import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import type { LockoutStatus } from '@/types/auth';
 import { isValidInternalPath } from '@/utils/redirect';
 import { startRegistration } from '@simplewebauthn/browser';
-import { ref } from 'vue';
+import { getCurrentScope, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -96,6 +96,7 @@ import { useRouter } from 'vue-router';
  */
 /* eslint-disable max-lines-per-function */
 export function useAuth() {
+  const scope = getCurrentScope();
   const $api = useApi();
   const router = useRouter();
   const { locale, t } = useI18n();
@@ -117,6 +118,9 @@ export function useAuth() {
   const errorReason = ref<string | null>(null);
   const fieldError = ref<[string, string] | null>(null);
   const lockoutStatus = ref<LockoutStatus | null>(null);
+  // The server refused the login or password itself. False for every other
+  // failure: an outage, a rate limit, a locked, unverified or suspended account.
+  const credentialsRejected = ref(false);
 
   /**
    * Clears error state
@@ -126,6 +130,7 @@ export function useAuth() {
     errorReason.value = null;
     fieldError.value = null;
     lockoutStatus.value = null;
+    credentialsRejected.value = false;
   }
 
   // Configure useAsyncHandler for auth-specific needs
@@ -143,9 +148,19 @@ export function useAuth() {
       // Set new error state
       error.value = err.message;
 
+      credentialsRejected.value = err.details?.code === 'invalid_credentials';
+
       // Reason named in the Rodauth response body
       if (typeof err.details?.reason === 'string') {
         errorReason.value = err.details.reason;
+      }
+
+      // A sign-in on a custom domain by an account that is not a member of
+      // its organization (ADR-055). The server's text is English only.
+      // Simple mode names it as the field error type and sends no reason.
+      const fieldErrorType = (err.details?.['field-error'] as [string, string] | undefined)?.[1];
+      if (errorReason.value === 'not_a_domain_member' || fieldErrorType === 'not_a_domain_member') {
+        error.value = t('web.login.errors.not_a_domain_member');
       }
 
       // Field errors from Rodauth response
@@ -319,6 +334,10 @@ export function useAuth() {
           'field-error': validated['field-error'],
         });
       }
+
+      // The request succeeded, but a guest who left this form may already be
+      // writing a draft or verifying a different address.
+      if (scope?.active === false) return true;
 
       // Account creation does not authenticate a standard signup. The server
       // names the next usable step (/signin or /check-email) because
@@ -788,6 +807,7 @@ export function useAuth() {
     errorReason,
     fieldError,
     lockoutStatus,
+    credentialsRejected,
 
     // Actions
     login,

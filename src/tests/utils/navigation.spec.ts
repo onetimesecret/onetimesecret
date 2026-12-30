@@ -14,6 +14,10 @@ setActivePinia(createTestingPinia({ createSpy: vi.fn }));
 const { createAppRouter } = await import('@/router');
 const { createAdminRouter } = await import('@/apps/admin/router');
 
+// /auth/authorize sends a signed-out visitor to /signin?redirect=<this path>.
+const OAUTH_CONSENT_PATH =
+  '/auth/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp.example%2Fcallback&scope=openid+offline_access&prompt=consent';
+
 /**
  * hardNavigate is the only place in the SPA that hands a SERVER-SUPPLIED path
  * to window.location. Its whole job is that the value cannot be an
@@ -40,6 +44,11 @@ describe('hardNavigate', () => {
       writable: true,
       value: original,
     });
+  });
+
+  it('returns to the OAuth consent page with its request intact', () => {
+    hardNavigate(OAUTH_CONSENT_PATH, '/');
+    expect(assign).toHaveBeenCalledExactlyOnceWith(OAUTH_CONSENT_PATH);
   });
 
   it('navigates to a valid internal path', () => {
@@ -130,6 +139,10 @@ describe('routerOwnsPath', () => {
         expect(routerOwnsPath(router, path)).toBe(false);
       }
     );
+
+    it('does not own the OAuth consent page, which the auth app serves', () => {
+      expect(routerOwnsPath(router, OAUTH_CONSENT_PATH)).toBe(false);
+    });
 
     it.each(['/', '/signin', '/dashboard', '/secret/abc?view=raw#content'])(
       'owns its own route %s',

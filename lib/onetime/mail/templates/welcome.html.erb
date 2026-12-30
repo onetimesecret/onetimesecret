@@ -1,7 +1,7 @@
 <%# Body content only. Shared shell, header, and footer come from layout.html.erb. -%>
 <!-- Title -->
 <div style="font-family: Helvetica, Arial, sans-serif; font-size: 24px; color: #374550; margin-bottom: 16px;">
-  <p style="margin: 0;"><%= t('email.welcome.title', product_name: product_name) %></p>
+  <p style="margin: 0;"><%= t('email.welcome.title', product_name: h(product_name)) %></p>
 </div>
 
 <!-- Not you: first thing a recipient who did not sign up reads -->
@@ -14,14 +14,14 @@
   <p><%= t('email.welcome.verify_prompt') %></p>
 
   <div style="margin: 24px 0;">
-    <a href="<%= verification_url %>" style="display: inline-block; padding: 12px 24px; background-color: <%= brand_color %>; color: #ffffff; text-decoration: none; border-radius: 4px; font-weight: bold;" rel="noopener noreferrer">
+    <a href="<%= h(verification_url) %>" style="display: inline-block; padding: 12px 24px; background-color: <%= brand_color %>; color: #ffffff; text-decoration: none; border-radius: 4px; font-weight: bold;" rel="noopener noreferrer">
       <%= t('email.welcome.verify_button') %>
     </a>
   </div>
 
   <p style="color: #666666; font-size: 12px;">
     <%= t('email.welcome.copy_link_prompt') %><br />
-    <a href="<%= verification_url %>" style="color: <%= brand_color %>; word-break: break-all;"><%= verification_url %></a>
+    <a href="<%= h(verification_url) %>" style="color: <%= brand_color %>; word-break: break-all;"><%= h(verification_url) %></a>
   </p>
 </div>
 

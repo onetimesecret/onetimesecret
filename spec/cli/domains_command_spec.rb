@@ -79,7 +79,7 @@ RSpec.describe 'Domains Command', type: :cli do
       output = run_cli_command_quietly('domains')
 
       usage_verbs = output[:stdout].scan(/^  bin\/ots domains (\S+)/).flatten
-      expect(usage_verbs).to eq(%w[list info create verify probe transfer strategy remove orphaned repair doctor inspect-vhost backfill-ascii-index resolve-collisions])
+      expect(usage_verbs).to eq(%w[list info create verify probe transfer strategy remove orphaned shared-senders repair doctor inspect-vhost backfill-ascii-index resolve-collisions])
       expect(output[:stdout]).not_to include('migrate-sso')
     end
   end
@@ -1571,7 +1571,7 @@ RSpec.describe 'Domains Command', type: :cli do
       it 'says in the plan that adopting resets the verification' do
         output = run_cli_command_quietly('domains', 'repair', 'orphan.com', '--org-id', 'on123abc', '--dry-run')
 
-        expect(output[:stdout]).to include('Domain is orphaned (no org_id); adopting it resets its ownership verification')
+        expect(output[:stdout]).to include('Domain is orphaned (no org_id); adopting it resets its ownership verification and removes its SSO configuration')
         expect(Onetime::CustomDomain).not_to have_received(:claim_orphaned_domain)
       end
 

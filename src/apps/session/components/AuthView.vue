@@ -148,16 +148,14 @@
           class="text-3xl font-bold tracking-tight text-gray-900 dark:text-white">
           {{ heading }}
         </h1>
-        <p
-          v-if="withSubheading"
-          class="flex items-center justify-center text-sm text-gray-600 dark:text-gray-400">
-          <span
+        <slot v-if="withSubheading" name="subheading">
+          <p
             v-if="jurisdictionStore.enabled"
-            class="mr-1">
+            class="text-sm text-gray-600 dark:text-gray-400">
             {{ t('web.regions.serving_you_from_the') }}:
             <span class="font-medium text-gray-700 dark:text-gray-300">{{ currentJurisdiction.display_name }}</span>
-          </span>
-        </p>
+          </p>
+        </slot>
       </div>
 
       <!-- Form Card -->

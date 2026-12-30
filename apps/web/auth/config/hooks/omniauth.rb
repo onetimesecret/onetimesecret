@@ -48,6 +48,42 @@ module Auth::Config::Hooks
       value.nil? || (value.is_a?(String) && trimmed_claim(value).empty?)
     end
 
+    # Longest raw claim that is trimmed. More than an address can have, so
+    # that a padded one still gets through.
+    RAW_EMAIL_CLAIM_MAX_BYTES = 1024
+
+    # Stands for a claim that is no text (a list, an object). Not a String
+    # itself, so the guards still refuse it as invalid_email.
+    NON_STRING_EMAIL_CLAIM = :non_string_email_claim
+
+    # The email claim, trimmed, or a short placeholder when it is longer than
+    # the address of an account can be. The provider chooses the length. Every
+    # consumer reads the claim through omniauth_email, some of them inside the
+    # gem's write transaction, where a pattern that runs over megabytes keeps
+    # the whole auth database waiting. The placeholder is no address, so each
+    # check answers invalid_email, and the log shows the size.
+    #
+    # A claim that is no String gets a placeholder too, whatever its size: the
+    # guards and the log lines call to_s on it.
+    #
+    # @param value [Object] the raw claim as the IdP supplied it
+    # @return [String, Symbol, nil] trimmed claim, placeholder, or nil for nil
+    def self.bounded_email_claim(value)
+      return value if value.nil?
+      return NON_STRING_EMAIL_CLAIM unless value.is_a?(String)
+      return overlong_email_placeholder(value) if value.bytesize > RAW_EMAIL_CLAIM_MAX_BYTES
+
+      email = trimmed_claim(value)
+      return email if email.bytesize <= Onetime::SignupValidation::MAX_EMAIL_BYTES
+
+      overlong_email_placeholder(value)
+    end
+
+    def self.overlong_email_placeholder(value)
+      "[address of #{value.bytesize} bytes]"
+    end
+    private_class_method :overlong_email_placeholder
+
     # Rodauth builds the account from omniauth_email BEFORE the creation guard
     # validates it, and rodauth-omniauth persists it without normalize_login.
     # Canonicalize at the accessor so the domain gates, the account lookup,
@@ -159,6 +195,37 @@ module Auth::Config::Hooks
       intent['redirect'] = return_path if return_path
 
       Onetime::Session::Sidecar.write(sid, 'sso_connect_intent', intent)
+    end
+
+    # Keep what the browser sends with an SSO start request out of the session.
+    #
+    # The start request needs no account, and its parameters have no length
+    # limit of their own. By default OmniAuth stores all of them under
+    # 'omniauth.params', and the `origin` parameter or else the Referer under
+    # 'omniauth.origin'. Google's strategy also stores a `state` parameter in
+    # place of the random one. Nothing here reads the first two at the callback:
+    # a Connect return path travels in its intent (capture_connect_intent!).
+    #
+    # Called from omniauth_before_request_phase: after OmniAuth stored the
+    # parameters, before it stores the origin and before the strategy makes its
+    # state. The strategy is OmniAuth's copy for this request, so the options
+    # are assigned, never changed in place.
+    #
+    # @param session [#delete] the Rack session (or a Hash standing in)
+    # @param strategy [OmniAuth::Strategy] the strategy of this request
+    # @return [void]
+    def self.keep_request_params_out_of_session!(session, strategy)
+      session.delete('omniauth.params')
+      # An origin that an earlier release stored.
+      session.delete('omniauth.origin')
+
+      options                = strategy.options
+      options[:origin_param] = false
+
+      overridable = options[:overridable_authorize_options]
+      return unless overridable
+
+      options[:overridable_authorize_options] = overridable.reject { |name| name.to_s == 'state' }
     end
 
     # Whether an SSO sign-in may be linked to an existing account located by
@@ -336,7 +403,7 @@ module Auth::Config::Hooks
     # question for the operator: sync-auth-accounts leaves a row with an SSO
     # identity alone, and --link-account links the row it is given.
     ROW_WITHOUT_CUSTOMER_HINT = <<~HINT.strip.freeze
-      SSO sign-in refused and nothing was written: the accounts row it reached
+      Sign-in refused and nothing was written: the accounts row it reached
       (account_id on this line) names no existing customer record, and the
       customer record external_id on this line has the same address. Run every
       command below with AUTHENTICATION_MODE=full exported. Start with
@@ -346,18 +413,21 @@ module Auth::Config::Hooks
       linked, so first make sure that all of it belongs to the owner of the
       record. If it does,
       `bin/ots customers sync-auth-accounts --link-account <account_id> --run`
-      links this one row. An identity that is not the owner's has to be deleted
-      from account_identities before that.
+      links this one row. A password, passkey or identity that is not the
+      owner's has to be deleted before that:
+      docs/authentication/switching-to-full-mode.md, "Before you link an
+      existing row".
     HINT
 
     # An SSO sign-in reaches a customer record through accounts.external_id and
     # no other way. A row whose external_id is empty, or names a record that is
     # gone, may still have the address of a customer record, and
     # Auth::Operations::SyncSession finds that one for a sign-in with a
-    # credential of the account or its mailbox. The provider's word is neither,
-    # so the sign-in is answered like one that finds a customer record without
-    # an accounts row (throws :halt), for every provider: the row may have other
-    # ways to sign in, and they would get the record too.
+    # credential of the account or its mailbox, when external_id is empty. The
+    # provider's word is neither, so the sign-in is answered like one that
+    # finds a customer record without an accounts row (throws :halt), for every
+    # provider: the row may have other ways to sign in, and they would get the
+    # record too.
     #
     # Asked as soon as the row is located, by its identity or by the address
     # for a trusted provider: before the row is verified, an identity is
@@ -497,7 +567,9 @@ module Auth::Config::Hooks
       # (features/omniauth.rb:152), which the per-hook approach missed.
       #
       # Returns the resolved claim with SURROUNDING WHITESPACE TRIMMED, nil
-      # when the IdP supplied neither field, or a non-String claim unchanged.
+      # when the IdP supplied neither field. A claim that is too long for an
+      # account or is no String gives a placeholder that every check refuses
+      # (bounded_email_claim).
       #
       # WHY TRIM HERE AND NOT DOWNSTREAM: this accessor is the value Rodauth
       # INSERTS. omniauth_create_account -> omniauth_new_account ->
@@ -527,8 +599,8 @@ module Auth::Config::Hooks
       # '["user@contoso.com"]' — which satisfies both the structural guard below
       # AND the valid_email CHECK, so it would be INSERTED as the account's
       # login: a junk, unreachable account created silently on a 302. Only a
-      # String is an email claim; anything else is returned unchanged (and
-      # does not trigger the mail fallback), so the claim.is_a?(String) check
+      # String is an email claim; anything else gives a placeholder that is no
+      # String (and does not trigger the mail fallback), so the claim.is_a?(String) check
       # in before_omniauth_create_account refuses it as invalid_email rather
       # than the missing_email an absent claim gets.
       #
@@ -553,14 +625,14 @@ module Auth::Config::Hooks
       auth.auth_class_eval do
         def omniauth_email
           info  = omniauth_info || {}
-          claim = info['email']
+          claim = Auth::Config::Hooks::OmniAuth.bounded_email_claim(info['email'])
           if Auth::Config::Hooks::OmniAuth.blank_claim?(claim)
             raw   = (omniauth_extra && omniauth_extra['raw_info']) || {}
-            claim = raw['mail']
+            claim = Auth::Config::Hooks::OmniAuth.bounded_email_claim(raw['mail'])
           end
           return nil if Auth::Config::Hooks::OmniAuth.blank_claim?(claim)
 
-          Auth::Config::Hooks::OmniAuth.trimmed_claim(claim)
+          claim
         end
       end
       # rubocop:enable Lint/NestedMethodDefinition
@@ -719,6 +791,11 @@ module Auth::Config::Hooks
               uid: omniauth_uid,
               email: normalized_email,
               account_id: existing_id,
+              # The challenge answers only to the browser session making this
+              # callback (SsoLinkChallenge#issued_to?). The password entered at
+              # the interstitial proves the account, and only this session
+              # proves the IdP identity.
+              sid: session.id,
             )
             Auth::Logging.log_auth_event(
               :omniauth_link_challenge_issued,
@@ -746,9 +823,11 @@ module Auth::Config::Hooks
             # emailed link — NEVER in this callback redirect. We redirect the browser
             # to a TOKEN-LESS notice; the token reaches only the on-file inbox. A
             # caller who merely completed an SSO round-trip asserting the victim's
-            # email therefore cannot self-consume it. Still honours "email may
-            # LOCATE, only a demonstrated credential may BIND" — mailbox control is
-            # the credential.
+            # email therefore cannot self-consume it. The reverse is closed too: the
+            # token answers only in the browser session making this callback, so the
+            # victim who opens the mail does not bind the caller's identity. Still
+            # honours "email may LOCATE, only a demonstrated credential may BIND" —
+            # mailbox control is the credential.
             #
             # PLATFORM-ONLY (the elsif guard, NOT redundant): an unauthenticated
             # TENANT callback also reaches this email branch with
@@ -855,7 +934,9 @@ module Auth::Config::Hooks
                 # confirm-time ownership re-check compares the normalized form).
                 email: normalized_email,
                 account_id: existing_id,
-                sid: session.id&.public_id,
+                # Only this session may use the token
+                # (SsoLinkSessionBinding#issued_to?).
+                sid: session.id,
                 password_watermark: watermark,
               )
 
@@ -968,7 +1049,15 @@ module Auth::Config::Hooks
       # A sign-in with an identity that is linked already.
       auth.account_from_omniauth_identity do
         located = super()
-        Auth::Config::Hooks::OmniAuth.refuse_row_without_customer!(self, located) if located
+        if located
+          Auth::Config::Hooks::OmniAuth.refuse_row_without_customer!(self, located)
+          # Before the account is verified on the provider's word or its
+          # identity is written. before_login asks again.
+          unless Auth::Config::Hooks::OmniAuth.platform_surface?(self)
+            @account = located
+            Auth::Config::Hooks::Login.refuse_non_member_on_custom_domain!(self)
+          end
+        end
         located
       end
 
@@ -1112,6 +1201,12 @@ module Auth::Config::Hooks
         Auth::Config::Hooks::OmniAuth.capture_connect_intent!(self)
       end
 
+      # Runs after OmniAuth stored the request parameters in the session and
+      # before the strategy's own request phase.
+      auth.omniauth_before_request_phase do
+        Auth::Config::Hooks::OmniAuth.keep_request_params_out_of_session!(session, omniauth_strategy)
+      end
+
       # NOTE: before_omniauth_callback_route is OWNED by omniauth_tenant.rb
       # (hooks don't chain; a second definition here would be clobbered — or
       # worse, clobber the tenant validation). The :omniauth_callback_start
@@ -1148,6 +1243,7 @@ module Auth::Config::Hooks
         end
 
         # Reject present but malformed emails, distinct from policy rejection:
+        # an address longer than an account can have, and
         # any shape the accounts.valid_email CHECK
         # constraint would reject (internal spaces, comma/semicolon in either
         # part, a dotless domain, etc. — see SignupValidation::VALID_EMAIL_PATTERN).
@@ -1442,15 +1538,25 @@ module Auth::Config::Hooks
             external_id: customer.extid,
             domain_id: domain_id,
           ) do
-            # The join uses up a pending invitation for the address.
-            organization = Onetime::CustomDomain.find_by_identifier(domain_id)&.primary_organization
-            undo_creation.keep_invitation(
-              Onetime::OrganizationMembership.find_pending_by_email(organization, customer.email),
+            address_hold = Auth::Config::Hooks::OmniAuth.invited_address_hold(
+              account, customer, current_hold: verification_hold
             )
+
+            # The join uses up a pending invitation for the address, unless
+            # the address is in doubt.
+            unless address_hold
+              organization = Onetime::CustomDomain.find_by_identifier(domain_id)&.primary_organization
+              undo_creation.keep_invitation(
+                Onetime::OrganizationMembership.find_pending_by_email(organization, customer.email),
+              )
+            end
 
             Auth::Operations::JoinDomainOrganization.new(
               customer: customer,
               domain_id: domain_id,
+              address_hold: address_hold,
+              ownership_generation: omniauth_identity_scope_generation,
+              sso_config: request.env['onetime.tenant_sso_config'],
             ).call
           end
 
@@ -1557,7 +1663,8 @@ module Auth::Config::Hooks
         error_class = omniauth_error&.class&.name || 'Unknown'
 
         # Debug: write to stderr so it shows in overmind/terminal
-        warn "[OmniAuth FAILURE] type=#{error_type} class=#{error_class} msg=#{error_msg} path=#{request.path}"
+        warn "[OmniAuth FAILURE] type=#{error_type} class=#{error_class} msg=#{error_msg} " \
+             "path=#{Onetime::Application::RequestLogger.redacted_path(request)}"
 
         # A TENANT flow's failure carries the domain it belongs to (validated
         # or pending id; absent on a platform flow), so the line can be tied
@@ -1698,7 +1805,7 @@ module Auth::Config::Hooks
     # @param customer [Onetime::Customer, nil] its customer record
     # @return [String, nil]
     def self.recorded_verification_hold(account, customer = Auth::Config::Hooks::Account.resolve_customer(account))
-      [account[:email_verification_hold], customer&.verification_hold].map(&:to_s).find { |reason| !reason.empty? }
+      Auth::UnprovenAddress.recorded_hold(account, customer)
     end
 
     # The recorded reason, when nobody has proven the address since. A proof is
@@ -1714,12 +1821,32 @@ module Auth::Config::Hooks
     # @param customer [Onetime::Customer, nil] its customer record
     # @return [String, nil]
     def self.unproven_address_hold(account, customer = Auth::Config::Hooks::Account.resolve_customer(account))
-      return if account[:status_id] == Auth::AccountStatuses::UNVERIFIED
+      Auth::UnprovenAddress.hold(account, customer)
+    end
 
-      hold = recorded_verification_hold(account, customer)
-      return if hold.nil? || account[:email_verified_at]
-      return if customer&.mailbox_verified? &&
-                OT::Utils.same_mailbox?(customer.email, account.fetch(:email, customer.email))
+    # Why a pending invitation for the customer's address is not theirs to use
+    # at an SSO sign-in, or nil when it is.
+    #
+    # An invitation is for whoever reads the mailbox it was sent to. A provider
+    # that says it did not verify the address, at this sign-in or at the one
+    # that created the account, leaves open who that is, until the address is
+    # proven (a link that was mailed there, or an operator). A provider that
+    # does not say either way is not a hold, as in email_verification_hold.
+    #
+    # Unlike unproven_address_hold this also counts what the provider says now,
+    # also when it sends another address than the account has, and does not
+    # depend on the status of the accounts row. The invitation is
+    # found by the customer's address, so a proof on the row counts only when
+    # the row has the same one.
+    #
+    # @param account [Hash] the accounts row
+    # @param customer [Onetime::Customer] its customer record
+    # @param current_hold [String, nil] email_verification_hold of this sign-in
+    # @return [String, nil]
+    def self.invited_address_hold(account, customer, current_hold: nil)
+      hold = current_hold || recorded_verification_hold(account, customer)
+      return if hold.nil? || customer.mailbox_verified?
+      return if account[:email_verified_at] && OT::Utils.same_mailbox?(customer.email, account[:email].to_s)
 
       hold
     end
@@ -1782,12 +1909,12 @@ module Auth::Config::Hooks
     # FAIL DIRECTION on probe error is the CALLER'S call (error_result):
     # - The omniauth interstitial minting (default false) fails SAFE by falling
     #   through to the H-3 refusal — never a weaker bind.
-    # - The password-modification gate (features/mfa.rb) passes true: on a
-    #   probe outage an account must be TREATED as password-holding, so
-    #   modifications stay password-gated (fail closed) rather than silently
-    #   exempting a possibly-hijacked session.
+    # - The password-modification gate (config/overrides/password_migration.rb)
+    #   passes true: on a probe outage an account must be TREATED as
+    #   password-holding, so modifications stay password-gated (fail closed)
+    #   rather than silently exempting a possibly-hijacked session.
     #
-    # SHARED with features/mfa.rb's modifications_require_password? gate: a
+    # SHARED with the modifications_require_password? gate in that file: a
     # Redis-resident (not-yet-migrated) password must satisfy that gate the
     # same way it satisfies this interstitial — has_password? alone cannot see
     # it (it reads only account_password_hashes).

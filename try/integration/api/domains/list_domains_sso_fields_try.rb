@@ -77,7 +77,7 @@ def last_response; @test.last_response; end
   provider_type: 'entra_id',
   client_id: 'test-client-id-2',
   client_secret: 'test-client-secret-2',
-  tenant_id: 'test-tenant-id',
+  tenant_id: '12345678-1234-1234-1234-123456789abc',
   display_name: 'Test SSO Enabled',
   enabled: true
 )

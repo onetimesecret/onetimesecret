@@ -7,14 +7,16 @@
 
 import IncomingForm from '@/apps/secret/conceal/IncomingForm.vue';
 import { watchNavigationAttempts } from '@/router/navigationAttempts';
+import { useIncomingStore } from '@/shared/stores/incomingStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { FORCED_RELOAD_MARKER } from '@/utils/forcedPageLoad';
-import { createTestI18n, setupTestPinia } from '@tests/setup';
+import { createRealI18n, createTestI18n, setupTestPinia } from '@tests/setup';
 import { captureAppLogs } from '@tests/utils/appLogs';
 import { dropFocus } from '@tests/utils/dropFocus';
 import { failedChunk } from '@tests/utils/failedChunk';
 import { useRealRouter } from '@tests/utils/routerSetup';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter, type RouteComponent } from 'vue-router';
 
@@ -24,29 +26,43 @@ enableAutoUnmount(afterEach);
 const blank = { render: () => null };
 
 /** `confirmation` is the component of the confirmation page. */
-async function openForm({ confirmation = blank as RouteComponent } = {}) {
+async function openForm({
+  confirmation = blank as RouteComponent,
+  single = false,
+  i18n = createTestI18n,
+} = {}) {
   const { pinia, api, axiosMock } = await setupTestPinia({ mountApp: false });
   axiosMock!.onGet('/api/incoming/config').reply(200, {
-    config: { enabled: true, recipients: [{ digest: 'abc', display_name: 'Support' }] },
+    config: {
+      enabled: true,
+      recipients: [
+        { digest: 'abc', display_name: 'Support' },
+        ...(single ? [] : [{ digest: 'def', display_name: 'Billing' }]),
+      ],
+    },
   });
-  let respond!: () => void;
-  let fail!: () => void;
+  const replies: ((status: number) => void)[] = [];
   axiosMock!.onPost('/api/incoming/secret').reply(
     () =>
       new Promise((resolve) => {
-        fail = () => resolve([500, {}]);
-        respond = () =>
+        const key = `synthetic-receipt-${replies.length + 1}`;
+        replies.push((status) => {
+          if (status !== 200) {
+            resolve([status, {}]);
+            return;
+          }
           resolve([
             200,
             {
               success: true,
               message: 'Synthetic response',
               record: {
-                receipt: { identifier: 'synthetic-receipt-1', key: 'synthetic-receipt-1' },
+                receipt: { identifier: key, key },
                 secret: { identifier: 'synthetic-secret-1', key: 'synthetic-secret-1' },
               },
             },
           ]);
+        });
       })
   );
 
@@ -62,21 +78,30 @@ async function openForm({ confirmation = blank as RouteComponent } = {}) {
   watchNavigationAttempts(router);
   await router.push('/incoming');
 
-  const wrapper = mount(IncomingForm, {
-    attachTo: document.body,
-    global: { plugins: [pinia, createTestI18n(), router], provide: { api } },
-  });
+  const mountForm = () =>
+    mount(IncomingForm, {
+      attachTo: document.body,
+      global: { plugins: [pinia, i18n(), router], provide: { api } },
+    });
+  const wrapper = mountForm();
   const notice = vi.spyOn(useNotificationsStore(), 'show');
   await flushPromises();
   const chooseRecipient = async () => {
     await wrapper.get('#incoming-recipient').trigger('click');
     await wrapper.get('[role="option"]').trigger('click');
   };
-  await chooseRecipient();
+  if (!single) await chooseRecipient();
   await wrapper.get('textarea').setValue('synthetic draft');
+
+  const reply = async (index: number, status: number) => {
+    replies[index](status);
+    await flushPromises();
+  };
 
   return {
     wrapper,
+    mountForm,
+    reply,
     router,
     notice,
     route: () => router.currentRoute.value.path,
@@ -90,14 +115,8 @@ async function openForm({ confirmation = blank as RouteComponent } = {}) {
       await wrapper.get('form').trigger('submit');
       await vi.waitFor(() => expect(axiosMock!.history.post).toHaveLength(1));
     },
-    respond: async () => {
-      respond();
-      await flushPromises();
-    },
-    fail: async () => {
-      fail();
-      await flushPromises();
-    },
+    respond: () => reply(0, 200),
+    fail: () => reply(0, 500),
   };
 }
 
@@ -147,6 +166,110 @@ describe('IncomingForm when the request fails', () => {
   });
 });
 
+describe('a second Incoming form while the first request is pending', () => {
+  async function sendBoth({ i18n = createTestI18n, sameRecipient = false } = {}) {
+    captureAppLogs();
+    const first = await openForm({ i18n });
+    await first.submit();
+    const firstLabel = first.wrapper.get('[data-testid="incoming-form-submit"]').text();
+    await first.router.push('/incoming/previous-receipt');
+    first.wrapper.unmount();
+    await first.router.push('/incoming');
+    const second = first.mountForm();
+    await flushPromises();
+    await second.get('#incoming-recipient').trigger('click');
+    await second.findAll('[role="option"]')[sameRecipient ? 0 : 1].trigger('click');
+    await second.get('textarea').setValue('second draft');
+    await second.get('form').trigger('submit');
+    await flushPromises();
+    const { reply, route, router } = first;
+    return { firstLabel, second, reply, route, router, notices: useNotificationsStore() };
+  }
+
+  async function leaveBoth(sameRecipient = false) {
+    const en = JSON.parse(readFileSync('generated/locales/en.json', 'utf8'));
+    const { firstLabel, second, reply, router, notices } = await sendBoth({
+      i18n: () => createRealI18n({ en }),
+      sameRecipient,
+    });
+    const secondLabel = second.get('[data-testid="incoming-form-submit"]').text();
+    await router.push('/elsewhere');
+    second.unmount();
+    useIncomingStore().clear();
+    return { firstLabel, secondLabel, reply, notices, navigate: vi.spyOn(router, 'push') };
+  }
+
+  it.each([true, false])('labels both late results (older first: %s)', async (olderFirst) => {
+    const { firstLabel, secondLabel, reply, notices, navigate } = await leaveBoth();
+
+    const order = olderFirst ? [0, 1] : [1, 0];
+    for (const index of order) await reply(index, index === 0 ? 200 : 503);
+    const firstNotice = notices.message;
+    notices.hide();
+    await flushPromises();
+
+    const expected = [
+      'Secret #1 for Support was submitted.',
+      "We couldn't confirm whether secret #2 for Billing was submitted.",
+    ];
+    expect([firstNotice, notices.message]).toEqual(order.map((index) => expected[index]));
+    expect(firstLabel).toContain('#1');
+    expect(secondLabel).toContain('#2');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('keeps both acceptances for the same recipient in reverse order', async () => {
+    const { reply, notices } = await leaveBoth(true);
+    await reply(1, 200);
+    await reply(0, 200);
+    const latest = notices.message;
+    notices.hide();
+    await flushPromises();
+    expect([latest, notices.message]).toEqual([
+      'Secret #2 for Support was submitted.',
+      'Secret #1 for Support was submitted.',
+    ]);
+  });
+
+  it.each([true, false])('keeps the error with its draft (older first: %s)', async (olderFirst) => {
+    const { second, reply, route, notices } = await sendBoth();
+    if (olderFirst) await reply(0, 200);
+    await reply(1, 503);
+    if (!olderFirst) await reply(0, 200);
+
+    expect(route()).toBe('/incoming');
+    expect(second.get('textarea').element.value).toBe('second draft');
+    expect(notices.message).toBe('incoming.previous_submission_accepted');
+    notices.hide();
+    await flushPromises();
+    expect(second.get('[role="alert"]').text()).toBe('web.COMMON.unexpected_error');
+
+    await second.get('form').trigger('submit');
+    await flushPromises();
+    await reply(2, 200);
+    expect(second.find('[role="alert"]').exists()).toBe(false);
+    expect(route()).toBe('/incoming/synthetic-receipt-3');
+  });
+
+  it('distinguishes an earlier failure from the new confirmation', async () => {
+    const { reply, route, notices } = await sendBoth();
+    await reply(1, 200);
+    await reply(0, 503);
+
+    expect(route()).toBe('/incoming/synthetic-receipt-2');
+    expect(notices.message).toBe('incoming.previous_submission_unconfirmed');
+  });
+
+  it('keeps the error on the current form until reset', async () => {
+    const { second, reply } = await sendBoth();
+    await reply(1, 503);
+    await reply(0, 200);
+    expect(second.get('[role="alert"]').text()).toBeTruthy();
+    await second.get('[data-testid="incoming-form-reset"]').trigger('click');
+    expect(second.find('[role="alert"]').exists()).toBe(false);
+  });
+});
+
 describe('IncomingForm when the response arrives', () => {
   it('opens the confirmation page when the sender stayed on the form', async () => {
     const { submit, respond, route, notice } = await openForm();
@@ -170,7 +293,7 @@ describe('IncomingForm when the response arrives', () => {
   });
 
   it('does not override a navigation that is still waiting on a guard', async () => {
-    const { router, submit, respond, route, notice } = await openForm();
+    const { router, submit, respond, route, wrapper } = await openForm();
     const release = holdNavigation(router);
     await submit();
     const leaving = router.push('/elsewhere');
@@ -180,7 +303,8 @@ describe('IncomingForm when the response arrives', () => {
     await leaving;
 
     expect(route()).toBe('/elsewhere');
-    expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
+    wrapper.unmount();
+    expect(useNotificationsStore().message).toBe('incoming.previous_submission_accepted');
   });
 
   it('does not redirect for a request sent during another navigation', async () => {
@@ -250,8 +374,9 @@ describe('IncomingForm when the response arrives', () => {
   // The corner notice hides after a few seconds. A sender who missed it would
   // see an empty form and could send the secret again.
   describe('and the confirmation page cannot open', () => {
-    async function submitWithoutPage() {
+    async function submitWithoutPage(single = false) {
       const form = await openForm({
+        single,
         confirmation: () => Promise.reject(new Error('Synthetic load failure')),
       });
       // A status region is announced when its text changes, so it has to be
@@ -282,8 +407,49 @@ describe('IncomingForm when the response arrives', () => {
         if (first === 'the recipient') await chooseRecipient();
 
         expect(status().text()).toBe('');
+        expect(useNotificationsStore().isVisible).toBe(false);
       }
     );
+
+    it('keeps the sole recipient and clears the message on the next draft', async () => {
+      const { wrapper, status, canSubmit } = await submitWithoutPage(true);
+      expect(wrapper.get('#incoming-recipient').text()).toBe('Support');
+      expect(status().text()).toBe('incoming.submitted_title');
+      await wrapper.get('textarea').setValue('another draft');
+      expect(status().text()).toBe('');
+      expect(canSubmit()).toBe(true);
+    });
+
+    it('removes the success notice before showing a new submission error', async () => {
+      captureAppLogs();
+      const { wrapper, reply } = await submitWithoutPage(true);
+      const notices = useNotificationsStore();
+      expect(notices.message).toBe('incoming.submitted_title');
+
+      await wrapper.get('textarea').setValue('another draft');
+      await wrapper.get('form').trigger('submit');
+      await flushPromises();
+      await reply(1, 503);
+
+      expect(wrapper.get('[role="alert"]').text()).toBe('web.COMMON.unexpected_error');
+      expect(notices.isVisible).toBe(false);
+    });
+
+    it('removes the fallback notice when the sender leaves that form', async () => {
+      const { wrapper } = await submitWithoutPage();
+      const notices = useNotificationsStore();
+      expect(notices.isVisible).toBe(true);
+      wrapper.unmount();
+      expect(notices.isVisible).toBe(false);
+    });
+
+    it('leaves a newer notice alone when the next draft starts', async () => {
+      const { wrapper } = await submitWithoutPage(true);
+      const notices = useNotificationsStore();
+      notices.show('Another notice', 'info');
+      await wrapper.get('textarea').setValue('another draft');
+      expect(notices.message).toBe('Another notice');
+    });
 
     it('keeps the message when the sender clears the empty form', async () => {
       const { wrapper, status } = await submitWithoutPage();

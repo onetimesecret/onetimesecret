@@ -337,14 +337,43 @@ RSpec.describe Onetime::Middleware::ImpersonationContext do
       end
     end
 
-    it 'serves an HTML denial to a page navigation' do
-      env = env_for('POST', '', '/dashboard', 'HTTP_ACCEPT' => 'text/html,application/xhtml+xml')
+    [
+      'text/html,application/xhtml+xml',
+      'Text/HTML',
+      'text/html;q=0.9, application/json;q=0.5',
+    ].each do |accept|
+      it "serves an HTML denial for #{accept}", :aggregate_failures do
+        env = env_for('POST', '', '/dashboard', 'HTTP_ACCEPT' => accept)
 
-      status, headers, body = middleware.call(env)
+        status, headers, body = middleware.call(env)
 
-      expect(status).to eq(403)
-      expect(headers['content-type']).to start_with('text/html')
-      expect(body.first).to include('Read-only session')
+        expect(status).to eq(403)
+        expect(observed[:called]).to be_nil
+        expect(headers['content-type']).to start_with('text/html')
+        expect(body.first).to include('Read-only session')
+      end
+    end
+
+    [
+      'application/json, text/html;q=0',
+      'text/html;q=0',
+      'application/json;profile="text/html"',
+      'text/plain;note="plain,text/html,other"',
+      'text/htmlx',
+      'text/html, application/json',
+      'text/html;q=0.5, application/json;q=0.9',
+      '*/*',
+    ].each do |accept|
+      it "keeps the JSON denial for #{accept}", :aggregate_failures do
+        env = env_for('POST', '', '/dashboard', 'HTTP_ACCEPT' => accept)
+
+        status, headers, body = middleware.call(env)
+
+        expect(status).to eq(403)
+        expect(observed[:called]).to be_nil
+        expect(headers['content-type']).to eq('application/json')
+        expect(json_error(body)['error_code']).to eq('impersonation_read_only')
+      end
     end
 
     it 'keeps the JSON contract for an API path even when the client accepts HTML' do
@@ -375,6 +404,64 @@ RSpec.describe Onetime::Middleware::ImpersonationContext do
       middleware.call(env_for('GET', '', '/dashboard'))
 
       expect(observed[:context]).to be_nil
+    end
+  end
+
+  # The admin pages refuse the host or network, so the overlay ends. This one
+  # request came from a page that shows the customer and stays read-only.
+  describe 'where the system roles are not in force' do
+    around { |example| Onetime::AdminReach.without_system_roles(:network_not_allowed) { example.run } }
+
+    it 'ends the impersonation and still refuses a write', :aggregate_failures do
+      status, _headers, body = middleware.call(env_for('POST', '/api/account', '/apitoken'))
+
+      expect(status).to eq(403)
+      expect(JSON.parse(body.first)['error_code']).to eq(described_class::ERROR_CODE)
+      expect(impersonating_session).not_to have_key(Onetime::Session::Impersonation::SESSION_KEY)
+      expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
+        hash_including(verb: 'customer.impersonate.stop', detail: hash_including(ended_by: 'admin_refused')),
+      )
+    end
+
+    it 'serves a read without the overlay, and the stop endpoint', :aggregate_failures do
+      expect(middleware.call(env_for('GET', '', '/dashboard')).first).to eq(200)
+      expect(observed[:context]).to be_nil
+      expect(middleware.call(env_for('POST', '/api/account', '/impersonation/stop')).first).to eq(200)
+    end
+
+    it 'guards nothing once the impersonation is over' do
+      middleware.call(env_for('GET', '', '/dashboard'))
+
+      expect(middleware.call(env_for('POST', '/api/account', '/apitoken')).first).to eq(200)
+    end
+  end
+
+  # Nobody is signed in while accounts are off, so nobody is impersonated.
+  describe 'while accounts are off' do
+    around do |example|
+      auth            = OT.conf.get('site.authentication')
+      original        = OT.conf.get('site.authentication.enabled')
+      auth['enabled'] = false
+      example.run
+    ensure
+      auth['enabled'] = original
+    end
+
+    it 'treats the browser as a visitor', :aggregate_failures do
+      status, = middleware.call(env_for('POST', '/api/v3', '/guest/secret/conceal'))
+
+      expect(status).to eq(200)
+      expect(observed).to eq(called: true, context: nil)
+    end
+
+    it 'keeps the marker, an expired one too, and audits nothing', :aggregate_failures do
+      [now, marker['expires_at'] + 1].each do |time|
+        allow(Familia).to receive(:now).and_return(time)
+
+        expect { middleware.call(env_for('GET', '', '/dashboard')) }
+          .not_to(change { impersonating_session.dup })
+      end
+      expect(Onetime::ColonelAuditEvent).not_to have_received(:record)
     end
   end
 

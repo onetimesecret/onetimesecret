@@ -27,12 +27,24 @@ export const useBrandStore = defineStore('brand', () => {
   const logos = ref<Record<string, ImageProps>>({});
   const _initialized = ref(false);
 
+  // The editor can unmount and reopen before its save finishes.
+  const pendingUpdates = new Map<string, Promise<unknown>>();
+
   function init() {
     if (_initialized.value) return;
     _initialized.value = true;
   }
 
   async function fetchSettings(domainId: string): Promise<BrandSettings> {
+    const pending = pendingUpdates.get(domainId);
+    if (pending) {
+      try {
+        await pending;
+      } catch {
+        // The submitting editor handles the error. Reload the last saved values.
+      }
+    }
+
     const response = await $api.get(`/api/domains/${domainId}/brand`);
     const result = gracefulParse(responseSchemas.brandSettings, response.data, 'BrandSettingsResponse');
     if (!result.ok) {
@@ -49,8 +61,14 @@ export const useBrandStore = defineStore('brand', () => {
       primary_color: updates.primary_color?.toLowerCase(),
     };
 
-    const response = await $api.put(`/api/domains/${domainId}/brand`, {
-      brand: formattedUpdates,
+    // Queue per domain so an older write cannot finish after a newer one.
+    // A rejected save still reports to its caller and releases the next edit.
+    const previous = pendingUpdates.get(domainId);
+    const send = () => $api.put(`/api/domains/${domainId}/brand`, { brand: formattedUpdates });
+    const request = previous ? previous.then(send, send) : send();
+    pendingUpdates.set(domainId, request);
+    const response = await request.finally(() => {
+      if (pendingUpdates.get(domainId) === request) pendingUpdates.delete(domainId);
     });
     const result = gracefulParse(responseSchemas.brandSettings, response.data, 'BrandSettingsResponse');
     if (!result.ok) {

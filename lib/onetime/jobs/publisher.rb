@@ -6,6 +6,7 @@ require 'securerandom'
 require 'time'
 require_relative 'queues/config'
 require_relative 'trace_propagation'
+require_relative '../security/notice_email_limit'
 
 module Onetime
   module Jobs
@@ -67,7 +68,8 @@ module Onetime
         # @param fallback [Symbol] Fallback strategy if RabbitMQ unavailable
         # @param domain_id [String, nil] Domain identifier for per-domain sender config
         # @return [Boolean] true if queued or delivered via :sync_raise,
-        #   false if another fallback was used
+        #   false if another fallback was used, or if the address already got
+        #   its share of this notice (Onetime::Security::NoticeEmailLimit)
         def enqueue_email(template, data, fallback: DEFAULT_FALLBACK, domain_id: nil)
           new.enqueue_email(template, data, fallback: fallback, domain_id: domain_id)
         end
@@ -171,6 +173,11 @@ module Onetime
       # Enqueue email for immediate delivery
       def enqueue_email(template, data, fallback: DEFAULT_FALLBACK, domain_id: nil)
         validate_fallback!(fallback)
+
+        # Here and not in the worker, so that a held back notice takes no
+        # place in the queue and a retried message is counted once.
+        return false unless Onetime::Security::NoticeEmailLimit.permit?(template, data)
+
         @pending_template  = template
         @pending_data      = data
         @pending_domain_id = domain_id
@@ -349,6 +356,7 @@ module Onetime
             stored, = Onetime::CustomDomain::MailerConfig.record_job_result!(
               domain_id, mailer_config.from_address, refuted: outcome == false
             ) do |config|
+              config.assign_sender_domain_proof(result[:records])
               config.dns_verified           = outcome
               config.dns_check_status       = 'completed'
               config.dns_check_completed_at = Familia.now.to_i
@@ -602,8 +610,9 @@ module Onetime
             outcome          = nil if outcome && no_answer
 
             unless outcome.nil? && stored.verified?
-              stored.verification_status = outcome ? 'verified' : 'failed'
-              stored.verified_at         = outcome ? now.to_s : nil
+              stored.assign_sender_domain_proof(result.dns_records)
+              stored.verification_status = stored.permitted_verification_status(outcome ? 'verified' : 'failed')
+              stored.verified_at         = stored.verified? ? now.to_s : nil
             end
           end
           stored.updated = now

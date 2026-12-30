@@ -20,7 +20,7 @@
   </table>
 
   <div style="margin: 24px 0;">
-    <a href="<%= baseuri %><%= security_settings_path %>" style="display: inline-block; padding: 12px 24px; background-color: <%= brand_color %>; color: #ffffff; text-decoration: none; border-radius: 4px; font-weight: bold;" rel="noopener noreferrer">
+    <a href="<%= h(baseuri) %><%= h(security_settings_path) %>" style="display: inline-block; padding: 12px 24px; background-color: <%= brand_color %>; color: #ffffff; text-decoration: none; border-radius: 4px; font-weight: bold;" rel="noopener noreferrer">
       <%= t('email.new_login_alert.secure_account_button') %>
     </a>
   </div>

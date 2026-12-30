@@ -77,6 +77,7 @@ const mockDetails = ref<any>(null);
 const mockInitialize = vi.fn();
 const mockRefresh = vi.fn();
 const mockUseDomainIsLoading = ref(false);
+const mockLoadError = ref<Error | null>(null);
 
 vi.mock('@/shared/composables/useDomain', () => ({
   useDomain: () => ({
@@ -86,7 +87,7 @@ vi.mock('@/shared/composables/useDomain', () => ({
     refresh: mockRefresh,
     isLoading: mockUseDomainIsLoading,
     isInitialized: ref(true),
-    error: ref(null),
+    error: mockLoadError,
   }),
 }));
 
@@ -197,6 +198,9 @@ describe('DomainVerify', () => {
     // Module state in the support helper; re-assert the default.
     setDomainValidationStrategy('approximated');
 
+    mockUseDomainIsLoading.value = false;
+    mockLoadError.value = null;
+
     // Default mock data for useDomain
     mockDomain.value = createMockDomain();
     mockDetails.value = { cluster: createMockCluster() };
@@ -285,6 +289,42 @@ describe('DomainVerify', () => {
       await mountComponent();
 
       expect(mockVerifyDomain).not.toHaveBeenCalled();
+    });
+
+    it('retries a failed load and waits for the first check before polling', async () => {
+      mockDomain.value = null;
+      mockDetails.value = null;
+      mockLoadError.value = new Error('Unavailable');
+      const wrapper = await mountComponent();
+      await vi.advanceTimersByTimeAsync(32_000);
+
+      expect(wrapper.get('[role="status"]').text()).toBe('web.domains.setup_load_failed');
+      expect(wrapper.text()).not.toContain('web.domains.loading_domain_information');
+      expect(mockVerifyDomain).not.toHaveBeenCalled();
+      expect(mockRefresh).not.toHaveBeenCalled();
+
+      let finishCheck!: () => void;
+      mockVerifyDomain.mockReturnValueOnce(new Promise<void>((resolve) => {
+        finishCheck = resolve;
+      }));
+      mockInitialize.mockImplementationOnce(async () => {
+        mockDomain.value = createMockDomain();
+        mockDetails.value = { cluster: createCaddyCluster() };
+      });
+      await wrapper.get('[data-testid="reload-domain"]').trigger('click');
+      await flushPromises();
+
+      expect(mockInitialize).toHaveBeenCalledTimes(2);
+      expect(mockVerifyDomain).toHaveBeenCalledExactlyOnceWith('dm-test-extid');
+      expect(wrapper.find('[data-testid="verify-domain-details"]').exists()).toBe(true);
+      expect(wrapper.text()).not.toContain('web.domains.setup_load_failed');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(mockRefresh).not.toHaveBeenCalled();
+
+      finishCheck();
+      await flushPromises();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
     });
 
     it('does NOT auto-trigger verification under passthrough (no ownership check)', async () => {
@@ -855,7 +895,8 @@ describe('DomainVerify', () => {
       expect(wrapper.find('[data-testid="domain-verification-info"]').exists()).toBe(true);
     });
 
-    it('shows loading message when domain is null', async () => {
+    it('shows loading while waiting for the first response', async () => {
+      mockUseDomainIsLoading.value = true;
       mockDomain.value = null;
       mockDetails.value = null;
 

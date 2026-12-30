@@ -549,6 +549,10 @@ the install lanes.
 - Bundler cache keyed on `Gemfile.lock` and the Ruby version, so the preview
   toolchain does not share gems with the default one. pnpm store keyed on
   `pnpm-lock.yaml`. Pre-commit environments. Consumers use `policy: pull`.
+  The self-hosted runners start every job on a new VM and have no shared cache
+  store, so the Bundler cache is never restored there. Since 2026-12-23 the
+  lanes and browser suites take the gems from the `ruby-bundle` job as an
+  artifact instead.
 - Today the Bundler cache is on for lane jobs and off in the lint jobs; the
   pnpm store cache is off in the test workflows (`bump-api-docs.yml:95-101`
   still caches it). Both have the comment "disabled to rule
@@ -817,12 +821,14 @@ commits are mirrored there (inferred).
 **Release.** Each release has two pages.
 
 - The GitLab release is created by the `gitlab-release` job, alone in the
-  last stage of the tag pipeline (`bin/ci gitlab-release`).
-  Its description is the tag's section of `CHANGELOG.rst` converted to
-  Markdown. The scriv section for a version exists only after someone runs
-  `scriv collect` and commits it before tagging, so a tag with no suffix
-  and no section fails the job, and with it the pipeline and GitHub's
-  publish. A tag with a suffix is a pre-release and may have no section. A
+  last stage of the tag pipeline (`bin/ci gitlab-release --run`).
+  Its description is the Deployment Notes in the annotated tag's message,
+  followed by the tag's section of `CHANGELOG.rst` converted to Markdown.
+  Someone writes the notes, and the scriv section for a version exists only
+  after someone runs `scriv collect` and commits it before tagging. A tag
+  with no suffix that lacks either fails the job, and with it the pipeline
+  and GitHub's publish. A tag with a suffix is a pre-release and may have
+  neither. A
   release that already exists, such as one written by hand, is left as it
   is. A request that GitLab refuses or does not answer, for a tag that is
   in order, fails the job with a warning only (exit 75,
@@ -888,7 +894,7 @@ add diff annotations; it is optional and not part of parity.
 
 | Area | Today | Proposal |
 |---|---|---|
-| Ruby dependencies | bundler-audit on every PR, with no ignore list by policy | keep as is |
+| Ruby dependencies | bundler-audit on every PR, with no ignore list by policy | keep, with no ignore list. Since 2026-12-23 it fails a merge request that changes the gems, `main`, a release tag and the nightly, and warns elsewhere (`lint-gems` in `.gitlab/ci/rules.yml`) |
 | JavaScript dependencies | no audit in CI | add `osv-scanner` on `pnpm-lock.yaml`; re-record the advisories accepted in `pnpm-workspace.yaml` |
 | SAST | CodeQL through GitHub's default setup, which has no workflow file: `Analyze` checks for Ruby, JavaScript and TypeScript, Python and Actions on pull requests | GitLab SAST. CodeQL's pull request checks stop with the pull requests on GitHub; whether its default setup keeps scanning mirrored pushes was not checked. Compare the two sets of findings while both run |
 | Secrets | `detect-private-key` hook only | GitLab pipeline secret detection |

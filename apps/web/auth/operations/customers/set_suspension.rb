@@ -154,7 +154,10 @@ module Auth
             @customer.suspended_by     = nil
             @customer.suspended_reason = nil
           end
-          @customer.save
+          # Only these fields: a full save would put back the password, the API
+          # key or the credential watermark this instance loaded, if the owner
+          # changed one of them in the meantime.
+          @customer.persist_fields!(:suspended, :suspended_at, :suspended_by, :suspended_reason)
 
           # Best-effort sweep AFTER the flag is saved: any session the sweep
           # cannot see (encrypted payload) is already rejected at the auth

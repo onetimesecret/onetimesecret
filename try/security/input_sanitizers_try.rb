@@ -282,3 +282,19 @@ result.include?('@')
 # Full integration with Logic::Base is tested elsewhere when OT.boot! :app is used
 Onetime::Security::InputSanitizers.is_a?(Module)
 #=> true
+
+## sanitize_plain_text: retains the first 4096 characters of oversized plain input
+@sanitizer.sanitize_plain_text('a' * 5000).length
+#=> 4096
+
+## sanitize_plain_text: still returns normal text for input within the ceiling
+@sanitizer.sanitize_plain_text('<b>Bold</b> and ordinary text')
+#=> 'Bold and ordinary text'
+
+## sanitize_email: never substitutes a shorter address for an oversized one
+@sanitizer.sanitize_email('user@example.co'.rjust(512) + '.uk')
+#=> ''
+
+## sanitize_email: normal addresses are unaffected by the input ceiling
+@sanitizer.sanitize_email('User@Example.COM')
+#=> 'user@example.com'

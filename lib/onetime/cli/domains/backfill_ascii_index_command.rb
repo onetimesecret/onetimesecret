@@ -145,7 +145,10 @@ module Onetime
         print_counts(audit)
         print_actions(result)
         print_collisions(audit)
-        print_rows('Conflicts (the entry names another live record)', audit.rows_in(:conflict))
+        print_rows(
+          "Conflicts (the entry names another live record, or the record's name is this install's own in DNS)",
+          audit.rows_in(:conflict),
+        )
         print_entries('Entries naming a live record under a name it does not have', audit.entries_in(:conflict))
         print_rows('Unconvertible (no A-label form; not indexed)', audit.rows_in(:unconvertible))
         print_errors(audit)

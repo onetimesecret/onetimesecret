@@ -268,12 +268,21 @@ RSpec.describe 'per-domain signin_enabled enforcement — full mode (ADR-024 cus
       })
     end
 
-    it 'authenticates a valid credential at POST /auth/login' do
-      email    = create_account(email: "user-in-#{run_id}@example.com")
+    # The opt-in admits the host, not the account: which accounts sign in
+    # there is ADR-055 (domain_membership_signin_spec.rb), so the credential
+    # is one of a member of the domain's organization.
+    it 'authenticates a valid credential of a member at POST /auth/login' do
+      email = "user-in-#{run_id}@example.com"
+      seed_account_with_password(email, password: password)
+      organization = host && @fixtures.last.first
+      seed_membership(email, organization)
+
       response = post_as(host, '/auth/login', login: email, password: password)
 
       expect(response.status).to eq(200),
         "an opted-in domain must still sign in (got #{response.status}: #{response.body[0, 300]})"
+    ensure
+      Onetime::Customer.find_by_email(email)&.destroy!
     end
 
     it 'leaves the secondary password endpoints reachable' do

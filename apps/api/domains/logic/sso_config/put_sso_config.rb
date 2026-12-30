@@ -30,7 +30,7 @@ module DomainsAPI
       #   (public-client/PKCE flows may omit it — see
       #   validate_client_credentials); not used by saml. A PUT that omits it
       #   clears any previously stored secret, per full-replacement semantics.
-      # - tenant_id: Required for entra_id provider, empty/null for others
+      # - tenant_id: Required for entra_id provider (a UUID), empty/null for others
       # - issuer: Required for oidc provider, empty/null for others
       # - idp_sso_service_url, idp_entity_id, idp_cert: Required for saml
       #   (#4450; see SamlFields), cleared for others. idp_cert_fingerprint
@@ -42,6 +42,9 @@ module DomainsAPI
       # - display_name: Optional. Human-readable name (defaults to empty)
       # - allowed_domains: Optional. Array of allowed email domains (defaults to empty)
       # - enabled: Optional. Boolean to enable/disable SSO (default: false)
+      #
+      # A value that is longer than SsoConfig::FIELD_MAX_BYTES,
+      # LIST_MAX_BYTES or DISPLAY_NAME_MAX_LENGTH allows is refused.
       #
       # Response includes the updated config with masked client_secret_masked.
       #
@@ -99,6 +102,8 @@ module DomainsAPI
 
           # Never accepted, whatever the provider type (see SamlFields)
           reject_forbidden_saml_params!
+
+          validate_field_lengths!
 
           # Validate client credentials (OAuth-family types only: client_id
           # always; client_secret except for OIDC — see header comment)
@@ -216,9 +221,7 @@ module DomainsAPI
 
             validate_token_endpoint_auth_method!(@token_endpoint_auth_method)
           when 'entra_id'
-            if @tenant_id.to_s.empty?
-              raise_form_error('Tenant ID is required for Entra ID provider', field: :tenant_id, error_type: :missing)
-            end
+            validate_entra_tenant_id!(@tenant_id)
           when 'saml'
             validate_saml_fields!
             # An unchanged metadata URL on the record being replaced is not

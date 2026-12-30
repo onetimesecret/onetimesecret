@@ -187,6 +187,7 @@ module Onetime
         end
 
         org.billing_email = stripe_email
+        changed           = [:billing_email]
         status            = 'UPDATED'
 
         # Optionally update contact_email
@@ -197,11 +198,12 @@ module Onetime
             status = 'UPDATED (billing only - contact conflict)'
           else
             org.contact_email = stripe_email
+            changed << :contact_email
             status            = 'UPDATED (both)'
           end
         end
 
-        org.save
+        org.persist_fields!(*changed)
         status
       end
 

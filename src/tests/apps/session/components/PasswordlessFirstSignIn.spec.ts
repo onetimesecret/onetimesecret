@@ -15,8 +15,12 @@ import { ref } from 'vue';
 
 import PasswordlessFirstSignIn from '@/apps/session/components/PasswordlessFirstSignIn.vue';
 
+vi.mock('@/shared/composables/useAuthRegions', () => ({
+  useAuthRegions: () => ref(null),
+}));
+
 vi.mock('vue-i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({ t: (key: string, params?: { email: string }) => params?.email ?? key }),
 }));
 
 vi.mock('vue-router', () => ({
@@ -33,20 +37,12 @@ vi.mock('@/shared/composables/useAuth', () => ({
   }),
 }));
 
-// Hoisted so tests can steer the request outcome: `link-sent` must be emitted
-// on success only, and the emit is the signal an ancestor uses to retire a
-// page-level notice (see Login.vue's post-verification banner).
-const magicLinkMock = vi.hoisted(() => ({ requestMagicLink: vi.fn() }));
-
-vi.mock('@/shared/composables/useMagicLink', () => ({
-  useMagicLink: () => ({
-    requestMagicLink: magicLinkMock.requestMagicLink,
-    sent: ref(false),
-    isLoading: ref(false),
-    error: ref(null),
-    clearState: vi.fn(),
-  }),
-}));
+// Exercise the real request state, including a reply after clearState on tab change.
+const post = vi.hoisted(() => vi.fn());
+vi.mock('@/shared/composables/useApi', () => ({ useApi: () => ({ post }) }));
+vi.mock('@/shared/stores/authStore', () => ({ useAuthStore: () => ({}) }));
+vi.mock('@/shared/stores/csrfStore', () => ({ useCsrfStore: () => ({}) }));
+vi.mock('@/shared/composables/usePostAuthRedirect', () => ({ usePostAuthRedirect: () => ({}) }));
 
 vi.mock('@/shared/composables/useWebAuthn', () => ({
   useWebAuthn: () => ({
@@ -173,45 +169,109 @@ describe('PasswordlessFirstSignIn passwordEnabled (single-method restriction)', 
   });
 });
 
-/**
- * `link-sent` — the mode-takeover signal.
- *
- * A successful magic link request swaps this component's entire tab group for
- * the "check your email" panel, so the page it sits on stops being "sign in".
- * No route change occurs, so an ancestor rendering its own page-level notice
- * (Login.vue's post-verification banner) has no other way to notice.
- */
+// Login uses the confirmation layout to decide which notices still apply.
 describe('PasswordlessFirstSignIn link-sent', () => {
   let wrapper: VueWrapper;
+  const email = 'reader@example.invalid';
+  const tab = (name: string) => wrapper.get<HTMLButtonElement>(`[data-testid="tab-${name}"]`);
 
   beforeEach(() => {
     localStorage.clear();
-    magicLinkMock.requestMagicLink.mockReset();
+    post.mockReset();
   });
 
   afterEach(() => {
     wrapper?.unmount();
   });
 
-  const submitMagicLink = async () => {
+  async function submitMagicLink() {
+    let resolve!: (reply: { data: { success: string } | { error: string } }) => void;
+    post.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      })
+    );
     wrapper = mount(PasswordlessFirstSignIn, {
-      props: { magicLinksEnabled: true, webauthnEnabled: false },
+      attachTo: document.body,
+      props: { initialMode: 'passwordless', webauthnEnabled: true },
     });
-    await wrapper.find('[data-testid="magic-link-panel"]').trigger('submit');
-    await flushPromises();
-  };
+    await wrapper.get('[data-testid="magic-link-email-input"]').setValue(email);
+    await wrapper.get('[data-testid="magic-link-panel"]').trigger('submit');
+    expect(post).toHaveBeenCalledTimes(1);
+    return async (success = true) => {
+      resolve({ data: success ? { success: 'OK' } : { error: 'Unavailable' } });
+      await flushPromises();
+    };
+  }
 
-  it('emits link-sent when the request succeeds', async () => {
-    magicLinkMock.requestMagicLink.mockResolvedValue(true);
-    await submitMagicLink();
-
-    expect(wrapper.emitted('link-sent')).toHaveLength(1);
+  it('shows the full confirmation and emits link-sent on success', async () => {
+    const finish = await submitMagicLink();
+    await finish();
+    expect(wrapper.get('[data-testid="magic-link-sent"]').text()).toContain(email);
+    expect(wrapper.emitted('link-sent')).toEqual([['panel']]);
   });
 
-  it('does not emit link-sent when the request fails', async () => {
-    magicLinkMock.requestMagicLink.mockResolvedValue(false);
-    await submitMagicLink();
+  it('keeps the form open on failure', async () => {
+    const finish = await submitMagicLink();
+    await finish(false);
+    expect(wrapper.get('[role="alert"]').text()).toContain('Unavailable');
+    expect(wrapper.emitted('link-sent')).toBeUndefined();
+  });
 
+  it.each(['password', 'passkey'])(
+    'keeps %s selected when a link request succeeds late',
+    async (mode) => {
+      const finish = await submitMagicLink();
+      await tab(mode).trigger('click');
+      tab(mode).element.focus();
+      const status = wrapper.find('[data-testid="auth-tabs"] [role="status"]');
+      await finish();
+
+      expect(wrapper.find('[data-testid="magic-link-sent"]').exists()).toBe(false);
+      expect(tab(mode).attributes('aria-selected')).toBe('true');
+      expect(document.activeElement).toBe(tab(mode).element);
+      const input = wrapper.get<HTMLInputElement>('input[type="email"]');
+      expect(input.element.disabled).toBe(false);
+      expect(input.element.value).toBe(email);
+      expect(status.text()).toContain(email);
+      expect(wrapper.emitted('link-sent')).toEqual([['inline']]);
+
+      await tab('passwordless').trigger('click');
+      expect(wrapper.get<HTMLInputElement>('#signin-email').element.value).toBe(email);
+      expect(status.text()).toContain(email);
+      await wrapper.get('#signin-email').setValue('corrected@example.invalid');
+      expect(status.text()).toBe('');
+    }
+  );
+
+  it('retires the inline confirmation when requesting another link', async () => {
+    const finish = await submitMagicLink();
+    await tab('password').trigger('click');
+    await finish();
+    await tab('passwordless').trigger('click');
+    post.mockResolvedValueOnce({ data: { error: 'Unavailable' } });
+    await wrapper.get('[data-testid="magic-link-panel"]').trigger('submit');
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain('Unavailable');
+    expect(wrapper.get('[role="status"]').text()).toBe('');
+    expect(wrapper.emitted('link-sent')).toEqual([['inline']]);
+  });
+
+  it('shows the full confirmation if back on Magic Link before the reply', async () => {
+    const finish = await submitMagicLink();
+    await tab('password').trigger('click');
+    await tab('passwordless').trigger('click');
+    await finish();
+    expect(wrapper.get('[data-testid="magic-link-sent"]').text()).toContain(email);
+    expect(wrapper.emitted('link-sent')).toEqual([['panel']]);
+  });
+
+  it('keeps a rejected link request out of Password', async () => {
+    const finish = await submitMagicLink();
+    await tab('password').trigger('click');
+    await finish(false);
+    expect(wrapper.get<HTMLInputElement>('#signin-email-password').element.value).toBe(email);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     expect(wrapper.emitted('link-sent')).toBeUndefined();
   });
 });

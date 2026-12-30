@@ -14,13 +14,15 @@ V2 serializes some stored values as strings, while v3 returns native JSON values
 
 ## Authentication and public access
 
-Authentication is defined per endpoint. V1 and v2 protected endpoints use HTTP Basic authentication. The **username is the account email or customer external ID** (`ur…` prefix); the **password is the API token**. Generate a token in **Account > API settings**, or on a self-hosted instance with `bundle exec bin/ots apitoken user@example.com`.
+Authentication is defined per endpoint. V1 and v2 protected endpoints use HTTP Basic authentication. The **username is the account email or customer external ID** (`ur…` prefix); the **password is the API token**. Generate a token in **Account > API settings**, or on a self-hosted instance with `bundle exec bin/ots apitoken user@example.com`. Changing or resetting the account's password removes the token, as it ends the account's other sessions. Requests with the old token are refused like any unknown token (`401`; API v1 answers `404` with `X-OTS-Intended-Status: 401`), and a new one is generated the same way.
 
 The username is **not** the organization ID (`on…` prefix) or the UUIDv7 `owner_id` returned in API responses. Neither identifies a customer for Basic authentication.
 
 ```bash
 curl -u 'user@example.com:APITOKEN' https://us.onetimesecret.com/api/v2/receipt/recent
 ```
+
+An API key belongs to the account, not to a host. On an endpoint that accepts Basic authentication, it works on every host the deployment serves, custom domains included, and a custom domain's sign-in setting does not apply to it. A valid key is still refused on every host when the deployment has accounts turned off (`AUTH_ENABLED=false`). To create a secret on a custom domain, the account must still be a member of the domain's organization with access to that domain, whichever host receives the request. See [ADR-055](../adr/adr-055-membership-decides-custom-domain-sign-in.md#api-keys-belong-to-the-account).
 
 The standard v3 secret and receipt paths require a browser session. Some routes in every version allow anonymous access, including the versioned guest routes. Check the endpoint reference before choosing an authentication method.
 
@@ -34,6 +36,20 @@ curl -H 'Authorization: Bearer v4.public…' https://us.onetimesecret.com/api/v3
 ```
 
 Tokens expire after one hour by default, cannot mint further tokens, and are refused once the account is suspended, its password changes or its API key is rotated. Where the operator has not enabled them, `POST /api/v3/token` answers `403` with `code: BEARER_TOKENS_DISABLED` and a `Bearer` header is ignored. Details, refusal codes and rotation: [authentication/api-bearer-tokens.md](../authentication/api-bearer-tokens.md).
+
+### Turning API access off
+
+`API_ENABLED=false` (`site.interface.api.enabled`) turns off API access for scripts and integrations. The web UI keeps working.
+
+| Request | Answer while the API is off |
+| ------- | --------------------------- |
+| Anything under `/api/v1` or `/api/v2` | `404` with `code: API_DISABLED` |
+| An API key on any other route | `401` |
+| A bearer token | `401` |
+| `POST /api/account/apitoken`, `POST /api/v3/token` | No new credential: `403` with `code: API_DISABLED` for a session, `401` for an API key |
+| A browser session, or a guest route of v3 | Unchanged |
+
+The last row is the limit of this setting. The web UI is a client of the same HTTP routes, and nothing in a request proves that a browser sent it: headers and cookies can be copied. A script that signs in as a browser does, or that calls the v3 guest routes, still works. To refuse anonymous callers, turn the [guest routes](./guest-routes.md) off, which also stops visitors who use the web UI without an account.
 
 ## Response Field Notes
 

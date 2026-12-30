@@ -412,6 +412,24 @@ RSpec.describe 'Active Sessions Management', type: :integration do
           expect(Auth::Logging).not_to have_received(:log_auth_event).with(:active_session_revoked_mid_flow, any_args)
         end
 
+        it 'does not write the token of an SSO link route', :aggregate_failures do
+          lines  = []
+          logger = Onetime.get_logger('Auth')
+          allow(Onetime).to receive(:get_logger).and_call_original
+          allow(Onetime).to receive(:get_logger).with('Auth').and_return(logger)
+          allow(logger).to receive(:info).and_wrap_original do |original, *args|
+            lines << args
+            original.call(*args)
+          end
+          account_rows.delete
+
+          get_json '/auth/link-sso/l1nkt0k3n0123456789'
+
+          line = lines.find { |message, _payload| message == '[active_session_revoked]' }
+          expect(line&.last).to include(path: '/link-sso/[REDACTED]')
+          expect(lines.to_s).not_to include('l1nkt0k3n0123456789')
+        end
+
         it 'names the outcome of a route that continues anonymously' do
           account_rows.delete
 

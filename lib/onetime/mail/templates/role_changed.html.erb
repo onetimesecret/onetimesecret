@@ -9,7 +9,7 @@
   <p><%= h(t('email.role_changed.body', organization_name: organization_name, old_role: old_role, new_role: new_role)) %></p>
 
   <p style="color: #666666; font-size: 12px; margin-top: 16px;">
-    <a href="<%= baseuri %><%= organization_settings_path %>" style="color: <%= brand_color %>;"><%= baseuri %><%= organization_settings_path %></a>
+    <a href="<%= h(baseuri) %><%= h(organization_settings_path) %>" style="color: <%= brand_color %>;"><%= h(baseuri) %><%= h(organization_settings_path) %></a>
   </p>
 </div>
 

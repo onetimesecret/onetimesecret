@@ -1504,6 +1504,11 @@
     "context": "Returned when an account management action (destroy, change password/email) is attempted while SSO-only mode is active (lib/onetime/logic/sso_only_gating.rb)",
     "content_hash": "9bc26394"
   },
+  "api.errors.account_wide_action_on_custom_domain": {
+    "text": "Sign in on the main site to change this account",
+    "context": "Returned when a session on a custom domain asks for an operation on the whole account (API key, password, email, account deletion, default organization) and the account was not created on that domain (lib/onetime/logic/organization_context.rb)",
+    "content_hash": "499ec3de"
+  },
   "web.COMMON.upgrade_description": {
     "text": "Upgrade to unlock more features",
     "context": "Description shown for free plan users encouraging upgrade",

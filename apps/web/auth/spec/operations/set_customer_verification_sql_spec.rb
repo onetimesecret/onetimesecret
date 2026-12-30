@@ -80,7 +80,11 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
       :verified_by= => nil,
       save: true,
       clear_unverified_expiration!: true,
-    )
+    ).tap do |customer|
+      # The op stores the two fields it changes (Customer#persist_fields!). The
+      # examples follow that write as :save.
+      allow(customer).to receive(:persist_fields!).with(:verified, :verified_by) { customer.save }
+    end
   end
 
   def insert_account(email:, status_id:, external_id: nil)
@@ -131,6 +135,93 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
 
       expect(result).to eq(:success)
       expect(db[:accounts].where(id: id).get(:status_id)).to eq(Auth::AccountStatuses::VERIFIED)
+    end
+  end
+
+  # Release 0.27.0 stored a password at sign-up, chosen by someone who had not
+  # proven the address. The verification key tells such an account apart.
+  describe 'discard_sign_up_password:' do
+    let(:email) { 'signup@example.com' }
+    let(:customer) do
+      build_customer(extid: 'ur_signup', email: email).tap do |customer|
+        allow(customer).to receive_messages(
+          objid: 'signup', has_passphrase?: false, remove_field: 1, :passphrase= => nil, :passphrase_encryption= => nil,
+        )
+      end
+    end
+
+    before { allow(Onetime::Customer).to receive(:find_by_email).with(email).and_return(nil) }
+
+    def account_with_password(status_id: Auth::AccountStatuses::UNVERIFIED, key: true)
+      insert_account(email: email, status_id: status_id, external_id: 'ur_signup').tap do |id|
+        db[:account_password_hashes].insert(id: id, password_hash: 'from-sign-up')
+        db[:account_verification_keys].insert(id: id, key: 'emailed') if key
+      end
+    end
+
+    def operation(discard_sign_up_password: true)
+      @operation ||= described_class.new(
+        customer: customer, verified: true, verified_by: 'cli_provision', db: db,
+        discard_sign_up_password: discard_sign_up_password,
+      )
+    end
+
+    def operator_verify!(**) = operation(**).call
+
+    def password?(id)
+      !db[:account_password_hashes].where(id: id).empty?
+    end
+
+    after { [:account_password_hashes, :account_verification_keys].each { |table| db[table].delete } }
+
+    it 'opens a pending sign-up without its password', :aggregate_failures do
+      id = account_with_password
+
+      expect(operator_verify!).to eq(:success)
+      expect(db[:accounts].where(id: id).get(:status_id)).to eq(Auth::AccountStatuses::VERIFIED)
+      expect(password?(id)).to be(false)
+      expect(customer).to have_received(:remove_field).with(:passphrase)
+      expect(operation.sign_up_password_removed?).to be(true)
+    end
+
+    it 'reports nothing removed for a sign-up that stored no password', :aggregate_failures do
+      id = account_with_password
+      db[:account_password_hashes].where(id: id).delete
+
+      expect(operator_verify!).to eq(:success)
+      expect(operation.sign_up_password_removed?).to be(false)
+    end
+
+    it 'keeps the password of an account without a verification key', :aggregate_failures do
+      id = account_with_password(key: false)
+
+      expect(operator_verify!).to eq(:success)
+      expect(password?(id)).to be(true)
+      expect(customer).not_to have_received(:remove_field)
+      expect(operation.sign_up_password_removed?).to be(false)
+    end
+
+    it 'keeps the password of an account that is open already', :aggregate_failures do
+      id = account_with_password(status_id: Auth::AccountStatuses::VERIFIED)
+
+      expect(operator_verify!).to eq(:success)
+      expect(password?(id)).to be(true)
+    end
+
+    it 'leaves the account unverified when the password cannot be removed', :aggregate_failures do
+      id = account_with_password
+      allow(customer).to receive(:remove_field).and_raise(Redis::CannotConnectError)
+
+      expect { operator_verify! }.to raise_error(Redis::CannotConnectError)
+      expect(db[:accounts].where(id: id).get(:status_id)).to eq(Auth::AccountStatuses::UNVERIFIED)
+      expect(password?(id)).to be(true)
+    end
+
+    it 'is off unless the caller asks for it' do
+      id = account_with_password
+
+      expect(operator_verify!(discard_sign_up_password: false)).to eq(:success)
+      expect(password?(id)).to be(true)
     end
   end
 
@@ -235,8 +326,10 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
     def verified_customer(extid:, email:)
       build_customer(extid: extid, email: email, verified: true).tap do |customer|
         allow(customer).to receive_messages(verified_by: 'sso', mailbox_verified?: false,
-          dbclient: double('Redis', eval: 1), dbkey: 'customer:stamp:object')
+          dbclient: double('Redis', eval: 1, hmget: [JSON.generate(email), '"true"']),
+          dbkey: 'customer:stamp:object', stored_flag_verified?: true)
         allow(customer).to receive(:serialize_value) { |value| JSON.generate(value) }
+        allow(customer).to receive(:deserialize_value) { |value, **| JSON.parse(value) }
       end
     end
 

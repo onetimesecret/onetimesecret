@@ -12,6 +12,7 @@ const props = defineProps<{
   targetPlanName: string;
   targetCurrency: string;
   effectiveDate: number;
+  disabled?: boolean;
   isCompletingMigration?: boolean;
 }>();
 
@@ -52,7 +53,7 @@ const currencyUpper = computed(() => props.targetCurrency.toUpperCase());
         <div class="mt-3">
           <button
             type="button"
-            :disabled="isCompletingMigration"
+            :disabled="disabled || isCompletingMigration"
             class="inline-flex items-center rounded-md bg-blue-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-blue-500 dark:hover:bg-blue-400"
             @click="emit('complete-migration')">
             <OIcon

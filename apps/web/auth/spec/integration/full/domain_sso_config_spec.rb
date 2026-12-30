@@ -161,7 +161,7 @@ RSpec.describe Onetime::CustomDomain::SsoConfig do
     describe 'with valid Entra ID attributes' do
       it 'stores tenant_id' do
         config = build_domain_sso_config(:entra_id)
-        expect(config.tenant_id).to eq('contoso-tenant-uuid-1234')
+        expect(config.tenant_id).to eq('c0a7050c-1234-4321-8765-0123456789ab')
       end
     end
   end
@@ -285,7 +285,18 @@ RSpec.describe Onetime::CustomDomain::SsoConfig do
       end
 
       it 'includes tenant_id' do
-        expect(config.to_omniauth_options[:tenant_id]).to eq('contoso-tenant-uuid-1234')
+        expect(config.to_omniauth_options[:tenant_id]).to eq('c0a7050c-1234-4321-8765-0123456789ab')
+      end
+
+      # A record saved before the UUID rule. The value is not in the message,
+      # which goes to the audit log.
+      it 'raises on a tenant_id that is not a UUID' do
+        [nil, '', 'common', 'adfs', 'common/../adfs'].each do |value|
+          config = build_domain_sso_config(:entra_id, tenant_id: value)
+
+          expect { config.to_omniauth_options }
+            .to raise_error(Onetime::Problem, /is unusable: tenant_id is not a valid UUID\z/), value.inspect
+        end
       end
 
       # #4764: the secret travels in the token request body, not a Basic
@@ -1355,6 +1366,16 @@ RSpec.describe Onetime::CustomDomain::SsoConfig do
 
         errors = config.validation_errors
         expect(errors).to include('tenant_id is required for Entra ID provider')
+      end
+    end
+
+    context 'when Entra ID config has a tenant_id that is not a UUID' do
+      ['common', 'adfs', 'contoso.onmicrosoft.com', 'common/../adfs', "#{SecureRandom.uuid}\n"].each do |value|
+        it "returns an error about #{value.inspect}" do
+          config = build_domain_sso_config(:entra_id, tenant_id: value)
+
+          expect(config.validation_errors).to eq(['tenant_id must be a valid UUID for Entra ID provider'])
+        end
       end
     end
 

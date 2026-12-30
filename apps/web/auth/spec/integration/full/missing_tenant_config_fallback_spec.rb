@@ -222,7 +222,7 @@ RSpec.describe 'handle_missing_tenant_config Fallback Policy', type: :integratio
         domain_id: test_custom_domain.identifier,
         provider_type: 'entra_id',
         display_name: 'Disabled Entra ID',
-        tenant_id: "tenant-#{test_run_id}",
+        tenant_id: SecureRandom.uuid,
         client_id: "client-#{test_run_id}",
         client_secret: "secret-#{test_run_id}",
         enabled: false

@@ -76,6 +76,7 @@ module OrganizationAPI::Logic
         @organization = load_organization(@extid)
 
         require_org_wide_capability!(@organization, 'manage_org')
+        require_operator_step_up!(@organization, 'manage_org')
 
         # NO domain pre-check here. The op owns every guardrail, and a duplicate
         # `domain_count` refusal at this layer would short-circuit its drift

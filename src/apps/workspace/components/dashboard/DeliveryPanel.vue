@@ -17,12 +17,14 @@
    */
   import LanguageSelector from '@/apps/workspace/components/dashboard/LanguageSelector.vue';
   import type { BrandSettings } from '@/schemas/shapes/v3/custom-domain';
+  import { ref } from 'vue';
   import { Composer, useI18n } from 'vue-i18n';
 
   const { t } = useI18n();
 
   const props = defineProps<{
     modelValue: BrandSettings;
+    overLimitCounts: { pre: number | null; post: number | null };
     /** Whether the deployment offers per-domain language (hides the whole card). */
     i18nEnabled: boolean;
     previewI18n: Composer;
@@ -36,6 +38,16 @@
   const update = <K extends keyof BrandSettings>(key: K, value: BrandSettings[K]) => {
     emit('update:modelValue', { ...props.modelValue, [key]: value });
   };
+
+  const preInput = ref<HTMLInputElement | null>(null);
+  const postInput = ref<HTMLInputElement | null>(null);
+  defineExpose({
+    focusInvalidInstruction() {
+      const input = props.overLimitCounts.pre ? preInput.value : postInput.value;
+      input?.focus();
+      input?.scrollIntoView?.({ block: 'center' });
+    },
+  });
 
   // Instruction fields are free text and may be left blank — the recipient page
   // falls back to the built-in copy for the selected language.
@@ -81,27 +93,45 @@
             {{ t('web.branding.delivery_before_reveal') }}
           </span>
           <input
+            ref="preInput"
             type="text"
-            maxlength="500"
+            :aria-invalid="overLimitCounts.pre ? 'true' : undefined"
+            :aria-describedby="overLimitCounts.pre ? 'delivery-pre-error' : undefined"
             :value="modelValue.instructions_pre_reveal ?? ''"
             @focus="emit('instructions-focus', 'pre')"
             @input="(e) => onInstruction('instructions_pre_reveal', e)"
             :placeholder="t('web.branding.example_pre_reveal_instructions')"
             class="mt-1.5 field-input" />
         </label>
+        <p
+          v-if="overLimitCounts.pre"
+          id="delivery-pre-error"
+          role="alert"
+          class="text-sm text-red-700 dark:text-red-300">
+          {{ t('web.branding.charactercount_500_characters', [overLimitCounts.pre]) }}
+        </p>
         <label class="block">
           <span class="field-label">
             {{ t('web.branding.delivery_after_reveal') }}
           </span>
           <input
+            ref="postInput"
             type="text"
-            maxlength="500"
+            :aria-invalid="overLimitCounts.post ? 'true' : undefined"
+            :aria-describedby="overLimitCounts.post ? 'delivery-post-error' : undefined"
             :value="modelValue.instructions_post_reveal ?? ''"
             @focus="emit('instructions-focus', 'post')"
             @input="(e) => onInstruction('instructions_post_reveal', e)"
             :placeholder="t('web.branding.example_post_reveal_instructions')"
             class="mt-1.5 field-input" />
         </label>
+        <p
+          v-if="overLimitCounts.post"
+          id="delivery-post-error"
+          role="alert"
+          class="text-sm text-red-700 dark:text-red-300">
+          {{ t('web.branding.charactercount_500_characters', [overLimitCounts.post]) }}
+        </p>
       </div>
     </div>
   </div>

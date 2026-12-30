@@ -5,8 +5,8 @@
 # Docker quick start and checks it with bin/testsuite-installer proof-of-life.
 #
 #   simple      compose-smoke: `config -q` over every documented combination
-#               of compose files, then the simple stack from the published
-#               image its compose file pins.
+#               of compose files, then boot the simple stack. Build locally
+#               except on main, where we check the published default.
 #   full        full-stack-smoke: the application image built from source
 #               (bake target `main`) and the Caddy proxy, the full stack, and
 #               a request through the proxy.
@@ -23,12 +23,6 @@
 #     GitHub they pass from step to step through $GITHUB_ENV.
 #   - This command prints the container logs of a failed run and removes the
 #     stack on its way out. The job's daemon is gone by after_script.
-#   - `simple` in a merge request pipeline, when the pinned image is not
-#     published: a release merge request raises the pin before the tag
-#     exists. The bring-up and proof-of-life are skipped and the command
-#     exits 110. The job allows that one code, so it shows a warning instead
-#     of a pass (migration plan §4.5). In every other pipeline an unpublished
-#     pin exits 1, and no other failure leaves with 110.
 #   - `docker-run` waits for the app to accept a connection before
 #     proof-of-life. The published port resets connections until Puma
 #     listens, and proof-of-life's curl retries a refused connection, not a
@@ -47,15 +41,11 @@ set -euo pipefail
 # shellcheck source=tools/ci/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# The one exit status .gitlab/ci/smoke.yml allows for the compose-smoke job.
-SKIPPED_BRING_UP=110
 SIMPLE=docker/compose/docker-compose.simple.yml
 FULL=docker/compose/docker-compose.full.yml
 MAILPIT=docker/compose/docker-compose.mailpit.yml
 APP_URL=http://127.0.0.1:3000
-# The application image `full` consumes: the reference the app, worker and
-# scheduler services of the full stack resolve to with OTS_IMAGE_TAG set to
-# the tag. build_app_image is the only place that provides it.
+# Local app image for the simple and full stacks.
 SOURCE_BUILT_TAG=ci-fullstack
 SOURCE_BUILT_IMAGE="onetimesecret/onetimesecret:${SOURCE_BUILT_TAG}"
 
@@ -77,7 +67,6 @@ case "$variant" in
   docker-run) stack="" ;;
 esac
 run_image="" # the image `docker-run` starts
-skipped=""   # set when the run ends at the skipped bring-up
 section=0
 
 # A step of the workflow: one section of the job log.
@@ -99,8 +88,7 @@ finish() {
   local status=$?
   trap - EXIT
   [ "$section" -eq 0 ] || ci_section_end "compose_smoke_${section}"
-  if [ "$status" -ne 0 ] && [ -z "$skipped" ]; then
-    [ "$status" -ne "$SKIPPED_BRING_UP" ] || status=1
+  if [ "$status" -ne 0 ]; then
     ci_section_start compose_smoke_logs "Container logs of the failed run"
     if [ -n "$stack" ]; then
       docker compose -f "$stack" logs --no-color || true
@@ -154,9 +142,7 @@ lint_combinations() {
   run docker compose -f "$SIMPLE" -f "$MAILPIT" config -q
 }
 
-# Returns when the image the simple stack pins is published. Only a missing
-# manifest counts as unpublished: any other answer (a rate limit, a network
-# error) fails, so that a registry fault never skips the bring-up.
+# Read the documented default directly so a stale tag fails on main.
 require_published_pin() {
   local tag image out
   tag="$(grep -oE 'OTS_IMAGE_TAG:-v[0-9]+\.[0-9]+\.[0-9]+' "$SIMPLE" | head -n1 | cut -d- -f2 || true)"
@@ -166,16 +152,7 @@ require_published_pin() {
     printf 'Pinned image is published: %s\n' "$image"
     return 0
   fi
-  if ! grep -q 'no such manifest' <<< "$out"; then
-    ci_die "could not query ${image}: ${out}"
-  fi
-  if [ "${CI_PIPELINE_SOURCE:-}" != merge_request_event ]; then
-    ci_die "${image} is not published; the pin on this branch names a missing tag"
-  fi
-  skipped=1
-  printf 'bin/ci compose-smoke: %s is not published yet. Bring-up and proof-of-life skipped; exit %s marks the job with a warning.\n' \
-    "$image" "$SKIPPED_BRING_UP" >&2
-  exit "$SKIPPED_BRING_UP"
+  ci_die "could not query ${image}: ${out}"
 }
 
 # From source, with the bake file releases use. The job's daemon has the
@@ -257,8 +234,15 @@ simple() {
   seed_simple_env
   step "Lint all documented compose combinations (config -q)"
   lint_combinations
-  step "Is the pinned image published?"
-  require_published_pin
+  if [ "${CI_COMMIT_BRANCH:-}" = main ]; then
+    step "Check the published default on main"
+    unset OTS_IMAGE_TAG
+    require_published_pin
+  else
+    step "Build the app image from source (bake main)"
+    build_app_image
+    export OTS_IMAGE_TAG="$SOURCE_BUILT_TAG"
+  fi
   step "Bring up the simple stack (--wait on the app healthcheck)"
   run docker compose -f "$SIMPLE" up -d --wait --wait-timeout 180 --quiet-pull --renew-anon-volumes
   step "Proof of life, with the first-account step"
@@ -286,8 +270,8 @@ full() {
 pinned() {
   step "Seed throwaway secrets (compose interpolation and .env)"
   seed_compose_env
-  # No OTS_IMAGE_TAG: compose pulls the published image its file pins. The
-  # app service and what it depends on, not the proxy.
+  # Verify the default even when the runner inherited an override.
+  unset OTS_IMAGE_TAG
   step "Bring up the app from the pinned published image (--wait)"
   run docker compose -f "$FULL" up -d --wait --wait-timeout 300 --quiet-pull app
   step "Proof of life inside the app container"

@@ -398,8 +398,10 @@ test.describe('INV-010: Resend Invitation', () => {
     // page until the click replaces it, so /sent/ would pass at once.
     await expect(page.getByText('Invitation resent successfully')).toBeVisible();
 
-    // Invitation should still be in pending list
-    await expect(page.getByText(testEmail)).toBeVisible();
+    // Invitation should still be in pending list. Match its row: the resend
+    // confirmation in the row repeats the address for screen readers, so the
+    // address alone matches two elements.
+    await expect(invitationRow).toBeVisible();
   });
 });
 

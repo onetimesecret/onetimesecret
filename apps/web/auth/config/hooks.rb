@@ -53,15 +53,16 @@
 #
 #   account.rb          before_create_account, after_create_account,
 #                       after_verify_account, after_reset_password_request,
-#                       after_reset_password, after_change_password,
+#                       after_reset_password, before_change_password,
+#                       after_change_password,
 #                       after_close_account
 #   login.rb            before_login_attempt, after_login, after_login_failure
 #   logout.rb           before_logout, after_logout
 #   mfa.rb              before_otp_setup_route, after_otp_disable,
 #                       before_otp_setup, after_otp_setup, before_otp_auth_route,
 #                       before_otp_authentication, after_otp_authentication_failure,
-#                       before_recovery_auth, after_add_recovery_codes,
-#                       before_view_recovery_codes
+#                       before_recovery_auth, before_add_recovery_codes,
+#                       after_add_recovery_codes, before_view_recovery_codes
 #   two_factor.rb       after_two_factor_authentication (completion of ANY
 #                       second factor — OTP, recovery code, or WebAuthn
 #                       passkey; registered when mfa OR webauthn is enabled,
@@ -80,6 +81,9 @@
 #   verify_account_resend.rb  before_verify_account_resend_route (rate limiting
 #                       per client IP + per submitted login, before account
 #                       lookup; registered only when verify_account is enabled)
+#   unlock_account_request.rb  before_unlock_account_request_route (rate
+#                       limiting per client IP + per submitted login, before
+#                       account lookup; registered only when lockout is enabled)
 #   restrict_to.rb      before_rodauth (restrict_to enforcement — 404s a sign-in
 #                       method the request host restricts away; fires for
 #                       EVERY route, so it is the one hook that must stay cheap
@@ -96,18 +100,20 @@
 #                       owns and which fires later in the submission)
 #   webauthn.rb         before_webauthn_setup, after_webauthn_setup, before_webauthn_auth,
 #                       after_webauthn_auth_failure, before_webauthn_remove,
-#                       after_webauthn_remove
+#                       after_webauthn_remove, before_two_factor_disable,
+#                       after_two_factor_disable
 #   omniauth_tenant.rb  before_omniauth_callback_route (sole owner — logs
 #                       callback start AND validates tenant context)
 #   omniauth.rb         before_omniauth_create_account, after_omniauth_create_account
+#   oauth.rb            before_authorize; its only_json? exemption is owned by
+#                       config/json_mode.rb (#3104)
 #
 # Non-owners in this directory:
 #   password.rb         intentionally EMPTY — password-lifecycle hooks live in
 #                       account.rb (M-2 consolidation; see its module comment)
 #   billing.rb          helper methods only (auth_class_eval), defines NO hooks
-#   oauth.rb            registers get_oidc_param (a keyed value method, not a
-#                       before/after hook); its only_json? exemption is owned
-#                       by config/json_mode.rb (#3104)
+#   credential_change.rb  helper methods only: the end of the other sessions,
+#                       for a password change and the removal of passkeys
 #   omniauth_connect.rb registers NO hook. It holds the one approved WRAPPER
 #                       (see WRAPPERS above) around before_omniauth_callback_route,
 #                       installed by omniauth.rb: auth_class_eval { prepend ... }.
@@ -144,6 +150,7 @@ module Auth::Config::Hooks
   require_relative 'hooks/restrict_to'
   require_relative 'hooks/email_auth'
   require_relative 'hooks/two_factor'
+  require_relative 'hooks/unlock_account_request'
   require_relative 'hooks/verify_account_resend'
   require_relative 'hooks/webauthn'
 end

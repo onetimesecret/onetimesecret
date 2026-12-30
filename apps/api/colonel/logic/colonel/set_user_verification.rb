@@ -22,7 +22,13 @@ module ColonelAPI
       class SetUserVerificationBase < ColonelAPI::Logic::Base
         include AccountIdentifier
 
-        attr_reader :user_id, :user, :change_result, :federation_claimed, :no_sign_in_method, :missing_sign_in_method
+        attr_reader :user_id,
+          :user,
+          :change_result,
+          :federation_claimed,
+          :sign_up_password_removed,
+          :no_sign_in_method,
+          :missing_sign_in_method
 
         # @return [Boolean] target verification state (subclass overrides)
         def verified_target
@@ -72,17 +78,18 @@ module ColonelAPI
         end
 
         def process
-          op                      = Auth::Operations::Customers::SetVerification.new(
+          op                        = Auth::Operations::Customers::SetVerification.new(
             customer: user,
             verified: verified_target,
             actor: cust.extid,       # acting colonel's PUBLIC id (never an objid)
             actor_objid: cust.objid, # INTERNAL id, for the self-unverify check only
             verified_by: verified_by_tag,
           )
-          @change_result          = op.call
-          @federation_claimed     = op.federation_claimed?
-          @no_sign_in_method      = op.no_sign_in_method?
-          @missing_sign_in_method = op.missing_sign_in_method
+          @change_result            = op.call
+          @federation_claimed       = op.federation_claimed?
+          @sign_up_password_removed = op.sign_up_password_removed?
+          @no_sign_in_method        = op.no_sign_in_method?
+          @missing_sign_in_method   = op.missing_sign_in_method
 
           handle_change_result
 
@@ -109,6 +116,8 @@ module ColonelAPI
               # A deferred federated subscription applied by this call (#4735).
               # Can be true while `changed` is false: that is the retry case.
               federation_claimed: federation_claimed == true,
+              # The password of a pending sign-up was removed by this call.
+              sign_up_password_removed: sign_up_password_removed == true,
               # The verified account has nothing to sign in with that this
               # install accepts, and what it would need: 'any', 'password',
               # 'webauthn' or 'sso', nil when it has something

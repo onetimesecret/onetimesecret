@@ -37,7 +37,7 @@ module DomainsAPI
       #   value; present and blank ("" or null) clears it; a new value must
       #   be a public https URL (see SamlFields#validate_idp_metadata_url!).
       #   Cleared on a switch to any other provider type.
-      # - tenant_id: Required for entra_id provider on create (preserves existing if empty)
+      # - tenant_id: A UUID. Required for entra_id provider on create (preserves existing if empty)
       # - issuer: Required for oidc provider on create (preserves existing if empty)
       # - display_name: Optional. Human-readable name (preserves existing if empty)
       # - allowed_domains: Optional. Array of allowed email domains (preserves existing if omitted)
@@ -202,6 +202,7 @@ module DomainsAPI
           effective_enforce  = @enforce_sso_only_provided ? @enforce_sso_only : @existing_config&.enforce_sso_only?
 
           unless @disable_only
+            validate_field_lengths!
             validate_client_credentials
             validate_provider_specific_fields
           end
@@ -338,12 +339,12 @@ module DomainsAPI
 
             validate_token_endpoint_auth_method!(@token_endpoint_auth_method) if @token_endpoint_auth_method_provided
           when 'entra_id'
-            # For PATCH: require tenant_id if creating new config or if existing config has no tenant_id
-            missing_tenant = @tenant_id.to_s.empty? &&
-                             (@existing_config.nil? || @existing_config.tenant_id.to_s.empty?)
-            if missing_tenant
-              raise_form_error('Tenant ID is required for Entra ID provider', field: :tenant_id, error_type: :missing)
-            end
+            # The value the record ends up with: the submitted one, else the
+            # stored one. A stored value is checked too, because it can be
+            # older than the UUID rule or left on an oidc record, where
+            # nothing checks it.
+            effective_tenant_id = @tenant_id.to_s.empty? ? @existing_config&.tenant_id : @tenant_id
+            validate_entra_tenant_id!(effective_tenant_id)
           when 'saml'
             # Each blank field falls back to the stored value — but only when
             # the stored record IS a saml record. On a switch to saml the

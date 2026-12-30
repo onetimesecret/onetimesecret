@@ -162,13 +162,15 @@ module Onetime
     end
 
     def coerce(raw, spec)
-      return spec[:default] if raw.nil?
+      # An array or object selects nothing. It is not written out to compare it.
+      return spec[:default] if raw.nil? || raw.is_a?(Enumerable)
 
       case spec[:type]
       when 'boolean'
         raw == true || %w[true 1 yes].include?(raw.to_s.downcase)
       when 'select'
-        choice = spec[:choices].find { |c| c[:value].to_s == raw.to_s }
+        value  = raw.to_s
+        choice = spec[:choices].find { |c| c[:value].to_s == value }
         choice ? choice[:value] : spec[:default]
       else
         raw

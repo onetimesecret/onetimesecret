@@ -168,6 +168,40 @@ RSpec.describe 'A requested change of address in simple mode', :aggregate_failur
     expect_cancelled(token)
   end
 
+  # Case folding turns the first address into the second one, which is a
+  # different mailbox and got no mail.
+  describe 'to an address that case folding turns into a different one' do
+    let(:mailed) { new_email.sub('@', "-stra\u00DFe@") }
+    let(:folded) { new_email.sub('@', '-strasse@') }
+
+    it 'is refused when it is requested' do
+      expect(sign_in).to eq(200), last_response.body
+      post_json '/api/account/change-email', { password: password, new_email: mailed }
+
+      expect(last_response.status).to eq(422), last_response.body
+      expect(stored.pending_email_change.value).to be_nil
+      expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+    end
+
+    # A request from before the check, with its link still open.
+    it 'is refused when an open link is followed or mailed again' do
+      token             = request_change
+      secret            = Onetime::Secret.find_by_identifier(token)
+      secret.ciphertext = mailed
+      secret.save
+
+      post_json '/api/account/resend-email-change-confirmation'
+      expect(last_response.status).to eq(422), last_response.body
+      expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+        .with(:email_change_confirmation, hash_including(new_email: mailed), anything)
+
+      expect(confirm_change(token)).to eq(422), last_response.body
+      expect(last_response.body).to include('This confirmation link is no longer valid')
+      expect(stored.email).to eq(email)
+      expect(Onetime::Customer.email_exists?(folded)).to be(false)
+    end
+  end
+
   it 'works when the person signs out and in again' do
     token = request_change
     post_json '/auth/logout'

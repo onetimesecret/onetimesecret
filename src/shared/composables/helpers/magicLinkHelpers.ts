@@ -47,3 +47,22 @@ export function isCsrfRejection(err: unknown): boolean {
     typeof (data as Record<string, unknown>).error === 'string';
   return !explained;
 }
+
+/** `reason` the server gives when a link needs the person's confirmation. */
+const CONFIRMATION_REQUIRED_REASON = 'email_auth_confirmation_required';
+
+/**
+ * The account address to confirm, when the server refused a sign-in link
+ * because this browser did not request it. The key is still valid.
+ *
+ * @param err - Error object
+ * @returns The address, or null for any other failure
+ */
+export function emailToConfirm(err: unknown): string | null {
+  const response = (err as { response?: { status?: number; data?: Record<string, unknown> } })
+    ?.response;
+  if (response?.status !== 409 || response.data?.reason !== CONFIRMATION_REQUIRED_REASON) {
+    return null;
+  }
+  return typeof response.data.email === 'string' ? response.data.email : null;
+}

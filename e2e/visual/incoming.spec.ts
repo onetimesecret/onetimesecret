@@ -24,9 +24,9 @@ test.describe('Visual - Incoming secrets', () => {
     const response = await gotoAndReady(page, visualUrl(manifest.canonicalHost, '/incoming'));
     await assertBrandRendered(page, 'canonical', response);
 
-    // The form must render — a disabled/config-error state means the env
-    // contract (INCOMING_ENABLED + INCOMING_RECIPIENT_1) was not honored.
+    // bin/visual sets two recipients to exercise the dropdown in this snapshot.
     await expect(page.getByTestId('incoming-form')).toBeVisible();
+    await expect(page.getByTestId('incoming-recipient-trigger')).toBeVisible();
 
     expect(consoleErrors(), 'no console errors before screenshot').toEqual([]);
 

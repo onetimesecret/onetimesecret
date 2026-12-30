@@ -91,7 +91,8 @@ module V1
           logger.error "Email validation error", exception: e
           false
         else
-          valid = validator.result.valid?
+          valid = validator.result.valid? &&
+                  Onetime::Utils::EmailFormat.single_mailbox?(email_field)
           validation_str = validator.as_json
           OT.info "[valid_email?] Address is valid (#{valid}): #{validation_str}"
           valid

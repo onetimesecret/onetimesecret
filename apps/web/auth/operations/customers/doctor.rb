@@ -6,6 +6,7 @@ require 'onetime/models/colonel_audit_event'
 require 'onetime/audited_failure'
 require 'auth/account_statuses'
 require 'auth/account_email_verification'
+require 'auth/operations/retire_mailed_keys'
 require 'auth/operations/set_customer_verification'
 require 'auth/operations/workspace_collision'
 require 'auth/operations/ensure_default_workspace'
@@ -587,7 +588,7 @@ module Auth
 
             if repairing?
               @customer.default_org_id = nil
-              @customer.save
+              @customer.persist_fields!(:default_org_id)
               OT.info "[customers doctor] Cleared default_org_id for #{@customer.extid}"
               repaired << {
                 customer: @customer.extid,
@@ -612,7 +613,7 @@ module Auth
           return unless repairing?
 
           @customer.default_org_id = nil
-          @customer.save
+          @customer.persist_fields!(:default_org_id)
           OT.info "[customers doctor] Cleared default_org_id for #{@customer.extid} (not a member)"
           repaired << {
             customer: @customer.extid,
@@ -716,16 +717,21 @@ module Auth
           # (ADR-051): proof recorded for the SQL address says nothing about
           # the Customer's, so a repair that moves the row to another mailbox
           # clears them. The memo is updated to what was written, so the
-          # checks after this one judge the repaired row.
-          written = { email: @customer.email }
-          if account.key?(:email_verified_at) && !OT::Utils.same_mailbox?(sql_email, @customer.email)
+          # checks after this one judge the repaired row. Links that were
+          # emailed to the SQL address stop working for the same reason.
+          written     = { email: @customer.email }
+          new_mailbox = !OT::Utils.same_mailbox?(sql_email, @customer.email)
+          if account.key?(:email_verified_at) && new_mailbox
             written.merge!(Auth::AccountEmailVerification::CLEARED)
           end
 
-          db.transaction do
+          # A link that is being used takes the two locks the other way round
+          # (ChangeEmail::DEADLOCK_RETRY).
+          db.transaction(retry_on: Sequel::SerializationFailure, num_retries: 3) do
             db[:accounts].where(id: account[:id]).update(
               **written, updated_at: Sequel::CURRENT_TIMESTAMP,
             )
+            Auth::Operations::RetireMailedKeys.call(db: db, account_id: account[:id]) if new_mailbox
           end
           @auth_account = account.merge(written)
           OT.info "[customers doctor] Repaired auth email drift for #{@customer.extid}"
@@ -942,7 +948,7 @@ module Auth
 
             org.contact_email = email
             org.update_in_class_contact_email_index(contact)
-            org.save
+            org.persist_fields!(:contact_email)
             OT.info "[customers doctor] Updated #{org.extid}.contact_email for #{@customer.extid}"
             repaired << {
               customer: @customer.extid,
@@ -1042,7 +1048,7 @@ module Auth
           return unless repairing?
 
           @customer.verified_by = 'legacy'
-          @customer.save
+          @customer.persist_fields!(:verified_by)
           OT.info "[customers doctor] Set verified_by='legacy' for #{@customer.extid}"
           repaired << {
             customer: @customer.extid,
@@ -1076,7 +1082,7 @@ module Auth
           negative_counters.each do |counter|
             @customer.send(:"#{counter[:field]}=", 0)
           end
-          @customer.save
+          @customer.persist_fields!
           OT.info "[customers doctor] Reset #{negative_counters.size} negative counter(s) for #{@customer.extid}"
           repaired << {
             customer: @customer.extid,

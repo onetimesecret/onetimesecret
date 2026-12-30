@@ -39,6 +39,7 @@ module DomainsAPI
 
           # Load domain and organization, verify ownership and entitlement
           authorize_sender_config!(@domain_id)
+          require_operator_step_up!(@organization, 'manage_org')
 
           # Verify config exists
           return if Onetime::CustomDomain::MailerConfig.exists_for_domain?(@custom_domain.identifier)

@@ -398,10 +398,22 @@ branding = resp['record']['branding']
 branding.key?('icon_url')
 #=> true
 
-## GET /api/invite/:token on custom domain - auth_methods present (password always enabled)
+## GET /api/invite/:token on custom domain - no password while sign-in is off
+# Custom domains default to off (ADR-024).
 resp = JSON.parse(last_response.body)
-resp['record'].key?('auth_methods')
-#=> true
+[resp['record']['signin_allowed'], resp['record']['auth_methods']]
+#=> [false, []]
+
+## Turn sign-in on for the domain and request again
+@signin_config = Onetime::CustomDomain::SigninConfig.create!(
+  domain_id: @custom_domain.identifier,
+  enabled: true,
+  signin_enabled: true
+)
+get "/api/invite/#{@branding_token}", {}, @custom_domain_env
+resp = JSON.parse(last_response.body)
+[last_response.status, resp['record']['signin_allowed']]
+#=> [200, true]
 
 ## GET /api/invite/:token on custom domain - auth_methods includes password type
 resp = JSON.parse(last_response.body)
@@ -416,6 +428,11 @@ password_method = auth_methods.find { |m| m['type'] == 'password' }
 password_method['enabled']
 #=> true
 
+## Remove the sign-in config, so the SSO tests see the default domain
+@signin_config.destroy!
+Onetime::CustomDomain::SigninConfig.find_by_domain_id(@custom_domain.identifier).nil?
+#=> true
+
 # ============================================================================
 # SSO CONFIGURED TESTS
 # ============================================================================
@@ -427,7 +444,7 @@ password_method['enabled']
   display_name: 'ACME Corp SSO',
   client_id: 'test-client-id-12345',
   client_secret: 'test-client-secret-67890',
-  tenant_id: 'test-tenant-id-abcde',
+  tenant_id: '12345678-1234-1234-1234-123456789abc',
   enabled: true
 )
 # Re-request with SSO now configured

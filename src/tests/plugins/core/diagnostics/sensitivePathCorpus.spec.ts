@@ -57,6 +57,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { scrubUrlWithPatterns } from '@/plugins/core/diagnostics/scrubbers';
+import { scrubText } from '@/plugins/core/diagnostics/spanScrubbing';
 
 interface CorpusEntry {
   id: string;
@@ -138,5 +139,27 @@ describe('shared sensitive-path corpus (TypeScript half)', () => {
         `${entry.id}: over-redacted — ${JSON.stringify(fragment)} vanished from ${JSON.stringify(result)}`
       ).toBe(true);
     });
+  });
+
+  // Exception messages, span names and most span attributes are free text and go
+  // through other passes than a URL, in their own order. The same shapes must
+  // not survive there.
+  describe('in free text', () => {
+    it.each(shared.map((entry) => [entry.id, entry] as const))('%s', (_id, entry) => {
+      const result = scrubText(`Request failed: GET ${entry.input}`);
+
+      expect(result).not.toContain(entry.secret as string);
+      for (const fragment of entry.must_survive ?? []) {
+        expect(result).toContain(fragment);
+      }
+    });
+
+    it.each(preserved.map((entry) => [entry.id, entry] as const))(
+      'leaves %s unchanged',
+      (_id, entry) => {
+        const text = `Request failed: GET ${entry.input}`;
+        expect(scrubText(text)).toBe(text);
+      }
+    );
   });
 });

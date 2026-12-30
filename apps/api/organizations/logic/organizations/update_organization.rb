@@ -92,12 +92,16 @@ module OrganizationAPI::Logic
         old_billing_email     = @organization.billing_email
 
         # Update fields
+        changed = []
+
         unless display_name.empty?
           @organization.display_name = display_name
+          changed << :display_name
         end
 
         unless description.empty?
           @organization.description = description
+          changed << :description
         end
 
         unless billing_email.empty?
@@ -105,11 +109,12 @@ module OrganizationAPI::Logic
           @organization.billing_email  = billing_email
           @organization.contact_email  = billing_email
           billing_email_changed        = (old_billing_email != billing_email)
+          changed.push(:billing_email, :contact_email)
         end
 
-        # Update timestamp and save
-        @organization.updated = Familia.now.to_i
-        @organization.save
+        # Only the submitted fields: the organization was loaded before this
+        # request was validated, and its plan can have changed since.
+        @organization.persist_fields!(*changed)
 
         # Sync billing email to Stripe if changed and org has Stripe customer
         # Skip if the change originated from a Stripe webhook (prevents sync loops)

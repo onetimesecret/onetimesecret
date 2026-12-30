@@ -724,8 +724,9 @@
             class="mb-2 text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
             {{ t('web.admin.sessions.sections.raw') }}
           </h3>
-          <!-- Credential keys (csrf) are stripped SERVER-SIDE before this
-               payload is serialized (#4330) — nothing to filter here. -->
+          <!-- Values that are not listed as safe to show are replaced
+               SERVER-SIDE before this payload is serialized (#4330), so there
+               is nothing to filter here. -->
           <JsonViewer
             :data="detailData?.details?.data"
             :expand-depth="1"

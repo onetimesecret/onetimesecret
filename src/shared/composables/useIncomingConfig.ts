@@ -26,7 +26,7 @@ import type { PutDomainIncomingConfigRequest } from '@/schemas/api/domains/reque
 import type { CustomDomainIncomingConfig, DomainIncomingRecipient } from '@/schemas/shapes/domains/incoming-config';
 import { IncomingConfigService } from '@/services/incomingConfig.service';
 import { useNotificationsStore } from '@/shared/stores';
-import { computed, ref, unref, type MaybeRef } from 'vue';
+import { computed, getCurrentScope, ref, unref, type MaybeRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { type AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
@@ -87,7 +87,7 @@ function cloneFormState(state: IncomingConfigFormState): IncomingConfigFormState
 }
 
 /** Order-sensitive recipient equality. Order may matter for display. */
-function recipientsEqual(
+export function recipientsEqual(
   a: DomainIncomingRecipient[],
   b: DomainIncomingRecipient[],
 ): boolean {
@@ -112,9 +112,21 @@ export function hasIncomingSettings(saved: IncomingConfigFormState | null): bool
 
 type ImmediateAction = 'enabled' | 'recipients';
 
+// After a conflict keep only local additions. Never reintroduce a removed
+// recipient or replace the name of an address already saved elsewhere.
+function pendingAdditions(
+  proposed: DomainIncomingRecipient[],
+  original: DomainIncomingRecipient[],
+  latest: DomainIncomingRecipient[],
+) {
+  const known = new Set([...original, ...latest].map((r) => r.email.toLowerCase()));
+  return proposed.filter((r) => !known.has(r.email.toLowerCase()));
+}
+
 function buildPayload(
   current: IncomingConfigFormState,
   saved: IncomingConfigFormState,
+  revision: string | undefined,
   action?: ImmediateAction
 ): PutDomainIncomingConfigRequest {
   // Always send the intended action, even when undoing a failed update.
@@ -123,6 +135,7 @@ function buildPayload(
   const payload: PutDomainIncomingConfigRequest = action ? {} : changedSettings(current, saved);
   if (action === 'recipients' || !recipientsEqual(current.recipients, saved.recipients)) {
     payload.recipients = current.recipients.map((r) => ({ ...r }));
+    payload.revision = revision ?? null;
     payload.enabled = current.enabled;
   } else if (current.enabled !== saved.enabled) {
     payload.enabled = current.enabled;
@@ -130,11 +143,16 @@ function buildPayload(
   return payload;
 }
 
+// A route change replaces the editor, but its write can still be in flight.
+// Share only completion, never a previous editor's settings or recipients.
+const pendingWrites = new Map<string, Promise<void>>();
+
 /* eslint max-lines-per-function: off */
 export function useIncomingConfig(domainExtId: MaybeRef<string>) {
   const notifications = useNotificationsStore();
   const { t } = useI18n();
   const router = useRouter();
+  const scope = getCurrentScope();
 
   // ---------------------------------------------------------------------------
   // State
@@ -157,6 +175,10 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
   /** Snapshot of form state at last save/load. Used for unsaved-changes detection. */
   const savedFormState = ref<IncomingConfigFormState | null>(null);
 
+  let savedRevision: string | undefined;
+  const reloadReason = ref<'recipients' | 'delete' | null>(null);
+  const needsReload = computed(() => reloadReason.value !== null);
+
   /** Maximum recipients allowed (from server response or default). */
   const maxRecipients = ref<number>(DEFAULT_MAX_RECIPIENTS);
 
@@ -164,6 +186,8 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     notify: (message, severity) => notifications.show(message, severity, 'top'),
     setLoading: (loading) => (isLoading.value = loading),
     onError: (err) => {
+      // Only the active editor can redirect on a late 404.
+      if (scope?.active === false) return;
       if (err.code === 404) {
         return router.push({ name: 'NotFound' });
       }
@@ -179,6 +203,17 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     ...defaultAsyncHandlerOptions,
     setLoading: undefined,
   });
+
+  function writeConfig<T>(operation: (extid: string) => Promise<T>) {
+    const extid = unref(domainExtId);
+    const request = wrapAction(() => operation(extid));
+    const finish = () => {
+      if (pendingWrites.get(extid) === pending) pendingWrites.delete(extid);
+    };
+    const pending = request.then(finish, finish);
+    pendingWrites.set(extid, pending);
+    return request;
+  }
 
   // ---------------------------------------------------------------------------
   // Computed
@@ -204,6 +239,14 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
   // Actions
   // ---------------------------------------------------------------------------
 
+  function resetForm(record?: CustomDomainIncomingConfig) {
+    savedRevision = record?.revision;
+    reloadReason.value = null;
+    if (record) maxRecipients.value = record.max_recipients;
+    formState.value = toFormState(record);
+    savedFormState.value = cloneFormState(formState.value);
+  }
+
   /**
    * Load the current incoming config for this domain.
    *
@@ -216,13 +259,34 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     wrap(async () => {
       error.value = null;
       const extid = unref(domainExtId);
+      const pending = pendingWrites.get(extid);
+      if (pending) await pending;
+      if (scope?.active === false) return;
       const { record } = await IncomingConfigService.getConfigForDomain(extid);
 
-      maxRecipients.value = record.max_recipients;
-      formState.value = toFormState(record);
-      savedFormState.value = cloneFormState(formState.value);
+      const saved = savedFormState.value;
+      const additions = reloadReason.value === 'recipients' && saved
+        ? pendingAdditions(formState.value.recipients, saved.recipients, record.recipients)
+        : [];
+      resetForm(record);
+      formState.value.recipients.push(...additions);
       isInitialized.value = true;
     });
+
+  function acceptSave(
+    record: CustomDomainIncomingConfig,
+    saved: IncomingConfigFormState,
+    draft: Partial<IncomingConfigFormState>,
+  ) {
+    // A toggle can return a newer list while a failed edit is still
+    // pending. Never attach its newer revision to that stale proposal.
+    if (draft.recipients && !recipientsEqual(saved.recipients, record.recipients)) {
+      reloadReason.value = 'recipients';
+      return;
+    }
+    resetForm(record);
+    Object.assign(formState.value, draft);
+  }
 
   // A recipient edit or pause must never publish a half-written memo or
   // discard it when the server returns the saved settings.
@@ -230,19 +294,28 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     { immediate }: { immediate?: ImmediateAction } = {}
   ): Promise<boolean> => {
     const saved = savedFormState.value;
-    if (!saved || isSaving.value || isDeleting.value) return false;
+    if (!saved || needsReload.value || isSaving.value || isDeleting.value) return false;
     isSaving.value = true;
     error.value = null;
 
     try {
       const current = formState.value;
-      const recipientsChanged = !recipientsEqual(current.recipients, saved.recipients);
-      const draft = immediate ? changedSettings(current, saved) : {};
-      const payload = buildPayload(current, saved, immediate);
+      const draft: Partial<IncomingConfigFormState> = immediate
+        ? changedSettings(current, saved)
+        : {};
+      if (immediate === 'enabled' && !recipientsEqual(current.recipients, saved.recipients)) {
+        draft.recipients = current.recipients;
+      }
+      const payload = buildPayload(current, saved, savedRevision, immediate);
       if (!Object.keys(payload).length) return true;
-      const result = await wrapAction(() =>
-        IncomingConfigService.putConfigForDomain(unref(domainExtId), payload)
+      const result = await writeConfig((extid) =>
+        IncomingConfigService.putConfigForDomain(extid, payload)
       );
+
+      if (result === 'changed') {
+        reloadReason.value = 'recipients';
+        return false;
+      }
 
       if (!result) {
         // A lost response does not tell us whether the toggle took effect.
@@ -250,12 +323,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
         return false;
       }
 
-      maxRecipients.value = result.record.max_recipients;
-      savedFormState.value = toFormState(result.record);
-      formState.value = { ...cloneFormState(savedFormState.value), ...draft };
-      if (immediate === 'enabled' && recipientsChanged) {
-        formState.value.recipients = current.recipients;
-      }
+      acceptSave(result.record, saved, draft);
       if (!immediate) {
         notifications.show(t('web.domains.incoming.update_success'), 'success', 'top');
       }
@@ -271,24 +339,25 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
    * Resets form state to the unconfigured default (disabled, no recipients).
    */
   const deleteConfig = async (): Promise<boolean> => {
-    if (!savedFormState.value || isSaving.value || isDeleting.value) return false;
+    if (!isConfigured.value || needsReload.value || isSaving.value || isDeleting.value) {
+      return false;
+    }
+    const revision = savedRevision;
     isDeleting.value = true;
     error.value = null;
 
     try {
-      const result = await wrapAction(async () => {
-        const extid = unref(domainExtId);
-        await IncomingConfigService.deleteConfigForDomain(extid);
-        return true;
-      });
-
-      if (result) {
-        formState.value = toFormState();
-        savedFormState.value = cloneFormState(formState.value);
-        notifications.show(t('web.domains.incoming.delete_success'), 'success', 'top');
-        return true;
+      // Missing revision (e.g. an older server) also requires a fresh read.
+      const result = revision
+        ? await writeConfig((extid) => IncomingConfigService.deleteConfigForDomain(extid, revision))
+        : 'changed';
+      if (result !== 'deleted') {
+        if (result === 'changed') reloadReason.value = 'delete';
+        return false;
       }
-      return false;
+      resetForm();
+      notifications.show(t('web.domains.incoming.delete_success'), 'success', 'top');
+      return true;
     } finally {
       isDeleting.value = false;
     }
@@ -358,6 +427,8 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     error,
     formState,
     savedFormState,
+    needsReload,
+    reloadReason,
 
     // Computed
     isConfigured,

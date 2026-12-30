@@ -14,6 +14,7 @@ import CurrencyMigrationModal from './CurrencyMigrationModal.vue';
 import PendingMigrationBanner from './PendingMigrationBanner.vue';
 import {
   isPlanCurrent as isPlanCurrentLogic,
+  isOtherPrice,
   isPlanCurrencyMismatch as isPlanCurrencyMismatchLogic,
   isPlanButtonDisabled as isPlanButtonDisabledLogic,
   canUpgrade as canUpgradeLogic,
@@ -34,9 +35,11 @@ import type { Organization } from '@/types/organization';
 import { formatDisplayDate } from '@/utils/format';
 import { isAllowedCheckoutUrl } from '@/utils/redirect';
 import { captureMessage, isDiagnosticsEnabled } from '@/services/diagnostics.service';
-import { loggingService } from '@/services/logging.service';
-import { computed, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
+import { formatCurrency } from '@/utils/format/currency';
+import { useEventListener, useTimeoutFn } from '@vueuse/core';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router';
 
 const props = withDefaults(
   defineProps<{
@@ -55,10 +58,37 @@ const organizationStore = useOrganizationStore();
 // Org extid comes from URL (e.g., /billing/:extid/plans)
 const orgExtid = computed(() => route.params.extid as string);
 
-const billingInterval = ref<BillingInterval>('month');
-const isCreatingCheckout = ref(false);
+const selectedInterval = ref<BillingInterval>();
+
+type Checkout = Pick<BillingPlan, 'id' | 'interval'> & { source: 'card' | 'migration' };
+const pendingCheckout = ref<(Checkout & { abandoned: boolean }) | null>(null);
+
+// A lazy destination can leave Plans mounted while it loads. Ignore the
+// old reply but keep both buttons locked until that request settles.
+const abandonCheckout = () => {
+  if (pendingCheckout.value) pendingCheckout.value.abandoned = true;
+};
+onBeforeRouteLeave(abandonCheckout);
+onBeforeRouteUpdate(abandonCheckout);
+onBeforeUnmount(abandonCheckout);
+
+// Keep both actions disabled while checkout loads. Restore them on Back or
+// after a cancelled navigation that leaves this document visible.
+const redirectTimeout = useTimeoutFn(() => {
+  pendingCheckout.value = null;
+}, 15_000, { immediate: false });
+useEventListener(window, 'pageshow', (event) => {
+  if (event.persisted && redirectTimeout.isPending.value) {
+    redirectTimeout.stop();
+    pendingCheckout.value = null;
+  }
+});
+
 const isLoadingPlans = ref(false);
 const isLoadingOrg = ref(false);
+const billingLoadFailed = ref(false);
+const monthlyButton = ref<HTMLButtonElement | null>(null);
+const yearlyButton = ref<HTMLButtonElement | null>(null);
 const error = ref('');
 const suggestedPlanId = ref<string | null>(null);
 const successMessage = ref('');
@@ -87,6 +117,7 @@ const targetPlan = ref<BillingPlan | null>(null);
 
 // Reactivation state
 const isReactivating = ref(false);
+const reactivationUnconfirmed = ref(false);
 
 // Cancel subscription modal state
 const showCancelModal = ref(false);
@@ -94,7 +125,8 @@ const showCancelModal = ref(false);
 // Currency migration modal state
 const showCurrencyMigrationModal = ref(false);
 const currencyConflict = ref<CurrencyConflictError | null>(null);
-const isCompletingPendingMigration = ref(false);
+let checkoutTrigger: HTMLButtonElement | null = null;
+const restoreCheckoutFocus = useRestoreFocus(() => checkoutTrigger, showCurrencyMigrationModal);
 
 // Pending migration state (from subscription status)
 const pendingMigration = computed(() => subscriptionStatus.value?.pending_currency_migration ?? null);
@@ -105,14 +137,34 @@ const currentCurrency = computed(() => subscriptionStatus.value?.current_currenc
 const isPlanCurrencyMismatch = (plan: BillingPlan): boolean =>
   isPlanCurrencyMismatchLogic(currentCurrency.value, plan);
 
-// Current plan for the modal (find from plans list based on subscription)
-const currentPlanForModal = computed(() => {
-  if (!subscriptionStatus.value?.current_price_id) return null;
-  return plans.value.find(p => p.stripe_price_id === subscriptionStatus.value?.current_price_id) ?? null;
+const currentPriceId = computed(() => subscriptionStatus.value?.current_price_id);
+const subscribedPlan = computed(() => {
+  if (!currentPriceId.value) return null;
+  return plans.value.find(p => p.stripe_price_id === currentPriceId.value) ?? null;
 });
 
+const subscribedPrice = computed(() => {
+  const plan = subscribedPlan.value;
+  if (!plan || plan.id !== selectedOrg.value?.planid) return null;
+  const period = plan.interval === 'year'
+    ? t('web.billing.plans.per_year')
+    : t('web.billing.plans.per_month');
+  return formatCurrency(plan.amount, plan.currency) + period;
+});
+
+// An explicit choice takes precedence, even while subscription status loads.
+const billingInterval = computed<BillingInterval>(() => {
+  if (selectedInterval.value) return selectedInterval.value;
+  const plan = subscribedPlan.value;
+  return plan?.interval === 'year' && plan.id === selectedOrg.value?.planid ? 'year' : 'month';
+});
+
+const focusInterval = useRestoreFocus(() =>
+  billingInterval.value === 'year' ? yearlyButton.value : monthlyButton.value
+);
+
 // Current plan name for cancel modal
-const currentPlanName = computed(() => currentPlanForModal.value?.name ?? '');
+const currentPlanName = computed(() => subscribedPlan.value?.name ?? '');
 
 // Use entitlements composable for definitions loading
 const {
@@ -202,12 +254,17 @@ const freePlan = computed(() => plans.value.find((plan) => plan.tier === 'free')
  */
 const isLoadingContent = computed(() => isLoadingPlans.value || isLoadingDefinitions.value || isLoadingOrg.value);
 
-/**
- * STRICT id match: the "Current" badge belongs to the plan whose id equals the
- * org's planid. No tier comparison — tier is drift-prone metadata (#3824).
- */
+// Keep the badge, button state and click action on the same subscription.
+const planState = computed(() => ({
+  orgPlanId: selectedOrg.value?.planid,
+  currentPriceId: currentPriceId.value,
+  currentCurrency: currentCurrency.value,
+  isCancelScheduled: isCancelScheduled.value,
+  hasActiveSubscription: hasActiveSubscription.value,
+}));
+
 const isPlanCurrent = (plan: BillingPlan): boolean =>
-  isPlanCurrentLogic(plan, selectedOrg.value?.planid);
+  isPlanCurrentLogic(plan, planState.value.orgPlanId, planState.value.currentPriceId);
 
 // Upgrade/downgrade direction is pure tier-rank logic (#3824). Bind the current
 // tier here so all call sites (getButtonLabel, etc.) stay single-arg.
@@ -219,16 +276,18 @@ const canDowngrade = (plan: BillingPlan): boolean =>
 
 const isPlanButtonDisabled = (plan: BillingPlan): boolean =>
   isPlanButtonDisabledLogic(plan, {
-    orgPlanId: selectedOrg.value?.planid,
-    currentCurrency: currentCurrency.value,
-    isCreatingCheckout: isCreatingCheckout.value,
+    ...planState.value,
+    isCreatingCheckout: pendingCheckout.value !== null,
     isReactivating: isReactivating.value,
-    isCancelScheduled: isCancelScheduled.value,
-    hasActiveSubscription: hasActiveSubscription.value,
   });
 
-const isPlanProcessing = (plan: BillingPlan): boolean =>
-  (isCreatingCheckout.value && !isPlanCurrent(plan)) || (isReactivating.value && isPlanCurrent(plan));
+const isPlanProcessing = (plan: BillingPlan): boolean => {
+  const checkout = pendingCheckout.value;
+  if (checkout?.source === 'card') {
+    return checkout.id === plan.id && checkout.interval === plan.interval;
+  }
+  return isReactivating.value && isPlanCurrent(plan);
+};
 
 // Cancel-link visibility is pure state logic; share it with the spec so the
 // template condition can't drift out from under the tests (#3824).
@@ -275,13 +334,12 @@ const loadPlans = async () => {
 };
 
 const handlePlanSelect = async (plan: BillingPlan) => {
+  if (!subscriptionStatus.value || pendingCheckout.value) return;
+
   // Pure decision first (shared with the currency spec), then side effects.
   const action = resolvePlanSelectAction(plan, {
+    ...planState.value,
     orgExtid: selectedOrg.value?.extid,
-    orgPlanId: selectedOrg.value?.planid,
-    currentCurrency: currentCurrency.value,
-    isCancelScheduled: isCancelScheduled.value,
-    hasActiveSubscription: hasActiveSubscription.value,
   });
 
   switch (action) {
@@ -311,37 +369,42 @@ const handlePlanSelect = async (plan: BillingPlan) => {
       showPlanChangeModal.value = true;
       return;
 
-    case 'checkout':
-      error.value = '';
-      successMessage.value = '';
-      await startCheckoutSession(plan);
+    case 'checkout': {
+      // The pending checkout disables the button before the dialog opens.
+      const trigger = document.activeElement;
+      checkoutTrigger = trigger instanceof HTMLButtonElement ? trigger : null;
+      await startCheckoutSession({ source: 'card', id: plan.id, interval: plan.interval });
       return;
+    }
   }
 };
 
-// New subscriber flow: redirect to Stripe Checkout for the selected plan.
-const startCheckoutSession = async (plan: BillingPlan) => {
-  if (!selectedOrg.value?.extid) return;
+// Both entry points create a checkout for the same workspace. Set the guard
+// before the first await, since a second click can precede Vue's DOM update.
+const startCheckoutSession = async (checkout: Checkout) => {
+  const extid = selectedOrg.value?.extid;
+  if (!extid) return;
 
-  isCreatingCheckout.value = true;
-
+  const request = { ...checkout, abandoned: false };
+  pendingCheckout.value = request;
+  error.value = '';
+  successMessage.value = '';
   try {
-    // Pass plan object - service derives product from plan.id
-    const response = await BillingService.createCheckoutSession(
-      selectedOrg.value.extid,
-      { id: plan.id, interval: plan.interval }
-    );
+    const { id, interval } = checkout;
+    const response = await BillingService.createCheckoutSession(extid, { id, interval });
+    if (request.abandoned) return;
 
-    // Redirect to Stripe Checkout.
     // Security (M-9): host-allowlist the API-derived URL before navigating.
     if (isAllowedCheckoutUrl(response.checkout_url)) {
       window.location.href = response.checkout_url;
+      redirectTimeout.start();
     } else {
       error.value = t('web.billing.checkout_session_failed');
     }
   } catch (err) {
-    // Check for currency conflict before generic error handling
-    const conflict = extractCurrencyConflict(err);
+    if (request.abandoned) return;
+    // Only a new subscription can start the currency migration flow.
+    const conflict = checkout.source === 'card' && extractCurrencyConflict(err);
     if (conflict) {
       currencyConflict.value = conflict;
       showCurrencyMigrationModal.value = true;
@@ -351,7 +414,7 @@ const startCheckoutSession = async (plan: BillingPlan) => {
       console.error('[PlanSelector] Checkout error:', err);
     }
   } finally {
-    isCreatingCheckout.value = false;
+    if (!redirectTimeout.isPending.value) pendingCheckout.value = null;
   }
 };
 
@@ -360,12 +423,58 @@ const handlePlanChangeClose = () => {
   targetPlan.value = null;
 };
 
-// Refresh subscription + org data after any billing state change
+// An active subscription can still be scheduled to end. After a lost reply,
+// keep Reload available until the cancellation state is clear.
+const hasCancellationStatus = (status: SubscriptionStatusResponse) => {
+  if (!status.has_active_subscription) return true;
+  // The workspace flag can lag behind the provider's subscription status.
+  if (status.subscription_status !== 'active' && status.subscription_status !== 'trialing') return false;
+  return status.cancel_at_period_end === true ||
+    (status.cancel_at_period_end === false && status.cancel_at == null);
+};
+
+const showReactivationResult = (status: SubscriptionStatusResponse) => {
+  if (!reactivationUnconfirmed.value) return;
+  reactivationUnconfirmed.value = false;
+  if (!status.has_active_subscription) {
+    error.value = t('web.billing.cancel.no_active_subscription');
+  } else if (status.cancel_at_period_end) {
+    error.value = t('web.billing.cancel.reactivate_error');
+  } else {
+    successMessage.value = t('web.billing.cancel.no_longer_scheduled');
+  }
+};
+
+// Only an explicit inactive status permits checkout. Publish the workspace
+// and status together so a failed refresh cannot leave stale actions available.
 const refreshBillingData = async () => {
-  if (!orgExtid.value) return;
-  await loadSubscriptionStatus(orgExtid.value);
-  const org = await organizationStore.fetchOrganization(orgExtid.value);
-  selectedOrg.value = org;
+  const extid = orgExtid.value;
+  if (!extid || isLoadingOrg.value) return;
+
+  isLoadingOrg.value = true;
+  subscriptionStatus.value = null;
+  selectedOrg.value = null;
+  try {
+    const org = await organizationStore.fetchOrganization(extid);
+    const status = await BillingService.getSubscriptionStatus(extid);
+    billingLoadFailed.value = typeof status?.has_active_subscription !== 'boolean' ||
+      (reactivationUnconfirmed.value && !hasCancellationStatus(status));
+    if (billingLoadFailed.value) return;
+
+    selectedOrg.value = org;
+    subscriptionStatus.value = status;
+
+    showReactivationResult(status);
+  } catch {
+    billingLoadFailed.value = true;
+  } finally {
+    isLoadingOrg.value = false;
+  }
+};
+
+const retryBillingData = async () => {
+  await refreshBillingData();
+  if (subscriptionStatus.value) await focusInterval();
 };
 
 const handlePlanChangeSuccess = async (newPlan: string) => {
@@ -390,22 +499,36 @@ const handleCancelSuccess = async () => {
   await refreshBillingData();
 };
 
-// Reactivation handler
+const requestReactivation = async (extid: string) => {
+  try {
+    const reply = await BillingService.reactivateSubscription(extid);
+    return reply?.success === true ? 'confirmed' : 'unconfirmed';
+  } catch (cause) {
+    const { code, message } = classifyError(cause);
+    if (code === 403) {
+      // Preserve the owner requirement instead of suggesting a retry.
+      error.value = message;
+      return 'denied';
+    }
+    return 'unconfirmed';
+  }
+};
 const handleReactivateSubscription = async () => {
-  if (!selectedOrg.value?.extid || isReactivating.value) return;
+  const extid = selectedOrg.value?.extid;
+  if (!extid || isReactivating.value) return;
 
   isReactivating.value = true;
   error.value = '';
   successMessage.value = '';
 
   try {
-    await BillingService.reactivateSubscription(selectedOrg.value.extid);
-    successMessage.value = t('web.billing.cancel.reactivate_success');
+    // A failed response can follow a completed change. Check the current
+    // subscription before offering another attempt.
+    const result = await requestReactivation(extid);
+    if (result === 'denied' || orgExtid.value !== extid) return;
+    reactivationUnconfirmed.value = result === 'unconfirmed';
+    if (!reactivationUnconfirmed.value) successMessage.value = t('web.billing.cancel.reactivate_success');
     await refreshBillingData();
-  } catch (err) {
-    const classified = classifyError(err);
-    error.value = classified.message || t('web.billing.cancel.reactivate_error');
-    console.error('[PlanSelector] Error reactivating subscription:', err);
   } finally {
     isReactivating.value = false;
   }
@@ -438,6 +561,8 @@ const handleImmediateRedirect = (checkoutUrl: string) => {
 
 // Handle "Complete Migration" from the PendingMigrationBanner
 const handleCompletePendingMigration = async () => {
+  if (pendingCheckout.value) return;
+
   // Pure decision first (shared with the currency spec), then side effects.
   // 'currency-blocked' means the old subscription hasn't been cancelled yet, so
   // its currency still differs from the migration target — creating a checkout
@@ -451,73 +576,25 @@ const handleCompletePendingMigration = async () => {
     error.value = t('web.billing.plan_unavailable_region_mismatch');
     return;
   }
-  if (action !== 'checkout') return;
-
-  // action === 'checkout': both are guaranteed present; re-read as locals so
-  // TypeScript narrows for the checkout call below.
-  const extid = selectedOrg.value?.extid;
   const migration = pendingMigration.value;
-  if (!extid || !migration) return;
+  if (action !== 'checkout' || !migration) return;
 
-  isCompletingPendingMigration.value = true;
-  error.value = '';
-
-  try {
-    // Create a new checkout session for the pending migration target plan.
-    // target_plan_id is a family ID (e.g. "identity_plus_v1").
-    // target_interval provides the billing interval.
-    const planId = migration.target_plan_id;
-    const interval = migration.target_interval ?? 'month';
-    const response = await BillingService.createCheckoutSession(
-      extid,
-      {
-        id: planId,
-        interval,
-      }
-    );
-
-    // Security (M-9): host-allowlist the API-derived URL before navigating.
-    if (isAllowedCheckoutUrl(response.checkout_url)) {
-      window.location.href = response.checkout_url;
-    } else {
-      error.value = t('web.billing.checkout_session_failed');
-    }
-  } catch (err) {
-    const classified = classifyError(err);
-    error.value = classified.message || t('web.billing.checkout_initiate_failed');
-    console.error('[PlanSelector] Complete migration error:', err);
-  } finally {
-    isCompletingPendingMigration.value = false;
-  }
-};
-
-// Helper to load subscription status with error handling
-const loadSubscriptionStatus = async (extid: string) => {
-  try {
-    subscriptionStatus.value = await BillingService.getSubscriptionStatus(extid);
-  } catch (_err) {
-    // Non-fatal: user may not have a subscription yet
-    loggingService.info('[PlanSelector] No active subscription found');
-  }
+  await startCheckoutSession({
+    source: 'migration',
+    id: migration.target_plan_id,
+    interval: migration.target_interval ?? 'month',
+  });
 };
 
 onMounted(async () => {
   try {
-    isLoadingOrg.value = true;
-
     // Load entitlement definitions and plans in parallel
     await Promise.all([
       initDefinitions(),
       loadPlans(),
     ]);
 
-    // Load organization data using extid from URL
-    if (orgExtid.value) {
-      const org = await organizationStore.fetchOrganization(orgExtid.value);
-      selectedOrg.value = org;
-      // Load subscription status to determine checkout vs plan change flow
-      await loadSubscriptionStatus(orgExtid.value);
-    }
+    await refreshBillingData();
 
     // Check for product/interval query params (from billing redirect flow)
     // These come from /pricing page -> signup/login -> redirect here
@@ -525,12 +602,9 @@ onMounted(async () => {
     const intervalParam = route.query.interval as string;
 
     if (productParam) {
-      // Set billing interval from query param
-      if (intervalParam === 'yearly' || intervalParam === 'year') {
-        billingInterval.value = 'year';
-      } else {
-        billingInterval.value = 'month';
-      }
+      selectedInterval.value ??= intervalParam === 'yearly' || intervalParam === 'year'
+        ? 'year'
+        : 'month';
 
       // Find the matching plan based on product (family ID like 'identity_plus_v1')
       // Plan IDs are now family-keyed without interval suffix
@@ -552,8 +626,6 @@ onMounted(async () => {
     const classified = classifyError(err);
     error.value = classified.message || t('web.billing.plans.load_error');
     console.error('[PlanSelector] Error loading billing data:', err);
-  } finally {
-    isLoadingOrg.value = false;
   }
 });
 </script>
@@ -567,7 +639,8 @@ onMounted(async () => {
         :target-plan-name="pendingMigration.target_plan_name"
         :target-currency="pendingMigration.target_currency"
         :effective-date="pendingMigration.effective_after"
-        :is-completing-migration="isCompletingPendingMigration"
+        :disabled="pendingCheckout !== null"
+        :is-completing-migration="pendingCheckout?.source === 'migration'"
         @complete-migration="handleCompletePendingMigration"
       />
 
@@ -638,7 +711,8 @@ onMounted(async () => {
         role="group"
         aria-label="Billing interval">
         <button
-          @click="billingInterval = 'month'"
+          ref="monthlyButton"
+          @click="selectedInterval = 'month'"
           data-testid="billing-interval-month"
           :aria-pressed="billingInterval === 'month'"
           :class="[
@@ -650,7 +724,8 @@ onMounted(async () => {
           {{ t('web.billing.plans.monthly') }}
         </button>
         <button
-          @click="billingInterval = 'year'"
+          ref="yearlyButton"
+          @click="selectedInterval = 'year'"
           data-testid="billing-interval-year"
           :aria-pressed="billingInterval === 'year'"
           :class="[
@@ -688,8 +763,28 @@ aria-live="polite">
       <BasicFormAlerts v-if="error" :error="error" />
       <BasicFormAlerts v-if="definitionsError" :error="definitionsError" />
 
-      <!-- Loading State -->
-      <PlanCardSkeleton v-if="isLoadingContent" />
+      <div
+        v-if="billingLoadFailed"
+        class="rounded-md bg-red-50 p-4 text-red-800 dark:bg-red-900 dark:text-red-100">
+        <p
+          id="plans-billing-error"
+          role="alert"
+          class="font-medium">
+          {{ reactivationUnconfirmed
+            ? t('web.billing.cancel.reactivate_unconfirmed')
+            : t('web.billing.overview.load_error') }}
+        </p>
+        <button
+          type="button"
+          aria-describedby="plans-billing-error"
+          :aria-disabled="isLoadingOrg"
+          class="mt-2 font-medium underline"
+          @click="retryBillingData">
+          {{ isLoadingOrg ? t('web.COMMON.loading') : t('web.LABELS.reload') }}
+        </button>
+      </div>
+
+      <PlanCardSkeleton v-else-if="isLoadingContent" />
 
       <!-- Free Tier Section (standalone banner mode) -->
       <div
@@ -720,7 +815,9 @@ aria-live="polite">
       </div>
 
       <!-- Plan Cards -->
-      <div v-else class="mx-auto flex max-w-[1600px] flex-wrap justify-center gap-6">
+      <div
+        v-else-if="subscriptionStatus"
+        class="mx-auto flex max-w-[1600px] flex-wrap justify-center gap-6">
         <div
           v-for="plan in filteredPlans"
           :key="plan.id"
@@ -737,7 +834,16 @@ aria-live="polite">
             :button-disabled="isPlanButtonDisabled(plan)"
             :disabled-reason="isPlanCurrencyMismatch(plan) ? $t('web.billing.plan_unavailable_region_mismatch') : undefined"
             :is-processing="isPlanProcessing(plan)"
-            @select="handlePlanSelect" />
+            @select="handlePlanSelect">
+            <template
+              v-if="subscribedPrice && isOtherPrice(plan, planState)"
+              #action>
+              <p class="text-center text-sm text-gray-700 dark:text-gray-200">
+                {{ t('web.billing.plans.current_plan_label') }}
+                <strong class="inline-block">{{ subscribedPrice }}</strong>
+              </p>
+            </template>
+          </PlanCard>
         </div>
       </div>
 
@@ -761,7 +867,8 @@ aria-live="polite">
     <PlanChangeModal
       :open="showPlanChangeModal"
       :org-ext-id="selectedOrg?.extid ?? ''"
-      :current-plan="currentPlanForModal"
+      :current-plan="subscribedPlan"
+      :current-plan-name="currentPlan?.name"
       :target-plan="targetPlan"
       @close="handlePlanChangeClose"
       @success="handlePlanChangeSuccess"
@@ -783,6 +890,7 @@ aria-live="polite">
       :org-ext-id="selectedOrg?.extid ?? ''"
       :conflict="currencyConflict"
       @close="handleCurrencyMigrationClose"
+      @after-leave="restoreCheckoutFocus"
       @graceful-confirmed="handleGracefulConfirmed"
       @immediate-redirect="handleImmediateRedirect"
     />

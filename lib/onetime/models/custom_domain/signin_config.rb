@@ -1031,9 +1031,9 @@ class Onetime::CustomDomain::SigninConfig < Familia::Horreum
     #   - inherited_restrict_to keeps the 'sso' host pin without claiming
     #     availability, so the host resolves :unavailable. Dropping the
     #     pin instead hands the host the operator's restriction (none by
-    #     default), and invite signup and opted-in create-account, which
-    #     answer to restrict_to alone, would accept a password on a host
-    #     whose only method is SSO.
+    #     default), and opted-in create-account, which does not ask the
+    #     sign-in opt-in, would accept a password on a host whose only
+    #     method is SSO.
     #
     # A domain whose SigninConfig withholds SSO is NOT awaiting
     # verification: verifying it would not turn tenant SSO on, so it is

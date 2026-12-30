@@ -77,7 +77,7 @@ module Onetime
 
           puts "Domain:       #{check.display_domain}"
           puts "Organization: #{organization.display_name || organization.extid} (#{organization.extid})"
-          puts '  (adopts an existing ORPHANED record; its ownership verification is reset)' if check.claims_orphan
+          puts '  (adopts an existing ORPHANED record; its ownership verification is reset and its SSO configuration removed)' if check.claims_orphan
           puts
           print 'Create this domain? [y/N] '
           response = $stdin.gets&.strip&.downcase

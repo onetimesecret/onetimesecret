@@ -9,6 +9,10 @@
 #                        the lane's own index and the rest follow it, wrapping
 #                        inside 1..65535; with base 0 (CI) it is k - 1.
 #   REDIS_URL/VALKEY_URL the same index on the test valkey (re-applicable).
+#   AUTH_DATABASE_URL, AUTH_DATABASE_URL_MIGRATIONS and their _PG variants
+#                        the auth database of the same index on the test
+#                        Postgres, <name>_w<index>; index 0 is the unsuffixed
+#                        <name>. tests/lanes/run provisions them.
 #   LANES_RSPEC_STATUS_FILE   rspec-status.w<k>.txt beside the lane's file;
 #                        tests/lanes/support/merge_rspec_status.rb folds
 #                        the per-worker files back into it after the run.
@@ -62,6 +66,19 @@ export LANES_DATASTORE_DB="${idx}"
 for name in REDIS_URL VALKEY_URL; do
   if [[ -n "${!name:-}" && "${!name}" =~ ^(.*:2163)(/[0-9]+)?/?$ ]]; then
     printf -v "${name}" '%s/%s' "${BASH_REMATCH[1]}" "${idx}"
+    export "${name?}"
+  fi
+done
+
+# Same anchor and the same names as the runner's rewrite. The URL arrives
+# with the lane's own suffix, or with none when the lane's index is 0.
+for name in AUTH_DATABASE_URL AUTH_DATABASE_URL_MIGRATIONS \
+            AUTH_DATABASE_URL_PG AUTH_DATABASE_URL_MIGRATIONS_PG; do
+  if [[ -n "${!name:-}" && "${!name}" =~ ^(.*@127\.0\.0\.1:2154/)([A-Za-z0-9_]+)(\?.*)?$ ]]; then
+    server="${BASH_REMATCH[1]}" database="${BASH_REMATCH[2]}" query="${BASH_REMATCH[3]:-}"
+    if (( base != 0 )); then database="${database%"_w${base}"}"; fi
+    if (( idx != 0 )); then database+="_w${idx}"; fi
+    printf -v "${name}" '%s%s%s' "${server}" "${database}" "${query}"
     export "${name?}"
   fi
 done

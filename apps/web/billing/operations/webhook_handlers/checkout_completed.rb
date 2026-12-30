@@ -197,7 +197,7 @@ module Billing
 
           previous = org.email_hash
           verified_hash = org.compute_email_hash!
-          org.save unless previous.to_s == verified_hash.to_s
+          org.persist_fields!(:email_hash, :email_hash_synced_at) unless previous.to_s == verified_hash.to_s
 
           stripe_id = subscription.customer
           return if stripe_id.to_s.empty?

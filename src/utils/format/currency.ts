@@ -34,9 +34,9 @@ export function activeIntlLocale(): string | undefined {
 }
 
 /**
- * Format an amount in cents using the app's active locale.
+ * Format a Stripe amount using the app's active locale.
  *
- * @param amount - Amount in cents
+ * @param amount - Integer amount in Stripe API units
  * @param currency - ISO 4217 currency code; falsy values coerce to 'USD'
  */
 export function formatCurrency(amount: number, currency?: string | null): string {

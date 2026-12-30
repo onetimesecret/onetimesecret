@@ -192,6 +192,39 @@ RSpec.describe Billing::CurrencyMigrationService, billing: true do
         expect(result[:requested_plan][:name]).to eq('Plus Monthly (USD)')
         expect(result[:requested_plan][:price_id]).to eq(target_price_id)
       end
+
+      it 'shows the current subscription in whole won when switching to Canadian dollars' do
+        subscription.currency = 'krw'
+        price                 = subscription.items.data.first.price
+        price.unit_amount     = 15_000
+
+        result = described_class.assess_migration(org, 'krw', 'cad', target_price_id)
+
+        expect(result[:current_plan][:price_formatted]).to eq('KRW 15000/mo')
+      end
+    end
+
+    [
+      ['jpy', 'month', 5_000, '¥5000/mo'],
+      ['JPY', 'year', 50_000, '¥50000/yr'],
+      ['krw', 'month', 15_000, 'KRW 15000/mo'],
+      ['cad', 'year', 50_025, 'CA$500.25/yr'],
+      ['isk', 'month', 50_000, 'ISK 500.00/mo'],
+      ['ugx', 'year', 5_000_000, 'UGX 50000.00/yr'],
+    ].each do |currency, interval, amount, expected|
+      it "quotes the selected #{currency} price per #{interval} without an active subscription" do
+        allow(org).to receive(:stripe_subscription_id).and_return(nil)
+        allow(Stripe::InvoiceItem).to receive(:list).and_return(double(data: []))
+
+        price_id = "price_#{currency}_#{interval}"
+        prices   = { interval => { 'stripe_price_id' => price_id, 'amount' => amount.to_s } }
+        plan     = double(name: 'Team Plus', prices_hash: prices)
+        allow(Billing::Plan).to receive(:find_by_stripe_price_id).with(price_id).and_return(plan)
+
+        result = described_class.assess_migration(org, 'eur', currency, price_id)
+
+        expect(result[:requested_plan]).to include(price_formatted: expected, price_id: price_id)
+      end
     end
 
     context 'with past_due subscription' do
@@ -587,6 +620,17 @@ RSpec.describe Billing::CurrencyMigrationService, billing: true do
       expect(org).to have_received(:clear_currency_migration_intent!)
     end
 
+    it 'never picks up a new subscription during checkout-only preflight', :aggregate_failures do
+      allow(org).to receive(:stripe_subscription_id).and_return(nil, 'sub_123')
+      allow(Onetime.billing_config).to receive(:currency).and_return('usd')
+
+      urls   = { success_url: 'https://example.com/success', cancel_url: 'https://example.com/cancel' }
+      result = described_class.execute_immediate_migration(org, 'price_cad_456', checkout_only: true, **urls)
+
+      expect(Stripe::Subscription).not_to have_received(:cancel)
+      expect(result[:success]).to be true
+    end
+
     it 'works when org has no active subscription' do
       allow(org).to receive(:stripe_subscription_id).and_return(nil)
       allow(Onetime.billing_config).to receive(:currency).and_return('usd')
@@ -669,6 +713,15 @@ RSpec.describe Billing::CurrencyMigrationService, billing: true do
         )
         expect(result[:migration][:refund_amount]).to eq(1425)
         expect(result[:migration][:refund_failed]).to be false
+      end
+
+      it 'displays the credit note amount in whole yen without changing the numeric refund' do
+        subscription.currency = 'jpy'
+        paid_invoice.currency = 'jpy'
+
+        result = execute
+
+        expect(result[:migration]).to include(refund_amount: 1425, refund_formatted: '¥1425')
       end
 
       it 'targets the migrated subscription when listing paid invoices' do

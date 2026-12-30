@@ -49,6 +49,8 @@ const createMockIncomingConfigState = (overrides = {}) => ({
   isConfigured: ref(false),
   initialize: mockInitializeIncomingConfig,
   saveConfig: mockSaveConfig,
+  needsReload: ref(false),
+  reloadReason: ref<string | null>(null),
   deleteConfig: mockDeleteConfig,
   addRecipient: mockAddRecipient,
   removeRecipient: mockRemoveRecipient,
@@ -456,6 +458,38 @@ describe('DomainIncoming', () => {
       await flushPromises();
 
       expect(mockDeleteConfig).toHaveBeenCalled();
+    });
+
+    it('asks for review instead of offering a blind retry of a stale recipient list', async () => {
+      mockIncomingConfigState = createMockIncomingConfigState({
+        needsReload: ref(true), reloadReason: ref('recipients'),
+      });
+      wrapper = mountComponent();
+      await flushPromises();
+      expect(wrapper.get('#incoming-changed').text()).toContain('web.domains.incoming.recipient_conflict');
+      expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined();
+      expect(mockSaveConfig).not.toHaveBeenCalled();
+    });
+
+    it('locks stale settings until the owner reloads without retrying the deletion', async () => {
+      const needsReload = ref(false);
+      mockIncomingConfigState = createMockIncomingConfigState({ needsReload });
+      wrapper = mountComponent();
+      await flushPromises();
+      needsReload.value = true;
+      await flushPromises();
+
+      expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined();
+      const reload = wrapper.get('[data-testid="incoming-reload"]');
+      expect(reload.attributes('aria-describedby')).toBe('incoming-changed');
+      mockInitializeIncomingConfig.mockClear();
+      await reload.trigger('click');
+      expect(mockInitializeIncomingConfig).toHaveBeenCalledTimes(1);
+      expect(mockDeleteConfig).not.toHaveBeenCalled();
+      needsReload.value = false;
+      await flushPromises();
+      expect(wrapper.get('fieldset').attributes('disabled')).toBeUndefined();
+      expect(wrapper.find('[data-testid="incoming-reload"]').exists()).toBe(false);
     });
 
     it('PG-FORM-004: handles discard event by calling discardChanges', async () => {

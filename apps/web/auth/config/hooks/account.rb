@@ -7,6 +7,7 @@
 # explicitly (mirroring the colonel logic classes) so the constant is loaded when
 # these hooks fire, rather than relying on ambient load order.
 require 'onetime/operations/sessions/revoke_all_for_customer_except_current'
+require 'onetime/session/csrf_token'
 require 'auth/account_statuses'
 require 'auth/account_email_verification'
 require 'auth/operations/discard_unproven_api_key'
@@ -15,6 +16,7 @@ require 'auth/operations/customers/purge_preflight'
 require 'auth/operations/remove_authentication_data'
 # InviteSignupRule, the invitation sign-up rule before_create_account asks.
 require_relative '../features/account_management'
+require_relative 'credential_change'
 
 module Auth::Config::Hooks
   module Account
@@ -36,6 +38,53 @@ module Auth::Config::Hooks
       return Onetime::Customer.find_by_extid(extid) unless extid.empty?
 
       Onetime::Customer.find_by_email(account[:email])
+    end
+
+    # The API key goes with the old password, as the sessions do: whoever
+    # could use the account before the change may have read the key in the
+    # account settings or made one there. The owner makes a new one.
+    #
+    # after_reset_password and after_change_password call this once they have
+    # stamped the credential watermark, so that a session the watermark
+    # retires cannot leave a new key behind: AccountAPI's GenerateAPIToken
+    # reads the watermark again once it has written a key, and removes it
+    # when the watermark has passed its session. Either that check or this
+    # call sees the key.
+    #
+    # A key that cannot be removed does not fail the password change. It is
+    # reported at error level and to Sentry, as a failed session revocation
+    # is. Failing the change instead would leave the old password accepted,
+    # and the stamp, which is not rolled back, would have signed everybody
+    # out for nothing.
+    #
+    # @param account [Hash] the accounts row whose password changed
+    # @param account_id [Integer] for the log
+    # @param hook [Symbol] the calling hook, for the log
+    # @param removed_event [Symbol] the event to log when a key was removed
+    # @return [Boolean] true when the account had a key and it was removed
+    def self.discard_api_key(account, account_id:, hook:, removed_event:)
+      return false unless resolve_customer(account)&.discard_apitoken!
+
+      Auth::Logging.log_auth_event(removed_event, level: :info, account_id: account_id)
+      true
+    rescue StandardError => ex
+      Auth::Logging.log_auth_event(
+        :api_key_discard_FAILED,
+        level: :error,
+        account_id: account_id,
+        hook: hook,
+        error: ex.message,
+        security_warning: 'password changed but the API key made before it may still be accepted',
+      )
+
+      if defined?(Sentry) && Sentry.initialized?
+        Sentry.capture_exception(ex) do |scope|
+          scope.set_level(:error)
+          scope.set_tags(component: 'auth.api_key_removal', hook: hook.to_s)
+          scope.set_context('api_key_removal', { account_id: account_id })
+        end
+      end
+      false
     end
 
     # The record of a sign-up that failed between the two writes of
@@ -69,6 +118,8 @@ module Auth::Config::Hooks
       # invite_signup_for, the invitation sign-up rule before_create_account
       # asks. Features::AccountManagement includes it too.
       auth.auth_class_eval { include Auth::Config::Features::AccountManagement::InviteSignupRule }
+
+      CredentialChange.configure(auth)
 
       #
       # Hook: Before Account Creation
@@ -303,7 +354,8 @@ module Auth::Config::Hooks
       # multiple codepaths.
       auth.login_valid_email? do |email|
         validator = Truemail.validate(email)
-        is_valid  = super(email) && validator.result.valid?
+        is_valid  = super(email) && validator.result.valid? &&
+                    Onetime::Utils::EmailFormat.single_mailbox?(email)
 
         unless is_valid
           Auth::Logging.log_auth_event(
@@ -329,12 +381,19 @@ module Auth::Config::Hooks
         # rodauth.params, not the Rack request body).
         hook_invite_token = param_or_nil('invite_token').to_s.strip
 
+        # The custom domain this sign-up was made on, as DomainStrategy
+        # classified the request. nil on the canonical host and for an
+        # invitation, which names an organization and not a domain. Not read
+        # through CustomDomain::Lookup: a domain that was registered before the
+        # operator made it the default or a link host still has a record, but
+        # its host is canonical now.
+        signup_domain_id = request.env['onetime.custom_domain_id'] if hook_invite_token.empty?
+
         # Determine the provisioning origin from request context. This is
         # metadata only — capabilities are governed by org/team role.
         provisioning_origin = if hook_invite_token != ''
                                 'invite'
-                              elsif request.env['onetime.display_domain'] &&
-                                    Onetime::CustomDomain::Lookup.for(request.env).record
+                              elsif signup_domain_id
                                 'domain_signup'
                               else
                                 'canonical_signup'
@@ -351,6 +410,9 @@ module Auth::Config::Hooks
           account: account,
           db: Auth::Database.connection,
           provisioning_origin: provisioning_origin,
+          # Written with the record or not at all: nothing stored later says
+          # which domain the sign-up was made on (#4980).
+          signup_domain_id: signup_domain_id,
         )
         customer        = Onetime::ErrorHandler.safe_execute('create_customer', account_id: account_id) do
           ensure_customer.call
@@ -428,7 +490,7 @@ module Auth::Config::Hooks
             Onetime::ErrorHandler.safe_execute('auto_verify_invite_signup', external_id: customer.extid) do
               customer.verified    = true
               customer.verified_by = 'invite_token'
-              customer.save
+              customer.persist_fields!(:verified, :verified_by)
               # Defensive: nothing sets the unverified TTL before this branch,
               # but a verified record must never keep one.
               customer.clear_unverified_expiration!
@@ -527,26 +589,33 @@ module Auth::Config::Hooks
           # Capture plan intent for email verification flow (issue #3126).
           # Session-based billing redirect doesn't survive email verification, so we
           # persist the plan selection on the Customer record with a 24h TTL.
-          product  = request.params['product']
-          interval = request.params['interval']
+          #
+          # Optional, so a failure must not end the sign-up: the accounts row
+          # would roll back and the Customer above would stay, which keeps the
+          # address from signing up again. Read through `param_or_nil`, like
+          # the session copy (hooks/billing.rb): it answers a String of at most
+          # max_param_bytesize (1,024 bytes) or nil, for each type of value.
+          # The path is stored without its query string, which has no limit.
+          Onetime::ErrorHandler.safe_execute('capture_plan_intent', external_id: customer.extid) do
+            product  = param_or_nil('product').to_s
+            interval = param_or_nil('interval').to_s
 
-          if product.to_s.strip != '' && interval.to_s.strip != ''
-            intent = {
-              product: product,
-              interval: interval,
-              captured_at: Time.now.utc.iso8601,
-              source_url: request.fullpath,
-            }.to_json
+            if product.strip != '' && interval.strip != ''
+              customer.pending_plan_intent = {
+                product: product,
+                interval: interval,
+                captured_at: Time.now.utc.iso8601,
+                source_url: request.path,
+              }.to_json
 
-            customer.pending_plan_intent = intent
-
-            Auth::Logging.log_auth_event(
-              :plan_intent_captured,
-              level: :debug,
-              customer_extid: customer.extid,
-              product: product,
-              interval: interval,
-            )
+              Auth::Logging.log_auth_event(
+                :plan_intent_captured,
+                level: :debug,
+                customer_extid: customer.extid,
+                product: product,
+                interval: interval,
+              )
+            end
           end
 
           # Capture the post-auth return destination for the verification flow
@@ -566,34 +635,37 @@ module Auth::Config::Hooks
           # Array) is rejected by safe_internal_path? rather than coerced:
           # `.to_s` on an Array produces a plausible-looking string that no
           # user ever typed.
-          raw_redirect = request.params['redirect']
+          # Optional like the plan intent above, so rescued like it.
+          Onetime::ErrorHandler.safe_execute('capture_auth_redirect', external_id: customer.extid) do
+            raw_redirect = request.params['redirect']
 
-          if raw_redirect.is_a?(String) && !raw_redirect.strip.empty?
-            if OT::Utils.safe_internal_path?(raw_redirect)
-              customer.pending_auth_redirect = raw_redirect
+            if raw_redirect.is_a?(String) && !raw_redirect.strip.empty?
+              if OT::Utils.safe_internal_path?(raw_redirect)
+                customer.pending_auth_redirect = raw_redirect
 
-              # Log the leading path segment, NOT the value. An accepted
-              # redirect is routinely a live bearer credential here
-              # (`/invite/<token>`, `/secret/<key>`), so the accept branch
-              # needs the same discipline as the reject branch below.
-              Auth::Logging.log_auth_event(
-                :auth_redirect_captured,
-                level: :debug,
-                customer_extid: customer.extid,
-                redirect_prefix: OT::Utils.loggable_path(raw_redirect),
-                value_length: raw_redirect.length,
-              )
-            else
-              # Log the LENGTH, not the value: the rejected value is an
-              # attacker-supplied URL (that is why it was rejected) and
-              # echoing it into the log stream just moves the payload.
-              Auth::Logging.log_auth_event(
-                :auth_redirect_rejected,
-                level: :info,
-                customer_extid: customer.extid,
-                reason: 'not_a_safe_internal_path',
-                value_length: raw_redirect.length,
-              )
+                # Log the leading path segment, NOT the value. An accepted
+                # redirect is routinely a live bearer credential here
+                # (`/invite/<token>`, `/secret/<key>`), so the accept branch
+                # needs the same discipline as the reject branch below.
+                Auth::Logging.log_auth_event(
+                  :auth_redirect_captured,
+                  level: :debug,
+                  customer_extid: customer.extid,
+                  redirect_prefix: OT::Utils.loggable_path(raw_redirect),
+                  value_length: raw_redirect.length,
+                )
+              else
+                # Log the LENGTH, not the value: the rejected value is an
+                # attacker-supplied URL (that is why it was rejected) and
+                # echoing it into the log stream just moves the payload.
+                Auth::Logging.log_auth_event(
+                  :auth_redirect_rejected,
+                  level: :info,
+                  customer_extid: customer.extid,
+                  reason: 'not_a_safe_internal_path',
+                  value_length: raw_redirect.length,
+                )
+              end
             end
           end
         end
@@ -602,8 +674,14 @@ module Auth::Config::Hooks
         # Billing.configure defines add_billing_redirect_to_response via auth_class_eval,
         # so the method is only available when billing is enabled. Check respond_to?
         # to avoid NoMethodError when billing is disabled (self-hosted).
+        # Rescued for the same reason as the plan intent above: the plan lookup
+        # reads the catalog, and its failure must not undo the sign-up. The
+        # answer to a duplicate sign-up (overrides/account_enumeration.rb)
+        # rescues it too, so that both stay the same.
         if json_request? && respond_to?(:add_billing_redirect_to_response)
-          add_billing_redirect_to_response
+          Onetime::ErrorHandler.safe_execute('add_billing_redirect', account_id: account_id) do
+            add_billing_redirect_to_response
+          end
         end
       end
 
@@ -699,14 +777,21 @@ module Auth::Config::Hooks
           # (review finding G26-C4), and an email change requested before is
           # cancelled. Outside safe_execute for the same reason: when one of
           # them cannot be removed, the account stays unverified and the link
-          # keeps working. The password is not touched: the owner has
-          # just chosen it. Before the customer record is stamped below, so
+          # keeps working. Before the customer record is stamped below, so
           # that the stamp loads and saves a record without the key.
+          unproven_customer = Auth::Config::Hooks::Account.resolve_customer(account)
           Auth::Operations::DiscardUnprovenApiKey.call(
-            customer: Auth::Config::Hooks::Account.resolve_customer(account),
+            customer: unproven_customer,
             email: account[:email],
             db: db,
           )
+
+          # So does a password from before. Verifying with a password has
+          # replaced it by now, with the one the owner has just chosen.
+          # Verifying with a passkey sets none, so the old one is removed here.
+          unless verify_account_set_password?
+            Auth::Operations::DiscardUnprovenPassword.call(db: db, account: account, customer: unproven_customer)
+          end
 
           Auth::Logging.log_auth_event(
             :account_verified,
@@ -913,10 +998,20 @@ module Auth::Config::Hooks
       # This hook is triggered after a user successfully resets their password.
       #
       auth.after_reset_password do
+        # The reset link was mailed to the address. On an account that an SSO
+        # sign-in opened without a verified address, this is where the sign-in
+        # methods from before go. Not rescued, for the reason below.
+        unproven_access_removed = Auth::Operations::RemoveUnprovenAccess.call(
+          db: db, account_id: account_id, link: 'reset_password', keep_password: true,
+        )
+
         # An email change that waits for its confirmation goes with the old
         # password. Not rescued: when it cannot be cancelled, the password stays
-        # as it was and the reset link keeps working.
-        Auth::Config::Hooks::Account.resolve_customer(account)&.cancel_email_change_for_credentials!(db: db)
+        # as it was and the reset link keeps working. RemoveUnprovenAccess has
+        # done it, and has the lock for it until the commit.
+        unless unproven_access_removed
+          Auth::Config::Hooks::Account.resolve_customer(account)&.cancel_email_change_for_credentials!(db: db)
+        end
 
         Auth::Logging.log_auth_event(
           :password_reset_complete,
@@ -970,6 +1065,16 @@ module Auth::Config::Hooks
             end
           end
         end
+
+        # The API key goes with the old password, once the watermark above is
+        # stamped. A failure is reported and does not fail the reset: see
+        # Hooks::Account.discard_api_key.
+        Auth::Config::Hooks::Account.discard_api_key(
+          account,
+          account_id: account_id,
+          hook: :after_reset_password,
+          removed_event: :api_key_removed_on_reset,
+        )
 
         # SECURITY (M-2): a password reset MUST invalidate every existing session
         # for the account — the whole point of a reset is to lock out whoever
@@ -1098,6 +1203,12 @@ module Auth::Config::Hooks
         end
       end
 
+      # A session can choose a first password without another credential, so this
+      # is one of the ways to set up a sign-in method.
+      auth.before_change_password do
+        Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
+      end
+
       #
       # Hook: After Password Change
       #
@@ -1120,269 +1231,26 @@ module Auth::Config::Hooks
         # the PRE-rotation sid, before the :renew below re-keys the session.
         Onetime::Session::RecentReauth.clear(session)
 
-        # Rodauth is the source of truth for password management. Here, we sync
-        # metadata to the customer record — including the credential watermark
-        # (Customer#last_password_update), the authoritative revocation boundary
-        # session validation and the async sweep below both key on.
-        #
-        # NOT wrapped in ErrorHandler.safe_execute (same reasoning as
-        # after_reset_password above): a silently-missing watermark means the
-        # async sweep runs UNGUARDED and may kill the just-rotated session —
-        # fail-secure, but it must be attributable, not swallowed into routine
-        # :warn logging. The stamp failure never fails the password change.
-        begin
-          stamped = Auth::Operations::UpdatePasswordMetadata.new(account: account).call
-          unless stamped
-            Auth::Logging.log_auth_event(
-              :credential_watermark_stamp_FAILED,
-              level: :error,
-              account_id: account_id,
-              hook: :after_change_password,
-              reason: 'customer not found',
-              security_warning: 'credential watermark not stamped; the watermark is the authoritative revocation boundary — the async sweep runs unguarded',
-            )
-          end
-        rescue StandardError => ex
-          Auth::Logging.log_auth_event(
-            :credential_watermark_stamp_FAILED,
-            level: :error,
-            account_id: account_id,
-            hook: :after_change_password,
-            error: ex.message,
-            security_warning: 'credential watermark not stamped; the watermark is the authoritative revocation boundary — the async sweep runs unguarded',
-          )
+        # The watermark, then the API key, then the sessions: see
+        # Hooks::CredentialChange (credential_change.rb).
+        stamp_credential_watermark(hook: :after_change_password)
 
-          if defined?(Sentry) && Sentry.initialized?
-            Sentry.capture_exception(ex) do |scope|
-              scope.set_level(:error)
-              scope.set_tags(component: 'auth.session_revocation', hook: 'after_change_password', finding: 'M-2')
-              scope.set_context('session_revocation', { account_id: account_id })
-            end
-          end
-        end
+        # The API key goes with the old password, once the watermark above is
+        # stamped. A failure is reported and does not fail the change: see
+        # Hooks::Account.discard_api_key.
+        Auth::Config::Hooks::Account.discard_api_key(
+          account,
+          account_id: account_id,
+          hook: :after_change_password,
+          removed_event: :api_key_removed_on_change,
+        )
 
-        # SECURITY (M-2): changing the password must sign out every OTHER session
-        # (the standard "someone may know my password" remediation) while KEEPING
-        # the session the user is changing it from. Unlike reset, change_password
-        # does NOT trigger Rodauth's clear_tokens, so BOTH session stores must be
-        # handled here.
-        #
-        # Resolve the current Rack session id (== the sid tracked in
-        # Customer#active_sessions). If it cannot be determined we fail SECURE:
-        # except_session_id stays nil, revoking ALL sessions incl. the current one,
-        # so the user is simply logged out rather than a stale session surviving.
-        current_sid = begin
-          session.id&.public_id
-        rescue StandardError => ex
-          # Item 6: surface the swallowed error so a failure to resolve the
-          # current sid is visible. We still fall through to nil (fail SECURE:
-          # except_session_id stays nil → the user is logged out of every
-          # session incl. the current one, rather than a stale one surviving).
-          Auth::Logging.log_auth_event(
-            :current_session_id_unresolved,
-            level: :warn,
-            account_id: account_id,
-            error: ex.message,
-          )
-          nil
-        end
-
-        # (1) Rodauth SQL account_active_session_keys (full mode only; the
-        # active_sessions feature is toggleable via AUTH_ACTIVE_SESSIONS_ENABLED and
-        # absent in simple mode, so guard on respond_to?). Keeps the current Rodauth
-        # session key. The user is logged in here, so the helper's except-current
-        # path applies.
-        if respond_to?(:remove_all_active_sessions_except_current)
-          Onetime::ErrorHandler.safe_execute('revoke_rodauth_sessions_on_change', account_id: account_id) do
-            remove_all_active_sessions_except_current
-          end
-        end
-
-        # (2) Encrypted Redis session blobs — the real app auth gate
-        # (BaseSessionAuthStrategy). Keep the current sid; revoke the rest.
-        #
-        # Deliberately NOT wrapped in Onetime::ErrorHandler.safe_execute (same
-        # reasoning as after_reset_password above): that helper would swallow a
-        # Redis-raise into routine :warn error-handler logging and return nil, so a
-        # failed DELETE leaves the OTHER session blobs ALIVE while the change still
-        # reports success — fail-OPEN for the "someone may know my password"
-        # remediation. We handle the raise EXPLICITLY: distinct error-level event +
-        # Sentry re-capture so a non-revoking change alerts.
-        #
-        # RESIDUAL RISK, NOW BACKSTOPPED (#3810): revocation here is still
-        # best-effort, but the durable idempotent retry exists — the after_commit
-        # block below enqueues an async FULL sweep (untracked keyspace scan
-        # included) after the change commits, and the credential watermark
-        # (UpdatePasswordMetadata above) is the authoritative revocation boundary
-        # regardless of what either deletion reaches.
-        #
-        # Fail SECURE (M-2): revocation MUST still run when external_id is absent.
-        # A bare `next unless account[:external_id]` would silently skip the revoke
-        # and leave OTHER live session blobs alive across the change. Fall back to
-        # the account email — RevokeAllForCustomerExceptCurrent resolves it the same
-        # way (Customer.load_by_extid_or_email). Only when neither identifier is
-        # usable do we skip, and then LOUDLY so a non-revoking change is visible.
-        custid = Auth::Config::Hooks::Account.resolve_custid(account)
-        if custid.to_s.strip.empty?
-          Auth::Logging.log_auth_event(
-            :sessions_revoke_skipped_no_identity,
-            level: :warn,
-            account_id: account_id,
-          )
-        else
-          # Durable follow-up (#3810): enqueue the async FULL sweep once the
-          # change actually COMMITS, mirroring after_reset_password above (see the
-          # after_commit rationale there — deferred to commit, skipped on
-          # rollback, registered BEFORE the inline revoke so it enqueues even when
-          # that revoke raises). except_session_id carries the PRE-rotation sid;
-          # the rotated current session is protected by the worker honoring the
-          # credential watermark, not by sid identity — protection that holds
-          # only when the watermark stamp above actually landed. When it did
-          # not, the sweep runs unguarded and may log the user out (fail-secure);
-          # the :credential_watermark_stamp_FAILED event makes that attributable.
-          db.after_commit do
-            # MANDATORY internal rescue: an exception escaping an after_commit
-            # block propagates out of the ALREADY-COMMITTED transaction and would
-            # 500 a successful password change. Broker failure degrades to a loud
-            # log + Sentry capture instead.
-            Onetime::Jobs::Publisher.enqueue_session_revocation_sweep(custid, except_session_id: current_sid)
-
-            Auth::Logging.log_auth_event(
-              :sessions_sweep_enqueued,
-              level: :info,
-              account_id: account_id,
-            )
-          rescue StandardError => ex
-            Auth::Logging.log_auth_event(
-              :sessions_sweep_enqueue_FAILED,
-              level: :error,
-              account_id: account_id,
-              hook: :after_change_password,
-              error: ex.message,
-              security_warning: 'async session sweep not enqueued; untracked pre-change blobs rely on watermark validation + TTL',
-            )
-
-            if defined?(Sentry) && Sentry.initialized?
-              Sentry.capture_exception(ex) do |scope|
-                scope.set_level(:error)
-                scope.set_tags(component: 'auth.session_revocation', hook: 'after_change_password', finding: 'M-2')
-                scope.set_context('session_revocation', { account_id: account_id })
-              end
-            end
-          end
-
-          begin
-            # scan_untracked: false keeps the bounded keyspace SCAN out of Rodauth's
-            # open change transaction; the guaranteed tracked kill still revokes every
-            # OTHER post-sidecar session (see RevokeAllForCustomerExceptCurrent docs).
-            # `custid:` is a genuine id-only entry point: this hook holds a Rodauth
-            # account row (external_id/email), never a Customer record.
-            result = Onetime::Operations::Sessions::RevokeAllForCustomerExceptCurrent.new(
-              custid: custid,
-              except_session_id: current_sid,
-              scan_untracked: false,
-            ).call
-
-            Auth::Logging.log_auth_event(
-              :sessions_revoked_on_change,
-              level: :info,
-              account_id: account_id,
-              blobs_deleted: result.blobs_deleted,
-              kept_current: !current_sid.to_s.empty?,
-              scan_capped: result.scan_capped,
-            )
-          rescue StandardError => ex
-            # FAIL-OPEN, MADE LOUD: the password change already committed, but the
-            # OTHER encrypted Redis session blobs may STILL be live. Emit a distinct
-            # error-level event and re-capture to Sentry so this alerts rather than
-            # hiding in routine error-handler logging.
-            Auth::Logging.log_auth_event(
-              :sessions_revoke_FAILED,
-              level: :error,
-              account_id: account_id,
-              hook: :after_change_password,
-              error: ex.message,
-              security_warning: 'password change succeeded but other session blobs may still be live',
-            )
-
-            if defined?(Sentry) && Sentry.initialized?
-              Sentry.capture_exception(ex) do |scope|
-                scope.set_level(:error)
-                scope.set_tags(component: 'auth.session_revocation', hook: 'after_change_password', finding: 'M-2')
-                scope.set_context('session_revocation', { account_id: account_id })
-              end
-            end
-          end
-        end
-
-        # Rotate the session id + re-stamp the kept session (#3810). The two are
-        # ordering-coupled, so both live inside the rotation block:
-        #
-        # ROTATION (session-fixation finding): a credential change is a privilege
-        # boundary, so the sid that existed before the change must not remain
-        # valid after it. Setting :renew makes Rack's commit path call
-        # Onetime::Session::RackStore#delete_session (which DELETES the old sid's blob) and
-        # re-persist the session data under a fresh sid — the same lever the
-        # logout controller uses. write_session then re-creates the sidecar +
-        # index entry for the NEW sid via TrackMetadata, so only the old sid's
-        # metadata needs tidying here (the tidy_sidecars pattern from
-        # RevokeAllForCustomerExceptCurrent).
-        #
-        # RE-STAMP (watermark survival): the credential watermark stamped above
-        # (UpdatePasswordMetadata) rejects — via the auth-time `<=` check — any
-        # session whose authenticated_at is at or before it, so the kept session
-        # must be stamped to a value STRICTLY GREATER than the watermark or
-        # validation kills it on its very next request. The re-stamp runs ONLY
-        # after :renew has been requested, so a rotation that cannot happen fails
-        # SECURE: the un-rotated pre-change sid keeps its stale authenticated_at
-        # and the watermark (<=) retires it on its next request. Same string key
-        # + clock as SyncSession#populate_session stamps at login.
-        begin
-          if request.env['rack.session.options']
-            request.env['rack.session.options'][:renew] = true
-
-            # One Customer load drives both the watermark read and the stale-sid
-            # index cleanup below. A blank custid (or a miss) yields nil, and the
-            # `&.` chains degrade every use to a no-op — the same fail-secure
-            # outcome the separate `custid` blank-guard gave, without the reload.
-            rotation_customer = Onetime::Customer.load_by_extid_or_email(custid)
-
-            # Strictly postdate the watermark UpdatePasswordMetadata just wrote.
-            # [now, watermark + 1].max is > watermark under any clock relationship;
-            # if the watermark cannot be resolved (0) fall back to now + 1 so the
-            # "strictly greater than the real watermark" invariant still holds.
-            watermark                   = rotation_customer&.last_password_update.to_i
-            session['authenticated_at'] =
-              watermark.positive? ? [Familia.now.to_i, watermark + 1].max : Familia.now.to_i + 1
-
-            unless current_sid.to_s.empty?
-              Onetime::SessionMetadata.load(current_sid)&.destroy!
-              rotation_customer&.active_sessions&.remove(current_sid)
-            end
-          else
-            # rack.session.options absent → Rack's renew lever is unavailable, so
-            # the sid cannot be rotated. Do NOT re-stamp: leaving the pre-change
-            # sid's stale authenticated_at in place lets the watermark (<=) retire
-            # it on its next request (fail SECURE). Log loudly so it is attributable.
-            Auth::Logging.log_auth_event(
-              :session_rotation_FAILED,
-              level: :error,
-              account_id: account_id,
-              security_warning: 'rack.session.options missing; session id not rotated, watermark will retire old sid',
-            )
-          end
-        rescue StandardError => ex
-          # Rotation failure must never fail the password change, but must never
-          # be silent either: without rotation the pre-change sid stays live
-          # (session fixation) until watermark validation or TTL retires it.
-          Auth::Logging.log_auth_event(
-            :session_rotation_FAILED,
-            level: :error,
-            account_id: account_id,
-            error: ex.message,
-            security_warning: 'password change succeeded but the session id was not rotated',
-          )
-        end
+        # SECURITY (M-2): changing the password signs out every OTHER session (the
+        # standard "someone may know my password" remediation).
+        end_other_sessions_after_credential_change(
+          hook: :after_change_password,
+          revoked_event: :sessions_revoked_on_change,
+        )
 
         # Best-effort security notification that the password changed. Never
         # let a delivery problem surface as a password-change failure.

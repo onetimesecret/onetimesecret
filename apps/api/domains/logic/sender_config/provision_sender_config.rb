@@ -111,12 +111,20 @@ module DomainsAPI
         def success_data(result)
           {
             message: 'Domain provisioned successfully',
-            dns_records: result.dns_records,
+            dns_records: dns_records_to_publish(result),
             record: serialize_sender_config(@mailer_config),
           }
         end
 
         private
+
+        # The provider's records and, when the sender needs it, the TXT record
+        # that proves the sender domain for this organization.
+        def dns_records_to_publish(result)
+          return result.dns_records unless @mailer_config.sender_domain_proof_required?
+
+          [*result.dns_records, @mailer_config.sender_domain_proof_record].compact
+        end
 
         # Report provisioning failures to Sentry for visibility.
         #

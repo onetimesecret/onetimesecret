@@ -234,12 +234,32 @@ site:
       # Show or hide the "Need help?" modal trigger on secret pages
       help:
         enabled: <%= ENV['HELP_ENABLED'] != 'false' %>  # Since v0.25.5
-    # Controls whether the API endpoints are available. When disabled, the API
-    # is completely disabled. Requests to /api/* will return 404.
+    # API access for scripts and integrations. When disabled:
+    #
+    # - Requests to /api/v1/* and /api/v2/* return 404.
+    # - API keys and bearer tokens are refused on all other routes, and no new
+    #   ones are issued. The API settings page says that the API is disabled.
+    #
+    # The web UI keeps working, the colonel console included. It is a client of
+    # /api/v3 and of the account, domain, organization, invite and incoming
+    # routes, with a browser session or as a guest. A script that makes the same
+    # requests gets the same answers: this setting does not detect browsers. To
+    # refuse anonymous callers, see guest_routes below, which also applies to
+    # visitors who use the web UI without an account.
+    #
+    # An uptime monitor on /api/v2/status sees 404: use /api/v3/status.
     api:
       enabled: <%= ENV['API_ENABLED'] != 'false' %>
       # Guest API routes for anonymous access
-      # When enabled, /api/v3/guest/* endpoints allow unauthenticated requests
+      # When enabled, /api/v3/guest/* endpoints allow unauthenticated requests.
+      # A request with no credentials on a secret or receipt route of /api/v2
+      # needs the same toggles: docs/architecture/guest-routes.md has the list.
+      # The secret status routes of /api/v3 need the show toggle from a request
+      # with no session.
+      # The incoming routes (/api/incoming) read none of these toggles: see
+      # features.incoming.
+      # API v1 (/api/v1) has no guest routes and reads none of these toggles:
+      # see apps/api/v1/COMPAT.md.
       guest_routes:
         # Global toggle - disables all guest routes when false
         enabled: <%= ENV['API_GUEST_ROUTES_ENABLED'] != 'false' %>
@@ -475,6 +495,33 @@ site:
       window: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.27.1
       # Lockout duration in seconds once a tier's cap is hit (1 hour).
       lockout: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.27.1
+    # Rate limiting for requests that mail an account-unlock link: POST
+    # /auth/unlock-account-request (full mode with AUTH_LOCKOUT_ENABLED; the
+    # route does not exist otherwise). Same two tiers as
+    # reset_request_rate_limit above, under their own keys, applied BEFORE any
+    # account lookup, so a 429 says nothing about whether the address has an
+    # account or is locked. The emails themselves are limited per account by
+    # Rodauth's resend window; this limits one client that names many accounts.
+    # Enabled by default (protective); set
+    # UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_ENABLED=false to opt out.
+    # See lib/onetime/security/reset_request_rate_limiter.rb (scope
+    # :unlock_account_request).
+    unlock_account_request_rate_limit:
+      enabled: <%= ENV['UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_ENABLED'] != 'false' %>  # Since v0.27.2
+      # Requests permitted per window from a single masked client IP. Behind a
+      # reverse proxy without TRUSTED_PROXY_ENABLED=true, every visitor shares
+      # this bucket (see reset_request_rate_limit).
+      max_per_ip: <%= ENV['UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_MAX_PER_IP'] || 10 %>  # Since v0.27.2
+      # Backstop cap per submitted address (catches IP rotation). Keep it at
+      # least 2 * max_per_ip, and lockout at least window, for the reason given
+      # for email_login_request_rate_limit.
+      # Requests from every source count, so other people's requests can use up
+      # the allowance of one address until the lockout ends.
+      max_per_email: <%= ENV['UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_MAX_PER_EMAIL'] || 30 %>  # Since v0.27.2
+      # Counting window in seconds (1 hour).
+      window: <%= ENV['UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.27.2
+      # Lockout duration in seconds once a tier's cap is hit (1 hour).
+      lockout: <%= ENV['UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.27.2
     # Rate limiting for unauthenticated account creation (#3948, audit
     # 2026-07-30 finding #4). POST /auth/create-account previously had no
     # limiter in EITHER auth mode, leaving unthrottled account creation: one
@@ -621,6 +668,15 @@ site:
     # Blocks directory traversal attacks using "../" in paths
     # Critical for preventing unauthorized file access
     path_traversal: <%= ENV['MIDDLEWARE_PATH_TRAVERSAL'] != 'false' %>  # Since v0.24.0
+
+    # Maximum request body size in bytes, refused with 413 before any parser
+    # reads it. When unset, a ceiling is derived from the configured secret
+    # size (site.secret_options.content.maximum_length). Set a positive
+    # integer to override; a non-positive value disables the check; a
+    # non-numeric value is ignored (the derived default is used) and logged
+    # once at boot.
+    # ENV: MIDDLEWARE_MAX_REQUEST_BYTES (default: derived from secret size)
+    max_request_bytes: <%= ENV['MIDDLEWARE_MAX_REQUEST_BYTES'] %>  # Since v0.27.2
     # Refuses (403) a request whose Cookie header carries the session cookie
     # (site.session.key) more than once, so a cookie planted by a sibling or
     # parent host cannot compete with the real one (Onetime::Middleware::
@@ -1106,6 +1162,11 @@ site:
     # (role=colonel at the router + verify_one_of_roles!(colonel:true) in each
     # logic class), which still enforce beneath it.
     #
+    # On every other route a request from outside the list is served, but the
+    # colonel role gives it nothing: the account has only what its own
+    # organization memberships give it. The same goes for a host that
+    # allowed_hosts refuses.
+    #
     # Empty/unset (default): NO-OP. Both surfaces stay reachable and the auth
     # layers are the sole gate — the correct posture for self-hosted
     # single-container installs, which cannot require a VPN. A list that IS set
@@ -1237,8 +1298,8 @@ features:
     # Optional default passphrase for all incoming secrets (nil = no passphrase)
     default_passphrase: <%= ENV['INCOMING_DEFAULT_PASSPHRASE'] || nil %>
     # Rate limiting for anonymous incoming-secret submissions (AZ9). Throttles
-    # per client IP and per client-supplied recipient hash BEFORE any secret is
-    # created or email is sent. Enabled by default (protective); set
+    # per client IP and per configured recipient BEFORE any secret is created
+    # or email is sent. Enabled by default (protective); set
     # INCOMING_RATE_LIMIT_ENABLED=false to opt out. See
     # lib/onetime/security/incoming_rate_limiter.rb.
     rate_limit:
@@ -1631,6 +1692,19 @@ emailer:
   # Set to true only when recipients can reach the app's base URI to
   # load the image; otherwise a broken image looks less trustworthy.
   show_logo: <%= ENV['EMAILER_SHOW_LOGO'] == 'true' %>  # Since v0.25.6
+  # Most notices one address can receive. A notice tells a person what
+  # happened on their account; the action itself is never refused. Counted
+  # for each kind of notice and address. A number that is not a positive
+  # integer means the default. See lib/onetime/security/notice_email_limit.rb.
+  notice_limit:
+    enabled: <%= ENV['NOTICE_EMAIL_LIMIT_ENABLED'] != 'false' %>  # Since v0.27.0
+    # Password changed, new sign-in, two-factor on or off, role changed,
+    # removed from an organization.
+    max_account_notices: <%= ENV['NOTICE_EMAIL_LIMIT_MAX_ACCOUNT_NOTICES'] || 10 %>  # Since v0.27.0
+    # Secret revealed, secret about to expire.
+    max_reveal_notices: <%= ENV['NOTICE_EMAIL_LIMIT_MAX_REVEAL_NOTICES'] || 30 %>  # Since v0.27.0
+    # Counting window in seconds (1 hour).
+    window: <%= ENV['NOTICE_EMAIL_LIMIT_WINDOW'] || 3600 %>  # Since v0.27.0
 
 # Email Provider DNS Validation Settings
 # --------------------------------------

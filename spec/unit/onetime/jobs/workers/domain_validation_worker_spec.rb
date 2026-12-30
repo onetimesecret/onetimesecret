@@ -263,6 +263,8 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
     end
 
     before do
+      # The proof of the sender domain has its own spec (sender_domain_proof_spec.rb).
+      allow(stored).to receive(:sender_domain_proven?).and_return(true)
       allow(stored).to receive(:provider_dns_data).and_return(provider_dns_data_key)
       allow(strategy).to receive(:check_provider_verification_status).and_return(provider_answer)
     end

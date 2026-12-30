@@ -11,13 +11,14 @@
   import { useBranding } from '@/shared/composables/useBranding';
   import { useDomain } from '@/shared/composables/useDomain';
   import { useEntitlements } from '@/shared/composables/useEntitlements';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
   import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
   import { ENTITLEMENTS } from '@/types/organization';
   import { storeToRefs } from 'pinia';
-  import { computed, onMounted, ref, watch } from 'vue';
+  import { computed, nextTick, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
 
@@ -36,7 +37,7 @@
     logoImage,
     faviconImage,
     previewI18n,
-    hasUnsavedChanges,
+    hasUnsavedChanges: hasSettingsChanges,
     isInitialized,
     initialize: initializeBrand,
     saveBranding,
@@ -63,6 +64,10 @@
   const { can } = useEntitlements(organization);
   const canBrand = computed(() => can(ENTITLEMENTS.CUSTOM_BRANDING));
 
+  // The Brand tab unmounts on Delivery, but Update saves both tabs together.
+  const brandPanel = ref<InstanceType<typeof SimpleBrandPanel> | null>(null);
+  const invalidHex = ref<string | null>(null);
+  const hasUnsavedChanges = computed(() => hasSettingsChanges.value || invalidHex.value !== null);
   const isSaveDisabled = computed(() => isLoading.value || !hasUnsavedChanges.value);
 
   // #3780: gate the "Refresh favicon" button. A forced fetch cannot overwrite a
@@ -86,6 +91,35 @@
   ] as const;
   const activeTab = ref<'brand' | 'delivery'>('brand');
 
+  // Both tabs share Update. Validate the draft even when Delivery is unmounted.
+  const deliveryPanel = ref<InstanceType<typeof DeliveryPanel> | null>(null);
+  const overLimitCount = (value?: string | null) => {
+    // The server slices plain text by code point. Native maxlength counts UTF-16 units.
+    const count = Array.from(value ?? '').length;
+    return count > 500 ? count : null;
+  };
+  const overLimitCounts = computed(() => ({
+    pre: overLimitCount(brandSettings.value.instructions_pre_reveal),
+    post: overLimitCount(brandSettings.value.instructions_post_reveal),
+  }));
+
+  const handleSave = async () => {
+    if (isSaveDisabled.value) return;
+    if (invalidHex.value !== null) {
+      activeTab.value = 'brand';
+      await nextTick();
+      brandPanel.value?.focusColor();
+      return;
+    }
+    if (overLimitCounts.value.pre || overLimitCounts.value.post) {
+      activeTab.value = 'delivery';
+      await nextTick();
+      deliveryPanel.value?.focusInvalidInstruction();
+      return;
+    }
+    await saveBranding(brandSettings.value);
+  };
+
   // Reveal state of the persistent preview column, page-held so the Delivery
   // tab can drive it: focusing the post-reveal instructions field flips the
   // preview to the revealed state (and the pre-reveal field flips it back), so
@@ -93,15 +127,30 @@
   // writes back through v-model:revealed.
   const previewRevealed = ref(false);
 
-  // Add loading guard
-  watch(
-    () => isLoading.value,
-    (loading) => {
-      if (!loading && !brandSettings.value) {
-        error.value = createError(t('web.branding.failed_to_load_brand_settings'), 'technical', 'error');
-      }
-    }
+  // Making the covered editor inert moves focus to the document. Return to
+  // the trigger, or to the current tab when Update is disabled after a save.
+  const editor = ref<HTMLElement | null>(null);
+  let trigger: HTMLElement | null = null;
+  const restoreFocus = useRestoreFocus(
+    () => trigger?.matches(':disabled')
+      ? editor.value?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      : trigger,
+    isLoading
   );
+  watch(isLoading, (loading) => {
+    if (loading) {
+      const active = document.activeElement;
+      trigger = active instanceof HTMLElement && editor.value?.contains(active) ? active : null;
+      // WebKit can defer the blur until after a fast response, making the
+      // disabled Update button look like a deliberate focus change.
+      trigger?.blur();
+      return;
+    }
+    void restoreFocus();
+    if (!brandSettings.value) {
+      error.value = createError(t('web.branding.failed_to_load_brand_settings'), 'technical', 'error');
+    }
+  });
 
   // Native navigations bypass Vue Router: the masthead logo is a hard <a href>
   // and the UserMenu has external <a href> items, so the route guard below
@@ -122,7 +171,11 @@
 
 <template>
   <div>
-    <div class="min-h-screen bg-gray-50 dark:bg-gray-900">
+    <!-- Keep keyboard focus out of the covered editor, including the sticky header. -->
+    <div
+      ref="editor"
+      :inert="isLoading || undefined"
+      class="min-h-screen bg-gray-50 dark:bg-gray-900">
       <!-- Header Section. Back + title + Save share one row (opt-in DomainHeader
            affordances), so there's no separate Back row or Save action bar. -->
       <div class="sticky top-[var(--stale-session-notice-height,0px)] z-30">
@@ -136,7 +189,7 @@
           :save-disabled="isSaveDisabled"
           :save-loading="isLoading"
           @back="handleBack"
-          @save="saveBranding(brandSettings)" />
+          @save="handleSave" />
       </div>
 
       <!-- Upgrade banner when custom_branding entitlement is missing -->
@@ -202,6 +255,8 @@
           <!-- Brand tab: the Simple path panel -->
           <SimpleBrandPanel
             v-if="activeTab === 'brand'"
+            ref="brandPanel"
+            v-model:invalid-hex="invalidHex"
             v-model="brandSettings"
             :logo-image="logoImage"
             :on-logo-upload="handleLogoUpload"
@@ -218,6 +273,8 @@
           <DeliveryPanel
             v-else
             v-model="brandSettings"
+            ref="deliveryPanel"
+            :over-limit-counts="overLimitCounts"
             :i18n-enabled="i18n_enabled"
             :preview-i18n="previewI18n"
             @instructions-focus="(field) => (previewRevealed = field === 'post')" />
@@ -232,11 +289,10 @@
             :preview-i18n="previewI18n" />
         </div>
       </div>
-
-      <!-- Loading Overlay -->
-      <LoadingOverlay
-        :show="isLoading"
-        message="Loading brand settings" />
     </div>
+
+    <LoadingOverlay
+      :show="isLoading"
+      :message="isInitialized ? t('web.LABELS.updating') : t('web.LABELS.loading')" />
   </div>
 </template>

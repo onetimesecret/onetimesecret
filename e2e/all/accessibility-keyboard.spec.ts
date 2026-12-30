@@ -2,6 +2,7 @@
 
 import { expect, test, type Locator } from '@playwright/test';
 import { waitForAppReady } from '../support/auth-journey';
+import { THEME_STORAGE_KEY } from '../support/axe';
 
 function boxShadow(control: Locator) {
   return control.evaluate((el) => getComputedStyle(el).boxShadow);
@@ -91,4 +92,55 @@ test('Escape returns focus from the Create Link menu without submitting the draf
   await expect(input).toHaveValue(draft);
   await expect(page).toHaveURL('/');
   expect(await submissions.jsonValue()).toEqual({ count: 0 });
+});
+
+test('Enter and Space each switch the footer theme once and keep focus', async ({ page }) => {
+  await page.goto('/');
+  await waitForAppReady(page);
+
+  const toggle = page.locator('footer').getByTestId('theme-toggle');
+  const isDark = () => page.locator('html').evaluate((el) => el.classList.contains('dark'));
+  await toggle.focus();
+  let dark = await isDark();
+
+  for (const key of ['Enter', 'Space']) {
+    await page.keyboard.press(key);
+    dark = !dark;
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-pressed', String(dark));
+    expect(await isDark()).toBe(dark);
+  }
+});
+
+test('the footer theme works from first paint when the preference is blocked', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.name));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.addInitScript((preference) => {
+    const { getItem, setItem } = Storage.prototype;
+    Storage.prototype.getItem = function (key) {
+      if (key === preference) throw new DOMException('Blocked', 'SecurityError');
+      return getItem.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (key === preference) throw new DOMException('Full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    };
+  }, THEME_STORAGE_KEY);
+
+  await page.goto('/');
+  await waitForAppReady(page);
+  const toggle = page.locator('footer').getByTestId('theme-toggle');
+  const input = page.getByTestId('secret-content-input');
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+  await input.fill('Keyboard navigation test');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+  await expect(input).toHaveValue('Keyboard navigation test');
+  expect(errors).toEqual([]);
 });

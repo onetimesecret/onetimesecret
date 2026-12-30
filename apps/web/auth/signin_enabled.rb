@@ -76,7 +76,7 @@
 #   rather than re-transcribed, so a route that gets classified for one gate
 #   cannot be missed by the other. Deliberately untouched, for the reasons
 #   documented on those constants: UNGATED_ROUTES (account-scoped credential
-#   management — wrong axis, that is ADR-035/SsoOnlyGating), SECOND_FACTOR_ROUTES
+#   management — wrong axis, that is ADR-055/SsoOnlyGating), SECOND_FACTOR_ROUTES
 #   (a second factor is a property of the ACCOUNT, not the request host; gating
 #   it is a lockout), and :logout, which must never 404.
 #

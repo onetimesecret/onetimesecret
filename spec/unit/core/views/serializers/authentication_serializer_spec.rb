@@ -71,6 +71,17 @@ RSpec.describe Core::Views::AuthenticationSerializer do
 
         expect(result).to be(false)
       end
+
+      # A password from simple mode stays on the customer record until its
+      # first use, and the account routes ask for it.
+      it 'goes by the customer record when there is no row', :aggregate_failures do
+        allow(dataset).to receive(:any?).and_return(false)
+        with_password    = instance_double(Onetime::Customer, has_passphrase?: true)
+        without_password = instance_double(Onetime::Customer, has_passphrase?: false)
+
+        expect(described_class.account_has_password?(sess, with_password)).to be(true)
+        expect(described_class.account_has_password?(sess, without_password)).to be(false)
+      end
     end
 
     context 'when the query raises a database error' do

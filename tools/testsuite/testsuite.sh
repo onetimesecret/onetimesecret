@@ -13,7 +13,7 @@ Commands:
   run [filter]                 Offline shell suites (default); filter by filename
   logship [pytest arguments]   Log shipper tests in its locked package environment
   logtide [pytest arguments]   Compatibility alias for logship
-  caddy [unittest arguments]  Real-Caddy log redaction check (requires Caddy)
+  caddy [unittest arguments]  Real-Caddy checks: client address, log redaction (requires Caddy)
   datacheck [minitest arguments]
                               Datacheck tests, scrubbed environment (requires redis-server)
   verify-sentry-build [--quick]
@@ -22,7 +22,7 @@ Commands:
 
 The run command needs Bash 4+, Python 3 and jq, but no services or uv.
 Python commands need uv and Python 3.11+; uv installs locked dependencies.
-The Caddy check needs the transform-encoder plugin.
+The Caddy checks need the example's plugins (docker/variants/caddy.dockerfile).
 The datacheck tests need Ruby, Bundler and redis-server (or valkey-server).
 The Sentry build check needs jq and the repository's Node/pnpm dependencies.
 USAGE
@@ -42,7 +42,7 @@ case "$command" in
     if [ "$command" != caddy ]; then
       exec uv run --locked --project "$TOOL_DIR/../logship" --extra test python -m pytest "$TOOL_DIR/../logship/tests" "$@"
     fi
-    exec uv run --locked --directory "$TOOL_DIR" python "$TOOL_DIR/test_caddy_log_redaction.py" "$@"
+    exec uv run --locked --directory "$TOOL_DIR" python -m unittest discover --pattern 'test_caddy_*.py' "$@"
     ;;
   datacheck)
     exec "${BASH:-bash}" "$ROOT/tools/datacheck/test/run.sh" "$@"

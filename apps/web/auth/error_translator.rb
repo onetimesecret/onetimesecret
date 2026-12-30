@@ -50,6 +50,8 @@ module Auth
       # second copy to keep in sync (otto_hooks cannot do that: Otto dispatches
       # on the exact class name and needs one handler per subclass).
       Onetime::AuthPolicyUnavailable => 503,
+      # Another request is changing the same account; the next one succeeds.
+      Onetime::TemporarilyUnavailable => 503,
     }.freeze
 
     # Per-class log severity for translated exceptions. Mirrors the
@@ -70,6 +72,7 @@ module Auth
       Onetime::AccountProvisioningFailed => :warn,
       Onetime::AccountProvisioningUnavailable => :warn,
       Onetime::AuthPolicyUnavailable => :error,
+      Onetime::TemporarilyUnavailable => :warn,
     }.freeze
 
     # The authdb could not take the request in time: a SQLite write lock held

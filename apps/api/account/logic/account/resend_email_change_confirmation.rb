@@ -31,6 +31,7 @@ module AccountAPI::Logic
 
       def raise_concerns
         require_non_sso_only!
+        require_account_wide_session!
 
         verify_authenticated!
 
@@ -67,6 +68,11 @@ module AccountAPI::Logic
 
         if new_email.to_s.empty?
           raise_form_error('Unable to determine new email address', error_type: :system_error)
+        end
+
+        # ConfirmEmailChange refuses this link, so do not mail it again.
+        unless OT::Utils.normalized_email?(new_email)
+          raise_form_error('Email change request has expired', error_type: :expired)
         end
 
         increment_resend_count

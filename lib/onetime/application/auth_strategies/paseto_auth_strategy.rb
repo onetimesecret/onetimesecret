@@ -16,10 +16,10 @@
 # - No Authorization header, or another scheme (`Basic ...`): a plain
 #   failure. The request is not ours; the next strategy in the chain
 #   decides, exactly as it would have before this strategy existed.
-# - auth.paseto.enabled is off: a plain failure too, whatever the header
-#   says. A disabled strategy behaves as if it were not registered, so a
-#   deployment that never opted in sees no change at all (the stable v3
-#   surface accepts sessions and explicit guest routes only).
+# - auth.paseto.enabled or the API (API_ENABLED) is off: a plain failure
+#   too, whatever the header says. A disabled strategy behaves as if it were
+#   not registered, so a deployment that never opted in sees no change at all
+#   (the stable v3 surface accepts sessions and explicit guest routes only).
 # - A `Bearer` token that is presented and rejected: a TERMINAL failure
 #   (Helpers#credentialed_failure, 401 with a `Bearer` challenge), so an
 #   invalid token can never degrade to anonymous on a noauth-capable chain.
@@ -115,7 +115,7 @@ module Onetime
           # cookie jar), nil for a stateless call; see BasicAuthStrategy for
           # why no `{}` fallback is fabricated here.
           session     = env['rack.session']
-          org_context = load_organization_context(cust, session, env)
+          org_context = load_organization_context(cust, session, env, session_auth: false)
 
           token_metadata = {
             auth_type: 'paseto',
@@ -141,7 +141,7 @@ module Onetime
         protected
 
         def enabled?
-          Onetime.auth_config.paseto_enabled?
+          Onetime.auth_config.paseto_enabled? && !ApiDisabled.active?
         end
 
         # @param token [String] the bearer token as presented

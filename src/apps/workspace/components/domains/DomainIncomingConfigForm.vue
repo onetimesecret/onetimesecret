@@ -4,20 +4,17 @@
 /**
  * Domain Incoming Secrets Configuration Form
  *
- * Single editable recipients list. The composable owns plaintext
- * recipients (admin view); this component renders/edits them and emits
- * changes back. No dual-state, no "pending vs configured" split, no
- * replace-warning confirm dialog — saving simply writes the current
- * formState back to the server.
+ * The composable owns the editable list and the last server snapshot.
+ * Show both when an immediate recipient edit is still unconfirmed.
  */
 import { useI18n } from 'vue-i18n';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { z } from 'zod';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
 import { incomingMemoLength } from '@/shared/utils/incomingMemo';
 import { MEMO_LABEL_LIMIT, MEMO_PROMPT_LIMIT } from '@/schemas/shapes/domains/incoming-config';
-import { hasIncomingSettings, type IncomingConfigFormState } from '@/shared/composables/useIncomingConfig';
+import { hasIncomingSettings, recipientsEqual, type IncomingConfigFormState } from '@/shared/composables/useIncomingConfig';
 import { useInheritedPassphraseRequirement } from '@/shared/composables/useInheritedPassphraseRequirement';
 
 const emailSchema = z.string().email();
@@ -28,6 +25,7 @@ interface Props {
   isLoading?: boolean;
   isSaving?: boolean;
   isDeleting?: boolean;
+  needsReload?: boolean;
   hasUnsavedChanges?: boolean;
   maxRecipients?: number;
   error?: string;
@@ -90,6 +88,9 @@ const inheritedPassphraseHint = computed(() => {
 const newEmail = ref('');
 const newName = ref('');
 const emailError = ref<string | null>(null);
+const hasRecipientDraft = computed(() => !!(newEmail.value.trim() || newName.value.trim()));
+
+defineExpose({ hasRecipientDraft });
 
 // ---------------------------------------------------------------------------
 // Computed
@@ -98,6 +99,12 @@ const emailError = ref<string | null>(null);
 const isEnabled = computed(() => props.formState.enabled);
 
 const recipientCount = computed(() => props.formState.recipients.length);
+
+// A successful switch clears the previous error without saving recipient edits.
+const recipientsDiffer = computed(() =>
+  !!props.savedFormState && !recipientsEqual(props.formState.recipients, props.savedFormState.recipients)
+);
+const showRecipientWarning = computed(() => recipientsDiffer.value && !props.isSaving && !props.needsReload);
 
 const canAddMore = computed(() => recipientCount.value < props.maxRecipients);
 
@@ -190,9 +197,26 @@ function handleRemoveRecipient(index: number): void {
   emit('removeRecipient', index);
 }
 
+const maxTtlInput = ref<HTMLInputElement | null>(null);
+const invalidMaxTtl = ref<{ value: string; message: string } | null>(null);
+
 function handleSave(): void {
   if (!props.hasUnsavedChanges || props.isSaving || props.isDeleting || memoTooLong.value) return;
+  if (!maxTtlInput.value?.reportValidity() || invalidMaxTtl.value) return;
   emit('save');
+}
+
+function resetMaxTtlDraft(): void {
+  // An incomplete number like "1e" already reads as ''. Vue can skip
+  // writing the saved blank, leaving the browser in the badInput state.
+  const input = maxTtlInput.value;
+  if (input?.validity.badInput) input.value = '';
+  invalidMaxTtl.value = null;
+}
+
+function handleDiscard(): void {
+  resetMaxTtlDraft();
+  emit('discard');
 }
 
 function handleEmailInput(event: Event): void {
@@ -205,6 +229,11 @@ function handleEmailInput(event: Event): void {
 
 const showDeleteConfirm = ref(false);
 
+// A save or refresh replaces the snapshot that the owner was reviewing.
+watch(() => props.savedFormState, () => {
+  showDeleteConfirm.value = false;
+});
+
 function handleDelete(): void {
   emit('delete');
   showDeleteConfirm.value = false;
@@ -214,9 +243,27 @@ function handleToggleEnabled(): void {
   emit('update:enabled', !props.formState.enabled);
 }
 
+// Keep the draft if deletion failed or an unrelated immediate action succeeded.
+watch(() => props.isDeleting, (deleting) => {
+  if (!deleting && !canDelete.value) resetMaxTtlDraft();
+});
+
+function showMaxTtlError(): void {
+  if (invalidMaxTtl.value && maxTtlInput.value) {
+    invalidMaxTtl.value.message = maxTtlInput.value.validationMessage;
+  }
+}
+
 function updateMaxTtl(event: Event): void {
   const input = event.target as HTMLInputElement;
-  if (input.reportValidity()) emit('update:maxTtl', input.value === '' ? null : input.valueAsNumber);
+  // Keep an invalid draft across re-renders without treating an incomplete
+  // number (whose DOM value is empty) as an intentional clear.
+  if (!input.validity.valid) {
+    invalidMaxTtl.value = { value: input.value, message: '' };
+    return;
+  }
+  invalidMaxTtl.value = null;
+  emit('update:maxTtl', input.value === '' ? null : input.valueAsNumber);
 }
 </script>
 
@@ -270,7 +317,7 @@ function updateMaxTtl(event: Event): void {
         role="switch"
         :disabled="isSaving || isDeleting"
         :aria-checked="isEnabled"
-        aria-describedby="incoming-enabled-hint"
+        :aria-describedby="showRecipientWarning ? 'incoming-enabled-hint incoming-recipient-warning' : 'incoming-enabled-hint'"
         @click="handleToggleEnabled"
         :class="[
           'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800',
@@ -322,36 +369,71 @@ function updateMaxTtl(event: Event): void {
         </p>
       </div>
 
-      <!-- Recipients List (single source of truth) -->
       <div
-        v-if="hasAnyRecipients"
+        v-if="showRecipientWarning && savedFormState"
+        data-testid="incoming-confirmed-recipients"
+        class="space-y-2 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900
+               dark:bg-amber-900/20 dark:text-amber-200">
+        <p id="incoming-recipient-warning" role="alert">
+          {{ t('web.domains.incoming.recipients_unconfirmed', {
+            save: t('web.domains.incoming.save_changes'),
+            discard: t('web.domains.incoming.discard_changes'),
+          }) }}
+        </p>
+        <h4 class="font-medium">
+          {{ t('web.domains.incoming.last_confirmed_recipients') }}
+          <span>({{ savedFormState.recipients.length }})</span>
+        </h4>
+        <ul v-if="savedFormState.recipients.length" class="space-y-1">
+          <li
+            v-for="recipient in savedFormState.recipients"
+            :key="recipient.email"
+            class="wrap-break-word">
+            <span class="font-medium">{{ recipient.name }}</span>
+            {{ recipient.email }}
+          </li>
+        </ul>
+      </div>
+
+      <!-- Only the proposed list is editable. Keep its indices for Remove. -->
+      <div
+        v-if="hasAnyRecipients || recipientsDiffer"
         class="space-y-2">
         <h4
           class="text-sm font-medium text-gray-700 dark:text-gray-300"
           data-testid="incoming-recipients-list-heading">
-          {{ t('web.domains.incoming.recipients_list_heading') }}
+          {{ recipientsDiffer
+            ? t('web.domains.incoming.proposed_recipients')
+            : t('web.domains.incoming.recipients_list_heading') }}
           <span class="ml-1 text-gray-500 dark:text-gray-400">
             ({{ recipientCount }})
           </span>
         </h4>
-        <ul class="divide-y divide-gray-200 rounded-md border border-gray-200 dark:divide-gray-700 dark:border-gray-700">
+        <ul
+          v-if="hasAnyRecipients"
+          class="divide-y divide-gray-200 rounded-md border border-gray-200
+                 dark:divide-gray-700 dark:border-gray-700">
           <li
             v-for="(recipient, index) in formState.recipients"
             :key="`recipient-${index}-${recipient.email}`"
-            class="flex items-center justify-between px-4 py-3">
-            <div class="flex items-center gap-3">
-              <div class="flex size-8 items-center justify-center rounded-full bg-brand-100 dark:bg-brand-900/30">
+            class="flex items-center justify-between gap-2 px-4 py-3">
+            <div class="flex min-w-0 items-center gap-3">
+              <div
+                class="flex size-8 shrink-0 items-center justify-center rounded-full
+                       bg-brand-100 dark:bg-brand-900/30">
                 <OIcon
                   collection="heroicons"
                   name="user"
                   class="size-4 text-brand-600 dark:text-brand-400"
                   aria-hidden="true" />
               </div>
-              <div>
+              <div class="min-w-0 wrap-anywhere">
                 <p class="text-sm font-medium text-gray-900 dark:text-white">
                   {{ recipient.name || t('web.domains.incoming.name_placeholder') }}
                 </p>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
+                <p
+                  :id="`incoming-recipient-email-${index}`"
+                  class="text-xs text-gray-500 dark:text-gray-400">
                   {{ recipient.email }}
                 </p>
               </div>
@@ -360,14 +442,20 @@ function updateMaxTtl(event: Event): void {
               type="button"
               @click="handleRemoveRecipient(index)"
               :disabled="isSaving || isDeleting"
-              class="inline-flex items-center gap-1 rounded px-2 py-1 text-sm text-red-600 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-900/20"
-              :aria-label="t('web.domains.incoming.remove_recipient')">
+              class="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-sm
+                     text-red-600 hover:bg-red-50 focus-visible:outline-2
+                     focus-visible:outline-offset-2 focus-visible:outline-red-600
+                     disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400
+                     dark:hover:bg-red-900/20"
+              :aria-labelledby="`incoming-remove-${index} incoming-recipient-email-${index}`">
               <OIcon
                 collection="heroicons"
                 name="x-mark"
                 class="size-4"
                 aria-hidden="true" />
-              <span class="sr-only sm:not-sr-only">
+              <span
+                :id="`incoming-remove-${index}`"
+                class="sr-only sm:not-sr-only">
                 {{ t('web.domains.incoming.remove_recipient') }}
               </span>
             </button>
@@ -377,7 +465,7 @@ function updateMaxTtl(event: Event): void {
 
       <!-- Empty State -->
       <div
-        v-if="!hasAnyRecipients && !isLoading"
+        v-if="!hasAnyRecipients && !recipientsDiffer && !isLoading"
         class="rounded-lg border border-gray-200 bg-gray-50 py-10 text-center dark:border-gray-700 dark:bg-gray-800/40">
         <OIcon
           collection="heroicons"
@@ -468,7 +556,7 @@ function updateMaxTtl(event: Event): void {
 
       <!-- Recipient Count -->
       <p
-        v-if="hasAnyRecipients"
+        v-if="hasAnyRecipients && !recipientsDiffer"
         class="mt-4 text-sm text-gray-500 dark:text-gray-400"
         data-testid="incoming-recipients-usage">
         {{ t('web.domains.incoming.recipients_usage', { count: recipientCount, max: maxRecipients }) }}
@@ -509,14 +597,27 @@ function updateMaxTtl(event: Event): void {
         </label>
         <input
           id="incoming-max-ttl"
+          ref="maxTtlInput"
           type="number"
           min="60"
+          :max="Number.MAX_SAFE_INTEGER"
           step="1"
           inputmode="numeric"
-          :value="formState.max_ttl"
-          aria-describedby="incoming-max-ttl-hint"
+          :value="invalidMaxTtl?.value ?? formState.max_ttl"
+          :aria-invalid="!!invalidMaxTtl"
+          :aria-describedby="invalidMaxTtl
+            ? 'incoming-max-ttl-hint incoming-max-ttl-error'
+            : 'incoming-max-ttl-hint'"
           class="mt-1 field-input tabular-nums"
-          @change="updateMaxTtl" />
+          @input="updateMaxTtl"
+          @blur="showMaxTtlError"
+          @keydown.enter="showMaxTtlError" />
+        <p
+          id="incoming-max-ttl-error"
+          role="alert"
+          class="text-sm text-red-600 dark:text-red-400">
+          {{ invalidMaxTtl?.message }}
+        </p>
         <p
           id="incoming-max-ttl-hint"
           class="mt-1 field-hint">
@@ -648,7 +749,7 @@ aria-hidden="true" />
         <button
           v-if="hasUnsavedChanges && !showDeleteConfirm"
           type="button"
-          @click="emit('discard')"
+          @click="handleDiscard"
           :disabled="isSaving"
           class="btn-secondary">
           {{ t('web.domains.incoming.discard_changes') }}
@@ -659,7 +760,7 @@ aria-hidden="true" />
       <button
         v-if="hasUnsavedChanges"
         type="submit"
-        :disabled="!hasUnsavedChanges || isSaving || isDeleting || memoTooLong"
+        :disabled="!hasUnsavedChanges || isSaving || isDeleting || memoTooLong || !!invalidMaxTtl"
         class="btn-primary">
         <OIcon
           v-if="isSaving"

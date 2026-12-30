@@ -298,8 +298,9 @@ module Onetime
         puts <<~MESSAGE
 
           #{stats[:ambiguous_origin]} outside row(s) were left untouched: the account's signup_domain_id does
-          not name this domain, so the identity may have been bound by the platform or by
-          another tenant that names the same issuer. Review each by hand.
+          not name this domain, or the account is from a password sign-up, so the identity
+          may have been linked later, or bound by the platform or by another tenant that
+          names the same issuer. Review each by hand; --json gives the reason per row.
         MESSAGE
       end
 
@@ -391,8 +392,9 @@ module Onetime
             --issuer here; it replaces the derived issuer and nothing else. The
             value is used as the complete issuer column value, byte for byte,
             with no derivation applied: for SAML the stored form is
-            "<domain_id>|<IdP EntityID>", not the EntityID alone. A run that
-            scans 0 rows is not evidence of a clean install until the issuer
+            "<domain_id>|<IdP EntityID>", not the EntityID alone, and
+            "<domain_id>~<n>|<IdP EntityID>" once the domain was transferred
+            (n is its ownership_generation). A run that scans 0 rows is not evidence of a clean install until the issuer
             matches what the rows were stamped with. Only oidc, entra_id and
             saml domains are audited; a pre-#3902 github or google record is
             refused, with or without --issuer.
@@ -404,8 +406,10 @@ module Onetime
             that address is refused because the account already exists).
 
             A row is unlinked ONLY when the account's signup_domain_id names this
-            domain. For oidc and entra_id the identity key is shared by every tenant
-            and platform configuration that names the same IdP, so any other
+            domain and the account is not from a password sign-up
+            (provisioning_origin domain_signup or invite), which records the
+            domain too. For oidc and entra_id the identity key is shared by every
+            tenant and platform configuration that names the same IdP, so any other
             outside row is reported as "skipped (ambiguous origin)" and left for
             manual review.
 

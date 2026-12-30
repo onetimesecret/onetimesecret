@@ -27,7 +27,7 @@ RSpec.describe Onetime::Application::AuthStrategies::PasetoAuthStrategy do
 
       attr_accessor :session_identity
 
-      def load_organization_context(_cust, _session, _env)
+      def load_organization_context(_cust, _session, _env, **)
         {}
       end
 

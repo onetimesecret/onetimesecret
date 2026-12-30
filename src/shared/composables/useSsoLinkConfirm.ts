@@ -20,16 +20,19 @@
  *       passwordless account.
  *
  * INVARIANT (#3840): email may LOCATE an account; only a demonstrated credential
- * may BIND an identity. Here the credential is MAILBOX CONTROL. The token is
- * single-use and short-lived; every failure is a DEAD-END (the token is spent or
- * the account moved) — there is no retryable input on this page, so the view
- * surfaces the specific reason and points the user back to sign in with SSO,
- * which re-issues the email.
+ * may BIND an identity. Here the credential is MAILBOX CONTROL. The mailbox does
+ * not prove who owns the SSO identity, so the backend answers the token only in the
+ * browser session that made the SSO sign-in. The token is single-use and
+ * short-lived; every failure is a DEAD-END on this page — there is no retryable
+ * input here, so the view surfaces the specific reason and points the user back to
+ * sign in with SSO, which re-issues the email.
  *
  * Backend contract (pinned; flag mismatches):
  * - GET  /auth/sso-link-confirm/:token  200 => { provider, email }
  *                                       404 { error, error_code: 'link_expired' }
  *                                             => missing / consumed / expired
+ *                                       409 link_other_browser => another browser made
+ *                                             the SSO sign-in; the token is kept for it
  *                                       500 { error } => code-less; the STORE read
  *                                             failed, so the token is untouched and
  *                                             still live. Classified 'link_error',
@@ -44,6 +47,7 @@
  *                                                        account vanished / not loginable
  *                                403 account_unverified => the account's address is not
  *                                                        verified; nothing was linked
+ *                                409 link_other_browser => as on GET; nothing was linked
  *                                409 link_conflict    => account re-emailed since issuance,
  *                                                        or (provider,issuer,uid) bound elsewhere
  *                                409 link_invalidated => a credential change advanced the
@@ -89,6 +93,7 @@ import { useI18n } from 'vue-i18n';
  */
 const CONFIRM_ERROR_CODES = [
   'link_expired',
+  'link_other_browser',
   'account_unverified',
   'link_conflict',
   'link_invalidated',
@@ -101,9 +106,10 @@ const CONFIRM_ERROR_CODES = [
  * Typed failure the view maps to copy. They differ in WHY the link can't be
  * completed and therefore in the message shown before sending the user back to
  * sign in. All are terminal for the current attempt — there is no retryable
- * input on this page. Two codes leave the UNDERLYING token live:
- * 'link_error' raised by the GET path (our outage, nothing consumed) and
- * 'confirm_rate_limited' (the POST was refused BEFORE consuming the token), so
+ * input on this page. Three codes leave the UNDERLYING token live:
+ * 'link_error' raised by the GET path (our outage, nothing consumed),
+ * 'confirm_rate_limited' (the POST was refused BEFORE consuming the token) and
+ * 'link_other_browser' (it still works in the browser that asked for it), so
  * their copy must never claim the link expired; returning to sign in re-issues
  * a fresh email and works regardless.
  */
@@ -190,6 +196,7 @@ export function useSsoLinkConfirm() {
 
   function messageForCode(code: SsoLinkConfirmErrorCode): string {
     if (code === 'link_expired') return t('web.sso_link_confirm.errors.link_expired');
+    if (code === 'link_other_browser') return t('web.sso_link_confirm.errors.link_other_browser');
     if (code === 'account_unverified') return t('web.sso_link_confirm.errors.account_unverified');
     if (code === 'link_conflict') return t('web.sso_link_confirm.errors.link_conflict');
     if (code === 'link_invalidated') return t('web.sso_link_confirm.errors.link_invalidated');

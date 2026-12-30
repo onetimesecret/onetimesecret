@@ -16,7 +16,25 @@ module Auth::Config::Features
       # AUTH_WEBAUTHN_VERIFY_ACCOUNT / AUTH_WEBAUTHN_AUTOFILL with == 'true'
       # semantics — only the literal string 'true' enables; default OFF).
       auth.enable :webauthn, :webauthn_login, :webauthn_modify_email
-      auth.enable :webauthn_verify_account if Onetime.auth_config.webauthn_verify_account_enabled?
+      if Onetime.auth_config.webauthn_verify_account_enabled?
+        auth.enable :webauthn_verify_account
+
+        # Adding a passkey asks for the account's password, so that a stolen
+        # session cannot add one. The verify-account route has no session: the
+        # emailed key is the proof there. A password the account has at that
+        # point was chosen before the address was proven, and its owner may not
+        # know it. It must not block the verification, which removes it
+        # (after_verify_account, hooks/account.rb).
+        # rubocop:disable Lint/NestedMethodDefinition -- auth_class_eval evaluates in Auth class context
+        auth.auth_class_eval do
+          private
+
+          def two_factor_password_match?(password)
+            current_route == :verify_account || super
+          end
+        end
+        # rubocop:enable Lint/NestedMethodDefinition
+      end
       auth.enable :webauthn_autofill if Onetime.auth_config.webauthn_autofill_enabled?
 
       # WebAuthn configuration.

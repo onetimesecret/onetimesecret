@@ -137,7 +137,9 @@ module Onetime
         # @return [Check]
         def validate
           return reject(:blank) if @domain_input.empty?
-          return reject(:invalid) unless Onetime::CustomDomain.valid?(@domain_input)
+          unless Onetime::CustomDomain.valid?(@domain_input)
+            return reject(:invalid, message: Onetime::CustomDomain.invalid_name_message(@domain_input))
+          end
           return reject(:overlaps_canonical) if Onetime::CustomDomain.overlaps_canonical_domain?(@domain_input)
 
           display_domain = Onetime::CustomDomain.parse(@domain_input, @org.objid).display_domain
@@ -243,11 +245,11 @@ module Onetime
           AdoptionReport.for(domain).tap { |report| report.log('Domains::Create') }
         end
 
-        def reject(status, display_domain = nil)
+        def reject(status, display_domain = nil, message: REJECTIONS.fetch(status))
           Check.new(
             status: status,
             display_domain: display_domain,
-            message: REJECTIONS.fetch(status),
+            message: message,
             claims_orphan: false,
           )
         end

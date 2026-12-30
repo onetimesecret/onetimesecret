@@ -54,8 +54,10 @@ module ColonelAPI
           redis_uri                                   = Onetime.conf.get('redis.uri', nil)
           @config_sections[:diagnostics]['redis_uri'] = redis_uri && OT::Utils.redact_uri_userinfo(redis_uri, keep_username: true, mask: '****')
 
-          # Features config (top-level 'features' key)
-          @config_sections[:features] = Onetime.conf.get('features', {})
+          # Features config (top-level 'features' key). Carries the Approximated
+          # API key and the incoming default passphrase — mask the same way
+          # (flags, hosts, strategies and limits stay visible).
+          @config_sections[:features] = mask_secrets(deep_copy(Onetime.conf.get('features', {})))
 
           success_data
         end
@@ -88,15 +90,33 @@ module ColonelAPI
         SECRET_KEY_PATTERN = /user|pass|secret|key|token|password/i
         private_constant :SECRET_KEY_PATTERN
 
-        # Recursively mask every credential-bearing string value in a (already
-        # deep-copied) config section, keying off the FIELD NAME. Non-string
-        # values under a secret key (e.g. a nested hash) are recursed into.
+        # Keys that SECRET_KEY_PATTERN matches by name but whose value is a
+        # translation lookup key, not a credential
+        # (features.regions.jurisdictions[].display_name_i18n_key). The value
+        # stays visible.
+        I18N_KEY_PATTERN = /i18n_key\z/i
+        private_constant :I18N_KEY_PATTERN
+
+        # Keys whose value is a passphrase. A passphrase is short and chosen
+        # by a person, so the 4 characters mask_key keeps would show much of
+        # it: the value is replaced whole. Every set value is replaced,
+        # whatever YAML made of it: an unquoted `[word]` or `{word}` is a
+        # passphrase that was meant as text.
+        PASSPHRASE_KEY_PATTERN = /passphrase\z/i
+        private_constant :PASSPHRASE_KEY_PATTERN
+
+        # Recursively mask every credential-bearing value in a (already
+        # deep-copied) config section, keying off the FIELD NAME. A Hash
+        # under a secret key is a section and is recursed into.
         def mask_secrets(obj)
           case obj
           when Hash
             obj.each_with_object({}) do |(k, v), acc|
-              acc[k] = if k.to_s.match?(SECRET_KEY_PATTERN) && v.is_a?(String)
-                         mask_key(v)
+              name   = k.to_s
+              acc[k] = if name.match?(PASSPHRASE_KEY_PATTERN)
+                         v.nil? ? nil : '****'
+                       elsif name.match?(SECRET_KEY_PATTERN) && !name.match?(I18N_KEY_PATTERN)
+                         mask_credential(v)
                        else
                          mask_secrets(v)
                        end
@@ -105,6 +125,21 @@ module ColonelAPI
             obj.map { |v| mask_secrets(v) }
           else
             obj
+          end
+        end
+
+        # The value of a secret key. Its type is not a test for a credential:
+        # YAML gives one to each unquoted value, so a credential is an Integer
+        # when it is all digits, a Date when it reads as one, a Symbol when it
+        # starts with a colon and an Array when it is in brackets. nil is an
+        # unset value, and true and false are a flag
+        # (features.organizations.incoming_secrets_enabled).
+        def mask_credential(value)
+          case value
+          when nil, true, false then value
+          when Hash             then mask_secrets(value)
+          when Array            then value.map { |item| mask_credential(item) }
+          else mask_key(value.to_s)
           end
         end
 

@@ -75,6 +75,88 @@ describe('useSecretConcealer', () => {
       vi.mocked(useSecretStore).mockReturnValue(store as ReturnType<typeof useSecretStore>);
     });
 
+    describe('switching workspaces with an unfinished draft', () => {
+      function startDraft(kind: 'conceal' | 'generate' = 'conceal') {
+        useBootstrapStore().$patch({
+          authenticated: true,
+          organization: { objid: 'a', extid: 'on-a', display_name: 'North', is_default: true },
+          secret_options: { default_ttl: 3600, ttl_options: [60, 300, 3600] },
+        });
+        const organizations = useOrganizationStore();
+        const north = organizations.currentOrganization!;
+        const south = {
+          ...north, objid: 'b', extid: 'on-b', display_name: 'South',
+          sharing_policy: {
+            passphrase_required: false, max_ttl: 60,
+            recipient_email_mode: 'disabled' as const, recipient_email_domains: [],
+          },
+        };
+        const instance = useSecretConcealer({
+          draftWorkspaceId: () => organizations.currentOrganization?.objid,
+        });
+        const dispatch = useSecretStore()[kind];
+        if (kind === 'conceal') instance.operations.updateField('secret', 'synthetic draft');
+        instance.operations.updateField('ttl', 300);
+        instance.operations.updateField('recipient', 'reader@example.com');
+        organizations.setCurrentOrganization(south);
+        return { ...instance, dispatch, organizations, north, south };
+      }
+
+      it.each(['conceal', 'generate'] as const)(
+        'submits the original options on return for %s',
+        async kind => {
+          const { form, submit, dispatch, organizations, north } = startDraft(kind);
+          expect(form).toMatchObject({ recipient: '', ttl: 60 });
+          organizations.setCurrentOrganization(north);
+          await submit(kind);
+          expect(dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            recipient: 'reader@example.com', ttl: 300,
+          }));
+        }
+      );
+
+      it('restores only in the original workspace and applies its latest limits', () => {
+        const { form, organizations, north, south } = startDraft();
+        organizations.setCurrentOrganization({ ...north, objid: 'c', extid: 'on-c' });
+        expect(form).toMatchObject({ recipient: '', ttl: 60 });
+        organizations.setCurrentOrganization({
+          ...north, sharing_policy: { ...south.sharing_policy, max_ttl: 120 },
+        });
+        expect(form).toMatchObject({ recipient: '', ttl: 120 });
+        organizations.setCurrentOrganization(north);
+        expect(form).toMatchObject({ recipient: '', ttl: 120 });
+      });
+
+      it('respects an explicit change to one option while away', () => {
+        const { form, operations, organizations, north } = startDraft();
+        organizations.setCurrentOrganization({ ...north, objid: 'c', extid: 'on-c' });
+        operations.updateField('recipient', 'other@example.com');
+        organizations.setCurrentOrganization(north);
+        expect(form).toMatchObject({ recipient: 'other@example.com', ttl: 300 });
+      });
+
+      it('keeps an explicit shorter lifetime without losing the original recipient', () => {
+        const { form, operations, organizations, north } = startDraft();
+        organizations.setCurrentOrganization({ ...north, objid: 'c', extid: 'on-c' });
+        operations.updateField('ttl', 120);
+        organizations.setCurrentOrganization(north);
+        expect(form).toMatchObject({ recipient: 'reader@example.com', ttl: 120 });
+      });
+
+      it.each(['reset', 'replace', 'sign out', 'account change'])('discards options on %s', action => {
+        const { form, operations, organizations, north } = startDraft();
+        if (action === 'reset') operations.reset();
+        if (action === 'replace') operations.updateField('secret', 'replacement');
+        if (action === 'account change') useBootstrapStore().$patch({ custid: 'another' });
+        if (action === 'sign out') {
+          useBootstrapStore().$patch({ authenticated: false });
+          useBootstrapStore().$patch({ authenticated: true });
+        }
+        organizations.setCurrentOrganization(north);
+        expect(form).toMatchObject({ recipient: '', ttl: 60 });
+      });
+    });
+
     it('initializes with empty state', () => {
       const { form, isSubmitting } = useSecretConcealer();
 
@@ -122,13 +204,84 @@ describe('useSecretConcealer', () => {
       return { instance, dispatch, onSuccess };
     }
 
+    describe('Create Link retry', () => {
+      async function failedSubmission(stayOnPage = true) {
+        const instance = useSecretConcealer({ stayOnPage: () => stayOnPage });
+        const notices = useNotificationsStore();
+        const conceal = vi.mocked(useSecretStore().conceal);
+        fillForm(instance, 'conceal');
+        captureAppLogs();
+        conceal.mockRejectedValueOnce(new Error('Request failed'));
+        await expect(instance.submit()).resolves.toBeUndefined();
+        expect(notices.isVisible).toBe(true);
+        expect(notices.message).toBe('web.COMMON.unexpected_error');
+        return { instance, notices, conceal };
+      }
+
+      it('keeps the error during a retry and clears it when the receipt arrives', async () => {
+        const { instance, notices, conceal } = await failedSubmission();
+        conceal.mockRejectedValueOnce(new Error('Still unavailable'));
+        await expect(instance.submit()).resolves.toBeUndefined();
+        expect(notices.isVisible).toBe(true);
+
+        const retry = instance.submit();
+        expect(notices.isVisible).toBe(true);
+        await expect(retry).resolves.toEqual(mockResponse);
+        expect(notices.isVisible).toBe(false);
+      });
+
+      it('leaves a newer error alone even when it has the same text', async () => {
+        const { instance, notices } = await failedSubmission();
+        const retry = instance.submit();
+        notices.show(notices.message, notices.severity, 'top', 0);
+        await expect(retry).resolves.toEqual(mockResponse);
+        expect(notices.isVisible).toBe(true);
+        expect(notices.duration).toBe(0);
+      });
+
+      it('keeps the queue behind the confirmation when the receipt page fails', async () => {
+        const { instance, notices } = await failedSubmission(false);
+        notices.enqueue('Another notice', 'info');
+        vi.mocked(mockRouter.push).mockRejectedValueOnce(new Error('Navigation failed'));
+
+        await expect(instance.submit()).resolves.toEqual(mockResponse);
+        expect(notices.message).toBe('web.receipt.created_success');
+        notices.hide();
+        await nextTick();
+        expect(notices.message).toBe('Another notice');
+      });
+
+      it('keeps the queue behind a generated password warning', async () => {
+        useBootstrapStore().ui.capabilities = { receipt: false };
+        const fetchReceipt = vi.fn().mockRejectedValue(new Error('Read failed'));
+        vi.mocked(useSecretStore).mockReturnValue({ ...useSecretStore(), fetchReceipt });
+        const { instance, notices } = await failedSubmission();
+        notices.enqueue('Another notice', 'info');
+
+        await expect(instance.submit('generate')).resolves.toEqual(mockResponse);
+        expect(notices.message).toBe('web.secrets.generated_password_not_shown');
+        notices.hide();
+        await nextTick();
+        expect(notices.message).toBe('Another notice');
+      });
+
+      it('lets a queued notice appear after a successful retry', async () => {
+        const { instance, notices } = await failedSubmission();
+        notices.enqueue('Another notice', 'info');
+        await expect(instance.submit()).resolves.toEqual(mockResponse);
+        await nextTick();
+        expect(notices.message).toBe('Another notice');
+        expect(notices.isVisible).toBe(true);
+      });
+    });
+
     describe.each(['conceal', 'generate'] as const)('%s submission in flight', (mode) => {
       it('skips same-tick and later duplicates while a request is pending', async () => {
         const request = deferred<typeof mockResponse>();
         const { instance, dispatch, onSuccess } = prepareSubmission(mode);
         dispatch.mockReturnValueOnce(request.promise);
         const validate = vi.spyOn(instance.validation, mode === 'conceal' ? 'validate' : 'validateGenerate');
-        const notify = vi.spyOn(useNotificationsStore(), 'show').mockImplementation(() => {});
+        const notify = vi.spyOn(useNotificationsStore(), 'show');
 
         const first = instance.submit(mode);
         const sameTick = await instance.submit(mode);
@@ -187,7 +340,7 @@ describe('useSecretConcealer', () => {
 
       it('clears busy state after an API failure and permits an explicit retry', async () => {
         const { instance, dispatch, onSuccess } = prepareSubmission(mode);
-        const notify = vi.spyOn(useNotificationsStore(), 'show').mockImplementation(() => {});
+        const notify = vi.spyOn(useNotificationsStore(), 'show');
         const logs = captureAppLogs();
         dispatch.mockRejectedValueOnce(new Error('Synthetic request failed'));
 
@@ -450,7 +603,7 @@ describe('useSecretConcealer', () => {
     });
 
     // useSecretForm checks the typed address against the selected policy:
-    // the text after the last "@", lower-cased, must equal a listed domain.
+    // the domain must match one listed domain after IDN conversion.
     // The server sends the listed domains already normalized (lower-case
     // A-labels). The error message tells the policy check from the schema's
     // email check, which runs first and suppresses the policy check.
@@ -487,7 +640,9 @@ describe('useSecretConcealer', () => {
           return submitted;
         }
         const message = validation.errors.get('recipient');
-        return message === restricted ? restricted : message ? invalidEmail : 'no recipient error';
+        if (message === restricted) return restricted;
+        expect(message).toBe('web.settings.profile.invalid_email');
+        return invalidEmail;
       }
 
       describe.each(['conceal', 'generate'] as const)('%s', kind => {
@@ -502,36 +657,53 @@ describe('useSecretConcealer', () => {
           [['example.com', 'eng.example.com'], 'user@ops.example.com', restricted],
           [['xn--bcher-kva.example'], 'user@xn--bcher-kva.example', submitted],
           [['xn--bcher-kva.example'], 'user@XN--BCHER-KVA.example', submitted],
+          [['xn--bcher-kva.example'], 'user@bücher.example', submitted],
+          [['xn--e1afmkfd.xn--p1ai'], 'user@пример.рф', submitted],
+          [['xn--e1afmkfd.xn--p1ai'], 'user@xn--e1afmkfd.xn--p1ai', submitted],
+          [['xn--e1afmkfd.xn--p1ai'], 'user@xn--e1afmkfd.рф', submitted],
+          [['xn--e1afmkfd.xn--p1ai'], 'user@mail.пример.рф', restricted],
+          [['example.com'], 'user@example.xn--a', invalidEmail],
+          [['example.com'], 'user@xn--p1ai', invalidEmail],
+          [['example.com'], 'user@example.1', invalidEmail],
+          [['example.com'], 'user@пример.рф', restricted],
+          [['example.com'], 'a..b@пример.рф', invalidEmail],
+          [['xn--bcher-kva.example'], 'Case+tag@BÜCHER.example', submitted],
+          [['xn--bcher-kva.example'], 'user@bu\u0308cher.example', submitted],
+          [['xn--bcher-kva.example'], 'user@mail.bücher.example', restricted],
           [['xn--bcher-kva.example'], 'user@bucher.example', restricted],
+          [['xn--bcher-kva.example'], 'user@bücher.example.', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@-bücher.example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@bücher-.example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@bücher..example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@bücher.example/path', invalidEmail],
+          [['xn--bcher-kva.example'], 'a@b@bücher.example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@ｂücher.example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@bücher。example', invalidEmail],
           // Malformed addresses fail the schema email check before the policy.
           [['example.com'], 'a@b@example.com', invalidEmail],
           [['example.com'], '@example.com', invalidEmail],
           [['example.com'], 'user@', invalidEmail],
           [['example.com'], 'user@example.com.', invalidEmail],
           [['example.com'], 'user@-bad.example.com', invalidEmail],
+          [['example.com'], 'user@bad-.example.com', invalidEmail],
+          [['example.com'], `user@${'a'.repeat(64)}.example`, invalidEmail],
           [['example.com'], 'userexample.com', invalidEmail],
         ])('restricted to %j: %s is %s', async (domains, recipient, expected) => {
           selectPolicy('restricted', domains);
           expect(await outcome(kind, recipient)).toBe(expected);
         });
 
-        // The server accepts the Unicode spelling of a listed IDN (its
-        // comparison key is the stored A-label). The frontend refuses it
-        // as an invalid email before the policy check runs. Reported as a
-        // frontend/server divergence; remove .fails once they agree.
-        it.fails('restricted to an IDN: the Unicode spelling is submitted', async () => {
-          selectPolicy('restricted', ['xn--bcher-kva.example']);
-          expect(await outcome(kind, 'user@bücher.example')).toBe(submitted);
-        });
-
         it('refuses any address when recipient email is disabled', async () => {
           selectPolicy('disabled');
           expect(await outcome(kind, 'user@example.com')).toBe(restricted);
+          expect(await outcome(kind, 'user@bücher.example')).toBe(restricted);
         });
 
         it('allows any valid address when unrestricted', async () => {
           selectPolicy('unrestricted');
           expect(await outcome(kind, 'user@unlisted.test')).toBe(submitted);
+          vi.mocked(useSecretStore()[kind]).mockClear();
+          expect(await outcome(kind, 'user@bücher.example')).toBe(submitted);
           vi.mocked(useSecretStore()[kind]).mockClear();
           expect(await outcome(kind, 'a@b@example.com')).toBe(invalidEmail);
         });

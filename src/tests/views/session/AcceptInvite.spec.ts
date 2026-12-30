@@ -14,6 +14,8 @@ import {
 } from '@tests/fixtures/bootstrap.fixture';
 import { createTestI18n } from '@tests/setup';
 import { RouterLinkStub, flushPromises, mount, type Stubs } from '@vue/test-utils';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRealRouter } from '@/tests/utils/routerSetup';
@@ -128,6 +130,7 @@ describe('AcceptInvite', () => {
       routes: [
         { path: '/invite/:token', name: 'Accept Invite', component: AcceptInvite },
         { path: '/signin', name: 'Sign In', component: { template: '<div></div>' } },
+        { path: '/mfa-verify', name: 'MFA Verify', component: { template: '<div></div>' } },
         { path: '/dashboard', name: 'Dashboard', component: { template: '<div></div>' } },
         {
           path: '/org/:extid/:tab?',
@@ -146,11 +149,16 @@ describe('AcceptInvite', () => {
     getGlobalAxiosMock().reset();
   });
 
-  const mountComponent = async (token = 'test-token-123', stubs: Stubs = {}) => {
+  const mountComponent = async (
+    token = 'test-token-123',
+    stubs: Stubs = {},
+    attachTo?: HTMLElement
+  ) => {
     await router.push(`/invite/${token}`);
     await router.isReady();
 
     const wrapper = mount(AcceptInvite, {
+      attachTo,
       global: {
         plugins: [i18n, pinia, router],
         provide: {
@@ -298,26 +306,315 @@ describe('AcceptInvite', () => {
       expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
     });
 
-    it('switches to sign-in notice after signup reports signup unavailable', async () => {
-      // cust lives on bootstrapStore, not authStore (see CUSTOMER OBJECT
-      // STATE notes in authStore.ts) — it already defaults to null, this is
-      // an explicit reset in case an earlier test in this file left it set.
-      bootstrapStore.$patch({ cust: null });
-      const axiosMock = getGlobalAxiosMock();
-      axiosMock.onGet('/api/invite/test-token-123').reply(200, {
-        record: mockInvitation,
+    /**
+     * The signup endpoint answers signup_unavailable with one text for every
+     * cause and does not confirm that the invited address has an account
+     * (#3856). The page offers signin, says that the signup was not
+     * completed, and gives a way back to the signup form, because the client
+     * cannot tell if a second attempt can pass.
+     */
+    describe('signup reported unavailable (signup_unavailable)', () => {
+      const NOTICE_KEY = 'web.organizations.invitations.signup_unavailable_notice';
+      const RETRY_KEY = 'web.organizations.invitations.signup_try_again';
+      const SIGNUP_URL = '/api/invite/test-token-123/signup';
+      const SERVER_MESSAGE =
+        'Unable to complete signup for this invitation. If you already have an ' +
+        'account, sign in and then open your invitation link again.';
+
+      const mountInSignupState = async (attachTo?: HTMLElement) => {
+        // cust lives on bootstrapStore, not authStore (see CUSTOMER OBJECT
+        // STATE notes in authStore.ts) — it already defaults to null, this is
+        // an explicit reset in case an earlier test in this file left it set.
+        bootstrapStore.$patch({ cust: null });
+        getGlobalAxiosMock().onGet('/api/invite/test-token-123').reply(200, {
+          record: mockInvitation,
+        });
+
+        const wrapper = await mountComponent('test-token-123', {}, attachTo);
+        expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
+        return wrapper;
+      };
+
+      /** Fills and submits the real inline signup form. */
+      const submitSignup = async (wrapper: Awaited<ReturnType<typeof mountComponent>>) => {
+        await wrapper.find('[data-testid="invite-signup-password-input"]').setValue('pw12345678');
+        await wrapper
+          .find('[data-testid="invite-signup-confirm-password-input"]')
+          .setValue('pw12345678');
+        await wrapper.find('[data-testid="invite-signup-terms-checkbox"]').setValue(true);
+        await wrapper.find('[data-testid="invite-signup-form"]').trigger('submit');
+        await flushPromises();
+      };
+
+      it('switches to the sign-in form with the signup-refused notice', async () => {
+        const wrapper = await mountInSignupState();
+
+        // The form emits signin-required when the signup attempt comes back
+        // signup_unavailable; the state machine flips to signin_required.
+        wrapper.findComponent(InviteSignUpForm).vm.$emit('signin-required');
+        await flushPromises();
+
+        expect(wrapper.find('[data-testid="invite-signin-required"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="invite-signin-form"]').exists()).toBe(true);
+
+        const notice = wrapper.find('[data-testid="sign-in-notice"]');
+        expect(notice.exists()).toBe(true);
+        expect(notice.text()).toContain(NOTICE_KEY);
+
+        // Announced to assistive tech as the result of the submit.
+        const message = notice.find('[data-testid="signup-refused-message"]');
+        expect(message.attributes('role')).toBe('alert');
+
+        const retry = notice.find('[data-testid="invite-signup-retry"]');
+        expect(retry.element.tagName).toBe('BUTTON');
+        expect(retry.attributes('type')).toBe('button');
+        expect(retry.text()).toBe(RETRY_KEY);
       });
 
-      const wrapper = await mountComponent();
-      expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
+      it('does not tell the user to sign in as if an account exists', async () => {
+        const wrapper = await mountInSignupState();
 
-      // The signup attempt comes back with the generic signup_unavailable
-      // error (#3856) and the form emits signin-required; the state machine
-      // flips to signin_required.
-      wrapper.findComponent(InviteSignUpForm).vm.$emit('signin-required');
-      await flushPromises();
+        wrapper.findComponent(InviteSignUpForm).vm.$emit('signin-required');
+        await flushPromises();
 
-      expect(wrapper.text()).toContain('web.organizations.invitations.must_sign_in');
+        // The unconditional "Please sign in to accept this invitation" copy
+        // implied an account; the notice that replaced it is conditional.
+        expect(wrapper.text()).not.toContain('web.organizations.invitations.must_sign_in');
+      });
+
+      it('keeps the English notice conditional and without a cause', () => {
+        const en = JSON.parse(
+          readFileSync(resolve(process.cwd(), 'generated/locales/en.json'), 'utf-8')
+        );
+        const notice: string = en.web.organizations.invitations.signup_unavailable_notice;
+
+        expect(notice).toMatch(/\bif you already have an account\b/i);
+        // No statement that an account exists, and no cause for the refusal.
+        expect(notice).not.toMatch(/already (exists|registered|in use|taken)/i);
+        expect(notice).not.toMatch(/\b(because|policy|not allowed|blocked|domain)\b/i);
+        expect(en.web.organizations.invitations.signup_try_again).toBeTruthy();
+      });
+
+      it.each([
+        ['signup_required', unrestricted, 'invite-signup-required'],
+        ['restricted_host', restrictedTo('sso'), 'invite-restricted-host'],
+        ['signin_unavailable', unavailable('sso'), 'invite-signin-unavailable'],
+      ])('shows no signup-refused notice when the page starts in %s', async (_state, resolution, testid) => {
+        applyBootstrap(bootstrapStore, anonymousBootstrap);
+        getGlobalAxiosMock()
+          .onGet('/api/invite/test-token-123')
+          .reply(200, { record: { ...mockInvitation, effective_restrict_to: resolution } });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find(`[data-testid="${testid}"]`).exists()).toBe(true);
+        expect(wrapper.find('[data-testid="invite-signin-required"]').exists()).toBe(false);
+        expect(wrapper.find('[data-testid="signup-refused-message"]').exists()).toBe(false);
+        expect(wrapper.find('[data-testid="invite-signup-retry"]').exists()).toBe(false);
+        expect(wrapper.text()).not.toContain(NOTICE_KEY);
+      });
+
+      it('returns to the signup form from the notice without a page reload', async () => {
+        const wrapper = await mountInSignupState();
+        const axiosMock = getGlobalAxiosMock();
+
+        wrapper.findComponent(InviteSignUpForm).vm.$emit('signin-required');
+        await flushPromises();
+        expect(wrapper.find('[data-testid="invite-signin-required"]').exists()).toBe(true);
+
+        await wrapper.find('[data-testid="invite-signup-retry"]').trigger('click');
+        await flushPromises();
+
+        expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="invite-signup-form"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="invite-signin-required"]').exists()).toBe(false);
+        expect(wrapper.find('[data-testid="sign-in-notice"]').exists()).toBe(false);
+        expect(wrapper.text()).not.toContain(NOTICE_KEY);
+
+        // Same page: the invitation was fetched once and nothing navigated.
+        expect(axiosMock.history.get).toHaveLength(1);
+        expect(hardNavigateMock).not.toHaveBeenCalled();
+        expect(router.currentRoute.value.path).toBe('/invite/test-token-123');
+      });
+
+      describe('with the real signup form', () => {
+        beforeEach(() => {
+          // The form's composable refreshes CSRF through the auth store before
+          // it posts. Unstubbed, that is a real GET /bootstrap/me, and a failed
+          // one leaves a retry timer that outlives the test.
+          vi.spyOn(authStore, 'refresh').mockResolvedValue('applied');
+          vi.spyOn(authStore, 'setAuthenticated').mockResolvedValue('applied');
+        });
+
+        it.each([
+          ['a 422 FormError', 422],
+          ['an error body on a 2xx', 200],
+        ])('shows the notice when the server answers signup_unavailable as %s', async (_label, status) => {
+          const wrapper = await mountInSignupState();
+          getGlobalAxiosMock()
+            .onPost(SIGNUP_URL)
+            .reply(status, { error: SERVER_MESSAGE, error_type: 'signup_unavailable' });
+
+          await submitSignup(wrapper);
+
+          expect(wrapper.find('[data-testid="invite-signin-required"]').exists()).toBe(true);
+          expect(wrapper.find('[data-testid="sign-in-notice"]').text()).toContain(NOTICE_KEY);
+        });
+
+        it('moves focus with the form, both ways', async () => {
+          // Only an element in the document can take focus, also at page load.
+          const wrapper = await mountInSignupState(document.body);
+          try {
+            getGlobalAxiosMock()
+              .onPost(SIGNUP_URL)
+              .reply(422, { error: SERVER_MESSAGE, error_type: 'signup_unavailable' });
+            expect(document.activeElement).toBe(document.body);
+
+            await submitSignup(wrapper);
+            expect(document.activeElement).toBe(
+              wrapper.find('[data-testid="signup-refused-message"]').element
+            );
+
+            await wrapper.find('[data-testid="invite-signup-retry"]').trigger('click');
+            await flushPromises();
+            const form = document.activeElement!;
+            expect(form.querySelector('[data-testid="invite-signup-form"]')).not.toBeNull();
+            expect(form.getAttribute('aria-label')).toBe('web.TITLES.signup');
+          } finally {
+            wrapper.unmount();
+          }
+        });
+
+        it('shows one notice for every cause, not the server text', async () => {
+          // The text of the answer does not reach the page, so a cause that a
+          // later server version put in the message could not show here.
+          const texts: string[] = [];
+          for (const message of [SERVER_MESSAGE, 'Signups from this domain are not allowed']) {
+            const wrapper = await mountInSignupState();
+            getGlobalAxiosMock()
+              .onPost(SIGNUP_URL)
+              .reply(422, { error: message, error_type: 'signup_unavailable' });
+
+            await submitSignup(wrapper);
+
+            const notice = wrapper.find('[data-testid="sign-in-notice"]');
+            expect(wrapper.text()).not.toContain(message);
+            texts.push(notice.text());
+            wrapper.unmount();
+            getGlobalAxiosMock().reset();
+          }
+
+          expect(texts[0]).toContain(NOTICE_KEY);
+          expect(texts[1]).toBe(texts[0]);
+        });
+
+        it('stays on the signup form for an error that names a field', async () => {
+          const wrapper = await mountInSignupState();
+          getGlobalAxiosMock().onPost(SIGNUP_URL).reply(422, {
+            error: 'Password must be at least 8 characters',
+            error_type: 'password_too_short',
+            field: 'password',
+          });
+
+          await submitSignup(wrapper);
+
+          expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
+          expect(wrapper.find('[data-testid="invite-signin-required"]').exists()).toBe(false);
+          expect(wrapper.text()).not.toContain(NOTICE_KEY);
+        });
+
+        it('lets a second signup attempt pass after the way back', async () => {
+          const wrapper = await mountInSignupState();
+          const axiosMock = getGlobalAxiosMock();
+          axiosMock
+            .onPost(SIGNUP_URL)
+            .replyOnce(422, { error: SERVER_MESSAGE, error_type: 'signup_unavailable' })
+            .onPost(SIGNUP_URL)
+            .replyOnce(200, {});
+
+          await submitSignup(wrapper);
+          expect(wrapper.find('[data-testid="invite-signin-required"]').exists()).toBe(true);
+
+          await wrapper.find('[data-testid="invite-signup-retry"]').trigger('click');
+          await flushPromises();
+
+          // A new form: nothing typed before the refusal is kept, and the
+          // refusal is not shown as an error on it.
+          const password = wrapper.find('[data-testid="invite-signup-password-input"]');
+          expect((password.element as HTMLInputElement).value).toBe('');
+          expect(wrapper.find('[data-testid="invite-signup-error"]').exists()).toBe(false);
+
+          await submitSignup(wrapper);
+
+          expect(axiosMock.history.post.filter((req) => req.url === SIGNUP_URL)).toHaveLength(2);
+          expect(authStore.setAuthenticated).toHaveBeenCalledWith(true);
+          expect(wrapper.find('[data-testid="invite-signin-required"]').exists()).toBe(false);
+          expect(wrapper.text()).toContain('web.organizations.invitations.confirm_join_below');
+          expect(wrapper.text()).not.toContain(NOTICE_KEY);
+        });
+
+        /**
+         * Removing the signin form while a login is pending would lose its
+         * answer: Vue drops events from an unmounted component.
+         */
+        describe('while a signin request is pending', () => {
+          /** Submits the signin form and returns a function that answers it. */
+          const startLogin = async (wrapper: Awaited<ReturnType<typeof mountComponent>>) => {
+            let answer!: (reply: [number, unknown]) => void;
+            getGlobalAxiosMock()
+              .onPost('/auth/login')
+              .reply(
+                () =>
+                  new Promise<[number, unknown]>((resolvePromise) => {
+                    answer = resolvePromise;
+                  })
+              );
+
+            wrapper.findComponent(InviteSignUpForm).vm.$emit('signin-required');
+            await flushPromises();
+            await wrapper.find('[data-testid="invite-signin-password-input"]').setValue('pw12345678');
+            await wrapper.find('[data-testid="invite-signin-form"]').trigger('submit');
+            await flushPromises();
+            await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
+            return answer;
+          };
+
+          const retryButton = (wrapper: Awaited<ReturnType<typeof mountComponent>>) =>
+            wrapper.find('[data-testid="invite-signup-retry"]').element as HTMLButtonElement;
+
+          it('keeps the signin form on a retry click, so the MFA step is reached', async () => {
+            const wrapper = await mountInSignupState();
+            const answer = await startLogin(wrapper);
+
+            // The element's own click(): trigger() skips a disabled element.
+            retryButton(wrapper).click();
+            await flushPromises();
+            expect(wrapper.find('[data-testid="invite-signin-form"]').exists()).toBe(true);
+
+            // refresh is stubbed, so commit the server's status by hand.
+            bootstrapStore.authStatus = 'mfa_pending';
+            answer([200, { mfa_required: true }]);
+
+            await vi.waitFor(() =>
+              expect(router.currentRoute.value.path).toBe('/mfa-verify')
+            );
+            expect(router.currentRoute.value.query.redirect).toBe('/invite/test-token-123');
+          });
+
+          it('gives the way back again after a failed signin', async () => {
+            const wrapper = await mountInSignupState();
+            const answer = await startLogin(wrapper);
+            expect(retryButton(wrapper).disabled).toBe(true);
+
+            answer([401, { error: 'Invalid credentials' }]);
+            await vi.waitFor(() => expect(retryButton(wrapper).disabled).toBe(false));
+
+            retryButton(wrapper).click();
+            await flushPromises();
+            expect(wrapper.find('[data-testid="invite-signup-form"]').exists()).toBe(true);
+          });
+        });
+      });
     });
   });
 
@@ -514,6 +811,228 @@ describe('AcceptInvite', () => {
         expect(wrapper.text()).toContain(
           'web.organizations.invitations.signin_unavailable_unknown_body'
         );
+      });
+    });
+
+    // signin_allowed is the other check POST /:token/signup makes: whether the
+    // host offers password and email sign-in at all. effective_restrict_to is
+    // unrestricted in these cases, so it alone would render the signup form.
+    describe('sign-in is off on this host', () => {
+      const signinOffInvitation = {
+        ...mockInvitation,
+        effective_restrict_to: unrestricted,
+        signin_allowed: false,
+      };
+
+      it('shows that sign-in is not available, not a form that would fail', async () => {
+        applyBootstrap(bootstrapStore, anonymousBootstrap, { domain_strategy: 'custom' });
+        replyWith({ ...signinOffInvitation, auth_methods: [] });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(false);
+        expect(wrapper.find('[data-testid="invite-restricted-host"]').exists()).toBe(false);
+        // Not the "restricted to a method that does not work" text: nothing
+        // here is restricted.
+        const notice = wrapper.find('[data-testid="signin-unavailable-notice"]').text();
+        expect(notice).toContain('web.login.signin_disabled_message');
+        expect(notice).toContain('web.organizations.invitations.invitation_stays_pending');
+        expect(notice).not.toContain('signin_unavailable_unknown_body');
+        expect(wrapper.find('[data-testid="restricted-use-email-link"]').exists()).toBe(true);
+      });
+
+      it('does not send the invitee back to the same link on the main site', async () => {
+        applyBootstrap(bootstrapStore, anonymousBootstrap, { domain_strategy: 'canonical' });
+        replyWith(signinOffInvitation);
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="restricted-use-email-link"]').exists()).toBe(false);
+      });
+
+      it('still offers SSO when the host has it', async () => {
+        replyWith({ ...signinOffInvitation, auth_methods: [ssoAuthMethod] });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-restricted-host"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(false);
+        expect(wrapper.text()).toContain('web.organizations.invitations.restricted_sso_body');
+        const sso = wrapper.findComponent({ name: 'SsoButton' });
+        expect(sso.props('routeName')).toBe('oidc');
+        expect(sso.props('redirect')).toBe('/invite/test-token-123');
+        expect(wrapper.find('[data-testid="restricted-signin-link"]').exists()).toBe(false);
+      });
+
+      // The API lists auth_methods for custom domains only. On the main site
+      // the page takes the providers from the bootstrap payload instead.
+      describe('main site with platform SSO', () => {
+        const withPlatformSso = (domain_strategy: 'canonical' | 'custom') =>
+          applyBootstrap(bootstrapStore, anonymousBootstrap, {
+            domain_strategy,
+            features: {
+              ...anonymousBootstrap.features,
+              signin: false,
+              sso: {
+                enabled: true,
+                providers: [
+                  { route_name: 'oidc', display_name: 'Platform SSO' },
+                  { route_name: 'github', display_name: 'GitHub' },
+                ],
+                connect_providers: [],
+                enforce_sso_only: false,
+              },
+            },
+          });
+
+        it('offers each provider when sign-in is off', async () => {
+          withPlatformSso('canonical');
+          replyWith(signinOffInvitation);
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.find('[data-testid="invite-restricted-host"]').exists()).toBe(true);
+          expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(false);
+          expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(false);
+          const buttons = wrapper.findAllComponents({ name: 'SsoButton' });
+          expect(buttons.map((b) => b.props('routeName'))).toEqual(['oidc', 'github']);
+          expect(buttons.map((b) => b.props('displayName'))).toEqual(['Platform SSO', 'GitHub']);
+          expect(buttons.map((b) => b.props('redirect'))).toEqual([
+            '/invite/test-token-123',
+            '/invite/test-token-123',
+          ]);
+        });
+
+        // With sign-in off, /signin says that sign-in is not available, so a
+        // link there would be a second dead end.
+        it('offers the providers, not the sign-in page, when restricted to SSO', async () => {
+          withPlatformSso('canonical');
+          replyWith({ ...signinOffInvitation, effective_restrict_to: restrictedTo('sso') });
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.findAllComponents({ name: 'SsoButton' })).toHaveLength(2);
+          expect(wrapper.find('[data-testid="restricted-signin-link"]').exists()).toBe(false);
+        });
+
+        it('keeps the signup form when sign-in is on', async () => {
+          withPlatformSso('canonical');
+          replyWith({ ...signinOffInvitation, signin_allowed: true });
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
+        });
+
+        it.each(['password', 'email_auth', 'webauthn', 'future_method'])(
+          'does not offer bootstrap SSO when the host is restricted to %s',
+          async (method) => {
+            withPlatformSso('canonical');
+            replyWith({
+              ...signinOffInvitation,
+              effective_restrict_to: restrictedTo(method),
+            });
+
+            const wrapper = await mountComponent();
+
+            expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+            expect(wrapper.findComponent({ name: 'SsoButton' }).exists()).toBe(false);
+            expect(wrapper.find('[data-testid="restricted-signin-link"]').exists()).toBe(false);
+          }
+        );
+
+        it('keeps bootstrap SSO available when an older response omits the restriction', async () => {
+          withPlatformSso('canonical');
+          replyWith({ ...signinOffInvitation, effective_restrict_to: undefined });
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.findAllComponents({ name: 'SsoButton' })).toHaveLength(2);
+        });
+
+        it('goes by the API on a custom domain, also when its list is empty', async () => {
+          withPlatformSso('custom');
+          replyWith({ ...signinOffInvitation, auth_methods: [] });
+
+          const wrapper = await mountComponent();
+
+          expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+          expect(wrapper.findComponent({ name: 'SsoButton' }).exists()).toBe(false);
+        });
+      });
+
+      it('leaves an SSO-restricted host as it is', async () => {
+        replyWith({
+          ...mockInvitation,
+          effective_restrict_to: restrictedTo('sso', 'domain'),
+          signin_allowed: false,
+          auth_methods: [ssoAuthMethod],
+        });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-restricted-host"]').exists()).toBe(true);
+        expect(wrapper.findComponent({ name: 'SsoButton' }).exists()).toBe(true);
+      });
+
+      it('offers no sign-in page link for a method that sign-in off also closes', async () => {
+        replyWith({
+          ...mockInvitation,
+          effective_restrict_to: restrictedTo('email_auth'),
+          signin_allowed: false,
+        });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="restricted-signin-link"]').exists()).toBe(false);
+      });
+
+      it('keeps the restriction text when the restriction itself is unavailable', async () => {
+        replyWith({
+          ...mockInvitation,
+          effective_restrict_to: unavailable('sso'),
+          signin_allowed: false,
+          auth_methods: [],
+        });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(true);
+        expect(wrapper.text()).toContain('web.organizations.invitations.signin_unavailable_body');
+        expect(wrapper.text()).not.toContain('web.login.signin_disabled_message');
+      });
+
+      it('renders the signup form when sign-in is on', async () => {
+        replyWith({ ...signinOffInvitation, signin_allowed: true });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
+      });
+
+      it('renders the signup form when an older backend does not send the field', async () => {
+        replyWith({ ...mockInvitation, effective_restrict_to: unrestricted });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="invite-signin-unavailable"]').exists()).toBe(false);
+      });
+
+      it('lets a signed-in invitee accept', async () => {
+        applyBootstrap(bootstrapStore, authenticatedBootstrap, {
+          email: 'invitee@example.com',
+          cust: { ...mockCustomer, email: 'invitee@example.com' },
+        });
+        replyWith({ ...signinOffInvitation, auth_methods: [] });
+
+        const wrapper = await mountComponent();
+
+        expect(wrapper.find('[data-testid="invite-direct-accept"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="accept-invitation-btn"]').exists()).toBe(true);
       });
     });
 
@@ -836,6 +1355,103 @@ describe('AcceptInvite', () => {
     });
   });
 
+  describe.each(['signup', 'signin'])('signed-out decline on %s', (panel) => {
+    const url = '/api/invite/test-token-123';
+    const decline = `[data-testid="invite-${panel}-decline"]`;
+
+    async function openPanel() {
+      getGlobalAxiosMock().onGet(url).replyOnce(200, { record: mockInvitation });
+      const wrapper = await mountComponent('test-token-123', { RouterLink: RouterLinkStub });
+      if (panel === 'signin') {
+        wrapper.getComponent(InviteSignUpForm).vm.$emit('signin-required');
+        await flushPromises();
+      }
+      return wrapper;
+    }
+
+    it('blocks repeated and competing submissions, then announces failure and allows retry', async () => {
+      const wrapper = await openPanel();
+      const api = getGlobalAxiosMock();
+      let refuse!: () => void;
+      api.onPost(`${url}/decline`).replyOnce(
+        () => new Promise<[number, object]>((resolve) => {
+          refuse = () => resolve([503, {}]);
+        })
+      );
+      api.onGet(url).reply(200, { record: mockInvitation });
+
+      const button = wrapper.get(decline);
+      // Two activations before the DOM can reflect the pending state.
+      (button.element as HTMLButtonElement).click();
+      (button.element as HTMLButtonElement).click();
+      await flushPromises();
+      expect(api.history.post).toHaveLength(1);
+      expect(button.element.matches(':disabled')).toBe(true);
+      expect(wrapper.get(`[data-testid="invite-${panel}-submit"]`).element.matches(':disabled')).toBe(true);
+      if (panel === 'signin') {
+        expect(wrapper.get('[data-testid="invite-signup-retry"]').element.matches(':disabled')).toBe(true);
+      }
+      expect(wrapper.get('[role="status"]').text()).toContain('web.COMMON.processing');
+
+      refuse();
+      await flushPromises();
+      expect(wrapper.get('[data-testid="decline-error"]').attributes('role')).toBe('alert');
+      expect(wrapper.get('[data-testid="decline-error"]').text()).toContain(
+        'web.organizations.invitations.decline_error'
+      );
+      expect(button.element.matches(':disabled')).toBe(false);
+
+      api.onPost(`${url}/decline`).reply(200, { declined: true });
+      await button.trigger('click');
+      await flushPromises();
+      expect(wrapper.find('[data-testid="decline-error"]').exists()).toBe(false);
+      expect(wrapper.get('[data-testid="invite-declined"] h1').attributes('tabindex')).toBe('-1');
+      expect(api.history.post).toHaveLength(2);
+      wrapper.unmount();
+    });
+
+    it('checks a lost reply once and does not infer success from a missing invitation', async () => {
+      const wrapper = await openPanel();
+      const api = getGlobalAxiosMock();
+      api.onPost(`${url}/decline`).networkError();
+      api.onGet(url).reply(404);
+
+      await wrapper.get(decline).trigger('click');
+      await flushPromises();
+      expect(api.history.get).toHaveLength(2);
+      expect(api.history.post).toHaveLength(1);
+      expect(wrapper.get('[data-testid="invite-invalid"]').text()).toContain(
+        'web.organizations.invitations.back_to_home'
+      );
+      expect(wrapper.find('[data-testid="invite-declined"]').exists()).toBe(false);
+      expect(wrapper.find(decline).exists()).toBe(false);
+    });
+
+    it('distinguishes an unconfirmed reply and failed check from success or expiry', async () => {
+      const wrapper = await openPanel();
+      const api = getGlobalAxiosMock();
+      api.onPost(`${url}/decline`).reply(200, { error: 'Unexpected reply' });
+      api.onGet(url).networkErrorOnce();
+
+      await wrapper.get(decline).trigger('click');
+      await flushPromises();
+      expect(wrapper.get('[data-testid="decline-error"]').text()).toContain(
+        'web.organizations.invitations.decline_unconfirmed'
+      );
+      expect(wrapper.find('[data-testid="invite-invalid"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="invite-declined"]').exists()).toBe(false);
+      expect(wrapper.get(decline).element.matches(':disabled')).toBe(true);
+
+      api.onGet(url).reply(200, { record: mockInvitation });
+      await wrapper.get('[data-testid="check-invitation"]').trigger('click');
+      await flushPromises();
+      expect(api.history.post).toHaveLength(1);
+      expect(api.history.get).toHaveLength(3);
+      expect(wrapper.get(decline).element.matches(':disabled')).toBe(false);
+      expect(wrapper.find('[data-testid="check-invitation"]').exists()).toBe(false);
+    });
+  });
+
   describe('Authenticated User - Decline Flow', () => {
     beforeEach(() => {
       // isAuthenticated lives on authStore; the customer record and current
@@ -853,7 +1469,7 @@ describe('AcceptInvite', () => {
       axiosMock.onGet('/api/invite/test-token-123').reply(200, {
         record: mockInvitation,
       });
-      axiosMock.onPost('/api/invite/test-token-123/decline').reply(200, {});
+      axiosMock.onPost('/api/invite/test-token-123/decline').reply(200, { declined: true });
 
       const wrapper = await mountComponent();
       const declineButton = wrapper
@@ -867,6 +1483,60 @@ describe('AcceptInvite', () => {
       expect(wrapper.find('[data-testid="accept-invitation-btn"]').exists()).toBe(false);
       expect(wrapper.find('[data-testid="decline-invitation-btn"]').exists()).toBe(false);
     });
+
+    it('offers a status check instead of another decline when the result is unknown', async () => {
+      const api = getGlobalAxiosMock();
+      const url = '/api/invite/test-token-123';
+      api.onGet(url).replyOnce(200, { record: mockInvitation });
+      const wrapper = await mountComponent();
+      api.onPost(`${url}/decline`).networkError();
+      api.onGet(url).networkErrorOnce();
+      const decline = wrapper.get('[data-testid="decline-invitation-btn"]');
+      await decline.trigger('click');
+      await flushPromises();
+
+      expect(decline.element.matches(':disabled')).toBe(true);
+      expect(wrapper.get('[data-testid="accept-invitation-btn"]').element.matches(':disabled')).toBe(true);
+      api.onGet(url).reply(200, { record: mockExpiredInvitation });
+      await wrapper.get('[data-testid="check-invitation"]').trigger('click');
+      await flushPromises();
+
+      expect(api.history.post).toHaveLength(1);
+      expect(wrapper.text()).toContain('web.organizations.invitations.expired_message');
+    });
+
+    it.each(['direct', 'wrong email'])(
+      'never turns the status check into a decline after a fast pending reply (%s)',
+      async (account) => {
+        const api = getGlobalAxiosMock();
+        const url = '/api/invite/test-token-123';
+        const record = account === 'direct'
+          ? mockInvitation
+          : { ...mockInvitation, email: 'other@example.com' };
+        api.onGet(url).replyOnce(200, { record });
+        api.onPost(`${url}/decline`).networkError();
+        const wrapper = await mountComponent();
+        const decline = wrapper.get('[data-testid="decline-invitation-btn"]');
+        api.onGet(url).networkErrorOnce();
+        await decline.trigger('click');
+        await flushPromises();
+
+        const check = wrapper.findAll('button').find((button) =>
+          button.text().includes('web.organizations.invitations.check_status')
+        )!;
+        api.onGet(url).reply(200, { record });
+        await check.trigger('click');
+        await flushPromises();
+        // A second activation of the same control must not submit a decline.
+        await check.trigger('click');
+        await flushPromises();
+
+        expect(api.history.post).toHaveLength(1);
+        expect(api.history.get).toHaveLength(3);
+        expect(wrapper.element.contains(check.element)).toBe(false);
+        expect(decline.element.matches(':disabled')).toBe(false);
+      }
+    );
 
     it('shows error when decline fails', async () => {
       const axiosMock = getGlobalAxiosMock();

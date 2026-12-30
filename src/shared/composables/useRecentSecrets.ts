@@ -5,9 +5,14 @@ import type { ApplicationError } from '@/schemas/errors';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
-import { useReceiptListStore, type FetchListOptions } from '@/shared/stores/receiptListStore';
+import {
+  useReceiptListStore,
+  type FetchListOptions,
+  type MemoSave,
+} from '@/shared/stores/receiptListStore';
 import { receiptEventTime } from '@/shared/utils/receiptEventTime';
 import { receiptPageEnabled } from '@/shared/utils/receiptPage';
+import { receiptReferences } from '@/shared/utils/receiptReferences';
 import type { LocalReceipt } from '@/types/ui/local-receipt';
 import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
 import { useDocumentVisibility } from '@vueuse/core';
@@ -34,6 +39,11 @@ export interface RecentSecretRecord {
    * receiptRouteFor(), and show no link when it returns null.
    */
   extid?: string;
+  /** Guest list number assigned when the receipt was added. */
+  guestReceiptNumber?: number;
+  fromEarlierForm?: boolean;
+  /** Receipt label for account rows and guests awaiting saved numbers. */
+  receiptReference?: string;
   /** Short ID for display (truncated version) */
   shortid: string;
   /**
@@ -63,14 +73,20 @@ export interface RecentSecretRecord {
   terminalAt?: Date;
   /** Whether any of revealed, burned, expired are true (no longer accessible) */
   isDestroyed: boolean;
+  /** The last guest status check failed for this still-active row. */
+  statusUnknown?: boolean;
   /** Original source data for advanced usage */
   source: 'local' | 'api';
   /** Original record for type-specific operations */
   originalRecord: LocalReceipt | ReceiptList;
   /** Optional user-defined memo for identifying the secret */
   memo?: string;
+  /** A list refresh may bring in a newer memo before this draft is saved. */
+  memoRefresh?: 'pending' | 'failed';
   /** Latest submitted memo for reopening the editor while a save is pending. */
   pendingMemo?: string;
+  /** Save in progress or available for retry, including its latest confirmation. */
+  memoSave?: Readonly<MemoSave>;
   /** What was typed in the latest memo save that failed, until the next save. */
   failedMemo?: string;
 }
@@ -85,13 +101,22 @@ export interface UseRecentSecretsReturn {
   isLoading: Ref<boolean>;
   /** Error state */
   error: Ref<ApplicationError | null>;
+  /** The signed-in list could not be loaded, independent of memo saves. */
+  listLoadFailed: Ref<boolean>;
   /** Whether any records exist */
   hasRecords: ComputedRef<boolean>;
   /** Fetch/refresh records from source */
   fetch: (options?: FetchListOptions) => Promise<void>;
   /** Load the workspace dashboard, sharing a pending layout entry read. */
   fetchOnWorkspaceEntry: () => Promise<void>;
-  /** Refresh receipt statuses from server (local mode only, updates isReceived/isBurned) */
+  /** The latest guest status request is still pending. */
+  guestStatusPending: Ref<boolean>;
+  /** Reading or saving receipts in this tab is independent of checking link status. */
+  guestStorageFailed: ComputedRef<boolean>;
+  guestReadFailed: Ref<boolean>;
+  guestDismissFailed: Ref<boolean>;
+  retryGuestSave: () => void;
+  /** Refresh the current receipt list or guest statuses. */
   refreshStatuses: (options?: { silent?: boolean }) => Promise<void>;
   /**
    * Refresh for a timer or a tab-visibility change. Silent, and for a signed-in
@@ -113,20 +138,6 @@ export interface UseRecentSecretsReturn {
   currentScope: ComputedRef<FetchListOptions['scope']>;
   /** Label for the current scope (org name or domain name) */
   scopeLabel: ComputedRef<string | null>;
-}
-
-/**
- * The share link for a record, or null when the record has no secret
- * identifier (a guest record restored from sessionStorage, or an identifier
- * the server withheld). Offer receiptRouteFor() in that case.
- */
-export function shareLinkFor(
-  record: Pick<RecentSecretRecord, 'secretExtid' | 'shareDomain'>,
-  siteHost: string | undefined
-): string | null {
-  if (!record.secretExtid) return null;
-  const shareDomain = record.shareDomain ?? siteHost;
-  return `https://${shareDomain}/secret/${record.secretExtid}`;
 }
 
 /**
@@ -155,6 +166,8 @@ function transformLocalRecord(receipt: LocalReceipt, now: number): RecentSecretR
   return {
     id: receipt.id,
     extid: receipt.receiptExtid,
+    guestReceiptNumber: receipt.receiptNumber,
+    fromEarlierForm: receipt.fromEarlierForm,
     // Display uses secretShortid (the secret's ID) for user-facing links,
     // while receiptExtid (the receipt's ID) is used for API lookups.
     // This intentional mismatch allows showing the secret link while tracking via receipt.
@@ -256,11 +269,27 @@ function useGuestReceiptClock(receipts: Ref<LocalReceipt[]>) {
  */
 function useLocalRecentSecrets() {
   const store = useLocalReceiptStore();
-  const { localReceipts, workspaceMode, hasReceipts } = storeToRefs(store);
+  const {
+    localReceipts,
+    workspaceMode,
+    hasReceipts,
+    statusCheckPending,
+    saveFailed,
+    dismissFailed,
+    storageReadPending,
+  } = storeToRefs(store);
 
   const now = useGuestReceiptClock(localReceipts);
   const records = computed<RecentSecretRecord[]>(() =>
-    localReceipts.value.map((receipt) => transformLocalRecord(receipt, now.value))
+    localReceipts.value.map((receipt) => {
+      const record = transformLocalRecord(receipt, now.value);
+      // Until the earlier list loads, a guessed number could point to another receipt.
+      if (store.storageReadPending) {
+        record.receiptReference = `${receipt.receiptShortid}-${receipt.receiptNumber}`;
+      }
+      if (!record.isDestroyed && store.uncheckedIds?.has(record.id)) record.statusUnknown = true;
+      return record;
+    })
   );
 
   const hasRecords = computed(() => hasReceipts.value);
@@ -275,7 +304,7 @@ function useLocalRecentSecrets() {
   };
 
   const clear = () => {
-    store.clearReceipts();
+    store.clearReceipts({ dismiss: true });
   };
 
   const toggleWorkspaceMode = () => {
@@ -287,8 +316,6 @@ function useLocalRecentSecrets() {
   };
 
   const refreshStatuses = async (_options: { silent?: boolean } = {}) => {
-    // Note: local storage refresh doesn't make network calls,
-    // so silent option has no effect but we accept it for interface consistency
     await store.refreshReceiptStatuses();
   };
 
@@ -297,11 +324,36 @@ function useLocalRecentSecrets() {
     hasRecords,
     workspaceMode,
     fetch,
+    statusCheckPending,
+    saveFailed,
+    dismissFailed,
+    storageReadPending,
+    retrySave: store.retrySave,
     refreshStatuses,
     clear,
     toggleWorkspaceMode,
     updateMemo,
   };
+}
+
+function useMemoRefresh() {
+  // Memo writes also toggle isLoading. Only a list read can check for edits
+  // from another tab, and an older read must not release a newer one.
+  const memoRefresh = ref<RecentSecretRecord['memoRefresh']>();
+  let latestRead = 0;
+
+  const checkMemos = async (load: () => Promise<unknown>) => {
+    const read = ++latestRead;
+    memoRefresh.value = 'pending';
+    let refreshed = false;
+    try {
+      refreshed = !!(await load());
+    } finally {
+      if (read === latestRead) memoRefresh.value = refreshed ? undefined : 'failed';
+    }
+  };
+
+  return { memoRefresh, checkMemos };
 }
 
 /**
@@ -313,18 +365,25 @@ function useApiRecentSecrets(
 ) {
   const store = useReceiptListStore();
   const localStore = useLocalReceiptStore();
-  const { records: storeRecords, currentScope, scopeLabel } = storeToRefs(store);
+  const { records: storeRecords, listLoadFailed, currentScope, scopeLabel } = storeToRefs(store);
   const { workspaceMode } = storeToRefs(localStore);
+
+  const { memoRefresh, checkMemos } = useMemoRefresh();
 
   // Transform API records to unified format
   // Filter out records with missing secret_shortid to prevent broken share links
   const records = computed<RecentSecretRecord[]>(() => {
     if (!storeRecords.value) return [];
+    // A filtered row still appears in Recent Secrets and can share a short ID.
+    const references = receiptReferences(storeRecords.value);
     return storeRecords.value
       .filter((record) => !!record.secret_shortid)
       .map((record) => {
         const recent = transformApiRecord(record);
+        recent.receiptReference = references.get(record);
+        recent.memoRefresh = memoRefresh.value;
         recent.pendingMemo = store.pendingMemoFor(recent.id);
+        recent.memoSave = store.memoSaveFor(recent.id);
         recent.failedMemo = store.failedMemoFor(recent.id);
         return recent;
       });
@@ -332,16 +391,21 @@ function useApiRecentSecrets(
 
   const hasRecords = computed(() => records.value.length > 0);
 
-  const fetch = async (options: FetchListOptions = {}) => {
+  const fetch = (options: FetchListOptions = {}) => {
     const wrapper = options.silent ? wrapSilent : wrap;
-    await wrapper(async () => {
-      await store.fetchList(options);
-    });
+    return checkMemos(() => wrapper(() => store.fetchList(options)));
   };
 
-  const fetchOnWorkspaceEntry = async () => {
-    await wrap(() => store.refreshOnWorkspaceEntry(true));
-  };
+  const fetchOnWorkspaceEntry = () =>
+    checkMemos(() =>
+      wrap(async () => {
+        // The shared entry read returns void. A validated list replaces the
+        // array, while a malformed response leaves the cached rows in place.
+        const previous = storeRecords.value;
+        await store.refreshOnWorkspaceEntry(true);
+        return storeRecords.value !== previous;
+      })
+    );
 
   const clear = () => {
     store.$reset();
@@ -372,6 +436,7 @@ function useApiRecentSecrets(
     clear,
     toggleWorkspaceMode,
     updateMemo,
+    listLoadFailed,
     currentScope,
     scopeLabel,
   };
@@ -531,10 +596,20 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
     records,
     isLoading,
     error,
+    listLoadFailed: api.listLoadFailed,
     hasRecords,
     fetch,
     fetchOnWorkspaceEntry,
     refreshStatuses,
+    guestStatusPending: local.statusCheckPending,
+    guestStorageFailed: computed(
+      () =>
+        !isAuthenticated.value &&
+        (local.storageReadPending.value || local.saveFailed.value || local.dismissFailed.value)
+    ),
+    guestReadFailed: local.storageReadPending,
+    guestDismissFailed: local.dismissFailed,
+    retryGuestSave: local.retrySave,
     refreshInBackground,
     clear,
     updateMemo,

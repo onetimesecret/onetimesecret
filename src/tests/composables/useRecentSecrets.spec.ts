@@ -1,6 +1,7 @@
 // src/tests/composables/useRecentSecrets.spec.ts
 
 import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
+import type { MemoSave } from '@/shared/stores/receiptListStore';
 import type { LocalReceipt } from '@/types/ui/local-receipt';
 import { createTestingPinia } from '@pinia/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,6 +33,7 @@ const mockWorkspaceMode = ref(false);
 const mockHasMessages = ref(false);
 const mockIsInitialized = ref(false);
 const mockPendingMemos = ref(new Map<string, string>());
+const mockMemoSaves = ref(new Map<string, MemoSave>());
 const mockFailedMemos = ref(new Map<string, string>());
 
 vi.mock('@/shared/stores/localReceiptStore', () => ({
@@ -67,6 +69,7 @@ vi.mock('@/shared/stores/receiptListStore', () => ({
       mockApiRecords.value = [];
     }),
     pendingMemoFor: (id: string) => mockPendingMemos.value.get(id),
+    memoSaveFor: (id: string) => mockMemoSaves.value.get(id),
     failedMemoFor: (id: string) => mockFailedMemos.value.get(id),
   })),
 }));
@@ -74,11 +77,11 @@ vi.mock('@/shared/stores/receiptListStore', () => ({
 // Import the composable after mocks are set up
 import {
   receiptRouteFor,
-  shareLinkFor,
   useRecentSecrets,
   type RecentSecretRecord,
 } from '@/shared/composables/useRecentSecrets';
 import { useAuthStore } from '@/shared/stores/authStore';
+import { shareLinkFor } from '@/shared/utils/receiptShareLink';
 
 /**
  * Creates a mock LocalReceipt for local (guest) mode testing.
@@ -131,6 +134,8 @@ function createMockApiRecord(overrides: Partial<ReceiptList> = {}): ReceiptList 
 }
 
 describe('useRecentSecrets', () => {
+  const site = { site_host: 'site.example', site_ssl: true, domains_enabled: true };
+
   beforeEach(() => {
     // Reset mock states
     mockConcealedMessages.value = [];
@@ -139,6 +144,7 @@ describe('useRecentSecrets', () => {
     mockIsInitialized.value = false;
     mockApiRecords.value = [];
     mockPendingMemos.value.clear();
+    mockMemoSaves.value.clear();
     mockFailedMemos.value.clear();
 
     // Default to unauthenticated
@@ -181,6 +187,24 @@ describe('useRecentSecrets', () => {
       expect(entrySettled).toBe(false);
       release();
       await entry;
+    });
+
+    it('checks cached memos until the shared entry read replaces the list', async () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as ReturnType<typeof useAuthStore>);
+      mockApiRecords.value = [createMockApiRecord()];
+      const { records, fetchOnWorkspaceEntry } = useRecentSecrets();
+      const entry = fetchOnWorkspaceEntry();
+      expect(records.value[0].memoRefresh).toBe('pending');
+      await entry;
+      expect(records.value[0].memoRefresh).toBe('failed');
+
+      mockRefreshOnWorkspaceEntry.mockImplementationOnce(async () => {
+        mockApiRecords.value = [...mockApiRecords.value];
+      });
+      await fetchOnWorkspaceEntry();
+      expect(records.value[0].memoRefresh).toBeUndefined();
     });
 
     it('initializes the local source for guests without a receipt-list request', async () => {
@@ -286,19 +310,49 @@ describe('useRecentSecrets', () => {
   describe('shareLinkFor (M10)', () => {
     it('builds the share link on the share domain', () => {
       expect(
-        shareLinkFor({ secretExtid: 'abc123', shareDomain: 'secrets.example.com' }, 'site.example')
+        shareLinkFor({ secretExtid: 'abc123', shareDomain: 'secrets.example.com' }, site)
       ).toBe('https://secrets.example.com/secret/abc123');
     });
 
     it('falls back to the site host without a share domain', () => {
-      expect(shareLinkFor({ secretExtid: 'abc123', shareDomain: undefined }, 'site.example')).toBe(
+      expect(shareLinkFor({ secretExtid: 'abc123', shareDomain: undefined }, site)).toBe(
         'https://site.example/secret/abc123'
       );
     });
 
+    it.each([
+      ['localhost:3000', undefined, 'http://localhost:3000'],
+      ['127.0.0.1:7143', '', 'http://127.0.0.1:7143'],
+      ['[::1]:3000', null, 'http://[::1]:3000'],
+      ['localhost:3000', 'links.example', 'https://links.example'],
+      ['localhost.example', undefined, 'https://localhost.example'],
+    ] as const)('limits HTTP to the local site (%s, %s)', (host, shareDomain, origin) => {
+      const config = { ...site, site_host: host, site_ssl: false };
+      expect(shareLinkFor({ secretExtid: 'abc123', shareDomain }, config)).toBe(
+        `${origin}/secret/abc123`
+      );
+    });
+
+    it('keeps HTTPS on a loopback site with SSL enabled', () => {
+      const config = { ...site, site_host: 'localhost:3000', site_ssl: true };
+      expect(shareLinkFor({ secretExtid: 'abc123' }, config)).toBe(
+        'https://localhost:3000/secret/abc123'
+      );
+    });
+
+    it('keeps HTTPS on a different loopback share host even when site SSL is off', () => {
+      const config = { ...site, site_host: 'localhost:3000', site_ssl: false };
+      const record = { secretExtid: 'abc123', shareDomain: '127.0.0.1:7143' };
+      expect(shareLinkFor(record, config)).toBe('https://127.0.0.1:7143/secret/abc123');
+    });
+
+    it('offers no link without a usable host', () => {
+      expect(shareLinkFor({ secretExtid: 'abc123' }, { ...site, site_host: '' })).toBeNull();
+    });
+
     it('returns null without a secret identifier', () => {
-      expect(shareLinkFor({ secretExtid: undefined, shareDomain: 'x.example' }, 'site.example')).toBeNull();
-      expect(shareLinkFor({ secretExtid: '', shareDomain: undefined }, 'site.example')).toBeNull();
+      expect(shareLinkFor({ secretExtid: undefined, shareDomain: 'x.example' }, site)).toBeNull();
+      expect(shareLinkFor({ secretExtid: '', shareDomain: undefined }, site)).toBeNull();
     });
   });
 
@@ -487,6 +541,37 @@ describe('useRecentSecrets', () => {
       ]);
     });
 
+    it('keeps memo edits waiting for the latest list read, including a failed refresh', async () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as ReturnType<typeof useAuthStore>);
+      const receipt = { ...createMockApiRecord(), memo: 'first' };
+      mockApiRecords.value = [receipt];
+      const { records, refreshInBackground, fetch } = useRecentSecrets();
+      let release!: () => void;
+      mockFetchList.mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = () => resolve({ records: [receipt] });
+        })
+      );
+      const older = fetch();
+      mockFetchList.mockResolvedValueOnce(null);
+      const newer = refreshInBackground();
+      expect(records.value[0].memoRefresh).toBe('pending');
+      await newer;
+      release();
+      await older;
+      expect(records.value[0].memoRefresh).toBe('failed');
+
+      mockFetchList.mockImplementationOnce(async () => {
+        mockApiRecords.value = [{ ...receipt, memo: 'newer' }];
+        return { records: mockApiRecords.value };
+      });
+      await refreshInBackground();
+      expect(records.value[0].memoRefresh).toBeUndefined();
+      expect(records.value[0].memo).toBe('newer');
+    });
+
     it('projects a queued clear separately from the accepted memo', () => {
       vi.mocked(useAuthStore).mockReturnValue({
         isFullyAuthenticated: true,
@@ -496,9 +581,17 @@ describe('useRecentSecrets', () => {
       const { records } = useRecentSecrets();
 
       mockPendingMemos.value.set(receipt.identifier, '');
-      expect(records.value[0]).toMatchObject({ memo: 'accepted memo', pendingMemo: '' });
+      const edit = { text: '', failed: false, confirmed: 'earlier save' };
+      mockMemoSaves.value.set(receipt.identifier, edit);
+      expect(records.value[0]).toMatchObject({
+        memo: 'accepted memo',
+        pendingMemo: '',
+        memoSave: edit,
+      });
       mockPendingMemos.value.delete(receipt.identifier);
+      mockMemoSaves.value.delete(receipt.identifier);
       expect(records.value[0].pendingMemo).toBeUndefined();
+      expect(records.value[0].memoSave).toBeUndefined();
       expect(records.value[0].memo).toBe('accepted memo');
     });
 
@@ -555,7 +648,7 @@ describe('useRecentSecrets', () => {
       // A short id does not open the secret, so no link may be built from it.
       expect(records.value[0].secretExtid).toBeUndefined();
       expect(records.value[0].shortid).toBe('fallback-shortid');
-      expect(shareLinkFor(records.value[0], 'onetimesecret.com')).toBeNull();
+      expect(shareLinkFor(records.value[0], site)).toBeNull();
     });
 
     it('leaves extid absent when the server sent the short id as the identifier', async () => {

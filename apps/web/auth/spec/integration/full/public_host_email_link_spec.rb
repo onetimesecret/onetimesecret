@@ -244,6 +244,7 @@ RSpec.describe 'delivered email links use the public host (#4221)', type: :integ
         Auth::Config::Hooks::Account.configure(self)
         Auth::Config::Features::EmailAuth.configure(self)
         Auth::Config::Hooks::EmailAuth.configure(self)
+        Auth::Config::Hooks::EmailLoginRequest.configure(self)
         Auth::Config::Hooks::RestrictTo.configure_email_auth(self)
       end
       allow_any_instance_of(Auth::Application).to receive(:build_router).and_return(router)
@@ -379,8 +380,15 @@ RSpec.describe 'delivered email links use the public host (#4221)', type: :integ
       expect(auth_db[:account_email_auth_keys].where(id: @signup_account[:id]).count).to eq(1)
       key = canonical_email_key('/email-login')
 
+      # The canonical host does not see the session that made the request on the
+      # tenant host, so the link asks for a confirmation there and stays valid.
       on_host(canonical_host)
       csrf_json_post('/auth/email-login', key: key)
+      expect(last_response.status).to eq(409), last_response.body
+      expect(json_body).to include('reason' => 'email_auth_confirmation_required', 'email' => account_email)
+      expect(auth_db[:account_email_auth_keys].where(id: @signup_account[:id]).count).to eq(1)
+
+      csrf_json_post('/auth/email-login', key: key, confirm: true)
       expect_success
       expect(auth_db[:account_email_auth_keys].where(id: @signup_account[:id]).count).to eq(0)
       expect_signed_in_account

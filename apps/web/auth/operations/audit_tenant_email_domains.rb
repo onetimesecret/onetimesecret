@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'auth/lib/logging'
+require_relative 'tenant_signup_provenance'
 
 module Auth
   module Operations
@@ -30,8 +31,8 @@ module Auth
     # issuer-exact: rows that BackfillTenantIssuer stamped through its issuer
     # override are read only when the same value is given as issuer_override,
     # which replaces the derived issuer and nothing else. For each row the
-    # account's address is compared with the proven set exactly as the login
-    # gate compares it (Organization#owns_email_domain_through?). The proven
+    # account's address is compared with the proven set by the rule that the
+    # login gate uses (Organization#owns_email_domain_through?). The proven
     # set is read once per run (#proven_email_domains), so every row of a run
     # is judged against the same set and the organization's domain records
     # are loaded once rather than once per row.
@@ -52,8 +53,11 @@ module Auth
     # by every tenant that names the same IdP, and by the platform surface when
     # the install-wide provider is that IdP. A row under this tenant's issuer
     # may therefore have been bound somewhere else. Only a row whose Customer
-    # carries signup_domain_id == this domain's identifier (set once at JIT
-    # creation, never rewritten) is unlinked; any other outside row is
+    # carries signup_domain_id == this domain's identifier (set once when the
+    # account is created, never rewritten) and does not come from a password
+    # sign-up is unlinked. A password sign-up on this domain records the same
+    # identifier (#4980), so there it does not say that the tenant's SSO
+    # created the account (TenantSignupProvenance). Any other outside row is
     # reported as :skipped_ambiguous_origin for manual review. SAML keys are
     # domain-scoped by construction, but the gate is applied uniformly.
     #
@@ -151,9 +155,10 @@ module Auth
       # (Organization#proven_email_domains_through: the audited domain, while
       # its own ownership is proven, plus the organization's verified
       # domains), read on first use and kept for the run. An address is
-      # judged with Organization#owns_email_domain? over this set, which is
-      # the answer #owns_email_domain_through? gives, without reloading the
-      # organization's domain records for every row.
+      # judged with Organization#owns_email_domain? over this set. The login
+      # gate gives the same answer, except for a domain that the domain name
+      # indexes do not lead to: this set has it and the gate refuses it
+      # (Organization#verified_domains_covering).
       #
       # @return [Array<Onetime::CustomDomain>]
       def proven_email_domains
@@ -164,7 +169,7 @@ module Auth
       #
       #   no accounts row / blank email          -> :skipped_no_account
       #   address inside the proven set          -> :inside
-      #   outside, provenance != this domain     -> :skipped_ambiguous_origin
+      #   outside, provenance != this domain's SSO -> :skipped_ambiguous_origin
       #   outside, not unlinking                 -> :outside
       #   outside, unlinking, dry run            -> :would_unlink
       #   outside, unlinking, live               -> :unlinked (or :error)
@@ -203,21 +208,17 @@ module Auth
           )
         end
 
-        unless customer && customer.signup_domain_id.to_s == domain.identifier.to_s
-          origin = if customer.nil?
-'no customer'
-else
-(customer.signup_domain_id.to_s.empty? ? 'blank' : 'other domain')
-end
+        objection = TenantSignupProvenance.objection(customer, domain)
+        if objection
           return result(
             :skipped_ambiguous_origin,
             account_id,
             uid,
             customer,
             asserted_domain,
-            "Address is outside the proven set but signup_domain_id (#{origin}) does not name this " \
-            'domain; the row may have been bound by the platform or another tenant on the same ' \
-            'issuer — left untouched for manual review',
+            "Address is outside the proven set and #{objection}; the row may have been linked " \
+            'later, or bound by the platform or another tenant on the same issuer — left ' \
+            'untouched for manual review',
             obscured: obscured,
           )
         end
@@ -269,7 +270,8 @@ end
       # (features/omniauth.rb) writes it at callback time:
       #   oidc     -> sso_config.issuer, byte-exact
       #   entra_id -> https://login.microsoftonline.com/{tenant_id}/v2.0
-      #   saml     -> "<domain_id>|<IdP EntityID>" (Saml.tenant_issuer)
+      #   saml     -> "<domain_id>|<IdP EntityID>" (Saml.tenant_issuer), with
+      #               the domain's ownership generation once it was transferred
       # Any other provider_type is refused first, override or not (as the
       # issuer backfill refuses saml): the live callback resolves no
       # tenant-scoped issuer for it, so no row under this domain's key exists.
@@ -301,7 +303,7 @@ end
             entity_id = sso_config.reveal_saml_field(:idp_entity_id)
             raise Onetime::Problem, "SAML SSO config for #{domain.display_domain} has no IdP EntityID" if entity_id.empty?
 
-            Onetime::SsoProvider::Saml.tenant_issuer(domain.identifier, entity_id)
+            Onetime::SsoProvider::Saml.tenant_issuer(domain.identifier, entity_id, generation: domain.ownership_generation)
           end
 
         if resolved.to_s.strip.empty?

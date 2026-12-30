@@ -22,6 +22,12 @@ module Onetime
     # The mapping is NFC + downcase + punycode (SimpleIDN). That covers what
     # registries accept in practice; it is not the full UTS #46 table.
     #
+    # The time that punycode takes grows with the square of the length of a
+    # label, so the length of the name is checked before it is encoded, in
+    # characters, and the name and its labels again in bytes on the result. The
+    # labels are not checked first: the mapping drops some characters (a soft
+    # hyphen), so a label can be longer as typed than on the wire.
+    #
     module AsciiHostname
       MAX_LABEL_BYTES = 63
       MAX_NAME_BYTES  = 253
@@ -38,6 +44,7 @@ module Onetime
           host = utf8(hostname.to_s).strip.chomp('.')
           raise ConversionError, 'hostname is blank' if host.empty?
 
+          ensure_name_length!(host)
           ascii = host.ascii_only? ? host.downcase : to_a_labels(host)
           ensure_encodable!(ascii, host)
           ascii
@@ -66,6 +73,7 @@ module Onetime
           host = utf8(hostname.to_s)
           return host.downcase if host.ascii_only?
 
+          ensure_name_length!(host)
           labels = host.unicode_normalize(:nfc).downcase.split('.', -1).map do |label|
             label.ascii_only? ? label : exact_a_label(label)
           end
@@ -108,6 +116,13 @@ module Onetime
           raise ConversionError, "#{host.inspect} is not valid #{host.encoding}"
         end
 
+        # Names no host in the message: it can be as long as the request.
+        def ensure_name_length!(host)
+          return if host.length <= MAX_NAME_BYTES
+
+          raise ConversionError, "a name of #{host.length} characters does not fit the DNS name limits"
+        end
+
         def to_a_labels(host)
           SimpleIDN.to_ascii(host.unicode_normalize(:nfc).downcase)
         rescue StandardError => ex
@@ -116,8 +131,10 @@ module Onetime
 
         # The A-label of one NFC, lower-case Unicode label, or nil when the
         # UTS #46 mapping changed it on the way (it does not decode back to
-        # the label as given).
+        # the label as given), or when it is too long to have one.
         def exact_a_label(label)
+          return nil if label.length > MAX_LABEL_BYTES
+
           ascii = SimpleIDN.to_ascii(label)
           ascii if SimpleIDN.to_unicode(ascii) == label
         rescue StandardError

@@ -22,6 +22,8 @@
 # the list does not return one. `uid` (the IdP `sub`) is masked for display —
 # the row `id` is the delete handle, so the full uid is never needed client-side.
 #
+require_relative '../account_wide_routes'
+
 module Auth
   module Routes
     module Identities
@@ -71,6 +73,9 @@ module Auth
           # falls through to the router's 404.
           r.is Integer do |identity_id|
             next unless r.delete?
+
+            # A linked identity signs in to the whole account.
+            Auth::AccountWideRoutes.enforce!(rodauth)
 
             # Scope by BOTH id AND account_id (the dataset already pins
             # account_id). A cross-account id resolves to nil => 404, never a
@@ -148,6 +153,8 @@ module Auth
 
             response.headers['Content-Type'] = 'application/json'
             { success: 'Identity removed successfully' }
+          rescue Onetime::Forbidden
+            raise # a refusal; the router's error handler answers it
           rescue StandardError => ex
             auth_logger.error 'Error removing identity',
               {

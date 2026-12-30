@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'auth/account_wide_routes'
 require 'auth/operations/authorize_tenant_connect'
 require 'auth/operations/bind_sso_identity'
 require 'onetime/session/recent_reauth'
@@ -156,6 +157,16 @@ module Auth::Config::Hooks
         )
           refuse_omniauth_connect!('tenant_issuerless', wrong_domain: true)
         end
+        # One that is already stored is no new identity: BindSsoIdentity
+        # answers for its owner, as it does for a shorter one.
+        if Auth::Config::Features::OmniAuth.identity_key_too_long?(uid: omniauth_uid, issuer: issuer) &&
+           db[omniauth_identities_table].where(
+             provider: omniauth_provider.to_s, issuer: issuer.to_s, uid: omniauth_uid,
+           ).empty?
+          refuse_omniauth_connect!('identity_key_too_long')
+        end
+
+        refuse_identity_that_reaches_further!(customer, domain_id, issuer) if domain_id
 
         { session_account: session_account, issuer: issuer }
       rescue StandardError => ex
@@ -165,6 +176,38 @@ module Auth::Config::Hooks
           error_class: ex.class.name,
         )
         refuse_omniauth_connect!('lookup_error')
+      end
+
+      # An OIDC or Entra identity is stored without the domain it was connected
+      # on, so it also signs in wherever the same provider and issuer are
+      # accepted. A session on a custom domain therefore connects one that the
+      # main site, or a domain of another organization of the account, accepts
+      # only for an account that was created on that domain.
+      def refuse_identity_that_reaches_further!(customer, domain_id, issuer)
+        return if Auth::AccountWideRoutes.allowed?(self)
+
+        if Auth::Config::Features::OmniAuth.platform_accepts_issuer?(provider: omniauth_provider, issuer: issuer)
+          refuse_omniauth_connect!('main_site_identity', wrong_domain: true)
+        end
+        return unless identity_of_another_organization?(customer, domain_id, issuer)
+
+        refuse_omniauth_connect!('other_organization_identity', wrong_domain: true)
+      end
+
+      # Whether a domain of another organization the customer belongs to has SSO
+      # configured, in use or not, with this provider and issuer. A failed read
+      # raises, and the caller refuses.
+      def identity_of_another_organization?(customer, domain_id, issuer)
+        owner_id = Onetime::CustomDomain.find_by_identifier(domain_id)&.org_id.to_s
+
+        customer.organization_instances.to_a.any? do |organization|
+          next false if organization.objid.to_s == owner_id
+
+          organization.list_domains.any? do |domain|
+            config = domain.sso_config
+            config && config.platform_route_name.to_s == omniauth_provider.to_s && config.accepts_issuer?(issuer)
+          end
+        end
       end
 
       # No rescue here. Once BindSsoIdentity has written the row, an exception
@@ -182,9 +225,11 @@ module Auth::Config::Hooks
         # Do NOT call the ordinary identity lookup: its platform-only legacy
         # issuer backfill is a write, and Connect ownership is the exact tuple.
         tuple    = { provider: omniauth_provider.to_s, issuer: issuer.to_s, uid: omniauth_uid }
-        outcome  = Auth::Operations::BindSsoIdentity.call(
-          db: db, account_id: session_account[account_id_column], **tuple,
-        )
+        bound_id = session_account[account_id_column]
+        outcome  = db.transaction do
+          Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: bound_id, env: request.env)
+          Auth::Operations::BindSsoIdentity.call(db: db, account_id: bound_id, **tuple)
+        end
         refuse_omniauth_connect!('identity_owned_elsewhere') unless outcome == :ok
         # Cheap guarantee (#4420): the proof was already consumed at initiation;
         # a second bind within max_age needs a fresh ceremony.

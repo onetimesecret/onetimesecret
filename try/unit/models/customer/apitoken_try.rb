@@ -96,4 +96,29 @@ File.read(src[0]).lines[src[1] - 1, 5].join.include?('secure_compare')
 @stored.bearer_token_watermark
 #=> @stored.last_apitoken_update.to_i
 
+## discard_apitoken! removes the stored key and reports that there was one
+@holder = Onetime::Customer.load(@fresh.identifier)
+@line   = @holder.bearer_token_watermark
+[@holder.discard_apitoken!, @holder.apitoken, Onetime::Customer.load(@fresh.identifier).apitoken.to_s]
+#=> [true, nil, '']
+
+## discard_apitoken! stamps last_apitoken_update past the watermark it found
+Onetime::Customer.load(@fresh.identifier).last_apitoken_update.to_i > @line
+#=> true
+
+## discard_apitoken! leaves no field that the next write would report as unsaved
+@holder.dirty?
+#=> false
+
+## discard_apitoken! reports false for a record without a key and stamps all the same
+@line = @holder.bearer_token_watermark
+[@holder.discard_apitoken!, Onetime::Customer.load(@fresh.identifier).last_apitoken_update.to_i > @line]
+#=> [false, true]
+
+## discard_apitoken! removes a key that was written after the object was loaded
+@stale = Onetime::Customer.load(@fresh.identifier)
+Onetime::Customer.load(@fresh.identifier).regenerate_apitoken
+[@stale.discard_apitoken!, Onetime::Customer.load(@fresh.identifier).apitoken.to_s]
+#=> [false, '']
+
 @fresh.destroy!

@@ -63,16 +63,14 @@ source 'https://rubygems.org/'
 gem 'otto', '~> 2.13'
 gem 'rhales', '~> 0.7.1'
 gem 'roda', '~> 3.0'
-# Forked gems (rodauth, rodauth-oauth, omniauth-gitlab) are fetched from
+# Forked gems (rodauth, omniauth-gitlab) are fetched from
 # gitlab.com/onetimesecret/upstream-forks, so `bundle install` does not depend
-# on GitHub. Each fork is developed where its upstream is hosted:
-#   - rodauth and omniauth-gitlab: on GitHub (github.com/onetimesecret/<name>).
-#     The GitLab projects are read-only pull mirrors; push to GitHub. A mirror
-#     trails GitHub until GitLab's next scheduled pull, so before pinning a new
-#     commit check that it is on the mirror (`git ls-remote` the GitLab URL) or
-#     start a pull with
-#     `glab api -X POST projects/onetimesecret%2Fupstream-forks%2F<name>/mirror/pull`.
-#   - rodauth-oauth (upstream os85/rodauth-oauth is on GitLab): on GitLab.
+# on GitHub. They are developed on GitHub (github.com/onetimesecret/<name>).
+# The GitLab projects are read-only pull mirrors; push to GitHub. A mirror
+# trails GitHub until GitLab's next scheduled pull, so before pinning a new
+# commit check that it is on the mirror (`git ls-remote` the GitLab URL) or
+# start a pull with
+# `glab api -X POST projects/onetimesecret%2Fupstream-forks%2F<name>/mirror/pull`.
 # Every ref is a full commit SHA, so a mirror cannot serve different code
 # under the same pin.
 #
@@ -83,34 +81,13 @@ gem 'roda', '~> 3.0'
 gem 'rodauth',
   git: 'https://gitlab.com/onetimesecret/upstream-forks/rodauth.git',
   ref: 'a08f72421045306fc424ad59bf2d63f3d2b7d455'
-# Forked to add `oauth_mount_prefix`, which fixes the Rack::URLMap mount-prefix
-# mismatch (discovery URLs, issuer, and per-endpoint CSRF exemptions losing the
-# `/auth` mount point) at the gem level — see onetimesecret/onetimesecret#3465
-# and apps/web/auth/docs/rodauth-prefix-mismatch.md. Pinned to an immutable SHA
-# (not a mutable branch) so `bundle update` can't silently drift this
-# security-critical gem. Bump the ref when the fork advances; drop the fork once
-# the change is upstreamed to os85/rodauth-oauth.
-#
-# The fork is at 1.6.6.ots1: upstream 1.6.6 merged on top of the mount-prefix
-# change (PR #16 on github.com/onetimesecret/rodauth-oauth, the fork's GitHub
-# copy). Two upstream decisions the app has to account for, see
-# doc/release_notes/1_6_6_ots1.md in the fork:
-#   - `oauth_pkce_allow_plain_method` defaults to true upstream (the fork used
-#     to default it to false); features/oauth.rb sets it to false explicitly.
-#   - the plain OAuth `POST /register` no longer returns
-#     `registration_client_uri`; only the OIDC variant does. Neither dynamic
-#     client registration feature is enabled here.
-#   - the json-jwt branch's post-decode claim validation (oauth_jwt_base.rb)
-#     was rewritten from an AND-chain of failure conditions to PASS
-#     conditions, so /userinfo now rejects an expired JWT before the DB-row
-#     lookup (see apps/web/auth/config/features/oauth.rb, issue #3231).
-# The version constraint stays `~> 1.6`: Gem::Version treats the `.ots1`
-# suffix as a prerelease of 1.6.6, which `~> 1.6` admits but `~> 1.6.6` would
-# not.
-gem 'rodauth-oauth',
-  '~> 1.6',
-  git: 'https://gitlab.com/onetimesecret/upstream-forks/rodauth-oauth.git',
-  ref: 'b0e7ceb0c26eb43226faa089bfd0a05bdddb8b1d'
+# Upstream release from RubyGems. The gem does not know about the /auth mount
+# point, so apps/web/auth/config/features/oauth.rb adds it to the OAuth endpoint
+# paths, URLs and issuer (apps/web/auth/docs/rodauth-prefix-mismatch.md). The
+# app overrides private methods of this gem: read its release notes and run the
+# specs in apps/web/auth/spec/integration/oauth before a version change.
+# 1.7.4 is the minimum: it completes the redirect_uri checks at /authorize.
+gem 'rodauth-oauth', '~> 1.7.4'
 gem 'rodauth-omniauth', '~> 0.4'
 gem 'rodauth-tools', '~> 0.4.0'
 
@@ -147,7 +124,7 @@ gem 'omniauth-gitlab',
   git: 'https://gitlab.com/onetimesecret/upstream-forks/omniauth-gitlab.git',
   ref: 'f9c4d0b1f25027a7ab6906937a252e5cf9761945'
 gem 'omniauth-google-oauth2', '~> 1.2'
-gem 'omniauth_openid_connect', '~> 0.8'
+gem 'omniauth_openid_connect', '~> 0.8', '>= 0.8.2'
 # jwt is transitive (oauth2, omniauth-entra-id, omniauth-google-oauth2,
 # safety_net_attestation) and every consumer allows < 4.0. The floor is
 # declared here so a provider gem that still pins jwt ~> 2 (omniauth-auth0
@@ -202,7 +179,7 @@ gem 'omniauth-saml', '~> 2.2'
 gem 'ruby-saml', '= 1.18.1'
 
 # Web server and middleware
-gem 'puma', '>= 7.2.3', '< 8.0'
+gem 'puma', '>= 7.2.5', '< 8.0'
 gem 'rack', '>= 3.2.8', '< 4.0'
 gem 'rack-contrib', '~> 2.5.0'
 # Mounted directly in MiddlewareStack (JSON/form body parsing); was transitive via otto < 2.10.
@@ -384,8 +361,8 @@ group :test do
   gem 'parallel_tests', '~> 5.0', require: false
   gem 'rack-test', require: false
   gem 'rspec', '4.0.0.beta1'
-  gem 'simplecov', require: false
-  gem 'simplecov-cobertura', '~> 3.2', require: false # Cobertura XML output for GitHub Code Quality
+  gem 'simplecov', '~> 1.3', '>= 1.3.3', require: false
+  gem 'simplecov-cobertura', '~> 4.0', require: false # Cobertura XML output for GitHub Code Quality
   gem 'timecop', '~> 0.9'
   gem 'tryouts', '~> 4.0.0.pre1', require: false
   gem 'vcr', '~> 6.0'

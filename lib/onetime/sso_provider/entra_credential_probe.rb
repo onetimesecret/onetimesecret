@@ -71,7 +71,7 @@ module Onetime
 
       # @return [Result]
       def call
-        return Result.new(status: :failed, error_code: 'invalid_tenant_id', http_status: nil, aadsts_code: nil) unless Onetime::SsoProvider::Entra::TENANT_ID_FORMAT.match?(@tenant_id)
+        return Result.new(status: :failed, error_code: 'invalid_tenant_id', http_status: nil, aadsts_code: nil) unless Onetime::SsoProvider::Entra.tenant_id?(@tenant_id)
 
         token = client.client_credentials.get_token('scope' => SCOPE)
         return result(:inconclusive, 'invalid_response', http_status: 200) if token.token.to_s.empty?

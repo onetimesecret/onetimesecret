@@ -10,6 +10,7 @@ require 'stringio'
 require 'fastimage'
 
 require_relative 'guard'
+require_relative 'header_limit'
 
 module Onetime
   module Http
@@ -32,7 +33,8 @@ module Onetime
     #   4. never lets Net::HTTP auto-follow redirects; each hop is re-checked
     #      and re-validated against the guard, with a redirect cap,
     #   5. enforces a byte ceiling both on the declared Content-Length AND while
-    #      streaming the body (never buffers unbounded), and
+    #      streaming the body, of a redirect too, and caps the status line and
+    #      headers (HeaderLimit), so nothing is buffered unbounded, and
     #   6. validates the payload by magic bytes (FastImage), accepting only PNG
     #      and ICO and explicitly rejecting SVG/XML.
     #
@@ -65,7 +67,13 @@ module Onetime
       # same errno set.
       CONNECT_FALLBACK_ERRNOS = Guard::CONNECT_FALLBACK_ERRNOS
 
-      DEFAULT_HEADERS = { 'user-agent' => 'OnetimeSecret-SafeFetch/1.0' }.freeze
+      # accept-encoding also turns off decoding in Net::HTTP. Its inflater keeps
+      # what follows the end of a gzip stream in memory and does not pass it to
+      # the streamed read, so the byte cap would not see it.
+      DEFAULT_HEADERS = {
+        'user-agent' => 'OnetimeSecret-SafeFetch/1.0',
+        'accept-encoding' => 'identity',
+      }.freeze
 
       # The deny-by-default IP range lists live in the shared SSRF guard
       # (Onetime::Http::Guard::BLOCKED_V4/BLOCKED_V6) — the single source of
@@ -154,6 +162,8 @@ module Onetime
           end
         rescue ::Net::OpenTimeout, ::Net::ReadTimeout => ex
           raise FetchTimeout, "timeout fetching #{uri}: #{ex.message}"
+        rescue HeaderLimit::Exceeded => ex
+          raise ResponseTooLarge, "#{ex.message} (#{uri})"
         rescue *CONNECT_FALLBACK_ERRNOS => ex
           last_error = ex
         end
@@ -249,6 +259,7 @@ module Onetime
         http.verify_mode  = OpenSSL::SSL::VERIFY_PEER
         http.open_timeout = @timeout
         http.read_timeout = @timeout
+        HeaderLimit.apply(http)
 
         captured = nil
         http.start do |client|
@@ -258,8 +269,10 @@ module Onetime
         captured
       end
 
-      # Classify one response: [:redirect, location] or [:done, Result]. Reads
-      # the body (capped) only for the terminal (success) case.
+      # Classify one response: [:redirect, location] or [:done, Result]. A
+      # redirect's body is read under the same cap and discarded: when the
+      # block returns with the body unread, Net::HTTP reads all of it itself,
+      # with no limit.
       def interpret_response(resp, uri, allow_html, deadline)
         code = resp.code.to_i
 
@@ -267,6 +280,7 @@ module Onetime
           location = resp['location'].to_s
           raise Error, "redirect #{code} without Location header from #{uri}" if location.empty?
 
+          read_capped_body(resp, deadline)
           return [:redirect, location]
         end
 

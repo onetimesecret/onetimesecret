@@ -123,6 +123,16 @@ module Auth
       # its second factor, an account with no authenticator). Only the
       # lockout is helped by a recovery code, which the page then points at.
       :otp_locked_out,
+      # POST /auth/email-login: the key is good, but this browser did not
+      # request the link, so the person has to confirm the account first
+      # (config/hooks/email_auth.rb). The page shows the confirm step on it.
+      :email_auth_confirmation_required,
+      # Any sign-in on a custom domain: the credential was accepted, but the
+      # account is not a member of the organization the domain belongs to
+      # (ADR-055, config/hooks/login.rb). It is sent only after the
+      # credential check, so it tells nothing to a person without the
+      # credential. The page shows its own translated text for it.
+      :not_a_domain_member,
     ].freeze
 
     class << self

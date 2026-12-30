@@ -2,7 +2,8 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-import { useRoute } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
+import { navigationAttempt } from '@/router/navigationAttempts';
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
 import SettingsSkeleton from '@/shared/components/closet/SettingsSkeleton.vue';
 import OIcon from '@/shared/components/icons/OIcon.vue';
@@ -10,7 +11,14 @@ import BillingLayout from '@/shared/components/layout/BillingLayout.vue';
 import FederationNotification from './FederationNotification.vue';
 import { useEntitlements } from '@/shared/composables/useEntitlements';
 import { classifyError } from '@/schemas/errors';
-import { BillingService, type FederationNotification as FederationNotificationData } from '@/services/billing.service';
+import {
+  BillingService,
+  type BillingOverviewResponse,
+  type FederationNotification as FederationNotificationData,
+} from '@/services/billing.service';
+import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
+import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
+import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import type { PaymentMethod } from '@/types/billing';
 import { getPlanLabel, isFreePlan, isLegacyPlan } from '@/types/billing';
@@ -18,10 +26,12 @@ import type { Organization } from '@/types/organization';
 import { formatDisplayDate } from '@/utils/format';
 import { parseDateValue } from '@/utils/parse';
 import { isAllowedBillingPortalUrl } from '@/utils/redirect';
-import { computed, onMounted, ref, watch } from 'vue';
+import { useEventListener, useNow } from '@vueuse/core';
+import { computed, getCurrentScope, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const { t } = useI18n();
 const route = useRoute();
+const router = useRouter();
 const organizationStore = useOrganizationStore();
 
 // Org extid comes from URL (e.g., /billing/:extid/overview)
@@ -29,29 +39,53 @@ const orgExtid = computed(() => route.params.extid as string);
 
 const selectedOrg = ref<Organization | null>(null);
 const paymentMethod = ref<PaymentMethod | null>(null);
-const nextBillingDate = ref<Date | null>(null);
+const subscription = ref<BillingOverviewResponse['subscription']>(null);
 const planFeatures = ref<string[]>([]);
 const federationNotification = ref<FederationNotificationData | null>(null);
 const portalAvailable = ref(false);
-const isOpeningPortal = ref(false);
+const pendingPortal = ref<{ abandoned: boolean } | null>(null);
+const isOpeningPortal = computed(() => pendingPortal.value !== null);
 // Best practice: Initialize loading states to `true` to prevent uninitialized
 // content or empty states from briefly flashing on mount.
 const isLoading = ref(true);
 const error = ref('');
 const success = ref('');
+const overviewError = ref('');
+const isLoadingOverview = ref(false);
+const planHeading = ref<HTMLElement | null>(null);
+const focusPlan = useRestoreFocus(planHeading);
 
 // Billing email editing state
 const isSavingBillingEmail = ref(false);
 const isEditingBillingEmail = ref(false);
+const billingEmailError = ref('');
+const billingEmailInput = ref<HTMLInputElement | null>(null);
+const billingEmailEdit = ref<HTMLButtonElement | null>(null);
+const restoreBillingFocus = useRestoreFocus(() =>
+  isEditingBillingEmail.value ? billingEmailInput.value : billingEmailEdit.value
+);
 const billingEmailForm = ref({
   email: '',
 });
 
-// Check for upgrade success from checkout redirect
-const showUpgradeSuccess = computed(() => route.query.upgraded === 'true');
-const successMessage = computed(() =>
-  showUpgradeSuccess.value ? t('web.billing.overview.upgrade_success') : '',
+const currentBillingEmail = computed(() =>
+  selectedOrg.value?.billing_email || selectedOrg.value?.contact_email || ''
 );
+const hasUnsavedBillingEmail = computed(() =>
+  isEditingBillingEmail.value && billingEmailForm.value.email.trim() !== currentBillingEmail.value
+);
+
+// The destination can still be loading when the portal replies. Cancel the
+// redirect even if the owner then decides to keep an unsaved email edit.
+const abandonPortal = () => {
+  if (pendingPortal.value) pendingPortal.value.abandoned = true;
+};
+onBeforeRouteLeave(abandonPortal);
+onBeforeRouteUpdate(abandonPortal);
+onBeforeUnmount(abandonPortal);
+
+useUnsavedRouteGuard(hasUnsavedBillingEmail, 'web.domains.unsaved_changes_confirmation');
+useUnsavedInputGuard(hasUnsavedBillingEmail);
 
 const organizations = computed(() => organizationStore.organizations);
 
@@ -66,17 +100,48 @@ const planName = computed(() => {
   return getPlanLabel(selectedOrg.value.planid);
 });
 
-const planStatus = computed(() => {
-  const planid = selectedOrg.value?.planid;
-  if (!planid || isFreePlan(planid)) return 'free';
-  return 'active';
+const hasPaidPlan = computed(() => !isFreePlan(selectedOrg.value?.planid));
+
+const subscriptionStatus = computed(() => {
+  const sub = subscription.value;
+  if (!hasPaidPlan.value || !sub) return null;
+  if (sub.canceled) return 'canceled';
+  if (sub.past_due) return 'past_due';
+  return sub.active ? 'active' : null;
 });
 
-const hasPaidPlan = computed(() => planStatus.value === 'active');
+// Back from the portal can restore this document without a router navigation.
+const checkoutReturn = ref(
+  route.redirectedFrom?.query.upgraded === 'true' && route.redirectedFrom.path === route.path
+);
+useEventListener(window, 'pageshow', (event) => {
+  if (event.persisted) checkoutReturn.value = false;
+});
 
-// Legacy plan detection for grandfathered customers
-const isLegacyCustomer = computed(() =>
-  selectedOrg.value?.planid ? isLegacyPlan(selectedOrg.value.planid) : false
+// Only confirm the plan shown on this visit once both reads agree.
+const overviewPlanId = ref<string>();
+const showUpgradeSuccess = computed(() =>
+  checkoutReturn.value &&
+  subscriptionStatus.value === 'active' &&
+  overviewPlanId.value === selectedOrg.value?.planid
+);
+
+// A scheduled cancellation stays active through period_end. Overview
+// has no renewal information, so this date cannot predict a charge.
+const now = useNow({ interval: 30_000 });
+const currentPeriod = computed(() => {
+  if (subscriptionStatus.value !== 'active') return null;
+  const end = parseDateValue(subscription.value?.period_end);
+  if (!end) return null;
+
+  const remaining = end.getTime() - now.value.getTime();
+  if (remaining <= 0) return null;
+  return { end, days: Math.ceil(remaining / 86_400_000) };
+});
+
+// Plans shows scheduled cancellations and lets the owner reactivate.
+const showManageSubscription = computed(() =>
+  subscriptionStatus.value === 'active' || isLegacyPlan(selectedOrg.value?.planid ?? '')
 );
 
 // The portal endpoint is owner-only and needs a Stripe customer; hide the
@@ -86,127 +151,116 @@ const canOpenPortal = computed(() =>
 );
 
 // Extract billing overview state updates to reduce complexity
-const applyBillingOverview = (overview: Awaited<ReturnType<typeof BillingService.getOverview>>) => {
-  // `period_end` is epoch SECONDS as a string, or null. parseDateValue yields
-  // null for an absent or non-numeric value instead of the Invalid Date the
-  // old `* 1000` coercion produced. A non-positive epoch is an unset field
-  // that survived as 0, not a billing date; rendering it would put 1 Jan 1970
-  // on the page, so it is excluded on purpose.
-  const periodEnd = parseDateValue(overview.subscription?.period_end);
-  nextBillingDate.value = periodEnd && periodEnd.getTime() > 0 ? periodEnd : null;
+const applyBillingOverview = (overview: BillingOverviewResponse) => {
+  subscription.value = overview.subscription;
+  overviewPlanId.value = overview.plan?.id;
   planFeatures.value = overview.plan?.features || [];
   paymentMethod.value = overview.payment_method || null;
   federationNotification.value = overview.federation_notification || null;
   portalAvailable.value = overview.portal_available === true;
 };
 
-const loadOrganizationData = async (extid: string) => {
-  isLoading.value = true;
-  error.value = '';
-  try {
-    const org = await organizationStore.fetchOrganization(extid);
-    selectedOrg.value = org;
+// A failed overview does not prevent editing the workspace's billing email.
+const loadBillingOverview = async () => {
+  const extid = selectedOrg.value?.extid;
+  if (!extid || isLoadingOverview.value) return;
 
-    // Load billing overview data from API
-    if (org.extid) {
-      const overview = await BillingService.getOverview(org.extid);
-      applyBillingOverview(overview);
-    }
+  isLoadingOverview.value = true;
+  try {
+    applyBillingOverview(await BillingService.getOverview(extid));
+    overviewError.value = '';
   } catch (err) {
-    const classified = classifyError(err);
-    error.value = classified.message || t('web.billing.overview.load_error');
-    console.error('[BillingOverview] Error loading organization:', err);
+    overviewError.value = classifyError(err).message || t('web.billing.overview.load_error');
   } finally {
-    isLoading.value = false;
+    isLoadingOverview.value = false;
   }
+};
+
+const retryBillingOverview = async () => {
+  await loadBillingOverview();
+  if (!overviewError.value) await focusPlan();
 };
 
 const _formatCardBrand = (brand: string): string => brand.charAt(0).toUpperCase() + brand.slice(1);
 
-const formatNextBillingDate = (date: Date): string => formatDisplayDate(date);
-
-const daysUntilBilling = computed(() => {
-  if (!nextBillingDate.value) return null;
-  const diff = nextBillingDate.value.getTime() - Date.now();
-  return Math.ceil(diff / (1000 * 60 * 60 * 24));
-});
-
 // Billing email inline edit handlers
 const handleEditBillingEmail = () => {
-  billingEmailForm.value.email = selectedOrg.value?.billing_email
-    || selectedOrg.value?.contact_email
-    || '';
+  billingEmailForm.value.email = currentBillingEmail.value;
   isEditingBillingEmail.value = true;
+  void restoreBillingFocus();
 };
 
 const handleCancelBillingEmailEdit = () => {
-  billingEmailForm.value.email = selectedOrg.value?.billing_email
-    || selectedOrg.value?.contact_email
-    || '';
+  if (isSavingBillingEmail.value) return;
+  billingEmailForm.value.email = currentBillingEmail.value;
+  billingEmailError.value = '';
   isEditingBillingEmail.value = false;
+  void restoreBillingFocus();
 };
 
 const handleSaveBillingEmail = async () => {
-  if (!selectedOrg.value) return;
+  if (!selectedOrg.value || isSavingBillingEmail.value) return;
 
   const newEmail = billingEmailForm.value.email.trim();
-  const currentEmail = selectedOrg.value.billing_email || selectedOrg.value.contact_email || '';
-  if (newEmail === currentEmail) {
-    isEditingBillingEmail.value = false;
+  if (newEmail === currentBillingEmail.value) {
+    handleCancelBillingEmailEdit();
     return;
   }
 
+  // Keep focus in the editor when the Save button becomes disabled.
+  billingEmailInput.value?.focus({ preventScroll: true });
   isSavingBillingEmail.value = true;
-  error.value = '';
+  billingEmailError.value = '';
   success.value = '';
 
   try {
-    await organizationStore.updateOrganization(orgExtid.value, {
+    // The update returns the confirmed record. A second read can fail after a successful save.
+    selectedOrg.value = await organizationStore.updateOrganization(orgExtid.value, {
       billing_email: newEmail,
     });
 
     success.value = t('web.organizations.billing_email_updated');
     isEditingBillingEmail.value = false;
-    // Reload organization data to get the updated email
-    await loadOrganizationData(orgExtid.value);
+    void restoreBillingFocus();
   } catch (err) {
     const classified = classifyError(err);
-    error.value = classified.message || t('web.organizations.update_error');
+    billingEmailError.value = classified.message || t('web.organizations.update_error');
     console.error('[BillingOverview] Error updating billing email:', err);
   } finally {
     isSavingBillingEmail.value = false;
   }
 };
 
-// Watch for org changes to update billing email form
-watch(selectedOrg, (org) => {
-  if (org) {
-    billingEmailForm.value.email = org.billing_email || org.contact_email || '';
+// Security (M-9): host-allowlist the API-derived URL before navigating.
+const redirectToPortal = (url: string) => {
+  if (isAllowedBillingPortalUrl(url)) {
+    window.location.href = url;
+  } else {
+    error.value = t('web.billing.portal.open_error');
   }
-});
+};
 
 // Open the Stripe Customer Portal for this organization
 const handleOpenPortal = async () => {
-  if (!orgExtid.value || isOpeningPortal.value) return;
+  // A workspace switch can pause in a global guard before the update guard runs.
+  const attempt = navigationAttempt(router);
+  if (attempt === null || !orgExtid.value || isOpeningPortal.value) return;
 
-  isOpeningPortal.value = true;
+  const request = { abandoned: false };
+  const isCurrent = () => !request.abandoned && attempt === navigationAttempt(router);
+  pendingPortal.value = request;
   error.value = '';
 
   try {
     const response = await BillingService.createPortalSession(orgExtid.value);
-
-    // Security (M-9): host-allowlist the API-derived URL before navigating.
-    if (isAllowedBillingPortalUrl(response.portal_url)) {
-      window.location.href = response.portal_url;
-    } else {
-      error.value = t('web.billing.portal.open_error');
-    }
+    if (isCurrent()) redirectToPortal(response.portal_url);
   } catch (err) {
+    if (!isCurrent()) return;
     const classified = classifyError(err);
     error.value = classified.message || t('web.billing.portal.open_error');
     console.error('[BillingOverview] Error opening billing portal:', err);
   } finally {
-    isOpeningPortal.value = false;
+    pendingPortal.value = null;
   }
 };
 
@@ -215,19 +269,27 @@ const handleFederationNotificationDismissed = () => {
   federationNotification.value = null;
 };
 
-onMounted(async () => {
-  try {
-    // Initialize entitlement definitions for formatting
-    await initDefinitions();
+const pageScope = getCurrentScope();
 
-    // Load organization data using extid from URL
-    if (orgExtid.value) {
-      await loadOrganizationData(orgExtid.value);
-    }
+onMounted(async () => {
+  const extid = orgExtid.value;
+  const isCurrent = () => pageScope?.active === true && orgExtid.value === extid;
+  try {
+    await initDefinitions();
+    if (!extid || !isCurrent()) return;
+
+    // The store also updates the workspace used by the Dashboard draft.
+    const org = await organizationStore.fetchOrganization(extid, isCurrent);
+    if (!isCurrent()) return;
+    selectedOrg.value = org;
+    await loadBillingOverview();
   } catch (err) {
+    if (!isCurrent()) return;
     const classified = classifyError(err);
     error.value = classified.message || t('web.billing.overview.load_error');
     console.error('[BillingOverview] Error loading billing data:', err);
+  } finally {
+    isLoading.value = false;
   }
 });
 </script>
@@ -247,7 +309,7 @@ onMounted(async () => {
             aria-hidden="true" />
           <div>
             <p class="font-medium text-green-800 dark:text-green-300">
-              {{ successMessage }}
+              {{ t('web.billing.overview.upgrade_success') }}
             </p>
             <p class="mt-1 text-sm text-green-700 dark:text-green-400">
               {{ t('web.billing.overview.upgrade_success_description') }}
@@ -304,30 +366,62 @@ onMounted(async () => {
         <!-- Current Plan Card -->
         <div class="rounded-lg border border-gray-200/60 bg-white/60 shadow-sm backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/60">
           <div class="border-b border-gray-200 px-6 py-4 dark:border-gray-700">
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+            <h2
+              ref="planHeading"
+              tabindex="-1"
+              class="text-lg font-semibold text-gray-900 dark:text-white">
               {{ t('web.billing.overview.current_plan') }}
             </h2>
           </div>
           <div class="p-6">
-            <div class="flex items-start justify-between">
+            <div
+              v-if="overviewError"
+              class="mb-4 rounded-md bg-red-50 p-4 text-red-800 dark:bg-red-900 dark:text-red-100">
+              <div id="billing-overview-error" role="alert">
+                <p class="font-medium">
+                  {{ t('web.billing.overview.load_error') }}
+                </p>
+                <p v-if="overviewError !== t('web.billing.overview.load_error')">
+                  {{ overviewError }}
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="billing-overview-retry"
+                aria-describedby="billing-overview-error"
+                :aria-disabled="isLoadingOverview"
+                class="mt-2 font-medium underline"
+                @click="retryBillingOverview">
+                {{ isLoadingOverview ? t('web.COMMON.loading') : t('web.LABELS.reload') }}
+              </button>
+            </div>
+            <div class="flex flex-col items-start justify-between gap-3 sm:flex-row">
               <div>
                 <p class="text-2xl font-bold text-gray-900 dark:text-white">
                   {{ planName }}
                 </p>
                 <span
-                  v-if="hasPaidPlan"
-                  class="mt-2 inline-flex items-center rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800 dark:bg-green-900/30 dark:text-green-400">
-                  {{ t('web.billing.subscription.active') }}
+                  v-if="subscriptionStatus"
+                  class="mt-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-medium"
+                  :class="subscriptionStatus === 'active'
+                    ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400'">
+                  <template v-if="subscriptionStatus === 'canceled'">
+                    {{ t('web.billing.subscription.canceled') }}
+                  </template>
+                  <template v-else-if="subscriptionStatus === 'past_due'">
+                    {{ t('web.billing.subscription.past_due') }}
+                  </template>
+                  <template v-else>{{ t('web.billing.subscription.active') }}</template>
                 </span>
-                <!-- Next Billing Date -->
                 <p
-                  v-if="nextBillingDate"
+                  v-if="currentPeriod"
                   class="mt-2 text-sm text-gray-600 dark:text-gray-400"
-                  data-testid="next-billing-date">
-                  {{ t('web.billing.overview.next_billing_date') }}:
-                  {{ formatNextBillingDate(nextBillingDate) }}
-                  <span v-if="daysUntilBilling" class="text-gray-500 dark:text-gray-500">
-                    ({{ daysUntilBilling }} {{ t('web.billing.overview.days_remaining') }})
+                  data-testid="billing-period-end">
+                  {{ t('web.billing.currency_migration.current_period_ends') }}
+                  {{ formatDisplayDate(currentPeriod.end) }}
+                  <span class="text-gray-500 dark:text-gray-500">
+                    ({{ currentPeriod.days }} {{ t('web.UNITS.ttl_remaining.time.day', currentPeriod.days) }})
                   </span>
                 </p>
               </div>
@@ -336,10 +430,18 @@ onMounted(async () => {
                 class="inline-flex items-center gap-2 rounded-md bg-brand-600 px-3 py-2 font-brand text-sm font-semibold text-white shadow-sm hover:bg-brand-500 dark:bg-brand-500 dark:hover:bg-brand-400">
                 <OIcon
                   collection="heroicons"
-                  :name="isLegacyCustomer ? 'cog-6-tooth' : 'arrow-up-circle'"
+                  :name="showManageSubscription ? 'cog-6-tooth' : 'arrow-up-circle'"
                   class="size-4"
                   aria-hidden="true" />
-                {{ planStatus === 'free' ? t('web.billing.overview.upgrade_plan') : (isLegacyCustomer ? t('web.billing.overview.manage_subscription') : t('web.billing.overview.change_plan')) }}
+                <template v-if="!hasPaidPlan">
+                  {{ t('web.billing.overview.upgrade_plan') }}
+                </template>
+                <template v-else-if="showManageSubscription">
+                  {{ t('web.billing.overview.manage_subscription') }}
+                </template>
+                <template v-else>
+                  {{ t('web.billing.overview.change_plan') }}
+                </template>
               </router-link>
             </div>
 
@@ -447,16 +549,19 @@ onMounted(async () => {
           </div>
           <div class="p-6">
             <div data-testid="billing-email-field">
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+              <label
+                :for="isEditingBillingEmail ? 'billing-email' : undefined"
+                class="block text-sm font-medium text-gray-700 dark:text-gray-300">
                 {{ t('web.organizations.contact_email') }}
               </label>
 
               <!-- Display Mode: Show email as text with Edit button -->
               <div v-if="!isEditingBillingEmail" class="mt-2 flex items-center gap-3">
                 <span class="text-sm text-gray-900 dark:text-white">
-                  {{ selectedOrg?.billing_email || selectedOrg?.contact_email || t('web.COMMON.not_set') }}
+                  {{ currentBillingEmail || t('web.COMMON.not_set') }}
                 </span>
                 <button
+                  ref="billingEmailEdit"
                   type="button"
                   data-testid="billing-email-edit-btn"
                   @click="handleEditBillingEmail"
@@ -466,22 +571,34 @@ onMounted(async () => {
               </div>
 
               <!-- Edit Mode: Inline form -->
-              <div v-else class="mt-2 space-y-2">
-                <div class="flex items-center gap-2">
+              <form
+                v-else
+                class="mt-2"
+                @submit.prevent="handleSaveBillingEmail">
+                <BasicFormAlerts
+                  id="billing-email-error"
+                  role="alert"
+                  :error="billingEmailError" />
+                <div class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                   <input
+                    ref="billingEmailInput"
                     id="billing-email"
                     data-testid="billing-email-input"
                     v-model="billingEmailForm.email"
+                    :readonly="isSavingBillingEmail"
+                    :aria-describedby="billingEmailError ? 'billing-email-error' : undefined"
                     type="email"
                     required
                     :placeholder="t('web.organizations.contact_email')"
-                    class="block w-full max-w-md rounded-md border-gray-300 shadow-sm focus:border-brand-500 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400 sm:text-sm"
-                    @keyup.enter="handleSaveBillingEmail"
+                    class="block w-full min-w-0 rounded-md border-gray-300 shadow-sm
+                           read-only:cursor-wait focus:border-brand-500 focus:ring-brand-500
+                           sm:max-w-md sm:text-sm dark:border-gray-600 dark:bg-gray-700
+                           dark:text-white dark:placeholder:text-gray-400"
+                    @input="billingEmailError = ''"
                     @keyup.escape="handleCancelBillingEmailEdit" />
                   <button
-                    type="button"
+                    type="submit"
                     data-testid="billing-email-save-btn"
-                    @click="handleSaveBillingEmail"
                     :disabled="isSavingBillingEmail"
                     class="rounded-md bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-brand-500 dark:hover:bg-brand-400">
                     <span v-if="!isSavingBillingEmail">{{ t('web.COMMON.word_save') }}</span>
@@ -505,7 +622,7 @@ onMounted(async () => {
                     {{ t('web.COMMON.word_cancel') }}
                   </button>
                 </div>
-              </div>
+              </form>
 
               <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
                 {{ t('web.organizations.contact_email_help') }}

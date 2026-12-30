@@ -292,6 +292,20 @@ RSpec.describe Auth::Operations::Reauthenticate do
     end
   end
 
+  describe 'a passkey assertion whose id is not text' do
+    [[['credential-id']], { 'a' => 'credential-id' }, 7, nil].each do |id|
+      it "refuses #{id.inspect} before it reads the assertion" do
+        allow(operation).to receive_messages(webauthn_loaded?: true, eligible_webauthn_rows: [{ webauthn_id: 'credential-id' }])
+        allow(WebAuthn::Credential).to receive(:from_get)
+
+        result = operation.call(account_id: 42, offer: offer, params: { 'method' => 'webauthn', 'webauthn_auth' => { 'id' => id } })
+
+        expect([result.status, result.body['error_code']]).to eq([401, 'invalid_webauthn'])
+        expect(WebAuthn::Credential).not_to have_received(:from_get)
+      end
+    end
+  end
+
   describe 'WebAuthn challenge binding' do
     let(:pending) do
       {

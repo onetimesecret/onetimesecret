@@ -53,7 +53,7 @@ module ColonelAPI
       # so it is written under a NEW id: once the factor verifies,
       # {Onetime::Session::Rotation.rotate!} ends the old id the way a logout
       # does and carries the session data (identity, active-session join key,
-      # surface marker, CSRF token) to a new one, then the window is written.
+      # surface marker) to a new one, then the window is written.
       # A copy of the pre-step-up id is then signed out rather than elevated
       # (spec/integration/full/colonel_elevation_session_rotation_spec.rb).
       # The response sets the new cookie; the console adopts the new snapshot
@@ -133,8 +133,8 @@ module ColonelAPI
         private
 
         # Move the session to a new id before the window is written (#4466,
-        # see the class header). Nothing is removed from the session: the
-        # operator stays signed in.
+        # see the class header). Only the CSRF secrets are removed from the
+        # session: the operator stays signed in.
         #
         # A nil result is a session that is not a Rack session-store session
         # (a bare Hash, as in the unit specs): it has no server-side id that
@@ -173,8 +173,9 @@ module ColonelAPI
         # touched (:marker_not_written), under the new one when the old id
         # survived the re-key (:blob_survived, :marker_not_confirmed). When
         # the old id was marked ended but not re-keyed (:not_rekeyed, or a
-        # raise after the marker was written), the request's commit refuses
-        # that id and the operator signs in again. Handles only, never session ids (#4461).
+        # raise after the marker was written), or another request ended it
+        # first (:already_ended), the request's commit refuses that id and the
+        # operator signs in again. Handles only, never session ids (#4461).
         def refuse_unrotated_session!(previous_handle, reason:, error: nil)
           OT.le '[ElevateSession] step-up refused: the previous session id could not be ended',
             user_id: cust.objid,

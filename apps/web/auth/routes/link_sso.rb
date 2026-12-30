@@ -56,6 +56,12 @@ require_relative '../restrict_to'
 #     just one factor later.
 #   - PLATFORM-only: challenges are minted solely on the platform callback path,
 #     so the tenant surface is never offered this interstitial (#3849).
+#   - SESSION-BOUND: the password proves who owns the account, not who owns the
+#     IdP identity in the challenge. That is whoever made the SSO round-trip, so
+#     GET and POST answer a token only in the browser session whose callback
+#     minted it (Onetime::SsoLinkChallenge#issued_to?). Any other session gets
+#     the unknown-token answer, spends nothing, and is logged as
+#     :omniauth_link_challenge_other_session.
 #
 module Auth
   module Routes
@@ -75,8 +81,9 @@ module Auth
       # Error codes returned to the SPA (LinkSso.vue maps these to copy + the
       # Phase 2 settings pointer /account/settings/security/connections):
       #   invalid_request — token or password missing
-      #   link_expired    — token missing / already consumed / expired, or the
-      #                      located account vanished between mint and POST
+      #   link_expired    — token missing / already consumed / expired, presented
+      #                      by another browser session, or the located account
+      #                      vanished between mint and POST
       #   invalid_password— the existing password did not verify (token consumed)
       #   link_conflict   — the email now resolves to a different account than the
       #                      one snapshotted at mint, OR the (provider,issuer,uid)
@@ -110,11 +117,28 @@ module Auth
           # refusal below, the rejected password, stashes its own code.
           Onetime::Session::FailureCode.forget(r.env)
 
+          # A token presented by a session other than the one whose SSO sign-in
+          # minted it is answered as an unknown token. This event is the only
+          # trace of it: never the token or a session id.
+          other_session = ->(refused) do
+            Auth::Logging.log_auth_event(
+              :omniauth_link_challenge_other_session,
+              level: :warn,
+              email: refused.email,
+              provider: refused.provider,
+              account_id: refused.account_id,
+            )
+          end
+
           # GET /auth/link-sso/:token — display context for the interstitial.
           # Returns ONLY the provider name and claimed email; never the account
-          # id, uid, or issuer. Missing/consumed/expired token → 404.
+          # id, uid, or issuer. Missing/consumed/expired token, or one from
+          # another browser session → 404.
           r.get String do |token|
-            challenge = Onetime::SsoLinkChallenge.load(token)
+            # Answered only in the browser session whose SSO sign-in minted the
+            # challenge (SsoLinkChallenge#issued_to?). Any other session gets
+            # the unknown-token answer.
+            challenge = Onetime::SsoLinkChallenge.load_for_session(token, session.id, &other_session)
             unless challenge
               response.status = 404
               next { error: 'This linking request is no longer valid.', error_code: 'link_expired' }
@@ -143,7 +167,10 @@ module Auth
               next { error: 'Token and password are required.', error_code: 'invalid_request' }
             end
 
-            challenge = Onetime::SsoLinkChallenge.load(token)
+            # As on GET: only the session that made the SSO sign-in. Checked
+            # before the rate limit and the single-use consume below, so a
+            # token from another session is neither counted nor spent.
+            challenge = Onetime::SsoLinkChallenge.load_for_session(token, session.id, &other_session)
             unless challenge
               response.status = 401
               next {
@@ -222,6 +249,12 @@ module Auth
               next { error: 'This linking request could not be completed.', error_code: 'link_conflict' }
             end
 
+            # The login below refuses an account whose customer record is gone
+            # while another one has its address (before_login,
+            # hooks/login.rb). Asked here as well, so that no identity is
+            # bound to such an account. HALTS with the refusal.
+            Auth::Config::Hooks::Login.refuse_account_of_removed_customer!(rodauth)
+
             # LOGIN-FIRST, BIND-ON-FULL-AUTH (#3840 review, Item 1).
             #
             # Rodauth's login('password') THROWS its JSON response (Roda :halt) and
@@ -269,13 +302,18 @@ module Auth
               # bind primitive (#3840 Phase 4): idempotent, issuer-scoped insert
               # whose column shape mirrors omniauth_identity_insert_hash
               # (config/features/omniauth.rb): { account_id, provider, uid, issuer }.
-              bind_result = Auth::Operations::BindSsoIdentity.call(
-                db: rodauth.db,
-                account_id: account_id,
-                provider: challenge.provider,
-                issuer: challenge.issuer,
-                uid: challenge.uid,
-              )
+              bind_result = rodauth.db.transaction do
+                Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(
+                  db: rodauth.db, account_id: account_id, env: request.env,
+                )
+                Auth::Operations::BindSsoIdentity.call(
+                  db: rodauth.db,
+                  account_id: account_id,
+                  provider: challenge.provider,
+                  issuer: challenge.issuer,
+                  uid: challenge.uid,
+                )
+              end
               if bind_result == :conflict
                 # Item 3 defence-in-depth: the (provider, issuer, uid) row is already
                 # owned by a DIFFERENT account. Never report success (that would log
@@ -341,6 +379,8 @@ module Auth
               error_code: 'link_rate_limited',
               retry_after: ex.retry_after,
             }
+          rescue Onetime::TemporarilyUnavailable
+            raise # answered by the router (Auth::ErrorTranslator)
           rescue StandardError => ex
             auth_logger.error 'Error completing SSO link', { exception: ex }
             response.status = 500

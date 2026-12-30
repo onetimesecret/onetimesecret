@@ -291,11 +291,11 @@ RSpec.describe 'tests/lanes/run argument handling' do
       expect(output).not_to include('lane=smoke')
     end
 
-    it 'refuses more than one worker for a Postgres-backed lane, and accepts one' do
+    it 'takes a worker count for a Postgres-backed lane' do
       %w[full-pg full-pg-agnostic migrations-pg].each do |lane|
         output, status = probe.run(lane, '--workers', '2', '--print-key')
-        expect(status.exitstatus).to eq(64), "#{lane}:\n#{output}"
-        expect(output).to include('Postgres-backed lane')
+        expect(status).to be_success, "#{lane}:\n#{output}"
+        expect(output).to include(' workers=2 ')
       end
       output, status = probe.run('full-pg', '--workers', '1', '--print-key')
       expect(status).to be_success, output

@@ -33,15 +33,11 @@
   import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
   import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
   import { useReceiptTime } from '@/shared/composables/useReceiptTime';
-  import {
-    receiptRouteFor,
-    shareLinkFor,
-    type RecentSecretRecord,
-  } from '@/shared/composables/useRecentSecrets';
+  import { receiptRouteFor, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
+  import { shareLinkFor } from '@/shared/utils/receiptShareLink';
   import { ttlPercentage } from '@/utils/ttlUrgency';
-  import { storeToRefs } from 'pinia';
   import { useRouter } from 'vue-router';
-  import { ref, computed, onMounted } from 'vue';
+  import { ref, computed, onMounted, useId } from 'vue';
 
   const router = useRouter();
 
@@ -55,9 +51,13 @@
     record: RecentSecretRecord;
     /** Row index (1-based) for visual reference */
     index: number;
+    copyDescriptionId?: string;
     /** Whether this is the last item (no connector line) */
     isLast?: boolean;
   }>();
+
+  const earlierId = useId();
+  const reference = computed(() => props.record.receiptReference ?? props.index);
 
   const emit = defineEmits<{
     copy: [];
@@ -92,7 +92,9 @@
     isSavingMemo,
     canEditMemo,
     memoInputValue,
-    memoInvalid,
+    memoError,
+    memoConflict,
+    resolveMemo,
     memoInputRef,
     memoButtonRef,
     startEditingMemo,
@@ -104,12 +106,11 @@
   );
 
   const bootstrapStore = useBootstrapStore();
-  const { site_host } = storeToRefs(bootstrapStore);
 
   // Create shareable link with proper domain. Null for a guest record restored
   // from sessionStorage, which keeps no secret identifier (M10); the receipt
   // page shows the link then.
-  const shareLink = computed(() => shareLinkFor(props.record, site_host.value));
+  const shareLink = computed(() => shareLinkFor(props.record, bootstrapStore));
 
   const handleCopy = async () => {
     if (!isActive.value || !shareLink.value) return;
@@ -152,6 +153,14 @@
 
   // Console-style status configuration
   const statusConfig = computed(() => {
+    if (props.record.statusUnknown) {
+      return {
+        symbol: '?',
+        label: t('web.COMMON.unknown').toUpperCase(),
+        colorClass: 'text-amber-700 dark:text-amber-400',
+        bgClass: '',
+      };
+    }
     switch (itemState.value) {
       case 'expired':
         return {
@@ -212,7 +221,10 @@
   // Row styling based on state
   // Whether the secret was created on a different domain
   const hasDifferentDomain = computed(
-    () => !!props.record.shareDomain && props.record.shareDomain !== site_host.value
+    () =>
+      bootstrapStore.domains_enabled &&
+      !!props.record.shareDomain &&
+      props.record.shareDomain !== bootstrapStore.site_host
   );
 
   // Receipt page for this record. Null when there is none to open (receiptRouteFor).
@@ -254,16 +266,25 @@
         </span>
       </div>
 
-      <!-- Header line: #N  🔒  SYMBOL STATUS  Memo/ID -->
-      <div class="relative flex items-start gap-2">
-        <!-- Index prefix (links to receipt) -->
+      <p
+        v-if="record.fromEarlierForm"
+        :id="earlierId"
+        class="relative mb-1 font-sans text-sm text-gray-700 dark:text-gray-200">
+        {{ t('web.receipt.earlier_created') }}
+      </p>
+
+      <!-- Header line: #reference  🔒  SYMBOL STATUS  Memo/ID -->
+      <div class="relative flex flex-wrap items-start gap-2">
+        <!-- Receipt reference -->
         <ReceiptRowLink
           :to="receiptRoute"
-          :label="`${t('web.receipt.view_receipt')} #${index}`"
+          :label="`${t('web.receipt.view_receipt')} #${reference}`"
           :class="receiptRoute && 'cursor-pointer hover:underline'"
-          class="select-none px-1 py-0.5 text-gray-400 no-underline dark:text-gray-500"
+          dir="ltr"
+          class="px-1 py-0.5 whitespace-nowrap text-gray-400 no-underline select-none
+            dark:text-gray-500"
           @click.stop>
-          #{{ index }}
+          #{{ reference }}
         </ReceiptRowLink>
 
         <!--
@@ -280,17 +301,19 @@
 
         <!-- Memo or shortid — stop propagation to prevent row click -->
         <div
-          class="min-w-0 flex-1"
+          class="min-w-0 flex-1 basis-16"
           @click.stop>
           <ReceiptMemoInput
             v-if="isEditingMemo"
             ref="memoInputRef"
             v-model="memoInputValue"
-            :invalid="memoInvalid"
+            :error="memoError"
+            :conflict="memoConflict"
             compact
             class="max-w-xs"
             @keydown="handleMemoKeydown"
-            @blur="saveMemo" />
+            @blur="saveMemo"
+            @resolve="resolveMemo" />
           <template v-else>
             <button
               ref="memoButtonRef"
@@ -335,7 +358,7 @@
         <!-- Actions (header line, right side) — stop propagation to prevent row click -->
         <div
           v-if="isActive"
-          class="flex flex-shrink-0 items-center gap-1 sm:gap-2"
+          class="ml-auto flex shrink-0 items-center gap-1 sm:gap-2"
           @click.stop>
           <!-- No share link (restored after a reload, or withheld): offer the
                receipt page, when there is one to open -->
@@ -362,6 +385,7 @@
             <button
               type="button"
               @click="handleCopy"
+              :aria-describedby="record.fromEarlierForm ? earlierId : copyDescriptionId"
               :class="[
                 'rounded border transition-colors',
                 'p-1.5 sm:px-2 sm:py-0.5',

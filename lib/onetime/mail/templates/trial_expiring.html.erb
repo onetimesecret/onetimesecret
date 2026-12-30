@@ -19,7 +19,7 @@
 
   <% if upgrade_url %>
   <div style="margin: 24px 0;">
-    <a href="<%= upgrade_url %>" style="display: inline-block; padding: 12px 24px; background-color: <%= brand_color %>; color: #ffffff; text-decoration: none; border-radius: 4px; font-weight: bold;" rel="noopener noreferrer">
+    <a href="<%= h(upgrade_url) %>" style="display: inline-block; padding: 12px 24px; background-color: <%= brand_color %>; color: #ffffff; text-decoration: none; border-radius: 4px; font-weight: bold;" rel="noopener noreferrer">
       <%= t('email.trial_expiring.upgrade_button') %>
     </a>
   </div>

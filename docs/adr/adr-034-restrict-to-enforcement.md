@@ -128,6 +128,9 @@ flows does not extend here: the endpoint itself knows the request host even
 though the inner Rodauth call does not. `GET /:token` (display) and
 `POST /:token/accept` (account-scoped) stay ungated.
 
+The endpoint also asks whether the host offers sign-in at all; see the
+[2026-12-29 note](#invite-signup-asks-the-sign-in-opt-in).
+
 ## Consequences
 
 - Enforcement spans three surfaces that don't share a single hook point:
@@ -150,3 +153,28 @@ though the inner Rodauth call does not. `GET /:token` (display) and
 - `apps/web/auth/spec/integration/full/restrict_to_enforcement_spec.rb`,
   `spec/integration/simple/restrict_to_enforcement_spec.rb`,
   `apps/web/auth/spec/unit/restrict_to_gate_spec.rb` — coverage spec (the durable route enumeration)
+
+## Implementation Notes
+
+### 2026-12-29: Invite signup also asks the sign-in opt-in {#invite-signup-asks-the-sign-in-opt-in}
+
+`restrict_to` answers which methods a host allows, not whether the host offers
+sign-in at all. Custom domains default to off for the second question
+([ADR-024](adr-024-custom-domain-auth-override-resolution.md)), and a domain
+that never turned sign-in on can have no `restrict_to` value. On such a host
+`POST /auth/login` answered 404 while `POST /api/invite/:token/signup` still
+created a password account and a session.
+
+The endpoint now also asks `Auth::SigninGate.signin_allowed?`, right after the
+`restrict_to` check, and rejects with the same 404. An unreadable policy is a
+503, not a 404. Three consequences:
+
+- `AUTH_SIGNIN=false` turns invite signup off on the canonical host as well.
+- The sign-up setting is not consulted. An invitation works on a host where
+  self-registration is closed.
+- `GET /:token` reports both answers, `effective_restrict_to` and
+  `signin_allowed`, from the same two calls. It leaves `password` and
+  `magic_link` out of `auth_methods` when sign-in is off. SSO does not depend
+  on the sign-in opt-in, so a host with SSO keeps it in `auth_methods`.
+  `auth_methods` is sent for custom domains only. On the main site the invite
+  page takes the SSO providers from the bootstrap payload.

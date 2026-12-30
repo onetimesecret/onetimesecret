@@ -123,7 +123,8 @@ module Onetime
         if result.success?
           puts '  provisioned successfully'
           puts
-          print_dns_records(result.dns_records)
+          proof = mailer_config.sender_domain_proof_record if mailer_config.sender_domain_proof_required?
+          print_dns_records([*result.dns_records, proof].compact)
           OT.info "[CLI] Reconciled sender domain: #{domain_name}"
         else
           puts "  failed: #{result.error}"

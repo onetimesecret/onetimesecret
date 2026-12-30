@@ -1,6 +1,8 @@
 // src/tests/apps/workspace/account/settings/ApiSettings.spec.ts
 
 import ApiSettings from '@/apps/workspace/account/settings/ApiSettings.vue';
+import RouteErrorBoundary from '@/shared/components/errors/RouteErrorBoundary.vue';
+import { useAccountStore } from '@/shared/stores/accountStore';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -87,6 +89,70 @@ describe('ApiSettings', () => {
     await flushPromises();
     return wrapper;
   };
+
+  describe('Account read', () => {
+    it('keeps the next editor mounted when the old settings read fails', async () => {
+      const pinia = createTestingPinia({
+        createSpy: vi.fn,
+        initialState: { bootstrap: { api: { enabled: true } } },
+      });
+      let failRead!: (error: Error) => void;
+      const pending = new Promise<never>((_, reject) => {
+        failRead = reject;
+      });
+      const fetch = vi.mocked(useAccountStore(pinia).fetch).mockReturnValueOnce(pending);
+      wrapper = mount(
+        {
+          components: { ApiSettings, RouteErrorBoundary },
+          props: { editing: Boolean },
+          template: `
+          <RouteErrorBoundary :reset-key="editing ? '/dashboard' : '/account/settings/api'">
+            <textarea v-if="editing" />
+            <ApiSettings v-else />
+          </RouteErrorBoundary>`,
+        },
+        { global: { plugins: [i18n, pinia] } }
+      );
+
+      expect(fetch).toHaveBeenCalledOnce();
+      await wrapper.setProps({ editing: true });
+      const editor = wrapper.get('textarea');
+      await editor.setValue('draft');
+      failRead(new Error('Service unavailable'));
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="route-error-boundary"]').exists()).toBe(false);
+      expect(wrapper.get('textarea').element).toBe(editor.element);
+      expect(wrapper.get('textarea').element.value).toBe('draft');
+    });
+
+    it('hides cached settings until the account read succeeds on retry', async () => {
+      const pinia = createTestingPinia({
+        createSpy: vi.fn,
+        initialState: { account: { account: mockAccount }, bootstrap: { api: { enabled: true } } },
+      });
+      const fetch = vi.mocked(useAccountStore(pinia).fetch);
+      fetch.mockRejectedValueOnce(new Error('Service unavailable'));
+      wrapper = mount(ApiSettings, { global: { plugins: [i18n, pinia] } });
+      expect(wrapper.get('[role="status"]').text()).toContain('web.COMMON.loading');
+      expect(wrapper.find('[data-testid="api-key-form"]').exists()).toBe(false);
+      await flushPromises();
+
+      expect(wrapper.get('[role="alert"]').text()).toContain(
+        'web.dashboard.fetch_error_description'
+      );
+      expect(wrapper.find('[data-testid="api-key-form"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="api-username-field"]').exists()).toBe(false);
+      const reload = wrapper.get('button');
+      await Promise.all([reload.trigger('click'), reload.trigger('click')]);
+      await flushPromises();
+
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="api-key-form"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="api-username-field"]').exists()).toBe(true);
+    });
+  });
 
   describe('API Username block', () => {
     it('shows the customer extid as the API username', async () => {

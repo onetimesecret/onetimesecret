@@ -49,6 +49,22 @@ RSpec.describe Onetime::Utils::CidrList do
           .to raise_error(described_class::InvalidEntry) { |ex| expect(ex.entry).to eq(bad) }
       end
     end
+
+    it 'accepts the longest form of an address and netmask' do
+      group   = 'ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255'
+      longest = "[#{group}]/#{group}"
+      expect(longest.length).to be <= described_class::MAX_ENTRY_LENGTH
+      expect(described_class.canonical(longest)).to end_with('/128')
+    end
+
+    it 'refuses an overlong entry without parsing it and shortens it in the error' do
+      overlong = "10.0.0.0/#{'9' * described_class::MAX_ENTRY_LENGTH}"
+      expect(IPAddr).not_to receive(:new)
+      expect { described_class.canonical(overlong) }
+        .to raise_error(described_class::InvalidEntry, /too long/) do |ex|
+          expect(ex.entry).to eq("#{overlong[0, described_class::MAX_ENTRY_LENGTH]}...")
+        end
+    end
   end
 
   describe '.normalize' do
@@ -75,6 +91,21 @@ RSpec.describe Onetime::Utils::CidrList do
     it 'counts duplicates once against the cap' do
       dupes = Array.new(described_class::MAX_ENTRIES + 5, '10.0.0.0/8')
       expect(described_class.normalize(dupes)).to eq(['10.0.0.0/8'])
+    end
+
+    it 'accepts MAX_SUBMITTED entries when few enough are distinct' do
+      dupes = Array.new(described_class::MAX_SUBMITTED, '10.0.0.0/8')
+      expect(described_class.normalize(dupes)).to eq(['10.0.0.0/8'])
+    end
+
+    it 'refuses a longer list without parsing any entry, repeats included' do
+      submitted = Array.new(described_class::MAX_SUBMITTED + 1, '10.0.0.0/8')
+      expect(IPAddr).not_to receive(:new)
+      expect { described_class.normalize(submitted) }
+        .to raise_error(described_class::TooManyEntries) do |ex|
+          expect(ex.count).to eq(submitted.length)
+          expect(ex.max).to eq(described_class::MAX_ENTRIES)
+        end
     end
   end
 

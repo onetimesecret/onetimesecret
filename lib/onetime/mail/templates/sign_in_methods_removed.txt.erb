@@ -1,0 +1,17 @@
+<%= t('email.sign_in_methods_removed.title') %>
+
+<%= t('email.sign_in_methods_removed.body', product_name: product_name, date: removed_at_formatted, email_address: email_address) %>
+
+<%= t('email.sign_in_methods_removed.removed_intro') %>
+
+<% removed_labels.each do |label| -%>
+- <%= label %>
+<% end -%>
+
+<%= t('email.sign_in_methods_removed.next_steps') %>
+
+<%= t('email.sign_in_methods_removed.warning_notice') %>
+
+<%= baseuri %><%= security_settings_path %>
+
+<%= signature_name || t('email.sign_in_methods_removed.signature') %>

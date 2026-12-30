@@ -41,6 +41,15 @@ module Auth::Config::Hooks
       # authentication of any type.
       #
       auth.after_two_factor_authentication do
+        # The second factor was accepted and has been removed since. Rodauth has
+        # marked the session by now, so it goes.
+        begin
+          Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
+        rescue Onetime::TemporarilyUnavailable
+          clear_session
+          raise
+        end
+
         correlation_id = session[:auth_correlation_id]
 
         # Calculate verification duration if we have start time
@@ -94,11 +103,14 @@ module Auth::Config::Hooks
         # that didn't come through the interstitial's deferred branch (the
         # common case: one Redis GETDEL, no DB access).
         Onetime::ErrorHandler.safe_execute('complete_deferred_sso_bind', account_id: account_id) do
-          outcome = Auth::Operations::DeferredSsoBind.complete(
-            db: db,
-            sid: session.id&.public_id,
-            account_id: account_id,
-          )
+          outcome = db.transaction do
+            Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
+            Auth::Operations::DeferredSsoBind.complete(
+              db: db,
+              sid: session.id&.public_id,
+              account_id: account_id,
+            )
+          end
           unless outcome == :none
             Auth::Logging.log_auth_event(
               :sso_deferred_bind_completed,
@@ -139,12 +151,12 @@ module Auth::Config::Hooks
         #     refused a challenge replayed on another surface before this hook
         #     could run (session_recheck.rb), so the marker describes this
         #     request's surface and is kept;
-        #   - the CSRF token: a rotation is not a sign-out, and
-        #     Onetime::Middleware::CsrfResponseHeader returns a masked token on
-        #     every response anyway, so the client is never left with a stale
-        #     one;
         #   - remember_me_pending, consumed below.
         # CLEARED, on purpose:
+        #   - the CSRF secrets (Onetime::Session::CsrfToken): a token seen
+        #     under the old id must not work under the new one.
+        #     Onetime::Middleware::CsrfResponseHeader sends a token for the new
+        #     id on this response, so the client is not left with a stale one;
         #   - awaiting_mfa on the old id: named as `completed:` so the store's
         #     stranded-hand-off warning stays quiet; the healing FALSE below
         #     converges the field to absent under the new id;
@@ -162,8 +174,11 @@ module Auth::Config::Hooks
         # FAILURE: fail closed. An incomplete rotation could leave the old id
         # readable without its awaiting_mfa key (the store's destroy keeps the
         # blob but purges the sidecars when the ended marker cannot be
-        # written), and a Rodauth-logged-in blob without that key is what the
-        # /auth router serves as an autologin session (Auth::SessionRecheck).
+        # written), and a Rodauth-logged-in blob without that key reads as
+        # :not_authenticated to the /auth router, like an autologin session
+        # (Auth::SessionRecheck). The router ends such a blob when
+        # after_login stamped it and it presented one factor. This hook
+        # does not rely on that.
         # Onetime::Session::Rotation writes the marker before touching anything
         # and puts the key back if the blob survives, but the login must not
         # continue on a session it could not end either: the hash is cleared
@@ -235,6 +250,13 @@ module Auth::Config::Hooks
               ),
               login_at: Time.now.utc.iso8601,
               locale: locale,
+              # The host the sign-in was made on, for the subject and the
+              # link: a custom domain for a member of its organization, the
+              # canonical host otherwise. The same recipient-bound origin as
+              # the credential emails (overrides/public_base_url.rb), read
+              # without the raise: an alert is not worth a failed sign-in.
+              baseuri: Auth::PublicHost.credential_base_url(request.env, account),
+              display_domain: public_display_domain,
             },
             fallback: :async_thread,
           )
@@ -350,8 +372,31 @@ module Auth::Config::Hooks
         # Called from before_*_setup, inside the setup transaction and before
         # Rodauth decides whether to mark the session (the same
         # two_factor_authenticated? test, in the same request).
+        #
+        # The accounts row is locked until the commit, as a sign-in locks it
+        # (before_login, hooks/login.rb). A sign-in that came first has
+        # committed its session row by now, and Rodauth's active_sessions
+        # deletes it after the setup of a first factor. One that comes later
+        # waits, and then finds the new factor.
+        #
+        # Rodauth asks whether this is the first factor before the lock. When
+        # the last factor is removed at the same moment, it can still see that
+        # one and would leave the other sessions. So it is asked again here, of
+        # the database, for the factors that a sign-in asks for.
         def note_two_factor_state_before_setup
+          db[accounts_table].where(account_id_column => account_id).lock_style(:no_key_update).get(account_id_column)
+          factors                         = Auth::Operations::MfaStateChecker.new(db).check(account_id)
+          @two_factor_setup_is_first      = !(respond_to?(:otp_auth_route) && factors.has_otp_secret) &&
+                                            !(respond_to?(:webauthn_auth_route) && factors.has_webauthn)
           @two_factor_setup_marks_session = !two_factor_authenticated?
+        end
+
+        # Called in after_*_setup. Does nothing with active sessions off, where
+        # there is no row to delete.
+        def end_other_sessions_after_first_factor
+          return unless @two_factor_setup_is_first && respond_to?(:remove_all_active_sessions_except_current)
+
+          remove_all_active_sessions_except_current
         end
 
         # Called first in after_*_setup.

@@ -102,13 +102,16 @@
         </p>
         <div class="divide-y divide-gray-200 overflow-hidden rounded-lg border border-gray-200 bg-white dark:divide-gray-700 dark:border-gray-700 dark:bg-gray-900">
           <DetailField
+            group-label="TXT"
             :label="t('web.COMMON.type')"
             value="TXT" />
           <DetailField
+            group-label="TXT"
             :label="t('web.COMMON.host')"
             :value="txtRecord.host"
             :appendix="txtRecord.zone" />
           <DetailField
+            group-label="TXT"
             :label="t('web.COMMON.value')"
             :value="record.txt_validation_value ?? ''" />
         </div>
@@ -135,13 +138,16 @@
         </p>
         <div class="divide-y divide-gray-200 overflow-hidden rounded-lg border border-gray-200 bg-white dark:divide-gray-700 dark:border-gray-700 dark:bg-gray-900">
           <DetailField
+            :group-label="recordType"
             :label="t('web.COMMON.type')"
             :value="recordType" />
           <DetailField
+            :group-label="recordType"
             :label="t('web.COMMON.host')"
             :value="recordHost"
             :appendix="recordHostAppendix || undefined" />
           <DetailField
+            :group-label="recordType"
             :label="t('web.COMMON.value')"
             :value="recordTarget" />
         </div>

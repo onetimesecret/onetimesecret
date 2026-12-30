@@ -26,10 +26,11 @@ module Auth
       #    `multi_field_update` / `commit_fields` route multi_index maintenance
       #    through `add_to_class_role_index`, which only ever SADDs into the
       #    NEW value's bucket — stale membership in the previous value's bucket
-      #    is intentionally retained on value change. Only the app's full-save
-      #    override (lib/onetime/models/customer/features/role_index.rb) does
-      #    old-bucket removal, so any role change persisted through a targeted
-      #    writer leaves the customer in two buckets.
+      #    is intentionally retained on value change. Only the app's overrides
+      #    of `save` and `save_fields`
+      #    (lib/onetime/models/customer/features/role_index.rb) do old-bucket
+      #    removal, so a role change persisted through another targeted writer
+      #    leaves the customer in two buckets.
       #
       # 2. TTL-expired customer hashes. The right-to-be-forgotten feature sets
       #    `default_expiration = 365.days` on the customer hash

@@ -41,6 +41,8 @@ import { z } from 'zod';
 export const storedLocalReceiptSchema = z.object({
   /** Client-generated unique ID for deduplication */
   id: z.string(),
+  /** Guest list number. Older entries have none until the store loads them. */
+  receiptNumber: z.int().positive().optional().catch(undefined),
   /** Full receipt identifier for URL routing (/receipt/{receiptExtid}) */
   receiptExtid: z.string(),
   /** Truncated receipt ID for display (8 chars) */
@@ -84,6 +86,8 @@ export const storedLocalReceiptsArraySchema = z.array(storedLocalReceiptSchema);
 export const localReceiptSchema = storedLocalReceiptSchema.extend({
   /** Full secret identifier for share URLs (/secret/{secretExtid}); memory only */
   secretExtid: z.string().optional(),
+  /** The creating form had closed before the response arrived. */
+  fromEarlierForm: z.boolean().optional(),
 });
 
 export type LocalReceipt = z.infer<typeof localReceiptSchema>;

@@ -25,13 +25,16 @@
   const { logoUri, logoDarkSource, displayName } = storeToRefs(useProductIdentity());
 
   const isLoading = ref(true);
+  const incomingForm = ref<InstanceType<typeof IncomingSecretFormBody> | null>(null);
 
+  const recoveringDraft = computed(() => incomingForm.value?.recoveringDraft);
   const showEntitlementBlocked = computed(
-    () => !isLoading.value && incomingStore.isEntitlementBlocked
+    () => !isLoading.value && !recoveringDraft.value && incomingStore.isEntitlementBlocked
   );
   const showFeatureDisabled = computed(
     () =>
       !isLoading.value &&
+      !recoveringDraft.value &&
       !showEntitlementBlocked.value &&
       !incomingStore.configError &&
       !isFeatureEnabled.value
@@ -73,7 +76,7 @@
     <!-- Normal flow: header + content (feature enabled, not blocked) -->
     <template v-else>
       <!-- Header -->
-      <div class="mb-10">
+      <div v-if="!recoveringDraft" class="mb-10">
         <!-- Brand logo (custom domains) — light/dark pair via BrandMark,
              hidden if unconfigured or 404s -->
         <BrandMark
@@ -109,7 +112,7 @@
       </EmptyState>
 
       <!-- Form -->
-      <IncomingSecretFormBody v-else-if="!isLoading" />
+      <IncomingSecretFormBody v-else-if="!isLoading" ref="incomingForm" />
     </template>
   </div>
 </template>

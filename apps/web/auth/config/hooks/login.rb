@@ -39,6 +39,155 @@ module Auth::Config::Hooks
       otp_route # recovery-codes-only: entry lives on the OTP verify page
     end
 
+    # Mirrors web.login.errors.account_needs_administrator.
+    ACCOUNT_NEEDS_ADMINISTRATOR = 'Your account needs attention from an administrator before you can sign in this way. ' \
+                                  'Please contact your administrator.'
+
+    # Refuse a sign-in to an account whose customer record is gone while
+    # another customer record has its address (throws :halt). Without this the
+    # sign-in would be complete for Rodauth and have no customer.
+    #
+    # Asked after the credential was accepted, so the answer tells nobody else
+    # anything about the address. SSO sign-ins are answered the same way, and
+    # for more states, as soon as the row is located
+    # (refuse_row_without_customer! in hooks/omniauth.rb).
+    #
+    # @param rodauth [Rodauth::Auth] the request's Rodauth instance
+    # @return [void]
+    # @see Auth::Operations::SyncSession.other_customer_at_address
+    def self.refuse_account_of_removed_customer!(rodauth)
+      return if Auth::Operations::SyncSession.other_customer_at_address(rodauth.account).nil?
+
+      # Rodauth read the row before it checked the credential. A sign-in at the
+      # same moment can have made the missing record since, and linked the row.
+      account  = rodauth.db[:accounts].where(id: rodauth.account_id).first || rodauth.account
+      customer = Auth::Operations::SyncSession.other_customer_at_address(account)
+      return if customer.nil?
+
+      Auth::Logging.log_auth_event(
+        :login_blocked_account_of_removed_customer,
+        level: :warn,
+        account_id: account[:id],
+        email: OT::Utils.obscure_email(account[:email]),
+        external_id: customer.extid,
+        diagnostic_hint: Auth::Config::Hooks::OmniAuth::ROW_WITHOUT_CUSTOMER_HINT,
+      )
+
+      unless rodauth.use_json?
+        rodauth.send(:redirect, '/signin?auth_error=account_needs_administrator')
+      end
+
+      rodauth.send(:set_response_error_reason_status, :account_needs_administrator, 403)
+      rodauth.send(:set_error_flash, ACCOUNT_NEEDS_ADMINISTRATOR)
+      rodauth.send(:return_json_response)
+    end
+
+    # Mirrors web.login.errors.not_a_domain_member.
+    NOT_A_DOMAIN_MEMBER = 'This account is not a member of the organization that this site belongs to. ' \
+                          'Ask an administrator of the organization for an invitation.'
+
+    # Refuse a sign-in on a custom domain to an account that is not a member
+    # of the domain's organization with access to that domain (throws :halt).
+    # ADR-055, #4138. Nothing happens on a canonical host.
+    #
+    # Asked after the credential was accepted, like the refusal above, so the
+    # answer tells nobody else anything about the account. The account can
+    # still sign in on the canonical host.
+    #
+    # A sign-in through the domain's own SSO provider is let through for an
+    # account that was created on the domain and for an identity that names
+    # the domain (SAML): the join that follows makes the account a member.
+    # That is read from the domain id that before_omniauth_callback_route
+    # validated, and not from the domain's SSO config, which can be turned off
+    # while the person is at the provider. A platform provider on a tenant
+    # host never sets the id, and neither does any other sign-in method, so
+    # those are checked.
+    #
+    # Asked twice for a tenant SSO identity that is linked already: as soon as
+    # its account is located (account_from_omniauth_identity in
+    # hooks/omniauth.rb), so that a refused sign-in has changed nothing on the
+    # account, and in before_login like every other method.
+    #
+    # @param rodauth [Rodauth::Auth] the request's Rodauth instance
+    # @return [void]
+    # @see Onetime::DomainSigninMembership
+    def self.refuse_non_member_on_custom_domain!(rodauth)
+      env              = rodauth.request.env
+      account          = rodauth.account
+      via_sso          = rodauth.respond_to?(:omniauth_provider) && !rodauth.omniauth_provider.to_s.empty?
+      tenant_domain_id = via_sso ? rodauth.omniauth_identity_scope_domain_id : nil
+      customer         = Onetime::Customer.find_by_extid(account[:external_id]) ||
+                         Onetime::Customer.find_by_email(account[:email])
+
+      decision = if tenant_domain_id
+                   decide_tenant_sso(rodauth, customer, tenant_domain_id)
+                 else
+                   Onetime::DomainSigninMembership.decide(customer: customer, env: env)
+                 end
+
+      if decision.allowed?
+        return if decision.reason == :not_a_custom_domain
+
+        Auth::Logging.log_auth_event(
+          :login_domain_membership_checked,
+          level: :debug,
+          account_id: account[:id],
+          reason: decision.reason,
+          domain_id: decision.domain&.identifier,
+        )
+        return
+      end
+
+      Auth::Logging.log_auth_event(
+        :login_blocked_not_a_domain_member,
+        level: :warn,
+        log_metric: true,
+        account_id: account[:id],
+        email: OT::Utils.obscure_email(account[:email]),
+        reason: decision.reason,
+        domain_id: decision.domain&.identifier,
+        organization_id: decision.organization&.objid,
+        host: env['onetime.display_domain'],
+      )
+
+      linked_identity = decision.reason == :linked_identity_of_non_member
+      code            = linked_identity ? 'sso_account_not_a_member' : 'not_a_domain_member'
+
+      # For the domain's settings page. Nothing is recorded for other methods.
+      if tenant_domain_id
+        rodauth.record_tenant_sso_failure('account', code)
+        rodauth.session.delete(:validated_omniauth_domain_id)
+      end
+
+      rodauth.send(:redirect, "/signin?auth_error=#{code}") unless rodauth.use_json?
+
+      rodauth.send(:set_response_error_reason_status, :not_a_domain_member, 403)
+      rodauth.send(:set_error_flash, NOT_A_DOMAIN_MEMBER)
+      rodauth.send(:return_json_response)
+    end
+
+    # The membership decision for a sign-in through a domain's own SSO.
+    #
+    # The domain is the one whose provider signed the person in, also where
+    # DomainStrategy did not classify the request as :custom: with
+    # `domains.enabled: false` behind a proxy that rewrites the host, tenant
+    # SSO still resolves its domain from the public host.
+    #
+    # @return [Onetime::DomainSigninMembership::Decision]
+    def self.decide_tenant_sso(rodauth, customer, domain_id)
+      domain = rodauth.request.env['onetime.custom_domain']
+      domain = Onetime::CustomDomain.find_by_identifier(domain_id) unless domain&.identifier.to_s == domain_id.to_s
+
+      Onetime::DomainSigninMembership.decide_for(
+        customer: customer,
+        domain_strategy: :custom,
+        domain: domain,
+        tenant_sso_domain_id: domain_id,
+        identity_names_domain: rodauth.omniauth_saml_strategy?,
+      )
+    end
+    private_class_method :decide_tenant_sso
+
     def self.configure(auth) # rubocop:disable Metrics/PerceivedComplexity
       #
       # Hook: Before Login Attempt
@@ -94,6 +243,54 @@ module Auth::Config::Hooks
           ip: Onetime::Utils::ClientIp.from_request(request),
           correlation_id: correlation_id,
         )
+      end
+
+      #
+      # Hook: Before Login
+      #
+      # Rodauth calls this once the credential of a sign-in is accepted and
+      # before there is a session, for every method: password, emailed link,
+      # passkey, SSO and the two SSO link routes (which call rodauth.login).
+      # An internal request only checks a password (see after_login).
+      #
+      auth.before_login do
+        next if respond_to?(:internal_request?, true) && internal_request?
+
+        Auth::Config::Hooks::Login.refuse_account_of_removed_customer!(self)
+        Auth::Config::Hooks::Login.refuse_non_member_on_custom_domain!(self)
+
+        # One at a time with the setup of a second factor, which takes the same
+        # lock (note_two_factor_state_before_setup, hooks/two_factor.rb). The
+        # setup of the first factor ends the other sessions of the account, and
+        # after_login asks for a factor that is there. On PostgreSQL neither
+        # sees what the other has not committed, so without the lock a sign-in
+        # that is under way during the setup would go on without the factor.
+        # Locked before the session row is written, not after. NO KEY UPDATE, not
+        # UPDATE: each insert of a row that refers to the account, such as one of
+        # the audit log, would wait for the latter, and a sign-out that has
+        # deleted its session row by then would end in a deadlock with the setup.
+        # SQLite gets no clause; its transactions already run one at a time.
+        db[accounts_table].where(account_id_column => account_id).lock_style(:no_key_update).get(account_id_column)
+
+        # The sign-in link was mailed to the address. On an account that an SSO
+        # sign-in opened without a verified address, the sign-in methods from
+        # before go now: ahead of the second-factor check in after_login, and
+        # ahead of the session of this sign-in, which stays. Not rescued: when
+        # it fails, nobody is signed in. The emailed SSO link does this before
+        # it gets here (ConfirmSsoLink).
+        #
+        # Every other sign-in is refused when that happened after its request
+        # came in: its credential was accepted, and is gone.
+        case (login_auth_type if respond_to?(:login_auth_type))
+        when 'email_auth'
+          Auth::Operations::RemoveUnprovenAccess.call(
+            db: db, account_id: account_id, link: 'email_auth', except_session_id: session.id&.public_id,
+          )
+        when 'sso_link_confirm'
+          nil
+        else
+          Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
+        end
       end
 
       #
@@ -198,9 +395,22 @@ module Auth::Config::Hooks
               account_id: account_id,
               domain_id: domain_id,
             ) do
+              hooks        = Auth::Config::Hooks::OmniAuth
+              # Whatever address the provider sends with it, or none: a value
+              # that cannot be compared must not remove the doubt.
+              current_hold = if via_omniauth
+                               hooks.email_verification_hold(
+                                 info: omniauth_info,
+                                 extra: omniauth_extra,
+                                 strategy: omniauth_strategy,
+                               )
+                             end
               Auth::Operations::JoinDomainOrganization.new(
                 customer: customer,
                 domain_id: domain_id,
+                address_hold: hooks.invited_address_hold(account, customer, current_hold: current_hold),
+                ownership_generation: (omniauth_identity_scope_generation if via_omniauth),
+                sso_config: (request.env['onetime.tenant_sso_config'] if via_omniauth),
               ).call
             end
           end
@@ -445,12 +655,16 @@ module Auth::Config::Hooks
             # here has the cutoff already, so both came after it: stamp them
             # later than it.
             #
-            # Only for an account without a password, which is what that
-            # verification leaves. The other writer of the cutoff is a password
+            # The two mailed links do the same on an account whose address was
+            # never proven (RemoveUnprovenAccess).
+            #
+            # Only for an account without a password, which is what those
+            # leave. The other writer of the cutoff is a password
             # change or reset. It leaves a password, and it goes on refusing
             # every sign-in of its second.
-            cutoff = signed_in&.last_password_update.to_i
-            if via_omniauth && session['authenticated'] && session['authenticated_at'].to_i <= cutoff &&
+            cutoff      = signed_in&.last_password_update.to_i
+            mailed_link = %w[email_auth sso_link_confirm].include?(primary_auth)
+            if (via_omniauth || mailed_link) && session['authenticated'] && session['authenticated_at'].to_i <= cutoff &&
                db[:account_password_hashes].where(id: account_id).empty?
               session['authenticated_at'] = cutoff + 1
             end
@@ -497,6 +711,13 @@ module Auth::Config::Hooks
                 ),
                 login_at: Time.now.utc.iso8601,
                 locale: locale,
+                # The host the sign-in was made on, for the subject and the
+                # link: a custom domain for a member of its organization, the
+                # canonical host otherwise. The same recipient-bound origin as
+                # the credential emails (overrides/public_base_url.rb), read
+                # without the raise: an alert is not worth a failed sign-in.
+                baseuri: Auth::PublicHost.credential_base_url(request.env, account),
+                display_domain: public_display_domain,
               },
               fallback: :async_thread,
             )

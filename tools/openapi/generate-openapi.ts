@@ -548,12 +548,14 @@ function buildResponses(
   }
   errorCodes.push(404);
 
-  // Include 429 for rate-limited endpoints (secret creation, passphrase-protected reveals)
+  // Include 429 for rate-limited endpoints (secret creation, passphrase-protected
+  // reveals and burns)
   const RATE_LIMITED_HANDLERS = [
     'ConcealSecret',
     'GenerateSecret',
     'ShowSecret',
     'RevealSecret',
+    'BurnSecret',
   ];
   const RATE_LIMITED_V1_METHODS = ['share', 'generate', 'create', 'show_secret'];
   const handlerLeaf = getHandlerLeaf(handler);

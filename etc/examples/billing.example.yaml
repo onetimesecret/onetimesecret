@@ -304,6 +304,8 @@ plans:
         # Stripe dashboard. Legacy pro-bono accounts (customer.planid=identity)
         # are migrated directly via `bin/ots migrations grant-probono-entitlements`
         # and do not require a Stripe subscription.
+        # Customers cannot select a $0 price: checkout and plan changes use
+        # the price with an amount for the same interval.
       - interval: month
         amount: 0
         metadata:

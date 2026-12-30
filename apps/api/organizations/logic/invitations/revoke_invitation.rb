@@ -42,16 +42,16 @@ module OrganizationAPI::Logic
         end
 
         # Can only revoke pending invitations
-        unless @invitation.pending?
-          raise_form_error(error_key: 'api.organizations.invitations.errors.revoke_only_pending', field: :id, error_type: :invalid)
-        end
+        refuse_not_pending unless @invitation.pending?
       end
 
       def process
         OT.ld "[RevokeInvitation] Revoking invitation #{@invitation.objid}"
 
         email = @invitation.invited_email
-        @invitation.revoke!
+
+        # Accepted, or revoked by another request, since raise_concerns.
+        refuse_not_pending unless @invitation.revoke!
 
         OT.info "[RevokeInvitation] Revoked invitation for #{OT::Utils.obscure_email(email)}"
 
@@ -64,6 +64,12 @@ module OrganizationAPI::Logic
           organization_id: @organization.extid,
           revoked: true,
         }
+      end
+
+      private
+
+      def refuse_not_pending
+        raise_form_error(error_key: 'api.organizations.invitations.errors.revoke_only_pending', field: :id, error_type: :invalid)
       end
     end
   end

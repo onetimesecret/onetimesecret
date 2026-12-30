@@ -10,7 +10,8 @@ module OrganizationAPI::Logic
     #
     # POST /api/org/:extid/invitations/:id/resend
     #
-    # Requires the manage_members capability in the target organization.
+    # Requires the manage_members capability in the target organization, and
+    # the admin or owner role for an invitation that makes an admin.
     # Generates a new token and resets the expiration timer
     #
     class ResendInvitation < OrganizationAPI::Logic::Base
@@ -52,6 +53,9 @@ module OrganizationAPI::Logic
         # Can only resend pending invitations
         refuse_not_pending unless @invitation.pending?
 
+        # A resend makes a new link for the same role.
+        require_invitation_role!(@organization, @invitation.role)
+
         # Rate limit resends
         if @invitation.resend_count.to_i >= MAX_RESENDS
           raise_form_error(
@@ -61,6 +65,9 @@ module OrganizationAPI::Logic
             error_type: :rate_limited,
           )
         end
+
+        # A resend makes a lapsed invitation usable again.
+        require_operator_step_up!(@organization, 'manage_members')
 
         # A resend is another invitation email; it shares the creation budget.
         enforce_invitation_create_rate_limit!(cust.extid)

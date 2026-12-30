@@ -8,9 +8,11 @@ require 'timeout'
 require 'onetime/jobs/publisher'
 require 'onetime/mail'
 require 'onetime/refinements/stripe_refinements'
+require 'onetime/logic/colonel_step_up'
 require 'onetime/logic/organization_context'
 require 'onetime/security/input_sanitizers'
 require 'onetime/security/verification_email_window'
+require 'onetime/session/csrf_token'
 require 'onetime/application/authorization_policies'
 require_relative '../authorization/registry'
 
@@ -35,6 +37,7 @@ module Onetime
       include Onetime::Logic::OrganizationContext
       include Onetime::Security::InputSanitizers
       include Onetime::Application::AuthorizationPolicies
+      include Onetime::Logic::ColonelStepUp
 
       attr_reader :context,
         :sess,
@@ -142,7 +145,8 @@ module Onetime
 
         begin
           validator      = Truemail.validate(email_value)
-          valid          = validator.result.valid?
+          valid          = validator.result.valid? &&
+                           Onetime::Utils::EmailFormat.single_mailbox?(email_value)
           validation_str = validator.as_json
           OT.info "[valid_email?] Address is valid (#{valid}): #{validation_str}"
           valid
@@ -325,6 +329,7 @@ module Onetime
       # @param domain [Onetime::CustomDomain, nil] nil for the org-wide stream
       # @return [Boolean]
       def membership_scope_reaches?(organization, domain = nil)
+        return false unless organization.nil? || session_scope.admits?(organization)
         return true if has_system_role?('colonel')
         return false if organization.nil? || anonymous_user?
 
@@ -351,8 +356,17 @@ module Onetime
 
       # A verified site operator can act without a membership. Other callers
       # need an active membership in the specific organization.
+      # On a custom domain nobody acts in an organization that does not own
+      # the domain, a site operator included.
       def target_membership!(organization)
         raise Onetime::Problem, 'Organization context unavailable' if organization.nil?
+
+        unless session_scope.admits?(organization)
+          raise Onetime::Forbidden.new(
+            'You must be a member of this organization',
+            error_key: 'api.organizations.errors.organization_member_required',
+          )
+        end
         return if has_system_role?('colonel')
 
         if anonymous_user?
@@ -476,6 +490,9 @@ module Onetime
       # rack.session.options lever is always visible rather than silently
       # leaving the existing session id in place.
       #
+      # The CSRF secrets stay behind with the old id. The response carries a
+      # token for the new one (Onetime::Session::CsrfToken).
+      #
       # @param security_warning [String] consequence of failing to rotate in the
       #   caller's security context
       # @param customer_id [String, nil] account identifier for log correlation
@@ -493,6 +510,7 @@ module Onetime
         end
 
         options[:renew] = true
+        Onetime::Session::CsrfToken.drop!(sess)
         true
       end
 

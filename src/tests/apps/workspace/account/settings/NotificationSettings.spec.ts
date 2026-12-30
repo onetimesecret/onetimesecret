@@ -6,7 +6,8 @@
 // - Typography: font-medium (not font-semibold) for section headings
 // - Section heading: text-lg font-medium text-gray-600 dark:text-gray-300
 
-import { mount, VueWrapper } from '@vue/test-utils';
+import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
+import { ref } from 'vue';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
@@ -36,6 +37,7 @@ vi.mock('@/apps/workspace/layouts/SettingsLayout.vue', () => ({
 }));
 
 // Mock accountStore
+const needsReload = ref(false);
 const mockAccount = {
   cust: {
     notify_on_reveal: false,
@@ -45,7 +47,13 @@ const mockAccount = {
 vi.mock('@/shared/stores/accountStore', () => ({
   useAccountStore: () => ({
     account: mockAccount,
-    fetch: vi.fn().mockResolvedValue(mockAccount),
+    get notificationNeedsReload() {
+      return needsReload.value;
+    },
+    fetch: vi.fn().mockImplementation(async () => {
+      needsReload.value = false;
+      return mockAccount;
+    }),
     updateNotificationPreference: vi.fn().mockResolvedValue(undefined),
   }),
 }));
@@ -75,8 +83,9 @@ describe('NotificationSettings', () => {
     }
   });
 
-  const mountComponent = () =>
+  const mountComponent = (attach = false) =>
     mount(NotificationSettings, {
+      attachTo: attach ? document.body : undefined,
       global: {
         plugins: [
           i18n,
@@ -173,6 +182,25 @@ describe('NotificationSettings', () => {
 
       const toggle = wrapper.find('button[role="switch"]');
       expect(toggle.attributes('aria-checked')).toBe('true');
+    });
+
+    it('moves focus to Reload on a conflicting reply and back to the switch after retry', async () => {
+      wrapper = mountComponent(true);
+      await flushPromises();
+      wrapper.get<HTMLButtonElement>('[role="switch"]').element.focus();
+      needsReload.value = true;
+      await flushPromises();
+
+      expect(wrapper.find('[role="switch"]').exists()).toBe(false);
+      expect(wrapper.get('[role="alert"]').text()).toBe('web.dashboard.fetch_error_description');
+      const retry = wrapper.get('button');
+      expect(retry.text()).toBe('web.LABELS.reload');
+      expect(document.activeElement).toBe(retry.element);
+
+      await retry.trigger('click');
+      await flushPromises();
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(document.activeElement).toBe(wrapper.get('[role="switch"]').element);
     });
 
     it('toggle has focus styles', () => {

@@ -12,6 +12,7 @@
 
 require_relative 'cli_spec_helper'
 require 'onetime/mail'
+require 'onetime/jobs/publisher'
 
 RSpec.describe 'Email send commands', type: :cli do
   let(:backend) { Onetime::Mail::Delivery::Disabled.new }
@@ -75,6 +76,27 @@ RSpec.describe 'Email send commands', type: :cli do
   describe 'email test' do
     def run_command
       run_cli_command_quietly('email', 'test', '--to', 'ops@example.com')
+    end
+
+    it 'rejects an invalid mailbox before publishing a test message' do
+      allow(Onetime::Jobs::Publisher).to receive(:enqueue_email_raw).and_return('message-id')
+      output = run_cli_command_quietly('email', 'test', '--to', 'a,b@example.com', '--enqueue')
+
+      expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email_raw)
+      expect(output[:stdout]).not_to include('ENQUEUED')
+      expect(output[:stderr]).to include('single mailbox')
+      expect(last_exit_code).to eq(1)
+    end
+
+    ['ops@example.com', '"Doe, Jane" <jane@example.com>'].each do |recipient|
+      it "still enqueues a test message to #{recipient}" do
+        expect(Onetime::Jobs::Publisher).to receive(:enqueue_email_raw)
+          .with(hash_including(to: recipient), fallback: :raise).and_return('message-id')
+        output = run_cli_command_quietly('email', 'test', '--to', recipient, '--enqueue')
+
+        expect(output[:stdout]).to include('ENQUEUED')
+        expect(last_exit_code).to eq(0)
+      end
     end
 
     it_behaves_like 'a command that reports the outcome'

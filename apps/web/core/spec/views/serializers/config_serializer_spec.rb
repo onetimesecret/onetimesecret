@@ -146,6 +146,14 @@ RSpec.describe Core::Views::ConfigSerializer do
   end
 
   describe '.serialize' do
+    it 'reports HTTP for receipt links only when site SSL is explicitly off' do
+      expect(described_class.serialize(base_view_vars)['site_ssl']).to be(true)
+      base_view_vars['site']['ssl'] = false
+      expect(described_class.serialize(base_view_vars)['site_ssl']).to be(false)
+      base_view_vars['site'].delete('ssl')
+      expect(described_class.serialize(base_view_vars)['site_ssl']).to be(true)
+    end
+
     it 'returns a hash with features key' do
       result = described_class.serialize(base_view_vars)
       expect(result).to have_key('features')
@@ -1221,6 +1229,14 @@ RSpec.describe Core::Views::ConfigSerializer do
           expect(result['providers'][0]['route_name']).to eq('entra')
           expect(result['providers'][0]['display_name']).to eq('Contoso Azure AD')
           expect(result['connect_providers']).to eq(result['providers'])
+        end
+
+        it 'cuts a display name that was saved before the limit' do
+          allow(domain_sso_config).to receive(:display_name).and_return('n' * 50_000)
+
+          result = described_class.build_sso_config(custom_domain_view_vars)
+
+          expect(result['providers'][0]['display_name']).to eq('n' * 100)
         end
 
         it 'keeps tenant providers available for Connect when platform fallback is allowed' do

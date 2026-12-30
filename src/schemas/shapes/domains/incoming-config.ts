@@ -97,6 +97,8 @@ export const customDomainIncomingConfigSchema = z.object({
   memo_label: savedMemoText(MEMO_LABEL_LIMIT),
   memo_prompt: savedMemoText(MEMO_PROMPT_LIMIT),
   domain_id: z.string(),
+  // Only persisted settings have a revision.
+  revision: z.string().min(1).optional(),
   enabled: z.boolean(),
   recipients: z.array(domainIncomingRecipientSchema).default([]),
   max_recipients: z.number().int().positive(),
@@ -121,6 +123,8 @@ export type CustomDomainIncomingConfig = z.infer<typeof customDomainIncomingConf
  */
 export const putIncomingConfigPayloadSchema = z.object({
   ...incomingSettings,
+  // Null means the editor loaded an unconfigured domain.
+  revision: z.string().min(1).nullable().optional(),
   enabled: z.boolean().optional(),
   recipients: z.array(domainIncomingRecipientSchema).optional(),
 });

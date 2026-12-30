@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'auth/restrict_to'
+require 'auth/signin_gate'
 require 'onetime/security/invite_token_rate_limiter'
 
 module InviteAPI::Logic
@@ -48,6 +49,17 @@ module InviteAPI::Logic
     # enforce_restrict_to! below for why the Rodauth-side gate cannot reach it
     # and why "create the account but skip the autologin" is the wrong shape.
     #
+    # ## Sign-in opt-in (ADR-024, ADR-034#invite-signup-is-gated)
+    #
+    # `restrict_to` says which methods a host allows, not whether the host
+    # offers sign-in at all. A custom domain that never turned sign-in on can
+    # have no restriction, so the first gate passes there. enforce_signin_gate!
+    # asks the second question, with the answer POST /auth/login gives on the
+    # same host.
+    #
+    # The sign-up (self-registration) setting is NOT consulted. An invitation
+    # is meant to work on a host where self-registration is closed.
+    #
     class SignupAndAccept < InviteAPI::Logic::Base
       include Onetime::LoggerMethods
 
@@ -58,6 +70,10 @@ module InviteAPI::Logic
       SIGNUP_UNAVAILABLE_MESSAGE = 'Unable to complete signup for this ' \
                                    'invitation. If you already have an account, sign in and then open ' \
                                    'your invitation link again.'
+
+      # Rodauth's max_param_bytesize, which this project leaves at its
+      # default. See validate_password_requirements!.
+      PASSWORD_MAX_BYTES = 1024
 
       attr_reader :invitation, :customer
 
@@ -71,8 +87,10 @@ module InviteAPI::Logic
         # (ADR-034#reject-as-not-found-not-forbidden), so this
         # runs FIRST — before the rate limiter, before the token is even read.
         # A dark endpoint must not consume the invitee's rate-limit budget or
-        # touch invitation state.
+        # touch invitation state. The same goes for a host that does not offer
+        # sign-in at all.
         enforce_restrict_to!
+        enforce_signin_gate!
 
         # Rate limiting for noauth endpoint - prevents token enumeration
         client_ip    = @strategy_result&.metadata&.dig(:ip) || @strategy_result&.metadata&.dig('ip') || '0.0.0.0'
@@ -84,6 +102,12 @@ module InviteAPI::Logic
         raise_form_error('Password is required', field: :password) if @password.empty?
 
         @invitation = load_invitation(@token)
+
+        # On a custom domain the invitation must be from the organization the
+        # domain belongs to (ADR-055). Before every other answer about the
+        # invitation, so that a token of another organization tells nothing
+        # about its state.
+        enforce_invitation_for_this_domain!
 
         # Email is derived from the invitation — not user-provided
         # This prevents email mismatch attacks where a user could try to claim
@@ -261,14 +285,75 @@ module InviteAPI::Logic
         raise_not_found('Not found')
       end
 
+      # The sign-in opt-in gate for this endpoint (ADR-024,
+      # ADR-034#invite-signup-is-gated).
+      #
+      # Auth::SigninGate covers the Rodauth routes and skips internal requests,
+      # because an internal request has no request host. The account here is
+      # created by one, so without this check a custom domain whose sign-in is
+      # off refused POST /auth/login and still created a password account and a
+      # session for it here.
+      #
+      # signin_allowed? answers for password and email sign-in only. SSO is not
+      # on this axis: an SSO-only host refuses this password signup and keeps
+      # its SSO sign-in, which is where the invitee goes instead.
+      #
+      # An unreadable policy raises Onetime::SigninPolicyUnavailable (503) from
+      # signin_allowed?. It is not rescued here, so it never reads as a 404.
+      #
+      # The log event is the one Auth::SigninGate writes for a Rodauth route,
+      # without the request path: the path of this endpoint has the invitation
+      # token in it.
+      def enforce_signin_gate!
+        return if Auth::SigninGate.signin_allowed?(restrict_to_env)
+
+        Auth::Logging.log_auth_event(
+          :signin_gate_route_rejected,
+          level: :info,
+          route: :invite_signup,
+          axis: :signin,
+          domain_strategy: domain_strategy,
+          host: display_domain,
+        )
+
+        # Same body as enforce_restrict_to!, so the answer does not tell which
+        # of the two gates refused.
+        raise_not_found('Not found')
+      end
+
+      # ADR-055: on a custom domain only a member of the domain's organization
+      # gets a session. This endpoint creates the account and the session
+      # without Rodauth's before_login, so the membership rule is applied
+      # here: the invitation that makes the account a member must be from the
+      # organization that owns the request's domain. Without this, an
+      # invitation from any organization gave a session on any custom domain
+      # that has sign-in on.
+      #
+      # The answer is the "invitation not found" one, so a token of another
+      # organization looks like no token at all on this host.
+      def enforce_invitation_for_this_domain!
+        return if invitation_for_request_domain?(@invitation)
+
+        Auth::Logging.log_auth_event(
+          :invite_signup_refused_other_organization,
+          level: :warn,
+          domain_strategy: domain_strategy,
+          host: display_domain,
+        )
+        raise_not_found(error_key: 'api.invite.errors.invitation_not_found_or_expired')
+      end
+
       def normalize_email(email)
         OT::Utils.normalize_email(email)
       end
 
       # Single chokepoint for the "email already has an account" outcome so
       # every path (authdb pre-check, Redis pre-check, Rodauth create race)
-      # returns a byte-identical response. Deliberately: no field (the email
-      # is token-derived, not a submitted field), a conditional message, and
+      # returns a byte-identical response. A create-account refusal that is
+      # not about the password gets the same response (see
+      # create_rodauth_account), so a refusal does not tell the caller
+      # whether the invited address has an account. Deliberately: no field
+      # (the email is token-derived, not a submitted field), a conditional message, and
       # a generic error_type — the frontend keys its sign-in fallback off
       # error_type 'signup_unavailable' without the server confirming that an
       # account exists (#3856).
@@ -289,7 +374,29 @@ module InviteAPI::Logic
       end
 
       # Validate password meets Rodauth requirements
+      #
+      # Every password that Rodauth would refuse has to be refused here, ahead
+      # of the account-existence checks: a rule that only Rodauth applies
+      # answers for an address without an account and not for one with an
+      # account. Rodauth drops a parameter that is over max_param_bytesize or
+      # that contains a null byte, and then reports the password as too short.
       def validate_password_requirements!(password)
+        if password.bytesize > PASSWORD_MAX_BYTES
+          raise_form_error(
+            "Password must be at most #{PASSWORD_MAX_BYTES} bytes",
+            field: :password,
+            error_type: 'validation_error',
+          )
+        end
+
+        if password.include?("\0")
+          raise_form_error(
+            'Password must not contain a null character',
+            field: :password,
+            error_type: 'validation_error',
+          )
+        end
+
         # Minimum length check (matches auth config)
         min_length = 8
         return unless password.length < min_length
@@ -340,27 +447,30 @@ module InviteAPI::Logic
           email: OT::Utils.obscure_email(@email),
           token_prefix: @token[0..7]
 
-        # Parse field errors from Rodauth
-        if ex.field_errors&.any?
-          field, message = ex.field_errors.first
-          # An account created between our pre-check and Rodauth's insert
-          # surfaces here as "already an account with this login". Map it to
-          # the same generic response as the pre-check so the race window
-          # doesn't reopen the account-existence oracle (#3856).
-          raise_signup_unavailable if message.to_s.match?(/already an account/i)
+        # The password is the one field the invitee fills in, so its error is
+        # the one that is forwarded. Sentinel error_type so clients keying on
+        # it never see it absent from this endpoint: Rodauth doesn't supply
+        # machine-readable codes for its validation rules, so a generic
+        # sentinel is the best we can forward without message-sniffing.
+        field, message = ex.field_errors&.first
+        raise_form_error(message, field: :password, error_type: 'validation_error') if field.to_s == 'password'
 
-          # Sentinel error_type so clients keying on it never see it absent
-          # from this endpoint. Rodauth doesn't supply machine-readable codes
-          # for its validation rules, so a generic sentinel is the best we
-          # can forward without message-sniffing.
-          raise_form_error(message, field: field.to_sym, error_type: 'validation_error')
-        else
-          raise_form_error(
-            ex.flash || 'Failed to create account',
-            field: :email,
-            error_type: 'validation_error',
-          )
-        end
+        # Every other refusal gets one answer. raise_concerns has already
+        # answered for an address that has an account, so a different answer
+        # here would tell the caller that the invited address has none. The
+        # refusals are:
+        #
+        #   - an error on the login field: an account created between the
+        #     pre-check and the insert (#3856), or an address that the email
+        #     validation refuses
+        #   - no field error: a refusal from the create-account hooks carries
+        #     the flash alone (sign-up policy, an account or customer record
+        #     that appeared after the pre-check, an invitation that changed,
+        #     an unfinished closure, a sign-up undone for want of its customer
+        #     record), and an internal failure carries neither
+        #
+        # The error log line above records the cause.
+        raise_signup_unavailable
       end
 
       # Set up session for auto-login

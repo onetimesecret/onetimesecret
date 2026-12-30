@@ -23,6 +23,8 @@
 #     end
 #   end
 
+require_relative '../admin_reach'
+
 module Onetime
   module Application
     module AuthorizationPolicies
@@ -52,14 +54,24 @@ module Onetime
       # Onetime::Operations::Customers::RoleSupport#active_colonels applies
       # the same predicate so the last-colonel guard counts the same roster.
       #
+      # The role is also not in force on a request from a hostname or network
+      # that the admin surfaces refuse (Onetime::AdminReach): on such a request
+      # a colonel has only what their own memberships give them.
+      #
       # @param role [String, Symbol] Role name to check
-      # @return [Boolean] true if user has the role AND is mailbox-verified
+      # @return [Boolean] true if user has the role AND is mailbox-verified AND
+      #   the request is one the admin surfaces would serve
       def has_system_role?(role)
         return false if anonymous_user?
 
         # Defense in depth: elevated roles require a mailbox-verified email
         return false unless cust.mailbox_verified?
 
+        stored_role_includes?(role) && system_roles_in_reach?
+      end
+
+      # Whether the account's stored role includes +role+, in force or not.
+      def stored_role_includes?(role)
         case role.to_s
         when 'colonel'
           cust.role == 'colonel'
@@ -71,6 +83,26 @@ module Onetime
           false
         end
       end
+      private :stored_role_includes?
+
+      # Asked only for an account that has the role, so the log line names a
+      # request where the answer matters. Without it an operator who is refused
+      # sees an ordinary permission error and no cause.
+      def system_roles_in_reach?
+        reason = Onetime::AdminReach.refusal
+        return true if reason.nil?
+
+        unless @system_role_refusal_logged
+          @system_role_refusal_logged = true
+          OT.info '[system_role] role not in force: the admin pages refuse this host or network',
+            actor: cust.extid,
+            role: cust.role,
+            reason: reason
+        end
+
+        false
+      end
+      private :system_roles_in_reach?
 
       # Verify user is authenticated (not anonymous)
       #
@@ -268,7 +300,9 @@ module Onetime
       # @return [Onetime::Organization]
       def load_organization(extid)
         organization = Onetime::Organization.find_by_extid(extid)
-        if organization.nil?
+        # An organization that the session does not reach on this host is
+        # answered as one that does not exist.
+        if organization.nil? || !session_scope.admits?(organization)
           raise_not_found(
             "Organization not found: #{extid}",
             error_key: 'api.organizations.errors.organization_not_found',
@@ -302,7 +336,7 @@ module Onetime
       # @return [Onetime::Organization]
       def load_organization_for_domain(domain)
         organization = domain.primary_organization
-        return organization if organization
+        return organization if organization && session_scope.admits?(organization)
 
         yield domain if block_given?
 

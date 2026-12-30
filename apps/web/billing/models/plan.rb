@@ -53,6 +53,9 @@ module Billing
   # - `hashkey :limits` - Resource quotas with flattened keys
   # - `stringkey :stripe_data_snapshot` - Cached Stripe Product+Price JSON
   # - `hashkey :prices` - Interval-keyed price data (month/year)
+  # - `hashkey :complimentary_prices` - Prices that only an operator can put on
+  #   a subscription, keyed by price ID. Kept apart from `prices` because they
+  #   share an interval with the price that is for sale.
   #
   # Limits use flattened keys to support future expansion:
   #   - "teams.max" => "1" (allows adding "teams.min", "teams.default" later)
@@ -99,6 +102,7 @@ module Billing
     set :features
     hashkey :limits
     hashkey :prices                  # Interval-keyed price data (JSON per interval)
+    hashkey :complimentary_prices    # Prices not for sale, keyed by Stripe price ID (JSON per price)
     stringkey :stripe_data_snapshot  # Cached Stripe Product+Price JSON for recovery
 
     def init
@@ -147,11 +151,24 @@ module Billing
     # @example
     #   plan.prices_hash['month']  # => { 'stripe_price_id' => 'price_xxx', 'amount' => 999, ... }
     #   plan.prices_hash['year']   # => { 'stripe_price_id' => 'price_yyy', 'amount' => 9999, ... }
+    #
+    # Only prices that are for sale. A catalog cached by an earlier release can
+    # have a complimentary price here; it is left out until the next catalog
+    # pull replaces it.
     def prices_hash
-      @prices_hash ||= begin
-        raw = prices.hgetall || {}
-        raw.transform_values { |json_str| JSON.parse(json_str) }
-      end
+      @prices_hash ||= raw_prices_hash.reject { |_interval, data| self.class.complimentary_price_data?(data) }
+    end
+
+    # Everything stored in `prices`, with no filter
+    #
+    # @return [Hash{String => Hash}] Interval-keyed price data
+    def raw_prices_hash
+      (prices.hgetall || {}).transform_values { |json_str| JSON.parse(json_str) }
+    end
+
+    # Forget the parsed prices after a write to the `prices` hashkey
+    def clear_prices_memo
+      @prices_hash = nil
     end
 
     # Get price data for a specific interval
@@ -171,9 +188,24 @@ module Billing
 
     # Get all Stripe price IDs for this plan
     #
+    # Includes complimentary prices: a subscription on one must resolve to this
+    # plan. Use #for_sale? to decide whether a customer may select a price.
+    #
     # @return [Array<String>] List of Stripe price IDs across all intervals
     def all_stripe_price_ids
-      prices_hash.values.map { |p| p['stripe_price_id'] }.compact
+      (raw_prices_hash.values.map { |p| p['stripe_price_id'] } + complimentary_prices.keys).compact.uniq
+    end
+
+    # Can a customer select this price at checkout or in a plan change?
+    #
+    # Reads the stored prices each time: plans in the price ID lookup live as
+    # long as their process.
+    #
+    # @param price_id [String] Stripe price ID
+    # @return [Boolean] True if the price is one of this plan's interval prices
+    def for_sale?(price_id)
+      clear_prices_memo
+      prices_hash.values.any? { |data| data['stripe_price_id'] == price_id }
     end
 
     # Check if plan should show "Most Popular" badge
@@ -220,6 +252,14 @@ module Billing
     end
 
     module ClassMethods
+      # Is this stored price row a complimentary one?
+      #
+      # @param price_data [Hash] Parsed row of the `prices` hashkey
+      # @return [Boolean]
+      def complimentary_price_data?(price_data)
+        Metadata.complimentary_price?(price_data['amount'])
+      end
+
       # Validate product has all required metadata for plan creation
       #
       # Checks both key presence AND non-blank values for all required fields.
@@ -312,12 +352,17 @@ module Billing
       # Uses a cached hash lookup for O(1) performance instead of
       # iterating through all plans on every call.
       #
+      # Each process has its own lookup hash, and only the process that writes
+      # the catalog rebuilds it. An unknown price can be one that another
+      # process added, and that checkout already sells, so a miss rebuilds the
+      # hash once.
+      #
       # @param price_id [String] Stripe price ID (e.g., "price_xxx")
       # @return [Plan, nil] Plan instance or nil if not found
       def find_by_stripe_price_id(price_id)
         return nil if price_id.nil? || price_id.empty?
 
-        stripe_price_id_cache[price_id]
+        stripe_price_id_cache[price_id] || rebuild_stripe_price_id_cache[price_id]
       end
 
       # Build and cache price_id to plan hash

@@ -47,6 +47,7 @@ const props = defineProps<{
 const {
   domain: customDomainRecord,
   isLoading: domainLoading,
+  isInitialized: domainReady,
   error: domainError,
   initialize: initializeDomain,
 } = useDomain(props.extid);
@@ -80,6 +81,7 @@ const {
   isLoading: signupLoading,
   isInitialized,
   isSaving,
+  saveNotice,
   isDeleting,
   error: signupError,
   signupConfig,
@@ -92,8 +94,15 @@ const {
   initialize: initializeSignupConfig,
   saveConfig,
   deleteConfig,
-  discardChanges,
+  discardChanges: discardEdits,
 } = useSignupConfig(props.extid);
+
+// Discard also clears the form's unfinished entry and validation message.
+const formVersion = ref(0);
+function discardChanges() {
+  discardEdits();
+  formVersion.value++;
+}
 
 // The primary Save ("Update") lives in the page header. The form owns validity,
 // so it emits `can-save`; the header's Save button is disabled unless it's true.
@@ -114,20 +123,15 @@ useUnsavedRouteGuard(hasUnsavedChanges);
 // Lifecycle
 // ---------------------------------------------------------------------------
 
-onMounted(async () => {
-  await initializeDomain();
+onMounted(initializeDomain);
 
-  if (canCustomSignup.value) {
-    await initializeSignupConfig();
-  }
-});
-
-// Handle race condition: organizations may load after onMounted runs.
-watch(canCustomSignup, async (entitled) => {
-  if (entitled && !isInitialized.value) {
-    await initializeSignupConfig();
-  }
-});
+// The directory and domain can arrive in either order. A second initial
+// read could replace the form after the user starts editing.
+watch(
+  () => domainReady.value && canCustomSignup.value,
+  initializeSignupConfig,
+  { once: true }
+);
 </script>
 
 <template>
@@ -142,19 +146,38 @@ watch(canCustomSignup, async (entitled) => {
         external-path="/signup"
         back-visible
         :save-visible="canCustomSignup && isInitialized"
-        :save-disabled="!formCanSave"
+        :save-disabled="!formCanSave || saveNotice === 'conflict'"
         :save-loading="isSaving"
         @back="handleBack"
         @save="saveConfig" />
+      <div
+        v-if="saveNotice && canCustomSignup && !domainError"
+        role="alert"
+        class="border-b border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+        <template v-if="saveNotice === 'conflict'">
+          {{ t('web.domains.signup.settings_changed') }}
+          <button
+            type="button"
+            class="font-semibold underline"
+            @click="discardChanges">
+            {{ t('web.domains.signup.load_saved_settings') }}
+          </button>
+        </template>
+        <template v-else-if="saveNotice === 'review'">
+          {{ t('web.domains.signup.list_changed') }}
+        </template>
+        <template v-else>
+          {{ t('web.domains.signup.check_failed') }}
+        </template>
+      </div>
     </div>
 
     <!-- Content -->
     <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
       <!-- Loading State -->
-      <!-- signupLoading defaults to true and only resolves once the config is
-           fetched; for unentitled users we skip that fetch, so it must not gate
-           the skeleton or it would spin forever instead of showing the guard. -->
-      <SettingsSkeleton v-if="domainLoading || (canCustomSignup && signupLoading)" />
+      <!-- signupLoading starts true even when a domain error or a missing
+           entitlement prevents the settings read. -->
+      <SettingsSkeleton v-if="domainLoading || (!domainError && canCustomSignup && signupLoading)" />
 
       <!-- Error State -->
       <div v-else-if="domainError || signupError" class="rounded-lg bg-white p-6 shadow dark:bg-gray-800">
@@ -222,22 +245,25 @@ watch(canCustomSignup, async (entitled) => {
             :global-enabled="globalEnabled"
             :workspace-default="isWorkspaceDefault" />
 
-          <DomainSignupConfigForm
-            :domain-ext-id="props.extid"
-            :base-domain="customDomainRecord?.base_domain ?? null"
-            :base-domain-signup-enabled="baseDomainSignupEnabled"
-            :can-base-domain-signup="canBaseDomainSignup"
-            v-model:form-state="formState"
-            :signup-config="signupConfig"
-            :is-loading="signupLoading"
-            :is-saving="isSaving"
-            :is-deleting="isDeleting"
-            :has-unsaved-changes="hasUnsavedChanges"
-            :is-configured="isConfigured"
-            @save="saveConfig"
-            @delete="deleteConfig"
-            @discard="discardChanges"
-            @can-save="formCanSave = $event" />
+          <fieldset :disabled="isSaving || isDeleting || saveNotice === 'conflict'" class="min-w-0">
+            <DomainSignupConfigForm
+              :key="formVersion"
+              :domain-ext-id="props.extid"
+              :base-domain="customDomainRecord?.base_domain ?? null"
+              :base-domain-signup-enabled="baseDomainSignupEnabled"
+              :can-base-domain-signup="canBaseDomainSignup"
+              v-model:form-state="formState"
+              :signup-config="signupConfig"
+              :is-loading="signupLoading"
+              :is-saving="isSaving"
+              :is-deleting="isDeleting"
+              :has-unsaved-changes="hasUnsavedChanges"
+              :is-configured="isConfigured"
+              @save="saveConfig"
+              @delete="deleteConfig"
+              @discard="discardChanges"
+              @can-save="formCanSave = $event" />
+          </fieldset>
         </div>
       </div>
     </div>

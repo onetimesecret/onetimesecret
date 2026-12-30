@@ -45,6 +45,9 @@ config reload. While it is off:
 - a `Bearer` header on any v3 route is ignored, exactly as before the feature
   existed (the route answers with its session refusal).
 
+`API_ENABLED=false` turns bearer tokens off too, whatever `PASETO_ENABLED` says. `POST
+/api/v3/token` then answers `403` with `code: API_DISABLED`.
+
 No key material to generate or back up. The Ed25519 signing seed is derived
 from `SECRET` with HKDF (`Onetime::KeyDerivation`, purpose `paseto_signing`),
 like the session, identifier and Familia encryption keys. Nothing is written to
@@ -98,7 +101,7 @@ and an RFC 6750 `WWW-Authenticate: Bearer` challenge:
 | `code` | Why | Challenge |
 | --- | --- | --- |
 | `api_token_expired` | signature valid, `exp` has passed | `Bearer realm="onetimesecret", error="invalid_token", error_description="The access token expired"` |
-| `api_token_invalid` | anything else: not a v4.public token, unknown `kid`, bad signature, wrong `aud`/`iss`, unsupported `scope`, unknown subject, or a token issued at or before the account's last password change or API key rotation | `Bearer realm="onetimesecret", error="invalid_token"` |
+| `api_token_invalid` | anything else: not a v4.public token, unknown `kid`, bad signature, wrong `aud`/`iss`, unsupported `scope`, unknown subject, or a token issued at or before the account's last password change, passkey removal or API key rotation | `Bearer realm="onetimesecret", error="invalid_token"` |
 | `suspended_credentials` | valid token, suspended account | `Bearer realm="onetimesecret", error="invalid_token"` |
 
 One code covers the whole non-expiry family on purpose: the message tells a
@@ -121,9 +124,14 @@ Tokens are stateless, so revocation works through what the verifier checks on
 every request:
 
 - **Expiry.** The default lifetime is one hour; the ceiling is one day.
+- **Passkey removal.** It stamps the same watermark as a password change (next
+  item), so it revokes every outstanding token. The API key stays, and can be
+  exchanged for a new token at once.
 - **Password change.** A token issued at or before `Customer#last_password_update`
   is refused, the same watermark that retires sessions after a credential
-  change. Changing the password revokes every outstanding token. A token
+  change. Changing the password revokes every outstanding token. It removes
+  the account's API key as well, so the old key cannot be exchanged for a new
+  token: the owner generates a new key. A token
   requested in the same second as the change is issued one second past the
   watermark, so it works at once instead of being refused for its whole life.
   That push is bounded by the verifier's clock-skew allowance (60 seconds):

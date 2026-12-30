@@ -19,6 +19,7 @@ module Auth::Config::Overrides
   require_relative 'overrides/account_enumeration'
   require_relative 'overrides/error_handling'
   require_relative 'overrides/failure_code'
+  require_relative 'overrides/login_auth_type'
   require_relative 'overrides/login_request_enumeration'
   require_relative 'overrides/password_migration'
   require_relative 'overrides/public_base_url'

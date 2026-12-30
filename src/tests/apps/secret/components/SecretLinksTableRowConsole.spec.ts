@@ -5,6 +5,8 @@
 // offers the receipt page (which shows the share link) instead of building a
 // broken /secret/undefined link.
 
+import SecretLinksTable from '@/apps/secret/components/SecretLinksTable.vue';
+import SecretReceiptTable from '@/apps/secret/components/SecretReceiptTable.vue';
 import SecretLinksTableRowConsole from '@/apps/secret/components/SecretLinksTableRowConsole.vue';
 import SecretLinksTableRowLedger from '@/apps/secret/components/SecretLinksTableRowLedger.vue';
 import SecretLinksTableRowSlotMachine from '@/apps/secret/components/SecretLinksTableRowSlotMachine.vue';
@@ -23,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Component } from 'vue';
 
 vi.mock('vue-router', () => ({
+  matchedRouteKey: Symbol(),
   useRouter: vi.fn(() => ({ push: vi.fn() })),
 }));
 
@@ -153,7 +156,7 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
       try {
         await vi.dynamicImportSettled();
         await wrapper.get('button[class~="group/memo"]').trigger('click');
-        const selector = 'input[maxlength="100"]';
+        const selector = 'input[type="text"]';
         const editor = wrapper.get<HTMLInputElement>(selector);
         await editor.setValue('memo');
         editor.element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
@@ -448,6 +451,36 @@ describe.each([
     wrapper.unmount();
   });
 
+  it('clears the previous success while retrying and after a denial', async () => {
+    const errors = captureConsole('error');
+    const { wrapper, copy, notifications } = mountCopyRow();
+    const status = wrapper.get('[role="status"]');
+    await copy.trigger('click');
+    await flushPromises();
+    expect(status.text()).toBe('web.COMMON.copied_to_clipboard');
+
+    let deny!: () => void;
+    writeText.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        deny = () => reject(new DOMException('denied', 'NotAllowedError'));
+      })
+    );
+    await copy.trigger('click');
+    expect(status.text()).toBe('');
+    deny();
+    await flushPromises();
+
+    expect(status.text()).toBe('');
+    expect(wrapper.emitted('copy')).toHaveLength(1);
+    expect(notifications.show).toHaveBeenCalledExactlyOnceWith(
+      'web.receipt.copy_link_failed',
+      'error',
+      'top'
+    );
+    expect(errors).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
   it('leaves no timer behind when the row is removed after a copy', async () => {
     const { wrapper, copy } = mountCopyRow();
     // Exclude unrelated timers from test app startup.
@@ -460,6 +493,143 @@ describe.each([
     wrapper.unmount();
 
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe.each(['dashboard', 'recent'])('%s receipt list copy feedback', (page) => {
+  const writeText = vi.fn<() => Promise<void>>();
+
+  beforeEach(() => {
+    writeText.mockReset().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function mountList() {
+    const global = {
+      plugins: [
+        createTestI18n(),
+        createTestingPinia({
+          createSpy: vi.fn,
+          initialState: { bootstrap: { site_host: 'onetimesecret.com' } },
+        }),
+      ],
+      stubs: {
+        SecretLinksTableRow: SecretLinksTableRowConsole,
+        RouterLink: RouterLinkStub,
+        OIcon: OIconStub,
+        Transition: false,
+      },
+    };
+    const ids = ['a', 'b'];
+    const wrapper =
+      page === 'dashboard'
+        ? mount(SecretLinksTable, {
+            global,
+            props: { records: ids.map((id) => createRecord({ id, extid: id, secretExtid: id })) },
+          })
+        : mount(SecretReceiptTable, {
+            global,
+            props: {
+              pendingReceipts: ids.map((id) =>
+                createReceipt({ identifier: id, secret_identifier: id })
+              ),
+              revealedReceipts: [],
+              isLoading: false,
+            },
+          });
+    const buttons = wrapper.findAll('button[title="web.LABELS.copy_to_clipboard"]');
+    expect(buttons).toHaveLength(2);
+    const copy = async (index: number) => {
+      await buttons[index].trigger('click');
+      await flushPromises();
+    };
+    const indicators = () => buttons.map((button) => button.text().includes('COPIED'));
+    const statuses = () => wrapper.findAll('li [role="status"]').map((status) => status.text());
+    return { wrapper, copy, indicators, statuses, notifications: useNotificationsStore() };
+  }
+
+  it('confirms only the next row for a full two seconds', async () => {
+    const { wrapper, copy, indicators, statuses } = mountList();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await copy(0);
+    expect(indicators()).toEqual([true, false]);
+    await vi.advanceTimersByTimeAsync(155);
+    await copy(1);
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(indicators()).toEqual([false, true]);
+    expect(statuses()).toEqual(['', 'web.COMMON.copied_to_clipboard']);
+    await vi.advanceTimersByTimeAsync(1845);
+    expect(indicators()).toEqual([false, true]);
+    await vi.advanceTimersByTimeAsync(155);
+    expect(statuses()).toEqual(['', '']);
+    wrapper.unmount();
+  });
+
+  it('clears the first confirmation even if the next row is refused', async () => {
+    const errors = captureConsole('error');
+    const { wrapper, copy, indicators, statuses, notifications } = mountList();
+    await copy(0);
+    writeText.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
+    await copy(1);
+    expect(indicators()).toEqual([false, false]);
+    expect(statuses()).toEqual(['', '']);
+    expect(notifications.show).toHaveBeenCalledExactlyOnceWith(
+      'web.receipt.copy_link_failed',
+      'error',
+      'top'
+    );
+    expect(errors).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
+  it('ignores an earlier denial after a different row succeeds', async () => {
+    const errors = captureConsole('error');
+    const { wrapper, copy, indicators, statuses, notifications } = mountList();
+    let deny!: () => void;
+    writeText.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        deny = () => reject(new DOMException('denied', 'NotAllowedError'));
+      })
+    );
+    await copy(0);
+    await copy(1);
+    deny();
+    await flushPromises();
+    expect(errors).toHaveBeenCalledOnce();
+    expect(notifications.show).not.toHaveBeenCalled();
+    expect(indicators()).toEqual([false, true]);
+    expect(statuses()).toEqual(['', 'web.COMMON.copied_to_clipboard']);
+    wrapper.unmount();
+  });
+
+  it('retires an uncertain confirmation if an older write succeeds last', async () => {
+    const { wrapper, copy, indicators, statuses } = mountList();
+    let finish!: () => void;
+    writeText.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+    );
+    await copy(0);
+    await copy(1);
+    expect(indicators()).toEqual([false, true]);
+    finish();
+    await flushPromises();
+    expect(indicators()).toEqual([false, false]);
+    expect(statuses()).toEqual(['', '']);
+    wrapper.unmount();
   });
 });
 
@@ -563,7 +733,7 @@ describe.each([
   ['Timeline', SecretLinksTableRowTimeline],
 ] as const)('%s row memo editor', (_name, component) => {
   const memoButton = 'button[class~="group/memo"]';
-  const memoInput = 'input[maxlength="100"]';
+  const memoInput = 'input[type="text"]';
 
   beforeEach(() => {
     vi.stubGlobal(

@@ -46,6 +46,7 @@ module AccountAPI::Logic
 
       def raise_concerns
         verify_authenticated!
+        require_account_wide_session!
 
         field_specific_concerns
       end

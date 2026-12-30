@@ -21,6 +21,7 @@ import {
   type EmailConfigFormState,
 } from '@/shared/composables/useEmailConfig';
 import { useEntitlements } from '@/shared/composables/useEntitlements';
+import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
 import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { ENTITLEMENTS } from '@/types/organization';
@@ -44,6 +45,7 @@ const props = defineProps<{
 const {
   domain: customDomainRecord,
   isLoading: domainLoading,
+  isInitialized: domainReady,
   error: domainError,
   initialize: initializeDomain,
 } = useDomain(props.extid);
@@ -80,6 +82,7 @@ const {
   isLoading: emailLoading,
   isInitialized,
   isSaving,
+  needsSaveCheck,
   isValidating,
   isDeleting,
   isTesting,
@@ -99,6 +102,7 @@ const {
   hasUnsavedChanges,
   initialize: initializeEmailConfig,
   saveConfig,
+  retrySaveCheck,
   deleteConfig,
   validateDomain,
   sendTestEmail,
@@ -125,29 +129,22 @@ const handleBack = () => {
   router.push(`/org/${props.orgid}/domains/${props.extid}`);
 };
 
-// Unsaved changes guard
 useUnsavedRouteGuard(hasUnsavedChanges);
+useUnsavedInputGuard(hasUnsavedChanges);
 
 // ---------------------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------------------
 
-onMounted(async () => {
-  await initializeDomain();
+onMounted(initializeDomain);
 
-  // Initialize email config if entitlement is already available
-  if (hasEntitlement.value) {
-    await initializeEmailConfig(emailDefaults.value);
-  }
-});
-
-// Handle race condition: organizations may load after onMounted runs.
-// Watch for entitlement to become true and initialize if needed.
-watch(hasEntitlement, async (entitled) => {
-  if (entitled && !isInitialized.value) {
-    await initializeEmailConfig(emailDefaults.value);
-  }
-});
+// The directory and domain can arrive in either order. A second initial
+// read could replace the form after the user starts editing.
+watch(
+  () => domainReady.value && hasEntitlement.value,
+  () => initializeEmailConfig(emailDefaults.value),
+  { once: true }
+);
 </script>
 
 <template>
@@ -233,8 +230,21 @@ watch(hasEntitlement, async (entitled) => {
           <div class="space-y-8 p-6">
             <!-- Email config loading -->
             <SettingsSkeleton
-              v-if="emailLoading && !isInitialized"
+              v-if="!isInitialized && (emailLoading || !emailError)"
               :heading="false" />
+
+            <div v-else-if="!isInitialized" class="space-y-3">
+              <p role="alert" class="text-sm text-red-800 dark:text-red-200">
+                {{ t('web.domains.email.load_failed') }}
+              </p>
+              <button
+                type="button"
+                class="btn-secondary"
+                data-testid="email-load-retry"
+                @click="initializeEmailConfig(emailDefaults)">
+                {{ t('web.domains.email.retry_load') }}
+              </button>
+            </div>
 
             <template v-else>
               <!-- Email Configuration Form -->
@@ -242,6 +252,7 @@ watch(hasEntitlement, async (entitled) => {
                 :form-state="formState"
                 :is-configured="isConfigured"
                 :is-saving="isSaving"
+                :needs-save-check="needsSaveCheck"
                 :is-deleting="isDeleting"
                 :is-testing="isTesting"
                 :has-unsaved-changes="hasUnsavedChanges"
@@ -253,6 +264,7 @@ watch(hasEntitlement, async (entitled) => {
                 :flexible-from-domain="hasFlexibleFromDomain"
                 @update:form-state="handleFormStateUpdate"
                 @save="saveConfig"
+                @retry-save-check="retrySaveCheck"
                 @discard="discardChanges"
                 @delete="deleteConfig"
                 @test="sendTestEmail"

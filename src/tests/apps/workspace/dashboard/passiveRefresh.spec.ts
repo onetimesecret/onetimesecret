@@ -16,8 +16,12 @@ import DashboardRecent from '@/apps/workspace/dashboard/DashboardRecent.vue';
 import WorkspaceLayout from '@/apps/workspace/layouts/WorkspaceLayout.vue';
 import { requestInterceptor, SESSION_ACTIVITY_HEADER } from '@/plugins/axios/interceptors';
 import { _resetForTesting } from '@/services/bootstrap.service';
+import EmptyState from '@/shared/components/ui/EmptyState.vue';
 import ErrorDisplay from '@/shared/components/ui/ErrorDisplay.vue';
-import { BACKGROUND_REFRESH_INTERVAL_MS } from '@/shared/composables/useBackgroundRefresh';
+import {
+  BACKGROUND_REFRESH_INTERVAL_MS,
+  BACKGROUND_REFRESH_THROTTLE_MS,
+} from '@/shared/composables/useBackgroundRefresh';
 import { useReceiptList } from '@/shared/composables/useReceiptList';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -38,6 +42,16 @@ import { createTestI18n, setupTestPinia } from '../../../setup';
 
 const RECENT = '/api/v3/receipt/recent';
 const BOOTSTRAP_KEY = '__BOOTSTRAP_ME__';
+const emptyList = {
+  records: [],
+  count: 0,
+  details: {
+    ...mockReceiptRecent.details,
+    has_items: false,
+    pending_receipts: [],
+    revealed_receipts: [],
+  },
+};
 
 describe('dashboard receipt refreshes', () => {
   let api: AxiosInstance;
@@ -115,7 +129,7 @@ describe('dashboard receipt refreshes', () => {
     // (src/api/index.ts), and it is what writes the header.
     interceptorId = api.interceptors.request.use(requestInterceptor);
 
-    axiosMock.onGet(RECENT).reply(200, { records: [], details: {}, count: 0 });
+    axiosMock.onGet(RECENT).reply(200, emptyList);
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 
     vi.useFakeTimers(); // before the stores: authStore.init() schedules its interval
@@ -137,6 +151,104 @@ describe('dashboard receipt refreshes', () => {
     vi.useRealTimers();
     _resetForTesting();
     delete (window as unknown as Record<string, unknown>)[BOOTSTRAP_KEY];
+  });
+
+  const delayNextList = (status = 200) => {
+    let finish!: () => void;
+    const pending = new Promise<[number, object]>((resolve) => {
+      finish = () => resolve([status, status === 200 ? emptyList : {}]);
+    });
+    axiosMock.resetHandlers();
+    axiosMock.onGet(RECENT).replyOnce(() => pending);
+    axiosMock.onGet(RECENT).reply(200, {
+      records: mockReceiptRecent.details.pending_receipts,
+      details: { ...mockReceiptRecent.details, revealed_receipts: [] },
+      count: 1,
+    });
+    return finish;
+  };
+
+  it.each(['/dashboard', '/recent'])(
+    'refreshes %s once after returning while the first list is still loading',
+    async (path) => {
+      const finish = delayNextList();
+      await mountWorkspace(path);
+
+      // Another tab added a receipt after the first snapshot.
+      setVisibility('hidden');
+      setVisibility('visible');
+      setVisibility('hidden');
+      setVisibility('visible');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined]);
+
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, 'passive']);
+      if (path === '/dashboard') {
+        expect(wrapper!.getComponent(SecretLinksTable).props('records')).toHaveLength(1);
+      } else {
+        expect(wrapper!.getComponent(SecretReceiptTable).props('pendingReceipts')).toHaveLength(1);
+      }
+    }
+  );
+
+  it.each([
+    ['/dashboard', 200],
+    ['/dashboard', 503],
+    ['/recent', 200],
+    ['/recent', 503],
+  ] as const)(
+    'catches up on %s after a tab return during a background read that returns %i',
+    async (path, status) => {
+      if (status === 503) captureAppLogs();
+      await mountWorkspace(path);
+      const finish = delayNextList(status);
+      setVisibility('hidden');
+      setVisibility('visible');
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_THROTTLE_MS);
+
+      // A receipt was created elsewhere after the background request began.
+      setVisibility('hidden');
+      setVisibility('visible');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, 'passive']);
+
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, 'passive', 'passive']);
+      if (path === '/dashboard') {
+        expect(wrapper!.getComponent(SecretLinksTable).props('records')).toHaveLength(1);
+      } else {
+        expect(wrapper!.getComponent(SecretReceiptTable).props('pendingReceipts')).toHaveLength(1);
+      }
+    }
+  );
+
+  it('waits for the next return if the tab is hidden again when the first read finishes', async () => {
+    const finish = delayNextList();
+    await mountWorkspace('/recent');
+    setVisibility('hidden');
+    setVisibility('visible');
+    setVisibility('hidden');
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(declarations()).toEqual([undefined]);
+
+    setVisibility('visible');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(declarations()).toEqual([undefined, 'passive']);
+  });
+
+  it('discards an early return if the view unmounts before the first read finishes', async () => {
+    const finish = delayNextList();
+    const router = await mountWorkspace('/dashboard');
+    setVisibility('hidden');
+    setVisibility('visible');
+    await router.push('/account');
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(declarations()).toEqual([undefined]);
   });
 
   it('shares one active request between the layout and dashboard on direct entry', async () => {
@@ -276,6 +388,285 @@ describe('dashboard receipt refreshes', () => {
       await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS * 2);
 
       expect(declarations()).toEqual([undefined]);
+    });
+  });
+
+  describe('dashboard receipt list recovery', () => {
+    const retry = () => wrapper!.find('[data-testid="receipt-list-retry"]');
+    const table = () => wrapper!.findComponent(SecretLinksTable);
+
+    it('waits for confirmation before showing an empty list', async () => {
+      let finish!: () => void;
+      const pending = new Promise<[number, object]>((resolve) => {
+        finish = () => resolve([200, emptyList]);
+      });
+      axiosMock.onGet(RECENT).reply(() => pending);
+      await mountWorkspace('/dashboard');
+      expect(table().exists()).toBe(false);
+
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(table().props('records')).toEqual([]);
+      expect(declarations()).toEqual([undefined]);
+    });
+
+    it('offers one active retry after an unreadable response and accepts a valid empty list', async () => {
+      captureConsole('error');
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(200, { records: [{ invalid: true }] });
+      axiosMock.onGet(RECENT).reply(200, emptyList);
+      await mountWorkspace('/dashboard');
+      expect(table().exists()).toBe(false);
+
+      const button = retry();
+      await Promise.all([button.trigger('click'), button.trigger('click')]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, undefined]);
+      expect(table().props('records')).toEqual([]);
+    });
+
+    it('keeps the retry through a failed passive refresh and clears it on recovery', async () => {
+      captureAppLogs();
+      captureConsole('error');
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(503, {});
+      axiosMock.onGet(RECENT).replyOnce(200, { records: [{ invalid: true }] });
+      axiosMock.onGet(RECENT).reply(200, { ...mockReceiptRecent, count: 1 });
+      await mountWorkspace('/dashboard');
+      expect(retry().exists()).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      expect(retry().exists()).toBe(true);
+      expect(table().exists()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      expect(table().props('records')).toHaveLength(1);
+      expect(retry().exists()).toBe(false);
+      expect(declarations()).toEqual([undefined, 'passive', 'passive']);
+    });
+
+    it('keeps retry when an older empty read arrives after a failed post-creation read', async () => {
+      captureAppLogs();
+      let release!: () => void;
+      const pending = new Promise<[number, object]>((resolve) => {
+        release = () => resolve([200, emptyList]);
+      });
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(200, emptyList);
+      axiosMock.onGet(RECENT).replyOnce(() => pending);
+      axiosMock.onGet(RECENT).replyOnce(503, {});
+      axiosMock.onGet(RECENT).reply(200, { ...mockReceiptRecent, count: 1 });
+      await mountWorkspace('/dashboard');
+
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      await wrapper!.getComponent(RecentSecretsTable).vm.fetch();
+      expect(retry().exists()).toBe(true);
+
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(retry().exists()).toBe(true);
+      await retry().trigger('click');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(table().props('records')).toHaveLength(1);
+      expect(declarations()).toEqual([undefined, 'passive', undefined, undefined]);
+    });
+
+    it('does not report a late retry failure after the list has recovered', async () => {
+      captureAppLogs();
+      captureConsole('error');
+      let rejectRetry!: () => void;
+      const pending = new Promise<[number, object]>((resolve) => {
+        rejectRetry = () => resolve([500, {}]);
+      });
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(200, { records: [{ invalid: true }] });
+      axiosMock.onGet(RECENT).replyOnce(() => pending);
+      axiosMock.onGet(RECENT).reply(200, { ...mockReceiptRecent, count: 1 });
+      await mountWorkspace('/dashboard');
+      const show = vi.spyOn(useNotificationsStore(), 'show');
+
+      await retry().trigger('click');
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      expect(table().props('records')).toHaveLength(1);
+      rejectRetry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, undefined, 'passive']);
+      expect(table().props('records')).toHaveLength(1);
+      expect(show).not.toHaveBeenCalled();
+    });
+
+    it.each([emptyList, { ...mockReceiptRecent, count: 1 }])(
+      'keeps a confirmed list of $count after a background failure',
+      async (list) => {
+        captureAppLogs();
+        axiosMock.resetHandlers();
+        axiosMock.onGet(RECENT).replyOnce(200, list);
+        axiosMock.onGet(RECENT).reply(500, {});
+        await mountWorkspace('/dashboard');
+
+        await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+        expect(declarations()).toEqual([undefined, 'passive']);
+        expect(table().props('records')).toHaveLength(list.count);
+        expect(retry().exists()).toBe(false);
+      }
+    );
+  });
+
+  describe('opening Recent Secrets from the dashboard', () => {
+    const list = {
+      records: mockReceiptRecent.details.pending_receipts,
+      details: { ...mockReceiptRecent.details, revealed_receipts: [] },
+      count: 1,
+    };
+    const table = () => wrapper!.findComponent(SecretReceiptTable);
+    const retry = () => wrapper!.find('[data-testid="receipt-list-retry"]');
+
+    it('requests the current rows on each visit, even with cached results', async () => {
+      const router = await mountWorkspace('/dashboard');
+      const layout = wrapper!.getComponent(WorkspaceLayout).element;
+      axiosMock.onGet(RECENT).reply(200, list);
+
+      await router.push('/recent');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(wrapper!.getComponent(WorkspaceLayout).element).toBe(layout);
+      expect(declarations()).toEqual([undefined, undefined]);
+      expect(table().props('pendingReceipts')).toMatchObject([{ shortid: 'nrcv-short-1' }]);
+
+      await router.push('/account');
+      axiosMock.onGet(RECENT).reply(200, emptyList);
+      await router.push('/recent');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, undefined, undefined]);
+      expect(table().exists()).toBe(false);
+      expect(retry().exists()).toBe(false);
+    });
+
+    it.each([
+      [503, {}],
+      [200, { records: [{ invalid: true }] }],
+    ] as const)(
+      'offers one active retry instead of stale rows after a %i failure',
+      async (status, body) => {
+        captureAppLogs();
+        captureConsole('error');
+        axiosMock.onGet(RECENT).reply(200, list);
+        const router = await mountWorkspace('/dashboard');
+        axiosMock.resetHandlers();
+        axiosMock.onGet(RECENT).replyOnce(status, body);
+        axiosMock.onGet(RECENT).reply(200, emptyList);
+
+        await router.push('/recent');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(table().exists()).toBe(false);
+        expect(retry().exists()).toBe(true);
+        const button = retry();
+        await Promise.all([button.trigger('click'), button.trigger('click')]);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(declarations()).toEqual([undefined, undefined, undefined]);
+        expect(retry().exists()).toBe(false);
+        expect(wrapper!.findComponent(ErrorDisplay).exists()).toBe(false);
+        expect(wrapper!.findComponent(EmptyState).exists()).toBe(true);
+      }
+    );
+
+    it('does not notify the dashboard about a late failure after leaving Recent Secrets', async () => {
+      const logs = captureAppLogs();
+      const show = vi.spyOn(useNotificationsStore(), 'show');
+      const router = await mountWorkspace('/dashboard');
+      let failEntry!: () => void;
+      const pending = new Promise<[number, object]>((resolve) => {
+        failEntry = () => resolve([500, {}]);
+      });
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(() => pending);
+      axiosMock.onGet(RECENT).reply(200, list);
+
+      await router.push('/recent');
+      await vi.advanceTimersByTimeAsync(0);
+      await router.push('/dashboard');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, undefined, undefined]);
+      expect(wrapper!.getComponent(SecretLinksTable).props('records')).toHaveLength(1);
+
+      failEntry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(logs.error).toHaveBeenCalledTimes(1);
+      expect(show).not.toHaveBeenCalled();
+    });
+
+    it('keeps the retry button when an older background read succeeds mid-retry', async () => {
+      captureAppLogs();
+      let finishRefresh!: () => void;
+      const refresh = new Promise<[number, object]>((resolve) => {
+        finishRefresh = () => resolve([200, list]);
+      });
+      let failRetry!: () => void;
+      const pending = new Promise<[number, object]>((resolve) => {
+        failRetry = () => resolve([503, {}]);
+      });
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(503, {});
+      axiosMock.onGet(RECENT).replyOnce(() => refresh);
+      axiosMock.onGet(RECENT).replyOnce(() => pending);
+      await mountWorkspace('/recent');
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      const button = retry();
+      await button.trigger('click');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, 'passive', undefined]);
+
+      finishRefresh();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(retry().exists()).toBe(true);
+      expect(retry().element).toBe(button.element);
+      expect(retry().attributes('aria-disabled')).toBe('true');
+      expect(table().exists()).toBe(false);
+
+      failRetry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(retry().element).toBe(button.element);
+      expect(retry().attributes('aria-disabled')).toBe('false');
+    });
+
+    it('keeps the newer list when a pending retry fails after background recovery', async () => {
+      captureAppLogs();
+      let failRetry!: () => void;
+      const pending = new Promise<[number, object]>((resolve) => {
+        failRetry = () => resolve([503, {}]);
+      });
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(503, {});
+      axiosMock.onGet(RECENT).replyOnce(() => pending);
+      axiosMock.onGet(RECENT).reply(200, list);
+      const show = vi.spyOn(useNotificationsStore(), 'show');
+      await mountWorkspace('/recent');
+      expect(show).toHaveBeenCalledTimes(1);
+      await retry().trigger('click');
+      expect(retry().attributes('aria-disabled')).toBe('true');
+
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      expect(table().exists()).toBe(true);
+      failRetry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, undefined, 'passive']);
+      expect(table().exists()).toBe(true);
+      expect(retry().exists()).toBe(false);
+      expect(show).toHaveBeenCalledTimes(1);
+    });
+
+    it('recovers on entry after an unreadable dashboard list', async () => {
+      captureConsole('error');
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(200, { records: [{ invalid: true }] });
+      axiosMock.onGet(RECENT).reply(200, list);
+      const router = await mountWorkspace('/dashboard');
+      expect(retry().exists()).toBe(true);
+
+      await router.push('/recent');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(declarations()).toEqual([undefined, undefined]);
+      expect(table().exists()).toBe(true);
+      expect(retry().exists()).toBe(false);
     });
   });
 

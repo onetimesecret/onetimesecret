@@ -3,6 +3,11 @@
 Runbook for upstreaming the `Rack::URLMap` mount-prefix fix (issue #3465) from our
 fork to the gem maintainer once we're ready to drop the fork.
 
+> **Status note.** OTS no longer uses the fork: it runs the upstream gem and
+> adds the mount point in `apps/web/auth/config/features/oauth.rb`. This plan
+> stays useful only if we want upstream to support the mount point, which would
+> let the app drop those overrides.
+
 - **Fork:** `onetimesecret/upstream-forks/rodauth-oauth` (GitLab, a fork of `os85/rodauth-oauth`) · branch `main`. The change was developed on the fork's GitHub copy, `github.com/onetimesecret/rodauth-oauth`: branch `claude/rodauth-oauth-urlmap-prefix-gczunl`, PR #13. The fork has since merged upstream 1.6.6 and is versioned `1.6.6.ots1` (PR #16 on the GitHub copy); upstream 1.6.6 does **not** include the mount-prefix change, so this runbook still applies.
 - **Upstream:** `os85/rodauth-oauth` (GitLab, maintainer: Tiago Cardoso / honeyryderchuck), default branch `master`
 - **Status:** not yet submitted upstream. This is a third-party project; submit only with explicit sign-off from the OTS maintainer who owns the `onetimesecret/upstream-forks/rodauth-oauth` fork (currently @delano).

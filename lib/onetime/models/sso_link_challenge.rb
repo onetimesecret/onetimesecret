@@ -4,6 +4,8 @@
 
 require 'securerandom'
 
+require_relative 'sso_link_session_binding'
+
 module Onetime
   # SsoLinkChallenge — a single-use, short-lived capability token that carries an
   # unauthenticated SSO sign-in across the password-challenge interstitial
@@ -48,6 +50,20 @@ module Onetime
   # POST /auth/link-sso is the boundary. The token carries account_id purely as a
   # defence-in-depth consistency check against the account re-located by email at
   # POST time — never as the authorization to bind.
+  #
+  # ## Bound to the browser session that made the SSO sign-in
+  #
+  # The password proves who owns the ACCOUNT. It says nothing about who owns the
+  # IdP identity in the challenge: that is whoever made the SSO round-trip.
+  # The two are the same person only when the password is entered in the browser
+  # that made the round-trip. So the challenge records a digest of that browser
+  # session's id (#session_digest) and answers to no other session
+  # (#issued_to?). Without it, a challenge link handed to the account's owner
+  # would have them bind the sender's identity with their own password.
+  #
+  # The callback redirects the same browser to the interstitial, so the person
+  # signing in never leaves the session. The emailed SsoLinkVerification has the
+  # same binding (SsoLinkSessionBinding).
   class SsoLinkChallenge < Familia::Horreum
     feature :expiration
 
@@ -67,6 +83,9 @@ module Onetime
     field :email       # normalized email that LOCATED the account — display + login
     field :account_id  # snapshotted account PK — defence-in-depth consistency check
 
+    # Adds the session_digest field, #issued_to? and .digest_session.
+    include SsoLinkSessionBinding
+
     class << self
       # Mint a new single-use challenge and persist it with its TTL.
       #
@@ -75,8 +94,12 @@ module Onetime
       # @param uid        [String]         IdP subject identifier
       # @param email      [String]         normalized email that located the account
       # @param account_id [Integer, String] located account's primary key
+      # @param sid        [String, #public_id] id of the browser session that made
+      #   the SSO round-trip. Required: a challenge that names no session answers
+      #   to none (#issued_to?), so one is not minted.
       # @return [SsoLinkChallenge] the persisted challenge (token available as #token)
-      def issue(provider:, uid:, email:, account_id:, issuer: nil)
+      # @raise [ArgumentError] when sid is empty
+      def issue(provider:, uid:, email:, account_id:, sid:, issuer: nil)
         challenge = new(
           token: SecureRandom.urlsafe_base64(32),
           provider: provider.to_s,
@@ -84,9 +107,27 @@ module Onetime
           uid: uid.to_s,
           email: email.to_s,
           account_id: account_id.to_s,
+          session_digest: digest_for_issue(sid),
         )
         challenge.save
         challenge
+      end
+
+      # The challenge `token` names, when it was minted for the session `sid`
+      # names. nil for an unknown, spent or expired token and for a token from
+      # any other session, so a caller answers both the same way. A block is
+      # given the challenge that another session presented, for the audit log.
+      #
+      # @param token [String] the challenge token
+      # @param sid   [String, #public_id, nil] the current request's session id
+      # @yieldparam refused [SsoLinkChallenge] a challenge minted for another session
+      # @return [SsoLinkChallenge, nil]
+      def load_for_session(token, sid)
+        challenge = load(token)
+        return challenge if challenge.nil? || challenge.issued_to?(sid)
+
+        yield challenge if block_given?
+        nil
       end
     end
 

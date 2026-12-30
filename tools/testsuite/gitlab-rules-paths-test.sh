@@ -541,7 +541,7 @@ done
     '$PIPELINE_SCHEDULE == "nightly"' "$(gitlab_block .rules nightly-only)"
 }
 while read -r name; do
-  case "$name" in not-weekly | not-nightly | not-draft | full-suite | nightly-only | weekly) continue ;; esac
+  case "$name" in not-weekly | not-nightly | not-draft | full-suite | nightly-only | weekly | published-images) continue ;; esac
   assert_eq "rule set ${name} starts with not-weekly" \
     "!reference [.rules, not-weekly]" "$(gitlab_block .rules "$name" | head -n 1)"
 done <<< "$sets"
@@ -572,7 +572,7 @@ while read -r name; do
 done <<< "$sets"
 # One condition each: a second entry would widen or narrow every job that
 # uses the set.
-for name in not-weekly not-nightly nightly-only weekly; do
+for name in not-weekly not-nightly nightly-only weekly published-images; do
   assert_eq "rule set ${name} has one entry" 1 "$(count "$(gitlab_block .rules "$name")")"
 done
 entries="$(job_rule_entries)"
@@ -597,10 +597,10 @@ done <<< "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$always_ref" '$2 == re
 protects "the jobs with no selection of their own run in every pipeline but the two scheduled ones, and the path-selected ones are kept out of the weekly one"
 first_entry_of() { printf '%s\n' "$first_entries" | awk -F'\t' -v job="$1" '$1 == job { print $2 }'; }
 assert_eq ".lint-python uses unscheduled" '!reference [.rules, unscheduled]' "$(first_entry_of .lint-python)"
-# Three static-analysis jobs read one part of the tree. In a merge request
+# Two static-analysis jobs read one part of the tree. In a merge request
 # they run on their own list or the ci list; in every other unscheduled
-# pipeline they run whatever changed.
-for pair in shell-lint:lint-shell:shell-lint logship:lint-logship:logship bundler-audit:lint-gems:gems; do
+# pipeline they run whatever changed. bundler-audit is below.
+for pair in shell-lint:lint-shell:shell-lint logship:lint-logship:logship; do
   IFS=: read -r job set list <<< "$pair"
   assert_eq "${job} uses ${set} and nothing else" "!reference [.rules, ${set}]" \
     "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job { print $2 }')"
@@ -612,6 +612,52 @@ if: '\$CI_PIPELINE_SOURCE != \"merge_request_event\"
 changes: !reference [.changes, ci]
 changes: !reference [.changes, ${list}]" "$(gitlab_block .rules "$set")"
 done
+
+protects "a gem advisory fails the pipelines that can act on it, and is a warning in the ones that only met it"
+assert_eq "bundler-audit uses lint-gems and nothing else" "!reference [.rules, lint-gems]" \
+  "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "bundler-audit" { print $2 }')"
+assert_eq "rule set lint-gems, as written" "\
+    - !reference [.rules, not-weekly]
+    - if: '\$PIPELINE_SCHEDULE == \"nightly\"'
+    - if: '\$CI_COMMIT_BRANCH == \"develop\"'
+      allow_failure: true
+    - if: '\$CI_PIPELINE_SOURCE != \"merge_request_event\"'
+    - changes: !reference [.changes, gems]
+    - changes: !reference [.changes, ci]
+      allow_failure: true" \
+  "$(awk '$0 == "  lint-gems:" { on = 1; next } on && /^ {0,2}[^ ]/ { exit } on' "$RULES")"
+# What a failed audit does in one pipeline: the first `if:` that matches
+# decides, and then whether the line after it is `allow_failure: true`. A
+# merge request pipeline matches none of the conditions, only path lists.
+audit_failure() { # [NAME=value...]
+  local line condition=""
+  while IFS= read -r line; do
+    case "$line" in
+      "    - if: "*)
+        [ -n "$condition" ] && echo fails && return
+        condition="${line#"    - if: '"}"
+        [ "$(rule_matches "${condition%"'"}" "$@")" = yes ] || condition=""
+        ;;
+      "      allow_failure: true") [ -n "$condition" ] && echo warns && return ;;
+      *) [ -n "$condition" ] && echo fails && return ;;
+    esac
+  done < <(awk '$0 == "  lint-gems:" { on = 1; next } on && /^ {0,2}[^ ]/ { exit } on' "$RULES")
+  echo "by path"
+}
+assert_eq "a push to develop: a warning" warns \
+  "$(audit_failure CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop PIPELINE_SCHEDULE=none)"
+assert_eq "a manual pipeline on develop: a warning" warns \
+  "$(audit_failure CI_PIPELINE_SOURCE=web CI_COMMIT_BRANCH=develop PIPELINE_SCHEDULE=none)"
+assert_eq "the nightly pipeline, which runs on develop: a failure" fails \
+  "$(audit_failure CI_PIPELINE_SOURCE=schedule CI_COMMIT_BRANCH=develop PIPELINE_SCHEDULE=nightly)"
+assert_eq "a push to main: a failure" fails \
+  "$(audit_failure CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=main PIPELINE_SCHEDULE=none)"
+assert_eq "a release tag: a failure" fails \
+  "$(audit_failure CI_PIPELINE_SOURCE=push CI_COMMIT_TAG=v1.2.3 PIPELINE_SCHEDULE=none)"
+assert_eq "a merge request: decided by what it changes" "by path" \
+  "$(audit_failure CI_PIPELINE_SOURCE=merge_request_event CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=fix/topic PIPELINE_SCHEDULE=none)"
+assert_not_contains "the job itself does not allow its failure, which would cover every pipeline" "allow_failure" \
+  "$(gitlab_job "${REPO_ROOT}/.gitlab/ci/lint.yml" bundler-audit)"
 assert_eq "compose-quick-start starts with not-weekly" '!reference [.rules, not-weekly]' "$(first_entry_of compose-quick-start)"
 # smoke-lane is in the test stage, so not-draft comes first (see below).
 assert_eq "smoke-lane starts with not-draft, then not-weekly" "\
@@ -621,7 +667,8 @@ assert_eq "smoke-lane starts with not-draft, then not-weekly" "\
 protects "the nightly pipeline runs what GitHub's scheduled workflows run and the environment checks, and no other job from a workflow that has no schedule"
 # rules:changes is true in a scheduled pipeline, so without this entry the
 # nightly ran jobs that no GitHub schedule runs: the static-analysis jobs,
-# the quick-start check and the config and derive gates. The environment
+# the quick-start check and the config and derive gates. bundler-audit runs
+# there on purpose since Dec 23 2026 (above). The environment
 # checks run there on purpose since Dec 15 2026: container e2e (its own
 # set, in images.yml), the install and boot lanes and the register scan (the
 # weekly set).
@@ -636,7 +683,6 @@ not_nightly_sets="$(while read -r name; do
 done <<< "$sets")"
 assert_eq "the rule sets kept out of the nightly" "\
 config-validate
-lint-gems
 lint-logship
 lint-shell
 resolved-derive-gate
@@ -1152,6 +1198,7 @@ acme-pebble
 container-validation
 ruby-auth-browser
 ruby-auth-lanes
+ruby-bundle
 ruby-lane-simple
 ruby-lanes
 ruby-migration-concurrent-boot
@@ -1194,6 +1241,37 @@ for job in smoke-lane rubocop; do
   assert_contains "${job} waits on no job" "  needs: []" "$(gitlab_job "$RUBY_JOBS" "$job")"
 done
 assert_contains "frontend-build waits on no job" "  needs: []" "$build_job"
+
+protects "the gems are installed once: the lanes and browser suites take ruby-bundle's, which is in every pipeline that has one of them"
+bundle_job="$(gitlab_job "$RUBY_JOBS" ruby-bundle)"
+# Same reason as for frontend-build: a job selected without the job it needs
+# makes GitLab refuse the pipeline.
+bundle_rules="$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "ruby-bundle" { print $2 }')"
+for job in ruby-lanes ruby-lane-simple ruby-auth-lanes ruby-auth-browser ruby-billing-lanes .auth-suite visual; do
+  consumer_rules="$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job { print $2 }')"
+  assert_at_least "${job}'s rule sets extracted" 1 "$(count "$consumer_rules")" "rule sets"
+  while read -r entry; do
+    # A set that only makes a browser suite uninterruptible selects nothing
+    # that auth-suites does not.
+    [ "$entry" = "!reference [.rules, keep-develop-run]" ] && continue
+    assert_contains "ruby-bundle uses ${job}'s ${entry}" "$entry" "$bundle_rules"
+  done <<< "$consumer_rules"
+done
+bundle_need="    - job: ruby-bundle
+      artifacts: true"
+assert_contains "a lane job takes ruby-bundle's artifact" "$bundle_need" "$lane_template"
+assert_contains "ruby-bundle waits on no job" "  needs: []" "$bundle_job"
+assert_eq "ruby-bundle runs the bundle step of bin/ci prepare" "    - bin/ci prepare bundle" "$(job_script ruby-bundle)"
+# The directory bin/ci prepare installs into, without the packages.
+assert_contains "ruby-bundle's artifact is the bundle, without the downloaded packages" "\
+    paths:
+      - vendor/bundle/" "$(printf '%s\n' "$bundle_job" | grep -vE '^ *#')"
+assert_contains "the packages are left out" "      - vendor/bundle/ruby/*/cache/*.gem" "$bundle_job"
+expiry_of() { printf '%s\n' "$1" | sed -nE 's/^    expire_in: (.+)$/\1/p'; }
+assert_eq "ruby-bundle's artifact is kept as long as frontend-build's" "$(expiry_of "$build_job")" "$(expiry_of "$bundle_job")"
+# ruby-bundle's gems are built for the default Ruby.
+assert_not_contains "the Ruby preview does not take ruby-bundle's gems" "job: ruby-bundle" \
+  "$(gitlab_job "$RUBY_JOBS" ruby-preview-lanes)"
 
 protects "each job runs the lanes, overlays and services of its GitHub job"
 rows="$(lane_rows)"
@@ -1266,11 +1344,10 @@ assert_eq "ruby-lane-simple runs the fresh-schema check, then the lane" "\
 assert_eq "ruby-auth-browser installs the Playwright browsers, then runs the lane" "\
     - pnpm exec playwright install --with-deps chromium firefox webkit
     - bin/ci lane \$LANE" "$(job_script ruby-auth-browser)"
-# Lane jobs only read the cache. If neither of these wrote it, every lane job
-# would install the whole bundle on every run.
+# Lane jobs only read the cache.
 assert_eq "the shared cache is read-only by default" "    policy: pull" \
   "$(gitlab_job "$RUBY_JOBS" .ruby-job | grep '^ *policy:')"
-for job in rubocop smoke-lane; do
+for job in ruby-bundle rubocop smoke-lane; do
   assert_contains "${job} writes the bundle cache" "    policy: pull-push" "$(gitlab_job "$RUBY_JOBS" "$job")"
 done
 

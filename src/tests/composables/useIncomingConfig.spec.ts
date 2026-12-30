@@ -6,7 +6,7 @@
 
 import { useIncomingConfig } from '@/shared/composables/useIncomingConfig';
 import { createPinia, setActivePinia } from 'pinia';
-import { nextTick } from 'vue';
+import { effectScope, nextTick } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   emptyFormState,
@@ -63,11 +63,12 @@ vi.mock('vue-i18n', () => ({
 // directly. The composable does not need notification/loading orchestration
 // in unit tests.
 vi.mock('@/shared/composables/useAsyncHandler', () => ({
-  useAsyncHandler: () => ({
+  useAsyncHandler: ({ onError }: { onError: (error: unknown) => void }) => ({
     wrap: vi.fn(async (fn: () => Promise<unknown>) => {
       try {
         return await fn();
-      } catch {
+      } catch (error) {
+        onError(error);
         return undefined;
       }
     }),
@@ -79,6 +80,120 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
+  });
+
+  describe('returning to Incoming during a write', () => {
+    function delayWrite() {
+      let finish!: () => void;
+      const pending = new Promise<void>((resolve) => { finish = resolve; });
+      return { pending, finish };
+    }
+
+    it('loads the saved label on return without delaying a different domain', async () => {
+      mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
+      const editor = useIncomingConfig('first');
+      await editor.initialize();
+      const { pending, finish } = delayWrite();
+      mockPutConfig.mockImplementationOnce(async () => {
+        await pending;
+        const record = { ...mockSingleRecipientConfigResponse.record, memo_label: 'Second' };
+        mockGetConfig.mockResolvedValue({ record });
+        return { record };
+      });
+      editor.formState.value.memo_label = 'Second';
+      const saving = editor.saveConfig();
+
+      const reopened = useIncomingConfig('first');
+      const loading = reopened.initialize();
+      await useIncomingConfig('other').initialize();
+      const reads = mockGetConfig.mock.calls.map(([id]) => id);
+      finish();
+      await Promise.all([saving, loading]);
+
+      expect(reads).toEqual(['first', 'other']);
+      expect(mockGetConfig).toHaveBeenLastCalledWith('first');
+      expect(reopened.formState.value.memo_label).toBe('Second');
+      expect(reopened.hasUnsavedChanges.value).toBe(false);
+    });
+
+    it('fetches again after a rejected recipient change, unless the user left again', async () => {
+      mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
+      const editor = useIncomingConfig('first');
+      await editor.initialize();
+      const { pending, finish } = delayWrite();
+      mockPutConfig.mockImplementationOnce(async () => {
+        await pending;
+        throw new Error('Save rejected');
+      });
+      editor.addRecipient('new@example.test', 'New');
+      const saving = editor.saveConfig({ immediate: 'recipients' });
+
+      const page = effectScope();
+      const abandoned = page.run(() => useIncomingConfig('first').initialize());
+      page.stop();
+      const reopened = useIncomingConfig('first');
+      const loading = reopened.initialize();
+      await nextTick();
+      const readsBeforeFailure = mockGetConfig.mock.calls.length;
+      finish();
+      expect(await saving).toBe(false);
+      await Promise.all([abandoned, loading]);
+
+      expect(readsBeforeFailure).toBe(1);
+      expect(mockGetConfig).toHaveBeenCalledTimes(2);
+      expect(reopened.formState.value.recipients).toEqual(mockSingleRecipientConfigResponse.record.recipients);
+    });
+
+    it('stays in the reopened editor when an earlier delete returns 404', async () => {
+      mockGetConfig.mockResolvedValueOnce(mockSingleRecipientConfigResponse);
+      const page = effectScope();
+      const editor = page.run(() => useIncomingConfig('first'))!;
+      await editor.initialize();
+      const { pending, finish } = delayWrite();
+      mockDeleteConfig.mockImplementationOnce(async () => {
+        await pending;
+        throw Object.assign(new Error('Already deleted'), { code: 404 });
+      });
+      const deleting = editor.deleteConfig();
+      page.stop();
+
+      mockGetConfig.mockResolvedValueOnce(mockEmptyConfigResponse);
+      const reopened = useIncomingConfig('first');
+      const loading = reopened.initialize();
+      finish();
+      expect(await deleting).toBe(false);
+      await loading;
+
+      expect(mockRouterPush).not.toHaveBeenCalled();
+      expect(reopened.savedFormState.value).toEqual(emptyFormState);
+    });
+
+    it('still redirects when the current editor loads a missing domain', async () => {
+      mockGetConfig.mockRejectedValueOnce({ code: 404 });
+      const page = effectScope();
+      await page.run(() => useIncomingConfig('missing').initialize());
+      expect(mockRouterPush).toHaveBeenCalledWith({ name: 'NotFound' });
+      page.stop();
+    });
+
+    it('loads empty settings when a pending deletion succeeds', async () => {
+      mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
+      const editor = useIncomingConfig('first');
+      await editor.initialize();
+      const { pending, finish } = delayWrite();
+      mockDeleteConfig.mockImplementationOnce(async () => {
+        await pending;
+        mockGetConfig.mockResolvedValue(mockEmptyConfigResponse);
+        return 'deleted';
+      });
+      const deleting = editor.deleteConfig();
+      const reopened = useIncomingConfig('first');
+      const loading = reopened.initialize();
+      finish();
+      await Promise.all([deleting, loading]);
+
+      expect(reopened.savedFormState.value).toEqual(emptyFormState);
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -355,11 +470,11 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
       await config.initialize();
       expect(config.formState.value).toMatchObject(memo);
       config.formState.value.memo_label = '';
-      mockPutConfig.mockResolvedValue({ record: { ...mockEmptyConfigResponse.record, ...memo, memo_label: null } });
+      mockPutConfig.mockResolvedValue({ record: { ...mockEmptyConfigResponse.record, ...memo, memo_label: null, revision: 'c'.repeat(64) } });
       await config.saveConfig();
       expect(mockPutConfig).toHaveBeenLastCalledWith('example', { memo_label: '' });
       expect(config.formState.value.memo_label).toBe('');
-      mockDeleteConfig.mockResolvedValue(undefined);
+      mockDeleteConfig.mockResolvedValue('deleted');
       await config.deleteConfig();
       expect(config.formState.value).toEqual(emptyFormState);
       expect(config.isConfigured.value).toBe(false);
@@ -377,6 +492,7 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
       expect(await config.saveConfig({ immediate: 'recipients' })).toBe(true);
       expect(mockPutConfig).toHaveBeenLastCalledWith('example', {
         enabled: true, recipients: mockSingleRecipientConfigResponse.record.recipients,
+        revision: mockSingleRecipientConfigResponse.record.revision,
       });
     });
 
@@ -426,7 +542,7 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
       const recipients = [...config.formState.value.recipients];
       mockPutConfig.mockResolvedValue({ record: { ...saved, recipients } });
       await config.saveConfig({ immediate: 'recipients' });
-      expect(mockPutConfig).toHaveBeenCalledWith('example', { enabled: true, recipients });
+      expect(mockPutConfig).toHaveBeenCalledWith('example', { enabled: true, recipients, revision: saved.revision });
       expect(config.formState.value).toMatchObject(draft);
 
       config.updateEnabled(false);
@@ -463,7 +579,73 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
       });
       expect(composable.hasUnsavedChanges.value).toBe(false);
     });
+  });
 
+  describe('recipient revisions', () => {
+    it('keeps a new recipient for review when another editor saved first', async () => {
+      const first = mockSingleRecipientConfigResponse.record;
+      const latest = mockMultipleRecipientsConfigResponse.record;
+      mockGetConfig.mockResolvedValueOnce({ record: first }).mockResolvedValue({ record: latest });
+      const editor = useIncomingConfig('example');
+      await editor.initialize();
+      editor.addRecipient('third@example.com', 'Third');
+      mockPutConfig.mockResolvedValueOnce('changed');
+      expect(await editor.saveConfig({ immediate: 'recipients' })).toBe(false);
+      expect(mockPutConfig).toHaveBeenCalledWith('example', expect.objectContaining({ revision: first.revision }));
+      expect(editor.needsReload.value).toBe(true);
+      expect(await editor.saveConfig()).toBe(false);
+      mockGetConfig.mockRejectedValueOnce(new Error('Offline'));
+      await editor.initialize();
+      expect(editor.needsReload.value).toBe(true);
+      await editor.initialize();
+      const recipients = [...latest.recipients, { email: 'third@example.com', name: 'Third' }];
+      expect(editor.savedFormState.value?.recipients).toEqual(latest.recipients);
+      expect(editor.formState.value.recipients).toEqual(recipients);
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      expect(mockPutConfig).toHaveBeenCalledTimes(1);
+      mockPutConfig.mockResolvedValueOnce({ record: { ...latest, recipients } });
+      expect(await editor.saveConfig()).toBe(true);
+      expect(mockPutConfig).toHaveBeenLastCalledWith('example', {
+        enabled: latest.enabled, revision: latest.revision, recipients,
+      });
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+    });
+
+    it('checks for first creation even when no revision was loaded', async () => {
+      mockGetConfig.mockResolvedValue(mockEmptyConfigResponse);
+      const editor = useIncomingConfig('example');
+      await editor.initialize();
+      editor.addRecipient('first@example.com', 'First');
+      mockPutConfig.mockResolvedValueOnce('changed');
+      expect(await editor.saveConfig({ immediate: 'recipients' })).toBe(false);
+      expect(mockPutConfig).toHaveBeenCalledWith('example', expect.objectContaining({ revision: null }));
+      expect(editor.needsReload.value).toBe(true);
+    });
+
+    it('does not retry an old proposal under a newer revision returned by a toggle', async () => {
+      mockGetConfig.mockResolvedValueOnce(mockSingleRecipientConfigResponse);
+      const editor = useIncomingConfig('example');
+      await editor.initialize();
+      editor.addRecipient('third@example.com', 'Third');
+      mockPutConfig.mockRejectedValueOnce(new Error('Offline'));
+      await editor.saveConfig({ immediate: 'recipients' });
+      editor.updateEnabled(false);
+      const latest = {
+        ...mockMultipleRecipientsConfigResponse.record, enabled: false,
+        recipients: [{ email: 'THIRD@example.com', name: 'Saved elsewhere' }],
+      };
+      mockPutConfig.mockResolvedValueOnce({ record: latest });
+      expect(await editor.saveConfig({ immediate: 'enabled' })).toBe(true);
+      expect(await editor.saveConfig()).toBe(false);
+      expect(mockPutConfig).toHaveBeenCalledTimes(2);
+      mockGetConfig.mockResolvedValueOnce({ record: latest });
+      await editor.initialize();
+      expect(editor.formState.value.recipients).toEqual(latest.recipients);
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+    });
+  });
+
+  describe('recipient saves', () => {
     it('PUTs the full intended state (enabled + recipients)', async () => {
       mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
       mockPutConfig.mockResolvedValue(mockMultipleRecipientsConfigResponse);
@@ -476,6 +658,7 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
 
       expect(mockPutConfig).toHaveBeenCalledWith('dom_test_123', {
         enabled: true,
+        revision: mockSingleRecipientConfigResponse.record.revision,
         recipients: [
           { email: 'security@acme.com', name: 'Security Team' },
           { email: 'support@acme.com', name: 'Support' },
@@ -571,23 +754,74 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
   describe('deleteConfig()', () => {
     it('calls DELETE and resets formState to defaults', async () => {
       mockGetConfig.mockResolvedValue(mockMultipleRecipientsConfigResponse);
-      mockDeleteConfig.mockResolvedValue(undefined);
+      mockDeleteConfig.mockResolvedValue('deleted');
 
       const composable = useIncomingConfig('dom_test_123');
       await composable.initialize();
 
       await composable.deleteConfig();
 
-      expect(mockDeleteConfig).toHaveBeenCalledWith('dom_test_123');
+      expect(mockDeleteConfig).toHaveBeenCalledWith('dom_test_123', mockMultipleRecipientsConfigResponse.record.revision);
       expect(composable.formState.value).toEqual({
         ...emptyFormState,
       });
       expect(composable.hasUnsavedChanges.value).toBe(false);
     });
 
+    it('keeps edits after a conflict and uses the reviewed replacement after reload', async () => {
+      mockGetConfig.mockResolvedValueOnce(mockMultipleRecipientsConfigResponse)
+        .mockRejectedValueOnce(new Error('Offline'))
+        .mockResolvedValueOnce(mockSingleRecipientConfigResponse);
+      mockDeleteConfig.mockResolvedValueOnce('changed').mockResolvedValueOnce('deleted');
+      const editor = useIncomingConfig('test');
+      await editor.initialize();
+      editor.formState.value.memo_label = 'Local draft';
+
+      expect(await editor.deleteConfig()).toBe(false);
+      expect(editor.needsReload.value).toBe(true);
+      expect(editor.formState.value.memo_label).toBe('Local draft');
+      expect(mockNotificationsShow).not.toHaveBeenCalled();
+      await editor.initialize();
+      expect(editor.needsReload.value).toBe(true);
+      expect(editor.formState.value.memo_label).toBe('Local draft');
+      expect(await editor.saveConfig()).toBe(false);
+      expect(await editor.deleteConfig()).toBe(false);
+      expect(mockDeleteConfig).toHaveBeenCalledTimes(1);
+      expect(mockPutConfig).not.toHaveBeenCalled();
+
+      await editor.initialize();
+      expect(editor.needsReload.value).toBe(false);
+      expect(editor.formState.value.recipients).toEqual(mockSingleRecipientConfigResponse.record.recipients);
+      expect(await editor.deleteConfig()).toBe(true);
+      expect(mockDeleteConfig).toHaveBeenLastCalledWith('test', mockSingleRecipientConfigResponse.record.revision);
+    });
+
+    it('uses the revision from the last successful save', async () => {
+      mockGetConfig.mockResolvedValueOnce(mockSingleRecipientConfigResponse);
+      mockPutConfig.mockResolvedValueOnce(mockMultipleRecipientsConfigResponse);
+      mockDeleteConfig.mockResolvedValueOnce('deleted');
+      const editor = useIncomingConfig('test');
+      await editor.initialize();
+      editor.addRecipient('support@acme.com', 'Support');
+      expect(await editor.saveConfig({ immediate: 'recipients' })).toBe(true);
+      await editor.deleteConfig();
+      expect(mockDeleteConfig).toHaveBeenCalledWith('test', mockMultipleRecipientsConfigResponse.record.revision);
+    });
+
+    it('never sends a blind deletion when the revision is missing', async () => {
+      mockGetConfig.mockResolvedValueOnce({
+        record: { ...mockSingleRecipientConfigResponse.record, revision: undefined },
+      });
+      const editor = useIncomingConfig('test');
+      await editor.initialize();
+      expect(await editor.deleteConfig()).toBe(false);
+      expect(editor.needsReload.value).toBe(true);
+      expect(mockDeleteConfig).not.toHaveBeenCalled();
+    });
+
     it('toggles isDeleting around the request', async () => {
       mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
-      mockDeleteConfig.mockResolvedValue(undefined);
+      mockDeleteConfig.mockResolvedValue('deleted');
 
       const composable = useIncomingConfig('dom_test_123');
       await composable.initialize();

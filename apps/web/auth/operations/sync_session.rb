@@ -99,6 +99,30 @@ module Auth
         nil
       end
 
+      # The customer record at the address of an account that names another
+      # record, one that is gone; otherwise nil.
+      #
+      # An external_id that is present is authoritative. When its record is
+      # gone, that customer was removed while the row stayed (an account closed
+      # while the install ran in simple mode), and a record that has the
+      # address now was made after it, possibly by somebody else. Whoever can
+      # still sign in to the row must not get that record. An operator who has
+      # looked at the row links it
+      # (`bin/ots customers sync-auth-accounts --link-account ID --run`).
+      #
+      # A record that the row names, but the external_id index does not find,
+      # is the account's own.
+      #
+      # @param account [Hash] the accounts row
+      # @return [Onetime::Customer, nil]
+      def self.other_customer_at_address(account)
+        extid = account[:external_id].to_s
+        return if extid.empty? || Onetime::Customer.find_by_extid(extid)
+
+        customer = customer_at_address(account[:email])
+        customer unless customer.nil? || customer.extid == extid
+      end
+
       # Executes the session sync operation with idempotency protection
       # @return [Onetime::Customer] The customer associated with this session
       def call
@@ -260,7 +284,11 @@ module Auth
       def await_indexed_customer
         retried_customer = nil
         3.times do
-          retried_customer = find_customer_by_email
+          # The row is read again: a sign-in at the same moment can have made
+          # the record and linked the row to it.
+          @linked_external_id = stored_external_id
+          retried_customer    = Onetime::Customer.find_by_extid(@linked_external_id) if @linked_external_id
+          retried_customer  ||= find_customer_by_email
           break if retried_customer
 
           sleep 0.05
@@ -277,6 +305,13 @@ module Auth
         customer
       end
 
+      # Whether the row may be given a record it does not name. Only a row that
+      # names none: see .other_customer_at_address.
+      # @return [Boolean]
+      def adopt_by_address?
+        @link_by_address && linked_external_id.to_s.empty?
+      end
+
       # The durable account-to-Customer link. The account hash can predate it:
       # on SSO JIT provisioning, after_omniauth_create_account writes
       # accounts.external_id after Rodauth built the hash this login carries
@@ -285,13 +320,20 @@ module Auth
       def linked_external_id
         return @linked_external_id if defined?(@linked_external_id)
 
-        @linked_external_id = @account[:external_id] ||
-                              @db[:accounts].where(id: @account_id).get(:external_id)
+        @linked_external_id = @account[:external_id] || stored_external_id
       end
 
+      # @return [String, nil]
+      def stored_external_id
+        @db[:accounts].where(id: @account_id).get(:external_id)
+      end
+
+      # The record at the account's address, when the row names no record or
+      # names this one.
       # @return [Onetime::Customer, nil]
       def find_customer_by_email
-        self.class.customer_at_address(@account[:email])
+        customer = self.class.customer_at_address(@account[:email])
+        customer if customer && (adopt_by_address? || customer.extid == linked_external_id)
       end
 
       # Recreates the Customer for a Rodauth account that has none.
@@ -337,7 +379,7 @@ module Auth
           provisioning_origin: RECOVERY_PROVISIONING_ORIGIN,
           verified: verified,
           verified_by: verified_by,
-          adopt_existing: @link_by_address,
+          adopt_existing: adopt_by_address?,
         ).call
 
         Auth::Logging.log_operation(

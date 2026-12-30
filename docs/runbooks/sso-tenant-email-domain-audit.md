@@ -69,7 +69,9 @@ For the tenant domain given (display domain or CustomDomain extid) it
 1. resolves the organization, the SSO configuration, the provider route and
    the identity issuer the live callback writes: the configured issuer for
    OIDC, `https://login.microsoftonline.com/<tenant_id>/v2.0` for Entra ID,
-   `<domain_id>|<IdP EntityID>` for SAML, and refuses a `provider_type`
+   `<domain_id>|<IdP EntityID>` for SAML (`<domain_id>~<n>|<IdP EntityID>`
+   once the domain was transferred, where `n` is its `ownership_generation`),
+   and refuses a `provider_type`
    outside `oidc`, `entra_id` and `saml` before deriving or accepting any
    issuer; `--issuer ISSUER` replaces that derived value (see
    [Issuer-exact scan](#issuer-exact-scan));
@@ -103,7 +105,7 @@ Statuses:
 | `inside` | The address lies inside a proven domain. Nothing to do. |
 | `outside` | The address lies outside every proven domain. Bound while the rule was off, or the proof lapsed since. |
 | `would_unlink` / `unlinked` | `--unlink` preview / result for an `outside` row that passes the provenance gate. |
-| `skipped_ambiguous_origin` | Outside, but the account's `signup_domain_id` does not name this domain. Never unlinked. |
+| `skipped_ambiguous_origin` | Outside, but the account's `signup_domain_id` does not name this domain, or the account is from a password sign-up. Never unlinked. |
 | `skipped_no_account` | The identity row has no accounts row with an address (orphan). |
 | `error` | A per-row failure; the command exits 1. |
 
@@ -260,10 +262,17 @@ For OIDC and Entra ID the identity key (provider, issuer, uid) is shared by
 every tenant and platform configuration that names the same IdP. A row under
 this tenant's issuer may therefore have been bound on the platform surface or
 by another tenant. The command unlinks a row only when the account's
-`signup_domain_id` names this domain. That field is set once when tenant SSO
-creates the account and is never rewritten. Any other `outside` row is
-reported as `skipped_ambiguous_origin`; review it by hand. SAML keys carry the
-domain id, so the gate is a formality there, but it is applied uniformly.
+`signup_domain_id` names this domain and its `provisioning_origin` is not
+`domain_signup` or `invite`. `signup_domain_id` is set once when the account is
+created and is never rewritten. Tenant SSO records it, and so does a password
+sign-up on the same domain (#4980), so a matching value on an account from a
+password sign-up does not show that this tenant's SSO created it. An account
+with a blank `provisioning_origin` (created before that field existed) still
+qualifies. Any other `outside` row is reported as `skipped_ambiguous_origin`;
+review it by hand. The `message` of each row in the `--json` report names the
+reason. The gate is applied to SAML rows too. Their keys carry the domain id,
+so only this tenant can have bound them, but the account may still be one its
+owner created with a password and linked later.
 
 ### Re-admitting a legitimate user after an unlink
 

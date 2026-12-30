@@ -141,6 +141,7 @@ describe('BurnSecret: a burn answered after the page was left', () => {
     burn.succeed([
       200,
       {
+        success: true,
         record: { ...mockBurnedReceiptRecordRaw, key: ID },
         details: mockBurnedReceiptDetailsRaw,
       },

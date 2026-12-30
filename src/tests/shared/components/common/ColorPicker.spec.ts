@@ -137,6 +137,49 @@ describe('ColorPicker', () => {
     });
   });
 
+  it.each([
+    { color: '#00000000' },
+    { color: { hex: '#000000', hex8: '#00000000' } },
+  ])('rejects a transparent preset with alpha disabled ($color)', async ({ color }) => {
+    wrapper = mountComponent({ disableAlpha: true, variant: 'sketch' });
+    const input = wrapper.get<HTMLInputElement>('input[type="text"]');
+    await input.setValue('12');
+    await wrapper.get('button[aria-haspopup="true"]').trigger('click');
+    const picker = wrapper.getComponent({ name: 'SketchPicker' });
+    picker.vm.$emit('update:modelValue', color);
+    await nextTick();
+    expect(input.attributes('aria-invalid')).toBe('true');
+    expect(picker.props('modelValue')).toBe('#DC4A22');
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+
+    picker.vm.$emit('update:modelValue', '#abcdef');
+    await nextTick();
+    expect(input.attributes('aria-invalid')).not.toBe('true');
+    expect(wrapper.emitted('update:modelValue')).toEqual([['#ABCDEF']]);
+  });
+
+  it('still accepts eight digits when alpha is enabled', async () => {
+    wrapper = mountComponent();
+    const input = wrapper.get<HTMLInputElement>('input[type="text"]');
+    await input.setValue('123abcd');
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+    await input.setValue('123abcde');
+    expect(wrapper.emitted('update:modelValue')).toEqual([['#123ABCDE']]);
+  });
+
+  it('clears invalid text when the same color is chosen in the picker', async () => {
+    wrapper = mountComponent({ disableAlpha: true, variant: 'sketch' });
+    const input = wrapper.get<HTMLInputElement>('input[type="text"]');
+    await input.setValue('BC');
+    expect(input.attributes('aria-invalid')).toBe('true');
+    await wrapper.get('button[aria-haspopup="true"]').trigger('click');
+    wrapper.getComponent({ name: 'SketchPicker' }).vm.$emit('update:modelValue', '#DC4A22');
+    await nextTick();
+    expect(input.element.value).toBe('DC4A22');
+    expect(input.attributes('aria-invalid')).not.toBe('true');
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+  });
+
   describe('Accessibility (ARIA roles)', () => {
     it('exposes exactly one trigger button (no nested-interactive violation)', () => {
       wrapper = mountComponent();

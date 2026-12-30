@@ -23,7 +23,7 @@ require 'auth/operations/customers/set_role'
 RSpec.describe Auth::Operations::Customers::SetRole do
   let(:customer) do
     double('Customer', role: 'customer', extid: 'ur_test', objid: 'cust_test',
-      :role= => nil, save: true)
+      :role= => nil, persist_fields!: true)
   end
 
   before do
@@ -38,7 +38,7 @@ RSpec.describe Auth::Operations::Customers::SetRole do
     expect(result.from).to eq('customer')
     expect(result.to).to eq('colonel')
     expect(customer).to have_received(:role=).with('colonel')
-    expect(customer).to have_received(:save)
+    expect(customer).to have_received(:persist_fields!)
   end
 
   it 'records exactly one audit event on success (actor = public id, target = extid)' do
@@ -67,7 +67,7 @@ RSpec.describe Auth::Operations::Customers::SetRole do
     result = described_class.new(customer: customer, role: 'colonel', actor: 'x').call
 
     expect(result.status).to eq(:no_change)
-    expect(customer).not_to have_received(:save)
+    expect(customer).not_to have_received(:persist_fields!)
     expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
       actor: 'x',
       verb: 'customer.set_role',
@@ -121,7 +121,7 @@ RSpec.describe Auth::Operations::Customers::SetRole do
       described_class.new(customer: customer, role: 'wizard', actor: 'x').call
     end.to raise_error(described_class::InvalidRole)
 
-    expect(customer).not_to have_received(:save)
+    expect(customer).not_to have_received(:persist_fields!)
   end
 
   # Onetime::AuditedFailure: the InvalidRole guard raises before the
@@ -147,7 +147,7 @@ RSpec.describe Auth::Operations::Customers::SetRole do
   describe 'interlocks' do
     let(:colonel_target) do
       double('Customer', role: 'colonel', extid: 'ur_col', objid: 'cust_col',
-        account_verified?: true, mailbox_verified?: true, exists?: true, :role= => nil, save: true)
+        account_verified?: true, mailbox_verified?: true, exists?: true, :role= => nil, persist_fields!: true)
     end
 
     let(:second_colonel) do
@@ -166,7 +166,7 @@ RSpec.describe Auth::Operations::Customers::SetRole do
       result = demote(colonel_target, actor_objid: 'cust_col')
 
       expect(result.status).to eq(:self_demotion)
-      expect(colonel_target).not_to have_received(:save)
+      expect(colonel_target).not_to have_received(:persist_fields!)
     end
 
     it 'refuses demoting the last active colonel and mutates nothing' do
@@ -175,7 +175,7 @@ RSpec.describe Auth::Operations::Customers::SetRole do
       result = demote(colonel_target)
 
       expect(result.status).to eq(:last_colonel)
-      expect(colonel_target).not_to have_received(:save)
+      expect(colonel_target).not_to have_received(:persist_fields!)
     end
 
     it 'records exactly one result: :failure event per refusal' do
@@ -195,7 +195,7 @@ RSpec.describe Auth::Operations::Customers::SetRole do
       stub_roster(colonel_target, second_colonel)
 
       expect(demote(colonel_target).status).to eq(:success)
-      expect(colonel_target).to have_received(:save)
+      expect(colonel_target).to have_received(:persist_fields!)
     end
 
     # The roster is authoritative, not the derived role index: the index drifts
@@ -220,12 +220,12 @@ RSpec.describe Auth::Operations::Customers::SetRole do
     # be removed by any surface.
     it 'allows demoting an unverified colonel even when no colonel is verified' do
       unverified_colonel = double('Customer', role: 'colonel', extid: 'ur_unver',
-        objid: 'cust_unver', account_verified?: false, mailbox_verified?: false, exists?: true, :role= => nil, save: true)
+        objid: 'cust_unver', account_verified?: false, mailbox_verified?: false, exists?: true, :role= => nil, persist_fields!: true)
       # Roster holds only an unverified colonel-role account → active_colonels is empty.
       stub_roster(unverified_colonel)
 
       expect(demote(unverified_colonel).status).to eq(:success)
-      expect(unverified_colonel).to have_received(:save)
+      expect(unverified_colonel).to have_received(:persist_fields!)
     end
 
     # The CLI passes no actor_objid: there is no acting customer in a shell, and
@@ -273,7 +273,7 @@ RSpec.describe Auth::Operations::Customers::SetRole do
         # demoted to the target role, then restored to the prior colonel role
         expect(colonel_target).to have_received(:role=).with('customer')
         expect(colonel_target).to have_received(:role=).with('colonel')
-        expect(colonel_target).to have_received(:save).twice
+        expect(colonel_target).to have_received(:persist_fields!).twice
       end
 
       it 'records the :last_colonel failure and no success event' do

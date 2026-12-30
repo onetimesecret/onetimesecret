@@ -17,6 +17,7 @@
 # - BurnSecret: guest burn toggle
 # - ShowSecret: guest show toggle
 # - ShowReceipt: guest receipt toggle
+# - ShowSecretStatus, ListSecretStatus: guest show toggle (in the V2 classes)
 
 require_relative '../../v2/logic/secrets'
 require_relative 'base'
@@ -194,13 +195,17 @@ module V3
       #
       # @api Permanently destroy a secret before it has been revealed.
       #   Requires continue set to true to confirm the burn, and a passphrase
-      #   if one was set during creation. Returns the updated receipt
-      #   confirming the secret has been burned.
+      #   if one was set during creation. Returns the receipt. success is true
+      #   when this request burned the secret, and false when the secret was
+      #   already revealed, burned or expired. For a guest while the guest
+      #   receipt route is off, the answer to a burn has success and details
+      #   and no record, and a burn of a secret that was already revealed,
+      #   burned or expired is refused with 403.
       class BurnSecret < V2::Logic::Secrets::BurnSecret
         prepend ::V3::Logic::ReceiptShape
         include Onetime::Logic::GuestRouteGating
 
-        SCHEMAS = { response: 'receipt' }.freeze
+        SCHEMAS = { response: 'burnSecret' }.freeze
 
         def raise_concerns
           require_guest_route_enabled!(:burn)

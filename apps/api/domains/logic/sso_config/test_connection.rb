@@ -4,7 +4,6 @@
 
 require 'time'
 require_relative 'base'
-require_relative '../../../../../lib/onetime/sso_provider/entra'
 require_relative 'discovery_check'
 require_relative 'saml_fields'
 
@@ -104,6 +103,8 @@ module DomainsAPI
           # Never accepted, whatever the provider type (see SamlFields)
           reject_forbidden_saml_params!
 
+          validate_field_lengths!
+
           # Validate client_id (OAuth-family providers; SAML has none)
           validate_client_id
 
@@ -182,7 +183,7 @@ module DomainsAPI
           when 'oidc'
             validate_oidc_fields
           when 'entra_id'
-            validate_entra_id_fields
+            validate_entra_tenant_id!(@tenant_id)
           when 'saml'
             validate_saml_presence
           end
@@ -204,21 +205,6 @@ module DomainsAPI
           raise_form_error('Issuer URL is required for OIDC provider', field: :issuer, error_type: :missing) if @issuer.to_s.empty?
           raise_form_error('Issuer URL must use HTTPS', field: :issuer, error_type: :invalid) unless @issuer.start_with?('https://')
           validate_token_endpoint_auth_method!(@token_endpoint_auth_method)
-        end
-
-        def validate_entra_id_fields
-          if @tenant_id.to_s.empty?
-            raise_form_error('Tenant ID is required for Entra ID provider', field: :tenant_id, error_type: :missing)
-          end
-
-          # Validate tenant_id is UUID format (shared with the credential probe)
-          return if @tenant_id.match?(Onetime::SsoProvider::Entra::TENANT_ID_FORMAT)
-
-          raise_form_error(
-            'Tenant ID must be a valid UUID',
-            field: :tenant_id,
-            error_type: :invalid,
-          )
         end
 
         # ──────────────────────────────────────────────────────────────────────────

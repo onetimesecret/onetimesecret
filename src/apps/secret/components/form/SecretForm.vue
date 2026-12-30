@@ -23,7 +23,7 @@
   import { type LocalReceipt } from '@/types/ui/local-receipt';
   import { nanoid } from 'nanoid';
   import { storeToRefs } from 'pinia';
-  import { computed, nextTick, ref, watch } from 'vue';
+  import { computed, getCurrentScope, nextTick, ref, watch } from 'vue';
   import { useElementSize, useMediaQuery } from '@vueuse/core';
 
   const { t } = useI18n();
@@ -62,10 +62,12 @@
   });
 
   const emit = defineEmits<{
+    (e: 'submitting'): void;
     /** Emitted after successful secret creation with the response data */
     (e: 'created', response: LocalReceipt): void;
   }>();
 
+  const scope = getCurrentScope();
   const localReceiptStore = useLocalReceiptStore();
   const showProTip = ref(props.withAsterisk);
 
@@ -112,6 +114,7 @@
   const errorId = (field: keyof typeof form) => `${field}-error-${uniqueId.value}`;
   const advancedOptionsId = computed(() => `advanced-options-${uniqueId.value}`);
 
+  const requestError = ref<{ id: string; action: string; message: string }>();
   const {
     form,
     validation,
@@ -124,10 +127,16 @@
     shareDomain: () => effectiveShareDomain.value,
     // Stay mode; useSecretConcealer decides what it covers (staysOnPage).
     stayOnPage: () => props.workspaceMode,
+    onRequestError: (message) => {
+      // Each failed attempt needs a new item in the mounted alert, even
+      // when the message is identical. Leave the old one in place until then.
+      requestError.value = { id: nanoid(), action: selectedAction.value, message };
+    },
     onSuccess: (response, { hasPassphrase }) => {
       if (!response) throw 'Response is missing';
       const newMessage: LocalReceipt = {
         id: nanoid(),
+        fromEarlierForm: scope?.active === false,
         receiptExtid: response.record.receipt.identifier,
         receiptShortid: response.record.receipt.shortid,
         secretExtid: response.record.secret.identifier,
@@ -139,6 +148,7 @@
       };
       // Add the message to the store
       localReceiptStore.addReceipt(newMessage);
+      requestError.value = undefined;
       operations.reset(); // Back to defaults, plain text included, like the TTL
       secretContentInput.value?.clearTextarea(); // Clear textarea
 
@@ -151,10 +161,33 @@
   // the focus ring. Translated messages can wrap onto several lines.
   const alerts = ref<InstanceType<typeof BasicFormAlerts> | null>(null);
   const { height: alertHeight } = useElementSize(alerts);
+  const secretForm = ref<HTMLFormElement | null>(null);
 
-  const formErrors = computed(() =>
-    Array.from(validation.errors, ([field, message]) => ({ id: errorId(field), message }))
+  // Showing or clearing an error can move the focused control off screen
+  // without a focus change. Leave the page still if the ring already fits.
+  watch(
+    alertHeight,
+    () => {
+      const control = document.activeElement;
+      if (!(control instanceof HTMLElement) || !secretForm.value?.contains(control)) return;
+
+      const { top, bottom } = control.getBoundingClientRect();
+      const ring = 8;
+      // The form's scroll margin includes the sticky banner and its offset.
+      const clearance = parseFloat(getComputedStyle(control).scrollMarginTop);
+      if (top < Math.max(ring, clearance) || bottom > window.innerHeight - ring) {
+        control.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
+    },
+    { flush: 'post' }
   );
+
+  const formErrors = computed(() => {
+    const error = requestError.value;
+    if (!validation.errors.size && error?.action === selectedAction.value) return [error];
+
+    return Array.from(validation.errors, ([field, message]) => ({ id: errorId(field), message }));
+  });
 
   const {
     state,
@@ -190,6 +223,11 @@
   // Compute whether the form has content or not
   const hasContent = computed(() => !!form.secret && (form.secret as string).trim().length > 0);
 
+  // Keep the failure through an edit or retry, but not after discarding the draft.
+  watch(hasContent, () => {
+    requestError.value = undefined;
+  });
+
   // Unsubmitted secret content: ask before the page unloads (reload, tab
   // close, hard navigation, or a forced page load, ADR-046). The listener
   // exists only while there is content; operations.reset() on success removes
@@ -199,13 +237,10 @@
 
   // Form submission handlers
   const handleSubmit = () => {
-    // Use appropriate submission type based on selected action
-    if (selectedAction.value === 'generate-password') {
-      if (hasContent.value) return;
-      return submit('generate');
-    }
-    if (secretContentInput.value?.overLimit) return;
-    return submit('conceal');
+    const generate = selectedAction.value === 'generate-password';
+    if (generate ? hasContent.value : secretContentInput.value?.overLimit) return;
+    emit('submitting');
+    return submit(generate ? 'generate' : 'conceal');
   };
   const secretContentInput = ref<InstanceType<typeof SecretContentInputArea> | null>(null);
   // The action the submit button runs. This form owns it: the fields shown
@@ -280,12 +315,13 @@
     -->
     <BasicFormAlerts
       ref="alerts"
+      role="alert"
       :errors="formErrors"
       class="sticky top-4 z-[5]"
       data-testid="secret-form-alerts" />
 
     <form
-      ref="form1"
+      ref="secretForm"
       @submit.prevent="handleSubmit"
       :aria-busy="isSubmitting"
       :style="alertHeight ? { '--alert-clearance': `calc(${alertHeight}px + 1.5rem)` } : undefined"
@@ -549,7 +585,10 @@
               <input
                 :id="recipientId"
                 :value="form.recipient"
-                type="email"
+                type="text"
+                inputmode="email"
+                autocapitalize="none"
+                :spellcheck="false"
                 name="recipient[]"
                 autocomplete="email"
                 :disabled="isSubmitting"
@@ -558,7 +597,7 @@
                 :aria-errormessage="getError('recipient') ? errorId('recipient') : undefined"
                 :class="[cornerClass, FIELD_SHELL, getError('recipient') ? FIELD_ERROR : '']"
                 class="py-2.5 pl-10 pr-4 text-gray-900 placeholder:text-gray-400 dark:placeholder:text-gray-500"
-                @input="(e) => updateRecipient((e.target as HTMLInputElement).value)"
+                @input="(e) => updateRecipient((e.target as HTMLInputElement).value.trim())"
                 data-testid="secret-recipient-input" />
             </div>
           </div>

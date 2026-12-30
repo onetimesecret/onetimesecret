@@ -47,8 +47,9 @@ module Onetime
         puts '  Migration 008 backfilled all pre-existing SSO identities to issuer \'\'.'
         puts '  Tenant callbacks are issuer-exact, so pre-008 tenant users are locked out.'
         puts '  This stamps the authoritative issuer onto rows that pass two fail-closed'
-        puts '  gates (domain-scoped membership + matching signup_domain_id), so the exact'
-        puts '  tenant lookup matches again without touching platform/other-domain rows.'
+        puts '  gates (domain-scoped membership + matching signup_domain_id on an account that'
+        puts '  is not from a password sign-up), so the exact tenant lookup matches again'
+        puts '  without touching platform/other-domain rows.'
         puts
         puts 'What audit-email-domains does (#4734):'
         puts '  Tenant SSO now creates accounts only for addresses inside a custom domain the'
@@ -56,7 +57,8 @@ module Onetime
         puts '  an override counts). This lists the identities bound to this'
         puts '  domain\'s IdP before that gate whose account address is outside the proven set,'
         puts '  and with --unlink --confirm deletes those identity rows (accounts stay). Rows'
-        puts '  whose signup_domain_id does not name this domain are reported, never unlinked.'
+        puts '  whose signup_domain_id does not name this domain, or whose account is from a'
+        puts '  password sign-up, are reported, never unlinked.'
       end
 
       private

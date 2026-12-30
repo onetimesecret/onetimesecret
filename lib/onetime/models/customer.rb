@@ -246,9 +246,15 @@ module Onetime
     # Values: queued, sent, failed. Expires with the pending change.
     string :pending_email_delivery_status, default_expiration: 24.hours
 
+    # Set while the sign-in methods from before the first mailed link are
+    # removed, and for a while after: when that ended, for requests that were
+    # under way (Auth::Operations::RemoveUnprovenAccess). A key of its own, so
+    # that a save of the record cannot put an older value back.
+    string :unproven_access_removal, default_expiration: 1.hour
+
     # Persists plan selection through email verification flow.
     # JSON structure: {"product": "identity_plus_v1", "interval": "yearly",
-    #                  "captured_at": "2026-05-14T10:30:00Z", "source_url": "/billing/plans/..."}
+    #                  "captured_at": "2026-05-14T10:30:00Z", "source_url": "/auth/create-account"}
     # Single-use, but consumed LATE (issue #4306): login/verify hooks only
     # PEEK at it when they surface billing_redirect; it is deleted once the
     # authenticated client actually enters the billing plans flow — see
@@ -343,6 +349,12 @@ module Onetime
         Onetime::MembershipSnapshot.forget(self) if changed
       end
 
+      def save_fields(*names, **)
+        super
+      ensure
+        Onetime::MembershipSnapshot.forget(self) if names.any? { |name| name.to_sym == :default_org_id }
+      end
+
       # The fast writer (UpdateDefaultOrganization uses it).
       def default_org_id!(...)
         super
@@ -354,7 +366,9 @@ module Onetime
 
     # CustomDomain identifier at signup time.
     # Captured for re-verification and background job context where
-    # request domain context is not available.
+    # request domain context is not available. Set by a password sign-up on
+    # the domain and by the domain's SSO alike, so it does not say which of
+    # the two created the account: read provisioning_origin with it.
     field :signup_domain_id
 
     # How this customer was provisioned. One of PROVISIONING_ORIGINS.
@@ -362,6 +376,13 @@ module Onetime
     # audit, and occasional UX copy. nil for pre-existing records and
     # for paths that don't set it (CLI, tests, migrations).
     field :provisioning_origin
+
+    # When the sign-up join was done for this account (epoch seconds): the
+    # one time an account that signed up on a custom domain is made a member
+    # of the domain's organization (Onetime::DomainSigninMembership,
+    # ADR-055). Blank until then. A value stops a later sign-in from joining
+    # a member the owner removed.
+    field :domain_signup_joined_at
 
     # Persisted, non-sensitive account provisioning failure state. The code is
     # stable for routing/alerting, classification is the bounded workspace
@@ -372,6 +393,12 @@ module Onetime
     field :provisioning_failure_classification
     field :provisioning_failed_at
 
+    PROVISIONING_FAILURE_FIELDS = [
+      :provisioning_failure_code,
+      :provisioning_failure_classification,
+      :provisioning_failed_at,
+    ].freeze
+
     def provisioning_failed?
       !provisioning_failure_code.to_s.empty?
     end
@@ -380,7 +407,7 @@ module Onetime
       self.provisioning_failure_code           = code.to_s
       self.provisioning_failure_classification = classification.to_s
       self.provisioning_failed_at              = at
-      save
+      persist_fields!(*PROVISIONING_FAILURE_FIELDS)
     end
 
     def clear_provisioning_failure!
@@ -390,7 +417,7 @@ module Onetime
       self.provisioning_failure_code           = nil
       self.provisioning_failure_classification = nil
       self.provisioning_failed_at              = nil
-      save
+      persist_fields!(*PROVISIONING_FAILURE_FIELDS)
       true
     end
 
@@ -597,11 +624,71 @@ module Onetime
       super
     end
 
+    # Write the named fields, and the `updated` stamp, and nothing else.
+    #
+    # For every writer that changes a customer it loaded earlier. `save`
+    # writes back the whole hash this instance loaded, so a suspension, a new
+    # password, a role or an API key that another process wrote after the load
+    # would be reverted without a trace. Unique indexes on the named fields
+    # are still checked and maintained, and so is the role index.
+    #
+    # The lookups by objid and by extid are written too, as `save` does. They
+    # follow from the identity, which never changes, so they cannot undo
+    # anything, and a sign-up whose second write failed has no extid lookup
+    # until a later write of its record adds it.
+    #
+    # A record that was removed since the load is not written. One that is
+    # removed during this call has no identity after the write: what the write
+    # left of it is deleted again.
+    #
+    # @param field_names [Array<Symbol>] fields already set on this instance;
+    #   none writes the `updated` stamp alone
+    # @return [Boolean] true once the fields are written
+    # @raise [Onetime::Problem] for an anonymous customer
+    # @raise [Onetime::RecordNotFound] when the record no longer exists
+    # @raise [Familia::RecordExistsError] if another customer has the value of
+    #   a named unique-indexed field
+    # @see Onetime::Organization#persist_fields!
+    def persist_fields!(*field_names)
+      raise Onetime::Problem, "Anonymous cannot be saved #{self.class} #{dbkey}" if anonymous?
+      raise Onetime::RecordNotFound, 'Customer no longer exists' unless stored_identity?
+
+      self.updated = Familia.now
+      self.class.objid_lookup[objid] = identifier
+      self.class.extid_lookup[extid] = identifier
+      save_fields(*field_names, :updated)
+      return true if stored_identity?
+
+      discard_partial_record
+      raise Onetime::RecordNotFound, 'Customer was removed during the write'
+    end
+
     def apitoken?(value)
       return false if apitoken.to_s.empty? || value.to_s.empty?
 
       Rack::Utils.secure_compare(apitoken, value)
     end
+
+    # Does the stored record say whose it is? #persist_fields! is never given
+    # these two fields, so a hash that it created again has neither.
+    # @return [Boolean]
+    def stored_identity?
+      dbclient.hmget(dbkey, 'objid', 'custid').any?
+    end
+    private :stored_identity?
+
+    # Delete what a write of named fields left of a removed record. The email
+    # index entry goes only while it names this customer: the address can
+    # belong to a new account by now.
+    def discard_partial_record
+      dbclient.del(dbkey)
+      self.class.instances.remove(identifier)
+      self.class.objid_lookup.remove_field(objid)
+      self.class.extid_lookup.remove_field(extid)
+      self.class.email_index.release_field(email, objid) unless email.to_s.empty?
+      remove_from_class_role_index
+    end
+    private :discard_partial_record
 
     class << self
       attr_reader :values, :dummy

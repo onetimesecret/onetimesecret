@@ -26,8 +26,10 @@
 #    - Link contains time-limited authentication token (default: 15 min)
 #
 # 3. USER CLICKS MAGIC LINK
-#    - Browser opens: GET /email-auth?key=TOKEN
-#    - before_email_auth_route hook fires to validate token presence
+#    - Browser opens the SPA page: GET /email-login?key=TOKEN
+#    - The page posts the key: POST /auth/email-login (CSRF token required)
+#    - before_email_auth_route hook fires to validate token presence, and to
+#      ask for a confirmation in a browser that did not request the link
 #    - Rodauth validates token exists and hasn't expired
 #    - If valid: User authenticated via email verification
 #    - If invalid/expired: Error message, user can request new link
@@ -71,33 +73,87 @@
 # - No password needed, reduces phishing risk
 # - HTTPS required to prevent token interception
 # - Token invalidated after use or expiration
+# - The token proves access to the mailbox, not that the person at this
+#   browser asked to sign in. A browser that did not request the link has to
+#   confirm the account first (see CONFIRMATION below)
+#
+# CONFIRMATION:
+# A person must not be signed in to an account they did not choose. Mail is
+# also read on another device than the one that asked, so refusing every other
+# browser would break an ordinary sign-in. So:
+#   - The request (hooks/email_login_request.rb) notes the submitted login in
+#     the browser's session. A link for that login signs in directly there.
+#   - Any other browser is answered 409 with `reason` =
+#     email_auth_confirmation_required and the account's address, and the key
+#     is not consumed. The page shows the address and posts again with
+#     `confirm` once the person agrees.
+#   - The session is per host. A link requested on a custom domain that opens
+#     on the canonical host (Auth::PublicHost) is asked for there too, also in
+#     the same browser.
+# Same consent step as the SSO linking page (routes/sso_link_confirm.rb).
 #
 # ==============================================================================
 
 module Auth::Config::Hooks
   module EmailAuth
+    # Session key (a String, as all session keys are) for the login this
+    # browser last requested a link for.
+    REQUESTED_LOGIN_KEY = 'email_auth_requested_login'
+    CONFIRM_PARAM       = 'confirm'
+    CONFIRM_REASON      = :email_auth_confirmation_required
+
+    # Notes which login this browser requested a link for. Called for every
+    # accepted request, whether or not the login has an account, so the
+    # session says nothing about account existence.
+    def self.remember_request!(rodauth)
+      login = rodauth.param_or_nil(rodauth.login_param)
+      return if login.nil?
+
+      rodauth.session[REQUESTED_LOGIN_KEY] = rodauth.normalize_login(login)
+    end
+
+    # The address to confirm before this request may sign in, or nil when no
+    # confirmation is due: it was given, this browser requested the link, or
+    # the key matches no account (Rodauth then answers its own invalid-key
+    # error). Reads the key the way Rodauth's route does, session value first,
+    # so the address shown is the account that would be signed in.
+    def self.login_to_confirm(rodauth)
+      return if rodauth.param_or_nil(CONFIRM_PARAM) == 'true'
+
+      key     = rodauth.send(:session_param, rodauth.email_auth_session_key, rodauth.email_auth_key_param)
+      account = key && rodauth.send(:_account_from_email_auth_key, key)
+      return unless account
+
+      login = account[rodauth.login_column]
+      return if rodauth.session[REQUESTED_LOGIN_KEY] == rodauth.normalize_login(login)
+
+      login
+    end
+
     def self.configure(auth)
       # ========================================================================
       # HOOK: Before Email Auth Route (Token Validation)
       # ========================================================================
       #
       # USER JOURNEY CONTEXT:
-      # This hook fires when the user clicks the magic link in their email
-      # and their browser makes a GET request to /email-auth?key=TOKEN
+      # This hook fires when the sign-in page the emailed link opens posts the
+      # key from its URL.
       #
       # USER ACTION: Clicks link in email
-      # REQUEST: GET /email-auth?key=abc123def456...
+      # REQUEST: POST /auth/email-login { key, confirm? }
       #
       # WHAT HAPPENS:
-      # 1. Extract 'key' parameter from URL query string
+      # 1. Extract 'key' parameter
       # 2. Validate token is present (not nil or empty)
       # 3. If missing: Redirect to login with error message
-      # 4. If present: Continue to Rodauth's token verification
+      # 4. If this browser did not request the link and the person has not
+      #    confirmed: 409 with the account's address; the key stays valid
+      # 5. Otherwise: Continue to Rodauth's token verification
       #    - Rodauth checks token exists in account_email_auth_keys table
       #    - Validates token hasn't expired (default: 1 day)
       #    - Validates token hasn't been used
-      # 5. Success: User logged in, token marked as consumed
-      # 6. Failure: Error page, user can request new magic link
+      # 6. Success: User logged in, token marked as consumed
+      # 7. Failure: Error page, user can request new magic link
       #
       # USER EXPERIENCE:
       # - Success: Instant login, redirected to dashboard
@@ -118,6 +174,17 @@ module Auth::Config::Hooks
           # Redirect to Vue frontend login page with error indicator
           # (Vue reads auth_error query param; flash not used by frontend)
           redirect '/signin?auth_error=token_missing'
+        end
+
+        # Internal requests are server-initiated; no person to ask.
+        next if respond_to?(:internal_request?, true) && internal_request?
+
+        if request.post? && (login = Auth::Config::Hooks::EmailAuth.login_to_confirm(self))
+          json_response[:email] = login
+          set_redirect_error_status 409
+          set_error_reason CONFIRM_REASON
+          set_redirect_error_flash 'Confirm that you want to sign in with this link'
+          redirect email_auth_email_sent_redirect
         end
 
         # Token present - Rodauth will now verify validity and expiration

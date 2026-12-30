@@ -165,6 +165,7 @@ module Onetime
             # outcome, and a definite no demotes a verified sender at once.
             unrecorded_no        = dns_verified == false
             stored, final_status = record_check!(domain, mailer_config, refuted: unrecorded_no) do |config|
+              config.assign_sender_domain_proof(records)
               config.dns_verified           = dns_verified
               config.dns_check_status       = JobLifecycle::COMPLETED
               config.dns_check_completed_at = Familia.now.to_i

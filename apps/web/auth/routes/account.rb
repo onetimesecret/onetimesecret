@@ -40,8 +40,10 @@ module Auth
           .where(account_id: account[:id])
           .count
 
-        has_password = rodauth.db[:account_password_hashes]
-          .where(id: account[:id]).any?
+        # What the account routes go by when they ask for the password before
+        # a change. It counts a password that is still on the customer record
+        # (config/overrides/password_migration.rb).
+        has_password = rodauth.modifications_require_password?
 
         # Deliberately NOT gated on the webauthn feature being loaded (unlike
         # mfa-status's webauthn_enabled): passkeys_count is management /

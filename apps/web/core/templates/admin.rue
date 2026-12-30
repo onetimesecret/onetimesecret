@@ -18,7 +18,12 @@
     <script nonce="{{app.nonce}}">
       (() => {
         var { matches: isRestMode } = window.matchMedia('(prefers-color-scheme: dark)');
-        var hasHumanOverride = (typeof localStorage !== 'undefined' && localStorage.getItem('restMode') !== null);
+        var storedPreference = null;
+        try {
+          storedPreference = localStorage.getItem('restMode');
+        } catch {
+          // Use the system theme when the browser blocks storage.
+        }
         var humanElement = document.documentElement;
         var nightVision = 'rgb(17 24 39)';
         var dayVision = '#ffffff';
@@ -41,8 +46,8 @@
         // When the user has toggled dark mode in the app, honour that
         // stored preference immediately (before Vue mounts) to avoid a
         // flash of the wrong theme. Fall back to OS preference otherwise.
-        var effectiveMode = hasHumanOverride
-          ? localStorage.getItem('restMode') === 'true'
+        var effectiveMode = storedPreference !== null
+          ? storedPreference === 'true'
           : isRestMode;
         var config = visualSettings[effectiveMode];
         window.enjoyTheVue = false; // Vue will reconcile on mount
@@ -58,9 +63,9 @@
         // Initial adjustment
         adjustVisualEnvironment();
 
-        // Re-adjust on system color scheme change (only when no stored override)
+        // A URL theme can take over while the initial locale is still loading.
         window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-          if (hasHumanOverride) return;
+          if (storedPreference !== null || humanElement.dataset.themeReady === 'true') return;
           isRestMode = e.matches;
           config = visualSettings[isRestMode];
           adjustVisualEnvironment();

@@ -71,6 +71,24 @@ result = Auth::Operations::MigratePasswordFromRedis.new(
 result.reason
 #=> :password_mismatch
 
+## MigratePasswordFromRedis accepts the customer the accounts row names
+result = Auth::Operations::MigratePasswordFromRedis.new(
+  email: @test_email_argon2,
+  password: @test_password,
+  external_id: @customer_argon2.extid
+).call
+result.success?
+#=> true
+
+## MigratePasswordFromRedis refuses the right password of another customer at the address
+result = Auth::Operations::MigratePasswordFromRedis.new(
+  email: @test_email_argon2,
+  password: @test_password,
+  external_id: @customer_no_password.extid
+).call
+[result.success?, result.reason]
+#=> [false, :other_customer]
+
 ## MigratePasswordFromRedis fails for non-existent customer
 result = Auth::Operations::MigratePasswordFromRedis.new(
   email: 'nonexistent@example.com',

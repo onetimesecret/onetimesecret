@@ -321,6 +321,160 @@ RSpec.describe 'Tenant SAML SSO', :shared_db_state, type: :integration do
     end
   end
 
+  # ── the domain moves to another organization ──────────────────────────────
+
+  describe 'after an operator transfers the domain to another organization' do
+    let(:name_id) { "nameid-moved-#{run_id}" }
+    let(:email) { "member-moved-#{run_id}@#{tenant_a.host}" }
+
+    def transfer(to_org)
+      result = Onetime::Operations::Domains::Transfer.new(
+        domain: Onetime::CustomDomain.find_by_identifier(tenant_a.domain.identifier),
+        to_org: to_org,
+        actor: 'ur1colonelpub',
+        dry_run: false,
+      ).call
+      expect(result.status).to eq(:transferred)
+    end
+
+    def configure_sso(idp)
+      Onetime::CustomDomain::SsoConfig.create!(
+        domain_id: tenant_a.domain.identifier, provider_type: 'saml', idp_sso_service_url: tenant_a.sso_url,
+        idp_entity_id: idp.entity_id, idp_cert: idp.cert_pem, enabled: true,
+      )
+    end
+
+    def moved_issuer(generation)
+      Onetime::SsoProvider::Saml.tenant_issuer(tenant_a.domain.identifier, tenant_a.idp.entity_id, generation: generation)
+    end
+
+    def session_status
+      address(tenant_a)
+      header 'Accept', 'application/json'
+      get '/auth/account'
+      last_response.status
+    ensure
+      header 'Accept', nil
+    end
+
+    it 'does not resolve the former identities when the new organization names the same EntityID' do
+      sign_in(tenant_a, name_id: name_id, email: email)
+      former_row = identity_rows(name_id).fetch(0)
+      expect(former_row[:issuer]).to eq(moved_issuer(0))
+
+      transfer(tenant_b.org)
+      impostor = SamlSpec::TestIdp.new(entity_id: tenant_a.idp.entity_id, key: tenant_b.idp.key, cert: tenant_b.idp.cert)
+      configure_sso(impostor)
+      clear_cookies
+      sign_in(tenant_a, name_id: name_id, email: "other-moved-#{run_id}@#{tenant_a.host}", idp: impostor)
+
+      expect(last_response.location).not_to include('auth_error')
+      rows = identity_rows(name_id)
+      expect(rows.map { |row| row[:issuer] }).to contain_exactly(moved_issuer(0), moved_issuer(1))
+      expect(last_request.env['rack.session'].to_h['account_id']).not_to eq(former_row[:account_id])
+      expect(identities.where(id: former_row[:id]).first).to eq(former_row)
+    end
+
+    it 'does not match them again when the domain comes back to the first organization' do
+      sign_in(tenant_a, name_id: name_id, email: email)
+      transfer(tenant_b.org)
+      transfer(tenant_a.org)
+      configure_sso(tenant_a.idp)
+      clear_cookies
+      sign_in(tenant_a, name_id: name_id, email: email)
+
+      # The address has an account, and an address does not link an identity.
+      expect(last_response.location).to include('auth_error')
+      expect(identity_rows(name_id).map { |row| row[:issuer] }).to eq([moved_issuer(0)])
+    end
+
+    it 'removes the SSO config and ends the sessions SSO opened on the domain' do
+      sign_in(tenant_a, name_id: name_id, email: email)
+      expect(session_status).to eq(200)
+
+      transfer(tenant_b.org)
+
+      expect(Onetime::CustomDomain::SsoConfig.find_by_domain_id(tenant_a.domain.identifier)).to be_nil
+      expect(session_status).to eq(401)
+      post '/auth/sso/saml'
+      expect(last_response.headers['Location'].to_s).not_to include('SAMLRequest')
+    end
+
+    it 'refuses a sign-in that was in progress, and joins nobody to the new organization' do
+      created_emails << email
+      request = start_login(tenant_a)
+      post_callback(tenant_a, tenant_a.idp.response(
+        in_response_to: request.id, acs_url: request.acs_url, audience: request.sp_entity_id,
+        name_id: name_id, attributes: { 'email' => [email] }
+      ), follow: false)
+      completion = last_response.location
+      transfer(tenant_b.org)
+      get completion
+
+      expect(identity_rows(name_id)).to be_empty
+      expect(db[:accounts].where(email: email).count).to eq(0)
+    end
+
+    it 'accepts the next request of a session SSO opened since the transfer' do
+      transfer(tenant_b.org)
+      configure_sso(tenant_a.idp)
+      sign_in(tenant_a, name_id: name_id, email: email)
+
+      expect(identity_rows(name_id).map { |row| row[:issuer] }).to eq([moved_issuer(1)])
+      expect(session_status).to eq(200)
+    end
+
+    # The callback has passed its check of the domain when these run.
+    context 'when the domain moves after the callback was validated' do
+      def transfer_after_validation
+        allow(Auth::Config::Hooks::OmniAuthTenant).to receive(:enforce_tenant_email_domain!).and_wrap_original do |original, *args, **kwargs|
+          original.call(*args, **kwargs)
+          transfer(tenant_b.org)
+        end
+      end
+
+      it 'creates no account in the new organization' do
+        transfer_after_validation
+        sign_in(tenant_a, name_id: name_id, email: email)
+
+        expect(last_response.location).to include('auth_error')
+        expect(db[:accounts].where(email: email).count).to eq(0)
+        expect(identity_rows(name_id)).to be_empty
+      end
+
+      it 'joins no returning member to the new organization, and ends the session' do
+        sign_in(tenant_a, name_id: name_id, email: email)
+        clear_cookies
+        transfer_after_validation
+        sign_in(tenant_a, name_id: name_id, email: email)
+
+        expect(tenant_b.org.member?(Onetime::Customer.find_by_email(email))).to be(false)
+        expect(session_status).to eq(401)
+      end
+    end
+
+    # The request reads the domain record first and the SSO config later.
+    it 'refuses a callback whose domain moved after the request read its record' do
+      created_emails << email
+      request = start_login(tenant_a)
+      moved   = false
+      allow(Auth::Config::Hooks::OmniAuthTenant).to receive(:inject_tenant_credentials).and_wrap_original do |original, *args|
+        original.call(*args)
+        transfer(tenant_b.org) unless moved
+        moved = true
+      end
+      post_callback(tenant_a, tenant_a.idp.response(
+        in_response_to: request.id, acs_url: request.acs_url, audience: request.sp_entity_id,
+        name_id: name_id, attributes: { 'email' => [email] }
+      ))
+
+      expect(moved).to be(true)
+      expect(last_response.status).to eq(403)
+      expect(identity_rows(name_id)).to be_empty
+      expect(tenant_b.org.member_count).to eq(1)
+    end
+  end
+
   # ── callback: identity keying ─────────────────────────────────────────────
 
   describe 'callback with a signed response from the tenant IdP' do

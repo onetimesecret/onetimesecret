@@ -15,6 +15,8 @@ require 'onetime/session/customer_session_evaluator'
 require 'onetime/session/failure_code'
 require 'onetime/sso_provider/flow_session_keys'
 
+require_relative '../core/views/helpers/vite_manifest'
+
 require_relative 'config'
 require_relative 'error_translator'
 require_relative 'session_recheck'
@@ -32,6 +34,7 @@ module Auth
   # This is the Roda application, which handles all routing for the auth service.
   class Router < Roda
     include Onetime::LoggerMethods
+    include Core::Views::ViteManifest # vite_stylesheets, for views/layout.erb
 
     # IP privacy is mounted once in the universal MiddlewareStack
     # (lib/onetime/application/middleware_stack.rb), which resolves the
@@ -77,7 +80,7 @@ module Auth
     #   key: 'onetime.session',
     #   secret: ENV.fetch('SESSION_SECRET', SecureRandom.hex(64))
 
-    # Use our consent form and layout. Rodauth's default form submits
+    # Use our consent form, error page and layout. The gem's form submits
     # offline_access as a hidden field. Other views fall back to the gem.
     plugin :render, views: File.expand_path('views', __dir__)
 
@@ -347,13 +350,15 @@ module Auth
 
     # Main routing logic
     route do |r|
+      # Before anything about the session or a credential is read.
+      Auth::Operations::RemoveUnprovenAccess.note_request_start!(r.env)
+
       # Debug logging for development
       Onetime.development? do
         http_logger.debug 'Auth router request',
           {
             method: r.request_method,
-            path_info: r.path_info,
-            request_uri: r.env['REQUEST_URI'],
+            path: Onetime::Application::RequestLogger.redacted_path(r),
             script_name: r.env['SCRIPT_NAME'],
           }
       end
@@ -384,8 +389,8 @@ module Auth
       # — do not mount it here.
       #
       # See: apps/web/auth/config/features/oauth.rb
-      # See: rodauth-oauth-1.6.4/lib/rodauth/features/oidc.rb:188
-      # See: rodauth-oauth-1.6.4/lib/rodauth/features/oauth_base.rb:150
+      # See: load_openid_configuration_route in rodauth-oauth's oidc.rb
+      # See: load_oauth_server_metadata_route in rodauth-oauth's oauth_base.rb
       #
       # Gated on the features Auth::Config was built with, not on live
       # config: Auth::Config configures once per process, so a later
@@ -394,7 +399,7 @@ module Auth
       if rodauth.features.include?(:oidc)
         rodauth.load_openid_configuration_route
         # Called without an issuer arg: the optional positional is a path
-        # suffix appended to base_url (oauth_base.rb:746–748), not a full
+        # suffix appended to the issuer (features/oauth.rb), not a full
         # issuer URI. Passing rodauth.oauth_jwt_issuer fails because that
         # method is private at the routing-instance level.
         rodauth.load_oauth_server_metadata_route
@@ -570,9 +575,9 @@ module Auth
           auth_session_reason,
         )
       when :session_missing, :not_authenticated
-        # Nothing to destroy, by construction. The evaluator answers
-        # :not_authenticated only when the `authenticated` flag is absent, so
-        # this is one of two requests:
+        # The evaluator answers :not_authenticated only when the
+        # `authenticated` flag is absent, so this is one of three requests,
+        # and only the third has anything to destroy:
         #
         #   - Genuinely anonymous (no account_id). Rodauth treats it as logged
         #     out; its anonymous routes run and its login-required routes
@@ -586,6 +591,10 @@ module Auth
         #     above and destroyed there. What is left is a valid Rodauth
         #     login, and destroying it would sign the user out on the request
         #     after they verified their account or reset their password.
+        #   - A sign-in that never completed. That includes an autologin on
+        #     an account that uses two factors by Rodauth's count. It is
+        #     destroyed further down, where the two tests for it are, and
+        #     the request goes on as the first kind.
         #
         # Continue to Rodauth, which authorizes it as it would any login.
         #
@@ -604,15 +613,56 @@ module Auth
         # only its first factor reads as :not_authenticated, like the autologin
         # above, while still carrying Rodauth's account_id. The custom routes
         # (account, active sessions, identities, passkeys) gate on
-        # rodauth.logged_in? alone, so that session would reach them. A Rodauth
-        # login whose account uses two factors but which has presented one is
-        # never a completed sign-in: destroy it and continue as anonymous.
-        if auth_session_reason == :not_authenticated && mfa_challenge_abandoned?
+        # rodauth.logged_in? alone, and Rodauth's own routes take a login with
+        # one sign-in method as complete, so that session would reach them.
+        # Two tests find it, and `basis` in the log line says which did:
+        #
+        #   :one_factor_of_two    By Rodauth's count of its sign-in methods
+        #                         the account uses two factors, and the login
+        #                         presented one (#mfa_challenge_abandoned?).
+        #                         This is the test an autologin gets, which
+        #                         never passes after_login.
+        #   :login_not_completed  after_login handled the login, and the
+        #                         login presented one factor. after_login
+        #                         stamps auth_method on every login it
+        #                         handles (config/hooks/login.rb). It then
+        #                         completes the sign-in (SyncSession sets
+        #                         `authenticated`) or asks for a second
+        #                         factor (PrepareMfaSession sets the marker).
+        #                         A stamped session that has neither is a
+        #                         challenge that expired, a completion that
+        #                         failed, or a challenge whose marker could
+        #                         not be read on this request: the store
+        #                         leaves the field out when its sidecar read
+        #                         fails. That last sign-in starts over.
+        #
+        # The second test does not go by Rodauth's count, because after_login
+        # does not: it asks for a second factor by the factors the account
+        # has stored. An account whose only sign-in method is a passkey has
+        # one method by that count, and is still asked for the passkey after
+        # another first factor, so its expired challenge is not
+        # :one_factor_of_two. A login that presented two factors is left as
+        # it is. So is every login where no second-factor feature is loaded:
+        # none can owe a factor there.
+        #
+        # Neither is a completed sign-in: destroy it and continue as
+        # anonymous.
+        unfinished =
+          if auth_session_reason != :not_authenticated
+            nil
+          elsif mfa_challenge_abandoned?
+            :one_factor_of_two
+          elsif session['auth_method'] && rodauth.logged_in? &&
+                rodauth.respond_to?(:two_factor_authenticated?) && !rodauth.two_factor_authenticated?
+            :login_not_completed
+          end
+        if unfinished
           Auth::Logging.log_auth_event(
             :mfa_challenge_expired,
             level: :info,
             path: r.path_info,
             account_id: session['account_id'],
+            basis: unfinished,
             **inflight_session_state,
           )
           clear_gated_session

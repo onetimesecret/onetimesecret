@@ -113,7 +113,7 @@ Onetime::CustomDomain.display_domain_index.put(@test_display_domain, @test_custo
   domain_id: @test_custom_domain.identifier,
   provider_type: 'entra_id',
   display_name: 'Try Test Entra ID',
-  tenant_id: "tenant-#{@test_run_id}",
+  tenant_id: SecureRandom.uuid,
   client_id: "client-#{@test_run_id}",
   client_secret: "secret-#{@test_run_id}",
   enabled: true

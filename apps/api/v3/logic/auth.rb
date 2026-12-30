@@ -16,7 +16,8 @@ module V3
       #   API, and expires after the configured lifetime (default one hour).
       #   Present it as `Authorization: Bearer <token>` on the authenticated
       #   v3 secret routes. Refused with 403 BEARER_TOKENS_DISABLED until the
-      #   operator enables bearer tokens.
+      #   operator enables bearer tokens, and with 403 API_DISABLED while the
+      #   operator has the API off.
       #
       # Why Basic auth may mint: the exchange is the only way a non-browser
       # client obtains a token, and it widens nothing. The API key already
@@ -44,6 +45,8 @@ module V3
         def raise_concerns
           verify_authenticated!
 
+          raise Onetime::ApiAccessDisabled if Onetime::Application::ApiDisabled.active?
+
           raise Onetime::BearerTokensDisabled unless Onetime.auth_config.paseto_enabled?
 
           unless ISSUING_AUTH_METHODS.include?(strategy_result.auth_method.to_s)
@@ -56,6 +59,11 @@ module V3
           if impersonating?
             raise Onetime::Forbidden, 'Bearer tokens cannot be issued while impersonating'
           end
+
+          # A bearer token works on every host and for every organization of
+          # the account, so a session on a custom domain does not get one. An
+          # API key is not limited and can be exchanged on any host.
+          require_account_wide_session!
 
           # Tokens are API access, so they require what the API requires.
           require_entitlement!('api_access')

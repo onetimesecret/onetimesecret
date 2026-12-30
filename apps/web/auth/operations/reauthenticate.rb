@@ -24,7 +24,7 @@ module Auth
     # written under a NEW id: once every factor has verified,
     # {Onetime::Session::Rotation.rotate!} ends the old id the way a logout
     # does and carries the session data (identity, active-session join key,
-    # surface marker, CSRF token) to a new one, and the proof is recorded
+    # surface marker) to a new one, and the proof is recorded
     # there. A copy of the pre-ceremony id is signed out rather than handed
     # the proof. The proof is a sidecar key bound to the id, so the rotation
     # must come first; the WebAuthn challenge is consumed before it, and an
@@ -154,8 +154,12 @@ module Auth
           )
         end
 
+        # A credential id is text. Anything else names no passkey, and is
+        # refused before it is compared with each registered one.
+        return error(401, 'Passkey authentication failed.', 'invalid_webauthn', !primary) unless assertion['id'].is_a?(String)
+
         credential = WebAuthn::Credential.from_get(assertion)
-        row        = rows.find { |candidate| candidate[:webauthn_id].to_s == credential.id.to_s }
+        row        = rows.find { |candidate| candidate[:webauthn_id].to_s == credential.id }
         return error(401, 'Passkey authentication failed.', 'invalid_webauthn', !primary) unless row
 
         rp_id   = effective_rp_id(row)

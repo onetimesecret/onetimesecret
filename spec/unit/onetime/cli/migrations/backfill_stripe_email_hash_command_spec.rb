@@ -278,7 +278,7 @@ RSpec.describe Onetime::CLI::BackfillEmailHashCommand do
 
   it 'previews legacy local records without modifying them' do
     expect(org).not_to receive(:compute_email_hash!)
-    expect(org).not_to receive(:save)
+    expect(org).not_to receive(:persist_fields!)
     command.send(:process_organization, 'id', 0, 1, stats, true, false)
     expect(stats).to include(updated: 1, errors: [])
   end
@@ -290,7 +290,7 @@ RSpec.describe Onetime::CLI::BackfillEmailHashCommand do
     allow(org).to receive(:subscription_federated?).and_return(true)
     expect(org).not_to receive(:planid=)
     expect(org).not_to receive(:clear_federated_status!)
-    expect(org).not_to receive(:save)
+    expect(org).not_to receive(:persist_fields!)
     expect { command.send(:process_organization, 'id', 0, 1, stats, true, true) }
       .to output(/Would reconcile: org_test/).to_stdout
     expect(stats).to include(updated: 1, errors: [])
@@ -301,7 +301,7 @@ RSpec.describe Onetime::CLI::BackfillEmailHashCommand do
     expect(org).to receive(:email_hash=).with(nil)
     allow(org).to receive(:email_hash_synced_at=)
     expect(org).not_to receive(:materialize_entitlements_from_config)
-    expect(org).to receive(:save).once
+    expect(org).to receive(:persist_fields!).with(:email_hash, :email_hash_synced_at).once
     command.send(:process_organization, 'id', 0, 1, stats, false, false)
     expect(stats).to include(updated: 1, errors: [])
   end

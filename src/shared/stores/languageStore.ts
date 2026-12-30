@@ -10,6 +10,7 @@ import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { localeCodes } from '@/sources/languages';
 import {
+  type LocaleChoice,
   clearPendingLocaleUpdate,
   storePendingLocaleUpdate,
   takePendingLocaleUpdate,
@@ -113,6 +114,8 @@ export const useLanguageStore = defineStore('language', () => {
   // A newer failed activation does not supersede the save for the language
   // still shown. Only a switch that reaches persistence replaces this owner.
   let activePreferenceRequest = 0;
+  // The request actually sent can differ from the last choice waiting in the queue.
+  let sendingLocale: string | null = null;
   // The tail of the save queue (see saveLanguagePreference). Never rejects.
   let preferenceWrites: Promise<void> = Promise.resolve();
 
@@ -124,6 +127,7 @@ export const useLanguageStore = defineStore('language', () => {
       if (account !== previousAccount) {
         ++latestUpdate;
         activePreferenceRequest = 0;
+        sendingLocale = null;
         savingLocale.value = null;
       }
       const failure = localeSaveFailure.value;
@@ -401,24 +405,45 @@ export const useLanguageStore = defineStore('language', () => {
   /**
    * Switches and saves the preference only once its messages are active.
    * Record the operation before importing: Vite can initiate a reload before
-   * the import rejects. Only a reload-triggering failure retains the record.
+   * the import rejects. Keep it until the save starts.
    */
   async function updateLanguage(newLocale: string): Promise<string> {
-    const locale = requireSupportedLocale(newLocale);
-    const accountExtid = bootstrapCust.value?.extid ?? null;
+    const choice = {
+      locale: requireSupportedLocale(newLocale),
+      accountExtid: bootstrapCust.value?.extid ?? null,
+      // A queued switch can follow this tab's earlier, unanswered POST.
+      accountLocale: sendingLocale ?? bootstrapCust.value?.locale ?? null,
+    };
     const request = ++latestUpdate;
     const selectionKey = getStorageKey.value;
-    const token = storePendingLocaleUpdate(selectionKey, locale, accountExtid);
-    try {
-      const { active, saved } = await switchLanguage(locale, accountExtid, request);
-      await saved;
+    const token = storePendingLocaleUpdate(selectionKey, choice);
+    // Navigation can start during the import or while another save is in
+    // flight. A prevented event requests a prompt, whose answer is unknown.
+    let leaving = false;
+    const onLeave = () => {
+      leaving = true;
+    };
+    window.addEventListener('beforeunload', onLeave, { once: true });
+    const stopWatching = () => window.removeEventListener('beforeunload', onLeave);
+    const beginSave = () => {
+      stopWatching();
+      if (leaving) return false;
+      // The server may apply this request before we receive the reply.
       clearPendingLocaleUpdate(selectionKey, token);
+      return true;
+    };
+    try {
+      const { active, saved } = await switchLanguage(choice, request, { beginSave });
+      if (!saved) clearPendingLocaleUpdate(selectionKey, token);
+      await saved;
       return active;
     } catch (error) {
       if (!reloadingFor(error) || request !== latestUpdate) {
         clearPendingLocaleUpdate(selectionKey, token);
       }
       throw error;
+    } finally {
+      stopWatching();
     }
   }
 
@@ -432,11 +457,11 @@ export const useLanguageStore = defineStore('language', () => {
    * `saved` is the queued save, null when none was queued.
    */
   async function switchLanguage(
-    locale: string,
-    accountExtid: string | null,
+    choice: LocaleChoice,
     request: number,
-    resuming = false
+    options: { resuming: true } | { beginSave: () => boolean }
   ): Promise<{ active: string; saved: Promise<void> | null }> {
+    const { locale, accountExtid } = choice;
     const switchRequest = latestSwitch + 1;
     let active: string;
     try {
@@ -450,13 +475,14 @@ export const useLanguageStore = defineStore('language', () => {
       switchRequest !== latestSwitch ||
       request !== latestUpdate ||
       !sameAccount(accountExtid) ||
-      (resuming && !verifiedAccount(accountExtid))
+      ('resuming' in options && !canResume(choice))
     ) {
       return { active, saved: null };
     }
     activePreferenceRequest = request;
     localeSaveFailure.value = null;
-    return { active: locale, saved: saveLanguagePreference(locale, accountExtid, request) };
+    const beginSave = 'beginSave' in options ? options.beginSave : undefined;
+    return { active: locale, saved: saveLanguagePreference(choice, request, beginSave) };
   }
 
   /**
@@ -466,12 +492,24 @@ export const useLanguageStore = defineStore('language', () => {
    * superseded while it waited is never sent, and resolves.
    */
   function saveLanguagePreference(
-    locale: string,
-    accountExtid: string | null,
-    request: number
+    { locale, accountExtid }: LocaleChoice,
+    request: number,
+    beginSave?: () => boolean
   ): Promise<void> {
     savingLocale.value = locale;
-    const save = preferenceWrites.then(() => sendLanguagePreference(locale, accountExtid, request));
+    const save = preferenceWrites.then(() => {
+      // WebKit can reject the earlier request before pagehide. Leave an
+      // unsent choice for the next page instead of posting during unload.
+      if (beginSave && !beginSave()) {
+        if (request === activePreferenceRequest) {
+          savingLocale.value = null;
+          // If navigation stops, the current page can still offer Retry.
+          localeSaveFailure.value = { locale, accountExtid };
+        }
+        return;
+      }
+      return sendLanguagePreference(locale, accountExtid, request);
+    });
     preferenceWrites = save.catch(() => undefined);
     return save;
   }
@@ -481,7 +519,10 @@ export const useLanguageStore = defineStore('language', () => {
     accountExtid: string | null,
     request: number
   ): Promise<void> {
-    if (request !== activePreferenceRequest || !sameAccount(accountExtid)) return;
+    if (request !== activePreferenceRequest || !sameAccount(accountExtid)) {
+      return;
+    }
+    sendingLocale = locale;
     try {
       await $api.post(
         '/api/account/update-locale',
@@ -498,6 +539,7 @@ export const useLanguageStore = defineStore('language', () => {
       }
       throw error;
     } finally {
+      sendingLocale = null;
       if (request === activePreferenceRequest) savingLocale.value = null;
     }
 
@@ -507,6 +549,15 @@ export const useLanguageStore = defineStore('language', () => {
     const current = bootstrapCust.value;
     if (current) bootstrapStore.update({ cust: { ...current, locale } });
     localeSaveFailure.value = null;
+  }
+
+  // Check before loading messages and again after the import. A refreshed
+  // account may already reflect this choice or a newer one from another tab.
+  function canResume(operation: LocaleChoice): boolean {
+    if (!verifiedAccount(operation.accountExtid)) return false;
+    if (operation.accountExtid === null) return true;
+    const saved = bootstrapCust.value?.locale ?? null;
+    return saved === operation.accountLocale && saved !== operation.locale;
   }
 
   /**
@@ -522,9 +573,8 @@ export const useLanguageStore = defineStore('language', () => {
    */
   async function resumeLanguageUpdate(queryLocale?: string): Promise<boolean> {
     const operation = takePendingLocaleUpdate(getStorageKey.value);
-    if (!operation) return false;
+    if (!operation || !canResume(operation)) return false;
     const { locale, accountExtid } = operation;
-    if (!verifiedAccount(accountExtid)) return false;
     if (resolveSupportedLocale(locale) !== locale) return false;
     if (queryLocale !== undefined && queryLocale !== locale) return false;
 
@@ -532,7 +582,7 @@ export const useLanguageStore = defineStore('language', () => {
     try {
       const saved =
         queryLocale === undefined
-          ? (await switchLanguage(locale, accountExtid, request, true)).saved
+          ? (await switchLanguage(operation, request, { resuming: true })).saved
           : saveShownLocale(locale, accountExtid, request);
       if (saved) logFailedSave(saved);
     } catch (error) {
@@ -554,7 +604,7 @@ export const useLanguageStore = defineStore('language', () => {
       return null;
     }
     activePreferenceRequest = request;
-    return saveLanguagePreference(locale, accountExtid, request);
+    return saveLanguagePreference({ locale, accountExtid }, request);
   }
 
   function logFailedSave(save: Promise<void>): void {
@@ -580,10 +630,12 @@ export const useLanguageStore = defineStore('language', () => {
       return;
     }
     if (!verifiedAccount(failure.accountExtid)) return;
+    // Retrying a queued switch after a stopped navigation sends it here.
+    clearPendingLocaleUpdate(getStorageKey.value);
     const request = ++latestUpdate;
     activePreferenceRequest = request;
     try {
-      await saveLanguagePreference(failure.locale, failure.accountExtid, request);
+      await saveLanguagePreference(failure, request);
     } catch (error) {
       loggingService.error(error instanceof Error ? error : new Error(String(error)));
     }
@@ -698,6 +750,7 @@ export const useLanguageStore = defineStore('language', () => {
   function $reset() {
     ++latestUpdate;
     activePreferenceRequest = 0;
+    sendingLocale = null;
     savingLocale.value = null;
     clearPendingLocaleUpdate(getStorageKey.value);
     localeSaveFailure.value = null;

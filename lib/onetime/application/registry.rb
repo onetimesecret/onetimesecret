@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require_relative 'api_disabled'
 require_relative 'mount_boundary_guard'
 
 module Onetime
@@ -61,9 +62,14 @@ module Onetime
         # path again before routing, so mount order alone does not keep a path
         # such as /auth%2flogin away from the app at /. The guard refuses a
         # request whose normalized path selects a different mount.
+        #
+        # With site.interface.api.enabled false, ApiDisabled is mounted in place
+        # of the API applications that the web UI does not use, and those are
+        # not built. mount_mappings still lists them: it records what was
+        # discovered, not what is served.
         def generate_rack_url_map
           # Sort mappings by path specificity (longer/more specific paths first)
-          sorted_mappings = mount_mappings.sort_by { |path, _| [-path.length, path] }.to_h
+          sorted_mappings = ApiDisabled.apply(mount_mappings).sort_by { |path, _| [-path.length, path] }.to_h
 
           # Track warmup progress for [N of M] numbering
           total_apps     = sorted_mappings.size
@@ -77,6 +83,12 @@ module Onetime
             # Store instance for health checks
             @application_instances[app_class] = instance
             instance
+          end
+
+          if ApiDisabled.active?
+            ApiDisabled::LOCATIONS.each { |location| mappings[location] = ApiDisabled.new }
+            Onetime.app_logger.info '[registry] API disabled (API_ENABLED=false): /api/v1 and /api/v2 answer 404, ' \
+                                    'API keys and bearer tokens are refused. The web UI is not affected'
           end
 
           MountBoundaryGuard.new(Rack::URLMap.new(mappings), mappings.keys)

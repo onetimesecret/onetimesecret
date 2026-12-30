@@ -23,6 +23,11 @@
     "context": "Returned when a non-member attempts a member-only operation",
     "content_hash": "f66f4a60"
   },
+  "api.organizations.errors.create_on_custom_domain": {
+    "text": "Sign in on the main site to create an organization",
+    "context": "Returned when a session on a custom domain asks to create an organization",
+    "content_hash": "307ad0d9"
+  },
   "api.organizations.errors.organization_admin_required": {
     "text": "Only organization owners and admins can perform this action",
     "context": "Generic fallback for verify_organization_admin when callers don't pass a per-action key",
@@ -82,6 +87,11 @@
     "text": "Role must be member or admin",
     "context": "Returned when the requested role is not one of the allowed values",
     "content_hash": "650ea5f6"
+  },
+  "api.organizations.invitations.errors.admin_role_required": {
+    "text": "Only organization owners and admins can invite an admin",
+    "context": "Returned when a member who is not an owner or admin sends or resends an invitation with the admin role",
+    "content_hash": "900283bd"
   },
   "api.organizations.invitations.errors.cannot_invite_as_owner": {
     "text": "Cannot invite as owner",

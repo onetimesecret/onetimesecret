@@ -92,6 +92,7 @@ require 'auth/operations/ensure_default_workspace'
 # Required here for the same reason: .record_mailbox_proof runs in a process
 # that loads only the v1 API.
 require 'auth/operations/discard_unproven_api_key'
+require 'auth/operations/discard_unproven_password'
 
 module Auth
   module Operations
@@ -103,15 +104,11 @@ module Auth
       class AccountNotFound < StandardError; end
       class AccountClosed < StandardError; end
 
-      # Same scalar serialization and Lua CAS idiom as Models::Features::StateCas.
-      # Only provenance is written: a stale instance must not save its email,
-      # status, indexes or unrelated fields over a concurrent operator change.
-      # The verified comparison requires serialize_value('true'), unlike
-      # Customer#stored_verified?, which also decodes legacy bare values.
-      # The sole production stamp_only caller, ChangeEmail, saves the hash in
-      # rekey_customer! before stamping, normalizing that encoding. A new caller
-      # that does not save first must account for legacy values here; otherwise
-      # a legacy-encoded verified record returns :not_verified.
+      # Same Lua CAS idiom as Models::Features::StateCas. Only provenance is
+      # written: a stale instance must not save its email, status, indexes or
+      # unrelated fields over a concurrent operator change. The address and the
+      # verified flag are compared as the bytes that #stamp_confirmed_email!
+      # read and decoded, so a legacy record with bare values is stamped too.
       STAMP_CONFIRMED_EMAIL = <<~LUA
         if redis.call('HGET', KEYS[1], 'email') ~= ARGV[1] then return -1 end
         if redis.call('HGET', KEYS[1], 'verified') ~= ARGV[2] then return 0 end
@@ -194,20 +191,21 @@ module Auth
       # through #call also keeps a stored mailbox-proof stamp on a repeat
       # (#mailbox_proof_reaffirmed?) and still retries the claim.
       #
+      # A link on record as sent to another address than the customer's current
+      # one (Secret#delivered_to?) records nothing. A link is tied to the
+      # account, not to an address, and an email change leaves the links that
+      # it cannot find alive: Customer#reset_secret names the last one only,
+      # and for a day. Such a link proves the earlier mailbox. The callers
+      # refuse it. A new site secret has the same effect on links made before
+      # it, because the record is keyed with that secret; the next sign-in
+      # mails a new one.
+      #
       # The claim the link runs has two limits that the stamp does not.
       #
-      # It runs only for a link on record as sent to the customer's current
-      # address (Secret#delivered_to?). A link is tied to the account, not to
-      # an address. An operator email change (`bin/ots customers
-      # change-email` or the colonel endpoint, without --keep-verified)
-      # resets verification and rewrites the default workspace's contact
-      # email, which the claim hashes, to the new address, but leaves the
-      # links already sent to the earlier address live. Such a link proves
-      # only the earlier mailbox. It still stamps, as the direct stamp did,
-      # and runs no claim (claim_pending_federation: false), so it cannot
-      # apply the new address's pending subscription. A link minted before
-      # the delivery address was recorded runs no claim either. The pending
-      # record stays for an operator verification.
+      # It runs only for a link on record as sent to the current address. One
+      # minted before the delivery address was recorded still stamps, and runs
+      # no claim (claim_pending_federation: false). The pending record stays
+      # for an operator verification.
       #
       # And the claim is held to the customer's own address
       # (claim_own_address_only:, EnsureDefaultWorkspace's own_address_only).
@@ -246,9 +244,11 @@ module Auth
       #   (caller ensures non-nil, non-anonymous, and that the secret is
       #   mailbox proof for this customer: Customer#mailbox_proof_secret?)
       # @param secret [Onetime::Secret] the verification secret being
-      #   redeemed; its delivery address decides whether the claim runs
+      #   redeemed; its delivery address decides whether it is recorded and
+      #   whether the claim runs
       # @return [Symbol, nil] :success or :no_change from #call; nil when the
-      #   install runs full auth mode and the link recorded nothing
+      #   install runs full auth mode and the link recorded nothing;
+      #   :other_address when the link went to another address
       def self.record_mailbox_proof(customer, secret)
         if full_auth_mode?
           auth_logger.info '[set-customer-verification] Verification link redeemed in full auth mode; ' \
@@ -258,10 +258,17 @@ module Auth
         end
 
         current_address = secret.delivered_to?(customer.email)
+        unless current_address || secret.delivery_digest.to_s.empty?
+          auth_logger.info '[set-customer-verification] Verification link was sent to another address than the ' \
+                           "account's current one; it records no mailbox proof",
+            { customer: customer.extid }
+          return :other_address
+        end
+
         unless current_address
           auth_logger.info '[set-customer-verification] Verification link is not on record as sent to the ' \
                            "account's current address; stamping without the federation claim",
-            { customer: customer.extid, delivery_recorded: !secret.delivery_digest.to_s.empty? }
+            { customer: customer.extid }
         end
 
         # An API key made before the address was proven stops working (review
@@ -330,13 +337,20 @@ module Auth
       # @param confirmed_email [String] required with stamp_only: the address
       #                    the redeemed link proved, never a refreshed address.
       #                    A different current address returns :stale.
+      # @param discard_sign_up_password [Boolean] remove the password of a
+      #                    pending sign-up in the transaction that opens its
+      #                    account. Release 0.27.0 stored one at sign-up, from
+      #                    someone who had not proven the address. Set by the
+      #                    operator verifications (Customers::SetVerification).
+      #                    Any other account keeps its password
+      #                    (DiscardUnprovenPassword.pending_sign_ups)
       # @raise [ArgumentError] verified: true with a verified_by tag outside
       #   Onetime::Customer::VERIFIED_BY_VALUES — refused before any write,
       #   so an unknown tag can never reach either store; and stamp_only:
       #   with verified: false
       def initialize(customer:, verified:, verified_by:, rodauth_already_synced: false, db: nil,
                      claim_pending_federation: true, claim_own_address_only: false, new_address: false,
-                     stamp_only: false, confirmed_email: nil)
+                     stamp_only: false, confirmed_email: nil, discard_sign_up_password: false)
         Onetime::Customer.assert_known_verified_by!(verified_by) if verified
         raise ArgumentError, 'stamp_only: requires verified: true' if stamp_only && !verified
         if stamp_only && confirmed_email.to_s.empty?
@@ -353,7 +367,9 @@ module Auth
         @new_address              = new_address
         @stamp_only               = stamp_only
         @confirmed_email          = confirmed_email&.dup&.freeze
+        @discard_sign_up_password = discard_sign_up_password
         @federation_claimed       = false
+        @sign_up_password_removed = false
       end
 
       # Did this call apply a deferred federated subscription to the customer's
@@ -365,6 +381,13 @@ module Auth
       # @return [Boolean]
       def federation_claimed?
         @federation_claimed
+      end
+
+      # Did this call remove a password (discard_sign_up_password:)?
+      #
+      # @return [Boolean]
+      def sign_up_password_removed?
+        @sign_up_password_removed
       end
 
       # The id of the customer's live accounts row, found the way the write
@@ -549,6 +572,7 @@ module Auth
           live   = scope.where(status_id: AccountStatuses::LIVE)
           target = @stamp_only ? scope.where(status_id: AccountStatuses::VERIFIED) : live
           target = target.where(email: @confirmed_email) if @stamp_only
+          discard_sign_up_password!(db, live) if @verified && @discard_sign_up_password
           count  = target.update(
             status_id: @verified ? AccountStatuses::VERIFIED : AccountStatuses::UNVERIFIED,
             updated_at: Sequel::CURRENT_TIMESTAMP,
@@ -568,6 +592,15 @@ module Auth
         # resurrecting a Closed account is a different, deliberate operation.
         raise AccountClosed,
           "Cannot change verification for customer #{@customer.extid}: Rodauth account is closed"
+      end
+
+      # Locks the row and reads its status with it: someone who redeems the
+      # emailed link at the same time has just chosen a password, and keeps it.
+      def discard_sign_up_password!(db, live)
+        account = DiscardUnprovenPassword.pending_sign_ups(live).for_update.first
+        return unless account
+
+        @sign_up_password_removed = DiscardUnprovenPassword.call(db: db, account: account, customer: @customer)
       end
 
       # The migration 015 columns for the state this call leaves, read for
@@ -622,11 +655,14 @@ module Auth
       end
 
       def stamp_confirmed_email!
-        # Customer's BooleanFieldType uses the grandfathered :string encoding.
+        email, verified = @customer.dbclient.hmget(@customer.dbkey, 'email', 'verified').map(&:to_s)
+        return :stale unless @customer.deserialize_value(email, field_name: :email) == @confirmed_email
+        return not_verified unless @customer.stored_flag_verified?(verified)
+
         result = @customer.dbclient.eval(
           STAMP_CONFIRMED_EMAIL,
           keys: [@customer.dbkey],
-          argv: [@confirmed_email, 'true', @verified_by].map { |value| @customer.serialize_value(value) },
+          argv: [email, verified, @customer.serialize_value(@verified_by)],
         ).to_i
         return :stale if result == -1
         return not_verified if result.zero?
@@ -660,7 +696,7 @@ module Auth
       def update_customer!
         @customer.verified    = @verified
         @customer.verified_by = @verified_by
-        @customer.save
+        @customer.persist_fields!(:verified, :verified_by)
       end
 
       # Deliver the federated benefit that was deferred until mailbox proof.

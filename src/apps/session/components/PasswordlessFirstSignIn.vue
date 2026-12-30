@@ -3,13 +3,16 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import { TabGroup, TabList, Tab, TabPanels, TabPanel } from '@headlessui/vue';
+import RecoveryRegionHelp from '@/shared/components/ui/RecoveryRegionHelp.vue';
 import LockoutAlert from '@/apps/session/components/LockoutAlert.vue';
+import SignInRegionPicker from '@/apps/session/components/SignInRegionPicker.vue';
+import { focusSignInError } from '@/apps/session/logic/focusSignInError';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import { useAuth } from '@/shared/composables/useAuth';
 import { useMagicLink } from '@/shared/composables/useMagicLink';
 import { useWebAuthn } from '@/shared/composables/useWebAuthn';
 import { isRememberMeEnabled } from '@/utils/features';
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
 
 const { t } = useI18n();
@@ -47,18 +50,12 @@ const props = withDefaults(defineProps<Props>(), {
 const VALID_AUTH_MODES = ['passkey', 'passwordless', 'password'] as const;
 type AuthMode = (typeof VALID_AUTH_MODES)[number];
 
+export type LinkConfirmation = 'panel' | 'inline';
+
 const emit = defineEmits<{
   (e: 'mode-change', mode: AuthMode): void;
-  /**
-   * A magic link was just issued. This is a mode takeover, not a form result:
-   * the sent-state panel below replaces the whole tab group, so the page stops
-   * being "sign in" and becomes "go to your inbox". Ancestors that render
-   * page-level notices alongside this component need that signal — a notice
-   * describing the sign-in page (e.g. Login.vue's post-verification banner)
-   * reads as a contradiction once the takeover happens, and no route change
-   * occurs here to re-evaluate it.
-   */
-  (e: 'link-sent'): void;
+  // Login needs to know whether the confirmation replaced the sign-in form.
+  (e: 'link-sent', layout: LinkConfirmation): void;
 }>();
 
 const SIGNIN_MODE_KEY = 'onetimeSigninMode';
@@ -178,8 +175,8 @@ const rememberMeOffered = isRememberMeEnabled();
 const showPassword = ref(false);
 
 // Auth composables
-const { login, isLoading: isPasswordLoading, error: passwordError, lockoutStatus, clearErrors } = useAuth();
-const { requestMagicLink, sent: magicLinkSent, isLoading: isMagicLinkLoading, error: magicLinkError, clearState: clearMagicLinkState } = useMagicLink();
+const { login, isLoading: isPasswordLoading, error: passwordError, lockoutStatus, credentialsRejected, clearErrors } = useAuth();
+const { requestMagicLink, isLoading: isMagicLinkLoading, error: magicLinkError, clearState: clearMagicLinkState } = useMagicLink();
 const {
   supported: webauthnSupported,
   isLoading: isWebAuthnLoading,
@@ -232,17 +229,32 @@ const handleTabChange = (index: number) => {
   emit('mode-change', mode);
 };
 
-const handlePasswordSubmit = async () => {
+const handlePasswordSubmit = async (event: SubmitEvent) => {
+  const form = event.currentTarget as HTMLFormElement;
+  const submittedFrom = form.ownerDocument.activeElement;
   clearErrors();
   await login(email.value, password.value, rememberMe.value);
+
+  if (passwordError.value && !lockoutStatus.value) {
+    await focusSignInError(form, submittedFrom);
+  }
 };
 
+// Decide once when the reply arrives. Returning to Magic Link after an inline
+// notice should leave the form available for another request.
+const linkConfirmation = ref<LinkConfirmation | null>(null);
+watch(email, () => {
+  linkConfirmation.value = null;
+});
+
 const handleMagicLinkSubmit = async () => {
-  // A true return is exactly the condition that flips `magicLinkSent` and swaps
-  // the tab group for the sent-state panel.
-  if (await requestMagicLink(email.value)) {
-    emit('link-sent');
-  }
+  linkConfirmation.value = null;
+  const requestedEmail = email.value;
+  const sent = await requestMagicLink(requestedEmail);
+  if (!sent || email.value !== requestedEmail) return;
+
+  linkConfirmation.value = currentMode.value === 'passwordless' ? 'panel' : 'inline';
+  emit('link-sent', linkConfirmation.value);
 };
 
 const handleWebAuthnSubmit = async () => {
@@ -250,6 +262,7 @@ const handleWebAuthnSubmit = async () => {
 };
 
 const handleTryAgain = () => {
+  linkConfirmation.value = null;
   clearMagicLinkState();
   email.value = '';
 };
@@ -266,37 +279,24 @@ const isPasswordTab = (index: number): boolean => tabs.value[index]?.id === 'pas
 
 <template>
   <!-- Magic link sent success state -->
-  <div v-if="magicLinkSent"
-class="space-y-6"
-data-testid="magic-link-sent">
-    <div class="rounded-md bg-green-50 p-6 text-center dark:bg-green-900/20">
-      <svg
-        class="mx-auto size-12 text-green-600 dark:text-green-400"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-        aria-hidden="true">
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          d="M3 19v-8.93a2 2 0 01.89-1.664l7-4.666a2 2 0 012.22 0l7 4.666A2 2 0 0121 10.07V19M3 19a2 2 0 002 2h14a2 2 0 002-2M3 19l6.75-4.5M21 19l-6.75-4.5M3 10l6.75 4.5M21 10l-6.75 4.5m0 0l-1.14.76a2 2 0 01-2.22 0l-1.14-.76" />
-      </svg>
-      <h3 class="mt-4 text-lg font-medium text-green-900 dark:text-green-100">
+  <div
+    v-if="linkConfirmation === 'panel'"
+    class="space-y-5 text-sm text-gray-700 dark:text-gray-300"
+    data-testid="magic-link-sent">
+    <div role="status" class="space-y-1">
+      <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
         {{ t('web.auth.magicLink.checkEmail') }}
-      </h3>
-      <p class="mt-2 text-sm text-green-800 dark:text-green-200">
-        {{ t('web.auth.magicLink.sentTo', { email }) }}
-      </p>
-      <p class="mt-3 text-xs text-green-700 dark:text-green-300">
-        {{ t('web.auth.magicLink.linkExpiresIn') }}
+      </h2>
+      <p class="break-words">{{ t('web.help.magic_confirmation', { email }) }}</p>
+      <p class="text-xs text-gray-600 dark:text-gray-300">
+        {{ t('web.help.magic_link_expiry') }}
       </p>
     </div>
-
+    <RecoveryRegionHelp destination="/signin" />
     <button
       type="button"
       @click="handleTryAgain"
-      class="text-sm text-brand-600 transition duration-300 ease-in-out hover:underline dark:text-brand-400"
+      class="font-medium text-brand-700 underline underline-offset-2 dark:text-brand-300"
       data-testid="try-different-email">
       {{ t('web.auth.magicLink.tryDifferentEmail') }}
     </button>
@@ -569,7 +569,7 @@ data-testid="passkey-panel">
 
           <!-- Helper text -->
           <p class="text-center text-sm text-gray-500 dark:text-gray-400">
-            {{ t('web.login.secure_link_helper') }}
+            {{ t('web.help.sign_in_address') }}
           </p>
         </form>
 
@@ -595,6 +595,7 @@ data-testid="passkey-panel">
               {{ currentError }}
             </p>
           </div>
+          <SignInRegionPicker v-if="credentialsRejected && !lockoutStatus" after-error />
 
           <div class="space-y-4">
             <!-- Email field -->
@@ -613,10 +614,10 @@ data-testid="passkey-panel">
                 :disabled="isLoading"
                 :aria-invalid="currentError && !lockoutStatus ? 'true' : undefined"
                 :aria-describedby="currentError && !lockoutStatus ? 'signin-error' : undefined"
-                class="block w-full appearance-none rounded-md
+                class="block w-full scroll-my-2 appearance-none rounded-md
                        border border-gray-300 px-3 py-2 text-lg
                        text-gray-900 placeholder:text-gray-500
-                       focus:border-brand-500 focus:outline-none focus:ring-brand-500
+                       focus:border-brand-500 focus:ring-2 focus:ring-brand-500 focus:outline-none
                        disabled:cursor-not-allowed disabled:opacity-50
                        dark:border-gray-600 dark:bg-gray-700 dark:text-white
                        dark:placeholder:text-gray-400 dark:focus:border-brand-500
@@ -715,15 +716,21 @@ data-testid="passkey-panel">
             </button>
             <!-- Loading state announcement (screen reader only) -->
             <div
-              v-if="isLoading"
               aria-live="polite"
               aria-atomic="true"
               class="sr-only">
-              {{ t('web.COMMON.form_processing') }}
+              {{ isLoading ? t('web.COMMON.form_processing') : '' }}
             </div>
           </div>
         </form>
       </TabPanel>
+      <div role="status">
+        <p
+          v-if="linkConfirmation === 'inline'"
+          class="mt-4 text-sm wrap-break-word text-gray-700 dark:text-gray-300">
+          {{ t('web.help.magic_confirmation', { email }) }}
+        </p>
+      </div>
     </TabPanels>
   </TabGroup>
 </template>

@@ -274,7 +274,7 @@ Scheduled jobs (`lib/onetime/jobs/scheduled/`) run inside one long-lived process
 **Run one scheduler process per datastore.** Nothing coordinates between scheduler processes: there is no cross-process lock or leader election for scheduled jobs. The `SET NX` calls in this directory (`BaseWorker`, `DlqEmailConsumerJob`) are per-message idempotency claims, not job locks. A second scheduler on the same datastore runs every job a second time.
 
 - `docker/compose/docker-compose.full.yml` defines a single `scheduler` service with a fixed container name, so it cannot be scaled by accident.
-- The S6 image runs web, scheduler and worker in one container. Replicating that container replicates the scheduler; additional replicas should run the web server only (see `docker/s6/README.md`, "Web Server Only").
+- The lite image, with your own datastore, runs web and scheduler in one container, and the worker with `JOBS_ENABLED=true`. Replicating that container replicates the scheduler; additional replicas should run the web server only (see `docker/s6/README.md`, "Web Server Only").
 
 Within the one process, rufus-scheduler does not stop a job from overlapping itself when a run outlasts its interval. A job that must not overlap passes `overlap: false` to `every` / `cron` (`DomainRefreshJob` does): a tick that fires while the previous run is still working is skipped, not queued. `MaintenanceJob` documents why its jobs tolerate overlap instead.
 

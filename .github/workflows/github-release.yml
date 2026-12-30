@@ -60,6 +60,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The publisher has finished. Check the quick starts at its exact commit
+  # independently of creating the release page. A prerelease does not
+  # publish the stable tag documented in Compose and the README.
+  verify-published:
+    if: >-
+      github.repository == 'onetimesecret/onetimesecret' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      startsWith(github.event.workflow_run.head_branch, 'v') &&
+      !contains(github.event.workflow_run.head_branch, '-')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/compose-smoke.yml
+
   release:
     name: Create GitHub release
     # Only a v* tag push starts the image workflow with event `push`; its
@@ -72,7 +86,7 @@ jobs:
         github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-24.04
     # Longer than the script can take when nothing answers in time: about
-    # 17 minutes for the registry (eight requests of 30 s, each retried three
+    # 13 minutes for the registry (six requests of 30 s, each retried three
     # times), 9.5 for the GitLab release (ten requests of 30 s and nine
     # pauses of 30 s) and 6.5 for the lookup of imported merge requests (three
     # requests of 30 s, each retried three times), after which it still

@@ -6,6 +6,7 @@ import re
 import socket
 from datetime import datetime, timezone
 from typing import Literal
+from urllib.parse import unquote
 
 from .diagnostics import _diag, _kv
 
@@ -40,14 +41,46 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 # Onetime::Application::RequestLogger::CAPABILITY_ROUTES and the Caddy
 # example's onetime-log-redaction snippet.
 _CAPABILITY_ROUTES = (
-    "secret|receipt|private|metadata|incoming|l|forgot|reset-password"
+    "secret|secrets|receipt|private|metadata|incoming|l|forgot|reset-password"
     "|invite|i|invitations|link-sso|sso-link-confirm|confirm"
 )
-_CAPABILITY_PATH_RE = re.compile(
-    r"(/(?:" + _CAPABILITY_ROUTES + r"))/[^\s\"'?#,)\]}]+",
-    re.IGNORECASE,
+# Backslashes in a path. The web server and the app read one as a slash. In a
+# serialized record, those before a quote belong to the quote: without them the
+# record is no longer valid JSON.
+_BACKSLASHES = r"\\+(?![\\\"])"
+_PATH_CHARS = r"(?:[^\s\"'?#,)\]}\\]|" + _BACKSLASHES + r")+"
+_CAPABILITY_ROUTE = (
+    r"([/\\](?:" + _CAPABILITY_ROUTES + r"))(?:/|" + _BACKSLASHES + r")"
 )
+_CAPABILITY_ROUTE_RE = re.compile(_CAPABILITY_ROUTE, re.IGNORECASE)
+_CAPABILITY_PATH_RE = re.compile(
+    _CAPABILITY_ROUTE + r"(?!\[REDACTED\])" + _PATH_CHARS, re.IGNORECASE
+)
+# A path-like run inside a text: starts at a slash, stops where
+# _CAPABILITY_PATH_RE stops.
+_PATH_RUN_RE = re.compile(r"/" + _PATH_CHARS)
 _REDACTED = "[REDACTED]"
+
+
+def _redact_encoded_route(match: re.Match) -> str:
+    """Cut a path at its first percent sign if it hides a capability route.
+
+    ``/%73ecret/<id>`` and ``/secret%2F<id>`` reach the same page as
+    ``/secret/<id>``. The path is decoded only to classify it: decoded text
+    could hold a quote and break a serialized record.
+    """
+    run = match.group(0)
+    prefix, percent, _ = run.partition("%")
+    if not percent or _CAPABILITY_ROUTE_RE.search(prefix):
+        return run
+    decoded = run
+    for _ in range(3):
+        # NUL bytes and bytes that are not UTF-8 can split a route name.
+        decoded = unquote(decoded, errors="ignore").replace("\0", "")
+    decoded = decoded.replace("\\", "/")
+    if _CAPABILITY_ROUTE_RE.search(decoded):
+        return prefix + _REDACTED
+    return run
 
 
 def redact_capability_paths(text: str) -> str:
@@ -60,6 +93,8 @@ def redact_capability_paths(text: str) -> str:
     """
     if "/" not in text:
         return text
+    if "%" in text:
+        text = _PATH_RUN_RE.sub(_redact_encoded_route, text)
     return _CAPABILITY_PATH_RE.sub(lambda m: f"{m.group(1)}/{_REDACTED}", text)
 
 

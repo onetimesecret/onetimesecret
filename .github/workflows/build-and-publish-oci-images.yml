@@ -21,11 +21,15 @@ name: Build and Publish OCI Images
 #
 # OCI image tagging strategy:
 #
-# Release tags (v1.0.0):          v{version}, latest
-# Pre-release tags (v1.0.0-rc1):  v{version}, next (any tag with a suffix)
+# Release tags (v1.2.3):          v{version}, v1.2, latest
+# Pre-release tags (v1.2.3-rc1):  v{version}, next (any tag with a suffix)
 # Branch push:                    {branch-name}, edge (no trigger sends one)
 # Manual dispatch:                dev (or version_tag if provided)
 # Scheduled (nightly):            nightly
+#
+# v1.2, latest and next move forward only: a fix for an older line moves its
+# own v1.1 and not latest (.github/scripts/image-tags.sh has the rules). The
+# exception is a manual dispatch from develop, which moves next.
 #
 # IMAGE_TAG carries the v-prefixed version for release builds;
 # empty for non-release builds (only EXTRA_TAGS apply).
@@ -359,18 +363,14 @@ jobs:
           # Build comma-separated list of extra tags based on event context
           EXTRA_TAGS=""
 
-          # Release tag (v1.0.0 → latest). A tag with a suffix is a
-          # pre-release (v1.0.0-rc1, v1.0.0-beta1 → next): the same test
-          # as the release pages, which mark every such tag a pre-release
-          # (tools/ci/gitlab-release.py, .github/scripts/github-release.sh).
-          # tools/testsuite/github-release-test.sh checks the three agree.
+          # Release tag (v1.2.3 → v1.2 and latest) or pre-release
+          # (v1.2.3-rc1, v1.2.3-beta1 → next). The script compares the tag
+          # with the others in this checkout (fetch-depth: 0), so none of
+          # these moves back.
+          # tools/testsuite/github-release-test.sh checks that it and the
+          # release pages agree on what a pre-release is.
           if [[ "$GITHUB_REF" =~ ^refs/tags/v ]]; then
-            TAG_NAME="${GITHUB_REF#refs/tags/}"
-            if [[ "$TAG_NAME" == *-* ]]; then
-              EXTRA_TAGS="next"
-            else
-              EXTRA_TAGS="latest"
-            fi
+            EXTRA_TAGS="$(./.github/scripts/image-tags.sh "${GITHUB_REF#refs/tags/}")"
           fi
 
           # Branch push → edge
@@ -381,7 +381,7 @@ jobs:
             EXTRA_TAGS="${EXTRA_TAGS:+${EXTRA_TAGS},}${BRANCH_TAG},edge"
           fi
 
-          # develop branch → next
+          # develop branch → next (a manual dispatch from it)
           if [[ "$GITHUB_REF" == "refs/heads/develop" ]]; then
             EXTRA_TAGS="${EXTRA_TAGS:+${EXTRA_TAGS},}next"
           fi
@@ -788,7 +788,7 @@ jobs:
             echo "## OCI Image Build Complete"
             echo ""
             echo "**Bake file:** docker/bake.hcl"
-            echo "**Targets:** ci (main, s6, lite)"
+            echo "**Targets:** ci (main, lite)"
             echo "**Platforms:** ${BUILD_PLATFORMS}"
             echo "**Version:** ${BUILD_VERSION}"
             echo "**Image tag:** ${BUILD_IMAGE_TAG:-*(none — non-tag build)*}"

@@ -1,6 +1,6 @@
 # OCI Build Architecture
 
-The build workflow produces multiple OCI image variants from a single codebase, targeting both Docker and Podman runtimes across GitHub Actions CI and a self-hosted Gitolite build server. The core design separates reusable build infrastructure (Ruby, Node, system packages) into a shared base image that is built once and injected into downstream Dockerfiles via named build contexts, eliminating duplication across the main, S6 multi-process, and lite all-in-one variants. Docker Bake orchestrates the dependency graph in CI, while the Gitolite post-receive hook achieves the same result using native Podman `--build-context` flags with no additional tooling. Both paths read from the same Dockerfiles and produce identical images. The architecture is designed to share the base across v0.24 and v0.23 codebases, so that Ruby and Node version pins, system package lists, and security patches propagate to both versions from a single file change.
+The build workflow produces multiple OCI image variants from a single codebase, targeting both Docker and Podman runtimes across GitHub Actions CI and a self-hosted Gitolite build server. The core design separates reusable build infrastructure (Ruby, Node, system packages) into a shared base image that is built once and injected into downstream Dockerfiles via named build contexts, eliminating duplication across the main and lite all-in-one variants. Docker Bake orchestrates the dependency graph in CI, while the Gitolite post-receive hook achieves the same result using native Podman `--build-context` flags with no additional tooling. Both paths read from the same Dockerfiles and produce identical images. The architecture is designed to share the base across v0.24 and v0.23 codebases, so that Ruby and Node version pins, system package lists, and security patches propagate to both versions from a single file change.
 
 ## File Layout
 
@@ -9,12 +9,12 @@ docker/
   base.dockerfile          Shared: Ruby 3.4 + Node 26 + build tools + yq + appuser (UID 1001)
   bake.hcl                 Orchestration: targets, tag function, registry routing
   entrypoints/             App-specific startup logic
-  s6/services/             S6 process supervision definitions
+  s6/                      Services that s6-overlay runs in the lite image
   variants/
-    lite.dockerfile        All-in-one (app + Redis, ephemeral)
+    lite.dockerfile        All-in-one (app + Redis under s6-overlay, ephemeral)
     caddy.dockerfile       TLS proxy
 
-Dockerfile                 App stages only: dependencies, frontend-dependencies → build → final-s6 / final
+Dockerfile                 App stages only: dependencies, frontend-dependencies → build → final
 `.oci-build.json            Repo-side Gitolite build contract (base + variant declarations)
 `build-and-deploy.py`      Gitolite post-receive hook; reference copy in scripts/, deployed on the build server
 ```
@@ -22,25 +22,25 @@ Dockerfile                 App stages only: dependencies, frontend-dependencies 
 ## Build Graph
 
 ```
-base.dockerfile   Dockerfile                                    lite.dockerfile
-┌─────────┐      ┌───────────────────────┐                     ┌──────────────┐
-│  base   │─────▶│ frontend-dependencies │ build platform      │     lite     │
-│ (tools) │      │        (pnpm)         │                     │ (app+redis)  │
-└────┬────┘      └───────────┬───────────┘                     └──────▲───────┘
-     │                       │                                        │ context
-     │           ┌───────────▼───────────┐                     ┌──────┴───────┐
-     │           │         build         │ build platform      │     main     │
-     │           │     (vite, meta)      │                     │   (final)    │
-     │           └─────┬───────────┬─────┘                     └──────▲───────┘
-     │                 │  assets   │                                  │
-     │           ┌─────▼────┐ ┌────▼─────┐                            │
-     │           │ final-s6 │ │  final   │────────────────────────────┘
-     │           │  (+S6)   │ │(default) │
-     │           └─────▲────┘ └────▲─────┘
-     │                 │   gems    │
-     │           ┌─────┴───────────┴─────┐
-     └──────────▶│     dependencies      │ target platform
-                 │       (bundle)        │
+base.dockerfile   Dockerfile                             lite.dockerfile
+┌─────────┐      ┌───────────────────────┐              ┌─────────────────┐
+│  base   │─────▶│ frontend-dependencies │ build        │      lite       │
+│ (tools) │      │        (pnpm)         │ platform     │ (app+redis+s6)  │
+└────┬────┘      └───────────┬───────────┘              └────────▲────────┘
+     │                       │                                   │ context
+     │           ┌───────────▼───────────┐                       │
+     │           │         build         │ build                 │
+     │           │     (vite, meta)      │ platform              │
+     │           └───────────┬───────────┘                       │
+     │                       │ assets                            │
+     │           ┌───────────▼───────────┐                       │
+     │           │         final         │───────────────────────┘
+     │           │    (default, main)    │
+     │           └───────────▲───────────┘
+     │                       │ gems
+     │           ┌───────────┴───────────┐
+     └──────────▶│     dependencies      │ target
+                 │       (bundle)        │ platform
                  └───────────────────────┘
 ```
 
@@ -48,7 +48,7 @@ base.dockerfile   Dockerfile                                    lite.dockerfile
 
 `frontend-dependencies` and `build` run on the build platform (`FROM --platform=$BUILDPLATFORM base`). Their output (compiled assets, `generated/`, `package.json`) is architecture-independent, so a multi-arch build compiles it once, natively, and copies it into every architecture's image. Before this split the arm64 Vite build ran under QEMU, about 6x slower than native. `dependencies` stays on the target platform because native gem extensions must match the final image. In a single-platform build both platforms are the same and nothing changes.
 
-`final` and `final-s6` start fresh from `ruby:3.4-slim` (not from base). Base carries build-essential, git, python3 (~400MB) needed for `bundle install` and `pnpm install` but unwanted in production images (~200MB).
+`final` starts fresh from `ruby:3.4-slim` (not from base). Base carries build-essential, git, python3 (~400MB) needed for `bundle install` and `pnpm install` but unwanted in production images (~200MB).
 
 ## Two Build Paths, Same Images
 
@@ -61,7 +61,7 @@ v* tag push (from GitLab, through the push mirror)
       → build-and-publish
         → docker/bake-action@v7
           → reads docker/bake.hcl
-            → resolves target DAG (base → main/s6, main → lite)
+            → resolves target DAG (base → main, main → lite)
             → pushes to GHCR + DockerHub (or custom registry)
 ```
 
@@ -106,15 +106,14 @@ Target   Dockerfile                        Stage      Description
 ──────   ──────────────────────────────     ────────   ──────────────────────────────
 base     docker/base.dockerfile            —          Build toolchain (not pushed)
 main     Dockerfile                        final      Single-process production image
-s6       Dockerfile                        final-s6   Multi-process (S6 overlay)
-lite     docker/variants/lite.dockerfile   —          All-in-one with embedded Redis
+lite     docker/variants/lite.dockerfile   —          All-in-one with embedded Redis (S6 overlay)
 caddy    docker/variants/caddy.dockerfile  —          TLS reverse proxy
 
 Group     Targets                When
 ───────   ─────────────────────  ─────────────────────────────────────
 default   main                   pnpm docker:build
-ci        main, s6, lite         GitHub Actions
-all       main, s6, lite, caddy  Full local build
+ci        main, lite             GitHub Actions
+all       main, lite, caddy      Full local build
 ```
 
 ## Tag Strategy
@@ -122,14 +121,14 @@ all       main, s6, lite, caddy  Full local build
 Two variables control Docker image tags:
 
 - **`IMAGE_TAG`** — v-prefixed version for release builds (e.g. `v0.24.0-rc15`). Empty for non-release builds, which suppresses the version tag entirely.
-- **`EXTRA_TAGS`** — comma-separated additional tags (e.g. `latest`, `next`, `nightly`). Always applied when non-empty.
+- **`EXTRA_TAGS`** — comma-separated additional tags (e.g. `v0.24`, `latest`, `next`, `nightly`). Always applied when non-empty.
 
 `VERSION` (clean semver) is used only for build args and OCI labels — never as a Docker tag.
 
 ```
 Event                 IMAGE_TAG         EXTRA_TAGS            Registries
 ────────────────────  ────────────────  ────────────────────  ──────────────────────────────
-v1.0.0 tag push       v1.0.0            latest                GHCR + DockerHub (or custom)
+v1.0.0 tag push       v1.0.0            v1.0,latest           GHCR + DockerHub (or custom)
 v1.0.0-rc1 tag push   v1.0.0-rc1        next                  "
 v1.0.0-beta1 tag push v1.0.0-beta1      next                  "
 Branch push           (empty)           {branch-name},edge    "
@@ -138,7 +137,15 @@ Manual dispatch       (empty)           dev or custom         "
 Nightly schedule      (empty)           nightly               "
 ```
 
-A tag with any suffix after the version (`-rc1`, `-beta1`, `-alpha.2`) is a pre-release and moves `next`; only a tag without one moves `latest`. The release pages use the same test.
+A tag with any suffix after the version (`-rc1`, `-beta1`, `-alpha.2`) is a pre-release and moves `next`; only a tag without one moves its line's tag (`v1.0`) and `latest`. The release pages use the same test.
+
+These three tags move forward only. `.github/scripts/image-tags.sh` compares the pushed tag with the other version tags:
+
+- `vX.Y` moves to the newest release of that line.
+- `latest` moves to the newest release of all, so v1.1.9 after v1.2.3 moves `v1.1` and not `latest`.
+- `next` moves to the newest pre-release of a version that is not released, when no version is newer. A manual dispatch from `develop` moves it too, without this check.
+
+The workflow runs from the tagged commit. Tags and release branches from before this script have the old rule, which moves `latest` for every release. A release branch needs this change before its next tag.
 
 `REGISTRY_MODE=custom` routes all tags to a single private registry instead of GHCR+DockerHub.
 
@@ -169,7 +176,6 @@ The Gitolite post-receive hook does not use bakah — it uses native `podman bui
   "variants": [
     // Order matters: dependencies must precede dependents.
     { "suffix": "", "dockerfile": "Dockerfile", "target": "final" },
-    { "suffix": "-s6", "dockerfile": "Dockerfile", "target": "final-s6" },
     {
       "suffix": "-lite",
       "dockerfile": "docker/variants/lite.dockerfile",
@@ -329,9 +335,11 @@ apply deployment-specific platform policy.
 
 **No standalone `docker build` fallback.** `FROM base` in the Dockerfile resolves only when Bake (or Podman with `--build-context`) injects it. Could keep inline base stages that Bake overrides, but then base is maintained in two places. Chose single source of truth over convenience.
 
-**Final images don't inherit from base.** `final` and `final-s6` start from `ruby:3.4-slim` and COPY artifacts from the build stages. This keeps production images at ~200MB instead of ~600MB.
+**Final images don't inherit from base.** `final` starts from `ruby:3.4-slim` and COPYs artifacts from the build stages. This keeps production images at ~200MB instead of ~600MB.
 
 **Lite uses `FROM main` context, not a registry digest.** The old lite.dockerfile pinned `ghcr.io/onetimesecret/...@sha256:...` — a digest that went stale on every main image update. Now Bake/Podman builds main first and injects it. Always in sync, zero manual maintenance.
+
+**One supervised image, not two.** Until v0.27.1 a separate `-s6` image ran web, scheduler and worker under s6-overlay without a datastore, and lite started Redis and the app from a shell script. Lite now runs on s6-overlay and turns its bundled Redis off when it is given another datastore, so it covers both uses.
 
 **Podman path uses native `--build-context`, not bakah.** The Gitolite hook runs on a Linux server where `podman build --build-context name=container-image://image` works natively. No extra binary to install or maintain. Bakah is available as an alternative for teams that want full bake.hcl execution via Podman.
 

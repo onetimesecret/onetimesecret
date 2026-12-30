@@ -22,12 +22,14 @@
 # and only retries a deferred federated claim that failed (#4754 review, F2).
 #
 # In full auth mode a sign-up has no password until its owner follows the
-# emailed link and chooses one. Verifying such an account here leaves it open
-# with nothing to sign in with; the command says so, and what is missing given
-# the methods the install accepts (full.restrict_to in auth.yaml). Where passwords are
-# accepted the owner then chooses one through the password reset on the sign-in
-# page. In demo mode that link reaches only an address the mail policy permits,
-# and the command says when this one is not.
+# emailed link and chooses one. A password that release 0.27.0 stored at
+# sign-up is removed here, because whoever chose it had not proven the address,
+# and the command says so. Verifying a pending sign-up can therefore leave it
+# open with nothing to sign in with; the command says that too, and what is
+# missing given the methods the install accepts (full.restrict_to in
+# auth.yaml). Where passwords are accepted the owner then chooses one through
+# the password reset on the sign-in page. In demo mode that link reaches only an
+# address the mail policy permits, and the command says when this one is not.
 #
 # Usage:
 #   bin/ots customers verify user@example.com      # Lookup by email
@@ -116,6 +118,12 @@ module Onetime
         # "already verified" as the whole story.
         if op.federation_claimed?
           puts "Applied the pending federated subscription to #{obscured}'s default workspace"
+        end
+
+        # Also said when the account can still sign in another way, which the
+        # notice below is silent about.
+        if op.sign_up_password_removed?
+          puts 'Removed the password the account had before this verification.'
         end
 
         return unless op.no_sign_in_method?

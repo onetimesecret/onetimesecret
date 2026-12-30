@@ -5,6 +5,7 @@
 require_relative '../features/boolean_encoding'
 require_relative '../features/guarded_config_writes'
 require_relative '../../mail/provider_registry'
+require_relative 'sender_domain_proof'
 
 #
 # CustomDomain::MailerConfig - Per-domain mail sender configuration
@@ -30,6 +31,8 @@ require_relative '../../mail/provider_registry'
 #     that check ends without an answer. Only a definite no demotes it
 #     (derive_verification_status). verification_status itself is the last
 #     known good state, so every reader of it agrees.
+#   - A sender becomes verified only once its organization has proven the
+#     sender domain with a TXT record of its own (SenderDomainProof)
 #
 # DNS Data Storage (two-field design):
 #   - provider_dns_data (jsonkey): Raw provider response hash, shape varies by provider.
@@ -39,6 +42,7 @@ require_relative '../../mail/provider_registry'
 #
 class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   include Familia::Features::Autoloader
+  include Onetime::CustomDomain::SenderDomainProof
 
   # Supported mail provider types, derived from the authoritative
   # Onetime::Mail::ProviderRegistry. Historical ordering (smtp first)
@@ -94,6 +98,13 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   # These are set by workers after check completes
   field :dns_verified           # All DNS records have value_matches=true
   field :provider_verified      # Provider API confirms domain is verified
+
+  # The value of the organization's TXT record on the sender domain, as the
+  # last DNS check found it; SenderDomainProof::MISSING when it was not there,
+  # SenderDomainProof::CUSTOM_DOMAIN when the sender became verified without
+  # one and no check had asked for it. Blank on a sender that is not verified
+  # yet, or was before the record existed.
+  field :sender_domain_proof
 
   # Sending mode: 'platform' (OTS manages DNS via provider API) or
   # future modes like 'byodns' (customer manages DNS manually).
@@ -257,7 +268,11 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   # address.
   #
   # Any other config gets the status the two checks give, once both jobs
-  # are terminal. An unknown outcome does not verify it.
+  # are terminal. An unknown outcome does not verify it. Nor do two passes
+  # while the organization has not proven the sender domain
+  # (SenderDomainProof): the provider's records are the same for everybody who
+  # names that domain. Decided here, on the stored record, so a check that
+  # started when no proof was needed cannot verify a sender that needs one now.
   #
   # @param refuted [Boolean] whether the check found a definite no that
   #   neither outcome carries (CheckProviderVerification). A verified config
@@ -268,7 +283,7 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     completed = jobs_completed?
     refuted ||= [dns_verified, provider_verified].any? { |outcome| parse_boolean_field(outcome) == false }
 
-    self.verification_status = computed_verification_status if verified? ? refuted : completed
+    self.verification_status = permitted_verification_status(computed_verification_status) if verified? ? refuted : completed
     verification_status if completed
   end
 
@@ -427,6 +442,7 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   #
   # Returns the DNS records that must be configured at the domain registrar.
   # After provisioning, this returns the actual records from the provider,
+  # with the organization's proof of the sender domain when it needs one,
   # enriched with per-record DNS check results when available.
   #
   # Each record includes:
@@ -436,12 +452,13 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   #   - status: Overall verification status ('pending', 'verified', 'failed')
   #   - dns_exists: Whether the DNS record was found (from DnsRecordCheckWorker)
   #   - value_matches: Whether the DNS value matches provisioned value
+  #   - proves_ownership: true on the organization's proof of the sender domain
   #
   # @return [Array<Hash>] DNS records for user to configure
   def required_dns_records
     return [] unless provisioned?
 
-    data                   = dns_records.value
+    data                   = sender_dns_records
     dns_checks             = dns_check_results&.value || []
     provider_data          = provider_dns_data&.value || {}
     provider_records       = provider_data['dns_records'] || []
@@ -480,6 +497,12 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
         result['dns_exists']    = check['dns_exists']
         result['value_matches'] = check['value_matches']
         result['error']         = check['error'] if !check['value_matches'] && PUBLIC_DNS_ERRORS.include?(check['error'])
+      end
+
+      # The provider knows nothing of the organization's own record.
+      if Onetime::CustomDomain::SenderDomainProof.proof_record?(record)
+        result['proves_ownership'] = true
+        next result.compact
       end
 
       apply_provider_verification(result, provider_records, domain_provider_status, provider_data['raw_provider_response'])

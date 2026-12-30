@@ -346,6 +346,10 @@ module Onetime
       # once the EXEC went through, and the copy then counts as loaded for
       # the new organization.
       #
+      # The former organization's SSO ends in the same transaction
+      # (#start_new_ownership). Not when the record already has this
+      # organization: nothing changes hands then.
+      #
       # @param new_org_id [String] objid of the organization taking the record
       # @param watch_keys [Array<String>] keys to watch besides the record key
       # @param pre_check [#call, nil] called with the connection after WATCH
@@ -358,24 +362,62 @@ module Onetime
         raise ArgumentError, 'An organization is required' if new_org_id.to_s.empty?
         raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
 
-        check        = ->(conn) {
+        changes_hands = org_id.to_s != new_org_id.to_s
+        generation    = nil
+        check         = ->(conn) {
           refuse_new_owner_during_removal!
           pre_check&.call(conn)
+          generation = stored_ownership_generation + (changes_hands ? 1 : 0)
         }
-        now          = OT.now.to_i
-        result       = guard_partial_write(watch_keys: watch_keys, pre_check: check) do
+        now           = OT.now.to_i
+        result        = guard_partial_write(watch_keys: watch_keys, pre_check: check) do
           transaction do
             yield
             hset('org_id', serialize_value(new_org_id))
             hset('updated', serialize_value(now))
+            start_new_ownership(generation) if changes_hands
             touch_instances!
           end
         end
-        self.org_id  = new_org_id
-        self.updated = now
-        clear_dirty!(:org_id, :updated)
+        self.org_id   = new_org_id
+        self.updated  = now
+
+        self.ownership_generation = generation
+        clear_dirty!(:org_id, :updated, :ownership_generation)
         mark_synced!
         result
+      end
+
+      # The ownership generation as stored now, not as this copy loaded it.
+      #
+      # @return [Integer] 0 for a record that never changed organization
+      def stored_ownership_generation
+        deserialize_value(hget('ownership_generation'), field_name: :ownership_generation).to_i
+      end
+
+      # Whether the record still has the organization this copy was loaded
+      # with, and had it without a break. org_id alone does not say so: a
+      # domain can come back to an organization it left.
+      #
+      # @return [Boolean]
+      def ownership_unchanged?
+        stored_state_for_org == :stored && stored_ownership_generation == ownership_generation.to_i
+      end
+
+      # Queues what a change of organization ends, in the MULTI that writes
+      # the new org_id: the former organization's SSO configuration and its
+      # sign-in outcome are deleted and the generation is stored. Together,
+      # because the configuration decides whose provider may sign people in to
+      # the organization the domain has: an interrupted move must not leave
+      # one without the other.
+      #
+      # @param generation [Integer] stored_ownership_generation + 1, read
+      #   after WATCH on the record key
+      # @return [void]
+      def start_new_ownership(generation)
+        hset('ownership_generation', serialize_value(generation))
+        Onetime::CustomDomain::SsoConfig.queue_removal(identifier)
+        nil
       end
 
       # Adds the record to an organization's domains collection
@@ -811,7 +853,8 @@ module Onetime
         return yield if display_domain.to_s.empty?
 
         # The same canonical-host check create! applies, before the claim.
-        self.class.refuse_canonical_overlap!(display_domain.to_s.downcase)
+        # It is given the name as stored, the string the claim is made for.
+        self.class.refuse_canonical_overlap!(display_domain.to_s)
         ascii_name, created = claim_ascii_for_new_record!
         begin
           result = yield

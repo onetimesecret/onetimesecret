@@ -152,6 +152,13 @@ below) and its `jwt ~> 2` pin held the whole bundle off jwt 3.x. Apple is a
 is in that map (`'saml'`) and is tenant-eligible, because its issuer is the
 tenant's own IdP EntityID.
 
+A new identity is refused with `sso_failed` when its uid is longer than 1024
+bytes or its resolved issuer is longer than 1280 bytes
+(`IDENTITY_UID_MAX_BYTES` and `IDENTITY_ISSUER_MAX_BYTES` in
+`apps/web/auth/config/features/omniauth.rb`). Connect in the account settings
+answers `identity_connect_conflict` instead. A strategy whose uid is a
+composite value has to stay below that.
+
 ## Known provider quirks
 
 - **Apple** (`omniauth-apple`): issuer-capable, but via a **static strategy
@@ -280,7 +287,8 @@ tenant's own IdP EntityID.
   - **Tenant identities are scoped to the domain.** On a tenant surface the
     issuer half of the key is
     `Onetime::SsoProvider::Saml.tenant_issuer(domain_id, idp_entity_id)`
-    — `"<domain_id>|<EntityID>"` — not the bare EntityID. A SAML EntityID is
+    — `"<domain_id>|<EntityID>"`, or `"<domain_id>~<n>|<EntityID>"` once the
+    domain was transferred to another organization — not the bare EntityID. A SAML EntityID is
     an unauthenticated name a tenant admin asserts alongside their **own**
     signing certificate (nothing like OIDC discovery ties it to an origin),
     so on a bare-EntityID key tenant B could configure tenant A's EntityID

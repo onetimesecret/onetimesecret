@@ -135,6 +135,12 @@ export const emailDnsRecordSchema = z.object({
 
   /** Whether this record is advisory (recommended but not required for verification). */
   optional: z.boolean().optional(),
+
+  /**
+   * Whether this record proves the sender domain for the organization. The
+   * provider does not check it, so provider_verified is absent.
+   */
+  proves_ownership: z.boolean().optional(),
 });
 
 export type EmailDnsRecord = z.infer<typeof emailDnsRecordSchema>;

@@ -60,6 +60,8 @@ export function useSecretActivity(orgExtid: Ref<string>) {
   /** details.retention from the last response; null for older backends. */
   const retention = ref<SecretActivityRetention | null>(null);
 
+  // Keep the last request separate from the offset of the rows still on screen.
+  let requestedOffset = 0;
   let abortController: AbortController | null = null;
 
   const count = computed(() => records.value.length);
@@ -97,17 +99,26 @@ export function useSecretActivity(orgExtid: Ref<string>) {
     isLoading.value = true;
 
     try {
-      const response = await $api.get(`/api/organizations/${orgExtid.value}/secret-activity`, {
-        params: { offset: Math.max(0, targetOffset), limit: limit.value },
-        signal: controller.signal,
-      });
+      requestedOffset = Math.max(0, targetOffset);
+      const url = `/api/organizations/${orgExtid.value}/secret-activity`;
+      const params = { offset: requestedOffset, limit: limit.value };
+      const readPage = () => $api.get(url, { params, signal: controller.signal });
+      const parsePage = (data: unknown) =>
+        gracefulParse(secretActivityResponseSchema, data, 'SecretActivityResponse');
 
-      // A newer fetchPage (or abort()) may have superseded this request after
-      // its response already arrived — axios only rejects when the abort lands
-      // mid-flight. Never apply a superseded response over the current state.
+      // Check cancellation before parsing, which reports malformed responses.
+      let response = await readPage();
       if (controller.signal.aborted) return;
+      let result = parsePage(response.data);
 
-      const result = gracefulParse(secretActivityResponseSchema, response.data, 'SecretActivityResponse');
+      // A concurrent trim can remove the last row between lookup and hydration.
+      // Retry once under the same controller before replacing the visible page.
+      if (result.ok && result.data.records.length === 0 && result.data.total > 0) {
+        response = await readPage();
+        if (controller.signal.aborted) return;
+        result = parsePage(response.data);
+      }
+
       if (!result.ok) {
         // Contract mismatch: do NOT degrade to an empty list (see header note).
         records.value = [];
@@ -144,7 +155,8 @@ export function useSecretActivity(orgExtid: Ref<string>) {
 
   const next = () => fetchPage(offset.value + limit.value);
   const prev = () => fetchPage(Math.max(0, offset.value - limit.value));
-  const refresh = () => fetchPage(offset.value);
+  const refresh = () =>
+    fetchPage(error.value || validationError.value ? requestedOffset : offset.value);
 
   return {
     // State

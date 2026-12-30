@@ -40,7 +40,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::UpdateOrganization do
       created: Time.now.to_i,
       updated: Time.now.to_i,
       member_count: 1,
-      save: true
+      persist_fields!: true
     )
   end
 
@@ -103,7 +103,6 @@ RSpec.describe OrganizationAPI::Logic::Organizations::UpdateOrganization do
     allow(organization).to receive(:description=)
     allow(organization).to receive(:billing_email=)
     allow(organization).to receive(:contact_email=)
-    allow(organization).to receive(:updated=)
     allow(organization).to receive(:safe_dump).and_return({
       objid: 'org-123',
       extid: 'ext-org-123',
@@ -350,7 +349,8 @@ RSpec.describe OrganizationAPI::Logic::Organizations::UpdateOrganization do
       it 'updates billing_email locally' do
         expect(organization).to receive(:billing_email=).with('new-billing@example.com')
         expect(organization).to receive(:contact_email=).with('new-billing@example.com')
-        expect(organization).to receive(:save)
+        expect(organization).to receive(:persist_fields!)
+          .with(:display_name, :description, :billing_email, :contact_email)
         run_logic
       end
 
@@ -460,6 +460,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::UpdateOrganization do
 
       it 'does not update billing_email' do
         expect(organization).not_to receive(:billing_email=)
+        expect(organization).to receive(:persist_fields!).with(:display_name)
         expect(Stripe::Customer).not_to receive(:update)
         run_logic
       end

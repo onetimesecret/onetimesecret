@@ -121,19 +121,19 @@ module Core
             request_id: env && env['HTTP_X_REQUEST_ID'],
           }
 
-        event_id = nil
+        event = nil
         Sentry.with_scope do |scope|
           if env
             req = build_rack_request(env)
             scope.set_context('request', Onetime::ErrorHandler.safe_request_context(req))
           end
 
-          event_id = Sentry.capture_exception(error)
+          event = Sentry.capture_exception(error)
         end
 
         http_logger.debug '[sentry] capture_error returned',
           {
-            event_id: event_id,
+            event_id: Onetime::ErrorHandler.sentry_event_id(event),
             exception_class: error.class.name,
             request_id: env && env['HTTP_X_REQUEST_ID'],
           }

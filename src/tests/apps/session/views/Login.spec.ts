@@ -390,6 +390,15 @@ describe('Login.vue auth_error handling', () => {
       expect(alert.text()).toContain('web.login.errors.org_join_failed');
     });
 
+    it('displays sso_account_not_a_member for a linked identity of a non-member', async () => {
+      wrapper = await createWrapper({ auth_error: 'sso_account_not_a_member' });
+      await flushPromises();
+
+      const alert = wrapper.find('[role="alert"]');
+      expect(alert.exists()).toBe(true);
+      expect(alert.text()).toContain('web.login.errors.sso_account_not_a_member');
+    });
+
     it('displays account_closing when an SSO sign-in meets an unfinished closure', async () => {
       wrapper = await createWrapper({ auth_error: 'account_closing' });
       await flushPromises();
@@ -712,7 +721,7 @@ describe('Login.vue auth_error handling', () => {
       // The auth section has replaced its form with "check your email": a
       // past-tense "you can now sign in" above that reads as a contradiction,
       // and no route change happens here to remount this view and clear it.
-      wrapper.findComponent({ name: 'AuthMethodSelector' }).vm.$emit('link-sent');
+      wrapper.findComponent({ name: 'AuthMethodSelector' }).vm.$emit('link-sent', 'panel');
       await nextTick();
 
       expect(wrapper.find('[data-testid="signin-verified-notice"]').exists()).toBe(false);
@@ -781,6 +790,23 @@ describe('Login.vue auth_error handling', () => {
       expect(wrapper.find('[data-testid="signin-auth-notice"]').exists()).toBe(false);
     });
 
+    it('retires the SSO inbox prompt but keeps the verified banner for an inline link', async () => {
+      wrapper = await createWrapper(
+        { auth_notice: 'link_verification_sent' },
+        {},
+        { [SIGNIN_VERIFIED_STATE_KEY]: true }
+      );
+      await flushPromises();
+      expect(wrapper.find('[data-testid="signin-auth-notice"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="signin-verified-notice"]').exists()).toBe(true);
+
+      wrapper.findComponent({ name: 'AuthMethodSelector' }).vm.$emit('link-sent', 'inline');
+      await nextTick();
+
+      expect(wrapper.find('[data-testid="signin-auth-notice"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="signin-verified-notice"]').exists()).toBe(true);
+    });
+
     it('retires the notice once the auth section reports a magic link was sent', async () => {
       wrapper = await createWrapper({ auth_notice: 'link_verification_sent' });
       await flushPromises();
@@ -790,7 +816,7 @@ describe('Login.vue auth_error handling', () => {
       // link_verification_sent is itself a "check your inbox" prompt: keeping it
       // above the magic-link panel stacks two inbox instructions for two
       // different emails.
-      wrapper.findComponent({ name: 'AuthMethodSelector' }).vm.$emit('link-sent');
+      wrapper.findComponent({ name: 'AuthMethodSelector' }).vm.$emit('link-sent', 'panel');
       await nextTick();
 
       expect(wrapper.find('[data-testid="signin-auth-notice"]').exists()).toBe(false);

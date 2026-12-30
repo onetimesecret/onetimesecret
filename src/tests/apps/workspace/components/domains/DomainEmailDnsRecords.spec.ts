@@ -533,6 +533,22 @@ describe('DomainEmailDnsRecords', () => {
     });
   });
 
+  // The mail provider does not check this record, so no provider mark
+  it('says what the ownership record is for and shows no provider mark for it', () => {
+    wrapper = mountComponent({
+      dnsRecords: [
+        { type: 'CNAME', name: 'abc._domainkey.example.com', value: 'abc.dkim.amazonses.com', status: 'pending' },
+        { type: 'TXT', name: '_onetime-sender.example.com', value: 'token', status: 'pending', proves_ownership: true },
+      ],
+    });
+
+    const [provider, ownership] = wrapper.findAll('[data-testid="dns-record-card"]');
+    expect(ownership.text()).toContain('web.domains.email.dns_ownership_hint');
+    expect(ownership.text()).not.toContain('web.domains.email.provider_check_label');
+    expect(provider.text()).not.toContain('web.domains.email.dns_ownership_hint');
+    expect(provider.text()).toContain('web.domains.email.provider_check_label');
+  });
+
   // ─────────────────────────────────────────────────────────────────────────
   // Empty state
   // ─────────────────────────────────────────────────────────────────────────

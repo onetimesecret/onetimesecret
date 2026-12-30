@@ -447,7 +447,26 @@ class TestCapabilityRedaction:
             ("/api/organizations/o1/invitations/tok", "/api/organizations/o1/invitations/[REDACTED]"),
             ("/account/email/confirm/tok", "/account/email/confirm/[REDACTED]"),
             ("/dashboard", "/dashboard"),
-            ("/secrets/abc", "/secrets/abc"),
+            ("/secretary/abc", "/secretary/abc"),
+            ("/api/colonel/secrets", "/api/colonel/secrets"),
+            ("/api/colonel/secrets/abc123", "/api/colonel/secrets/[REDACTED]"),
+            ("/SECRET/abc123", "/SECRET/[REDACTED]"),
+            # The route name, or the slash after it, is percent-encoded.
+            ("/%73ecret/abc123", "/[REDACTED]"),
+            ("/%2573ecret/abc123", "/[REDACTED]"),
+            ("/api/v2/r%65ceipt/abc123/burn", "/api/v2/r[REDACTED]"),
+            ("/secret%2Fabc123", "/secret[REDACTED]"),
+            ("/secret%5cabc123", "/secret[REDACTED]"),
+            ("/sec%00ret/abc123", "/sec[REDACTED]"),
+            ("/%7%003ecret/abc123", "/[REDACTED]"),
+            ("/secret\\abc123", "/secret/[REDACTED]"),
+            ("/api\\secret\\abc123", "/api\\secret/[REDACTED]"),
+            ("/sec%FFret/abc123", "/sec[REDACTED]"),
+            ("/%73ecret/%22abc123", "/[REDACTED]"),
+            ("/%73ecret/abc123/secret/def456", "/[REDACTED]"),
+            ("/secret/%61bc123", "/secret/[REDACTED]"),
+            ("/secret/abc%2D123", "/secret/[REDACTED]"),
+            ("/docs/a%20b", "/docs/a%20b"),
         ],
     )
     def test_redact_capability_paths(self, path, expected):
@@ -468,6 +487,28 @@ class TestCapabilityRedaction:
         e = entries._build_entry(json.dumps(raw), "svc", mode="json")
         assert "abc123" not in e["message"]
         assert "/secret/[REDACTED]" in e["message"]
+
+    def test_json_mode_stays_valid_json_with_an_encoded_route(self):
+        raw = {"message": "GET /%22/%73ecret/%22abc123", "payload": {"path": "/%73ecret/abc123"}}
+        e = entries._build_entry(json.dumps(raw), "svc", mode="json")
+        assert "abc123" not in e["message"]
+        assert json.loads(e["message"])["payload"]["path"] == "/[REDACTED]"
+
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("/secret/abc123", "/secret/[REDACTED]"),
+            ("/api/v2/secret/status", "/api/v2/secret/[REDACTED]"),
+            ("/%73ecret/abc123", "/[REDACTED]"),
+            ("/secret\\abc123", "/secret/[REDACTED]"),
+        ],
+    )
+    def test_json_mode_keeps_a_record_inside_a_record_valid(self, path, expected):
+        # The app's request log line is itself JSON, in the message field.
+        raw = {"message": json.dumps({"path": path, "status": 200})}
+        e = entries._build_entry(json.dumps(raw), "svc", mode="json")
+        inner = json.loads(json.loads(e["message"])["message"])
+        assert inner == {"path": expected, "status": 200}
 
     def test_metadata_mode_redacts_payload(self):
         raw = {"level": "info", "message": "GET /i/tok", "payload": {"uri": "/invite/tok"}}

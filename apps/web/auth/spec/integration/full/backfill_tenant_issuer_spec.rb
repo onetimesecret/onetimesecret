@@ -21,7 +21,9 @@
 #     permitted to access THIS domain (can_access_domain? — org-scoped OR
 #     domain_scope_id == domain.objid). A plain member? check is NOT enough:
 #     one org can host many domains, each with its own issuer.
-#   GATE 2 (provenance): customer.signup_domain_id must equal domain.identifier.
+#   GATE 2 (provenance): customer.signup_domain_id must equal domain.identifier,
+#     on an account that is not from a password sign-up (#4980: that records the
+#     domain too).
 #     Org membership alone can't tell a tenant-IdP-minted '' row from a
 #     platform-IdP-minted one; a blank/mismatched signup_domain_id fails closed
 #     to :skipped_ambiguous_origin so an operator can review manually.
@@ -150,7 +152,9 @@ RSpec.describe 'Tenant issuer backfill operation (#3840 Phase 1)', type: :integr
   #   passed domain_scope_id), or :none.
   # @param signup :match (signup_domain_id = domain.identifier), :blank (unset),
   #   or a String (some other identifier).
-  def create_member(tenant, membership: :domain_scoped, signup: :match, domain_scope_id: nil)
+  # @param origin provisioning_origin; nil models an account created before the
+  #   field existed.
+  def create_member(tenant, membership: :domain_scoped, signup: :match, domain_scope_id: nil, origin: nil)
     cust = Onetime::Customer.new(email: unique_email('member'))
     cust.save
 
@@ -174,10 +178,9 @@ RSpec.describe 'Tenant issuer backfill operation (#3840 Phase 1)', type: :integr
           when :blank then nil
           else signup
           end
-    unless sdi.nil?
-      cust.signup_domain_id = sdi
-      cust.save
-    end
+    cust.signup_domain_id    = sdi unless sdi.nil?
+    cust.provisioning_origin = origin unless origin.nil?
+    cust.save unless sdi.nil? && origin.nil?
     cust
   end
 
@@ -197,8 +200,8 @@ RSpec.describe 'Tenant issuer backfill operation (#3840 Phase 1)', type: :integr
 
   # An in-scope, right-provenance member with a legacy '' identity row — the row
   # the operation SHOULD stamp. Passes both gates.
-  def seed_stampable(tenant, uid: nil, issuer: '', membership: :domain_scoped)
-    cust = create_member(tenant, membership: membership, signup: :match)
+  def seed_stampable(tenant, uid: nil, issuer: '', membership: :domain_scoped, origin: nil)
+    cust = create_member(tenant, membership: membership, signup: :match, origin: origin)
     account_id = insert_account(cust)
     row = insert_identity(account_id: account_id, tenant: tenant, issuer: issuer, uid: uid)
     row.merge(customer: cust, account_id: account_id)
@@ -363,6 +366,35 @@ RSpec.describe 'Tenant issuer backfill operation (#3840 Phase 1)', type: :integr
 
       expect(results.map(&:status)).to eq([:skipped_ambiguous_origin])
       expect(issuer_of(row[:identity_id])).to eq('')
+    end
+
+    # A password sign-up on the domain records the same signup_domain_id as the
+    # domain's SSO (#4980), so the match says nothing about who minted the ''
+    # row. 'invite' is what a simple-mode sign-up with an invitation records.
+    %w[domain_signup invite].each do |origin|
+      it "skips a member whose matching signup_domain_id is from a password sign-up (#{origin})" do
+        tenant = build_tenant
+        row    = seed_stampable(tenant, origin: origin)
+
+        results = new_operation(tenant, dry_run: false).call
+
+        expect(results.map(&:status)).to eq([:skipped_ambiguous_origin])
+        expect(results.first.message).to include("provisioning_origin #{origin}")
+        expect(issuer_of(row[:identity_id])).to eq('')
+      end
+    end
+
+    it 'stamps SSO accounts with a matching signup_domain_id, also when the origin is blank' do
+      tenant = build_tenant
+      jit    = seed_stampable(tenant, origin: 'sso_jit')
+      older  = seed_stampable(tenant)
+      expect(older[:customer].provisioning_origin.to_s).to eq('')
+
+      results = new_operation(tenant, dry_run: false).call
+
+      expect(results.map(&:status)).to eq([:stamped, :stamped])
+      expect(issuer_of(jit[:identity_id])).to eq(tenant_issuer)
+      expect(issuer_of(older[:identity_id])).to eq(tenant_issuer)
     end
   end
 
@@ -634,9 +666,9 @@ RSpec.describe 'Tenant issuer backfill operation (#3840 Phase 1)', type: :integr
     end
 
     it 'entra_id derives the login.microsoftonline.com issuer from tenant_id' do
-      tenant = build_tenant(provider_type: 'entra_id', issuer: nil, tenant_id: 'contoso-uuid')
+      tenant = build_tenant(provider_type: 'entra_id', issuer: nil, tenant_id: 'c0a7050c-1234-4321-8765-0123456789ab')
       op = new_operation(tenant)
-      expect(op.issuer).to eq('https://login.microsoftonline.com/contoso-uuid/v2.0')
+      expect(op.issuer).to eq('https://login.microsoftonline.com/c0a7050c-1234-4321-8765-0123456789ab/v2.0')
       expect(op.provider).to eq('entra')
     end
 

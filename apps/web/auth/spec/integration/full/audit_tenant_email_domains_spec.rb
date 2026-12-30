@@ -161,15 +161,17 @@ RSpec.describe 'Tenant SSO email domain audit (#4734)', type: :integration do
   end
 
   # A JIT-shaped account: Customer with signup provenance, SQL accounts row,
-  # identity row under the tenant's key.
-  def seed_identity(tenant, email, signup: :match, provider: nil, issuer: nil, uid: nil)
+  # identity row under the tenant's key. The origin is blank unless given, as
+  # on an account created before provisioning_origin existed.
+  def seed_identity(tenant, email, signup: :match, origin: nil, provider: nil, issuer: nil, uid: nil)
     cust = Onetime::Customer.new(email: email)
     sdi  = case signup
            when :match then tenant.domain.identifier
            when :blank then nil
            else signup
            end
-    cust.signup_domain_id = sdi unless sdi.nil?
+    cust.signup_domain_id    = sdi unless sdi.nil?
+    cust.provisioning_origin = origin unless origin.nil?
     cust.save
     fixtures << cust
 
@@ -293,6 +295,13 @@ RSpec.describe 'Tenant SSO email domain audit (#4734)', type: :integration do
     end
   end
 
+  it 'reads the rows of the current ownership generation of a transferred saml domain' do
+    saml = build_tenant(provider_type: 'saml')
+    saml.domain.ownership_generation = 2
+
+    expect(new_operation(saml).issuer).to eq(saml.issuer.sub('|', '~2|'))
+  end
+
   describe 'issuer override' do
     it 'uses the stripped override in place of the derived issuer, for oidc and saml alike' do
       oidc = build_tenant
@@ -350,6 +359,46 @@ RSpec.describe 'Tenant SSO email domain audit (#4734)', type: :integration do
       expect(identity_exists?(blank[:identity_id])).to be true
       expect(identity_exists?(other[:identity_id])).to be true
       expect(Auth::Logging).not_to have_received(:log_auth_event).with(:omniauth_tenant_identity_unlinked, anything)
+    end
+
+    # A password sign-up on the domain records the same signup_domain_id as the
+    # domain's SSO (#4980). 'invite' is what a simple-mode sign-up with an
+    # invitation records.
+    it 'never unlinks an outside row whose account is from a password sign-up on this domain' do
+      tenant  = build_tenant
+      signup  = seed_identity(tenant, 'p@unrelated.example.org', origin: 'domain_signup')
+      invited = seed_identity(tenant, 'q@unrelated.example.org', origin: 'invite')
+
+      results = new_operation(tenant, unlink: true, dry_run: false).call
+
+      expect(results.map(&:status)).to all(eq(:skipped_ambiguous_origin))
+      expect(results.map(&:message)).to contain_exactly(
+        include('provisioning_origin domain_signup'),
+        include('provisioning_origin invite'),
+      )
+      expect(identity_exists?(signup[:identity_id])).to be true
+      expect(identity_exists?(invited[:identity_id])).to be true
+      expect(Auth::Logging).not_to have_received(:log_auth_event).with(:omniauth_tenant_identity_unlinked, anything)
+    end
+
+    it 'does not offer such a row for unlinking in the default report' do
+      tenant = build_tenant
+      seed_identity(tenant, 'p@unrelated.example.org', origin: 'domain_signup')
+
+      expect(new_operation(tenant).call.map(&:status)).to eq([:skipped_ambiguous_origin])
+    end
+
+    it 'still unlinks an outside row of an SSO account, also when the origin is blank' do
+      tenant = build_tenant
+      jit    = seed_identity(tenant, 'p@unrelated.example.org', origin: 'sso_jit')
+      older  = seed_identity(tenant, 'q@unrelated.example.org')
+      expect(older[:customer].provisioning_origin.to_s).to eq('')
+
+      results = new_operation(tenant, unlink: true, dry_run: false).call
+
+      expect(results.map(&:status)).to eq([:unlinked, :unlinked])
+      expect(identity_exists?(jit[:identity_id])).to be false
+      expect(identity_exists?(older[:identity_id])).to be false
     end
   end
 

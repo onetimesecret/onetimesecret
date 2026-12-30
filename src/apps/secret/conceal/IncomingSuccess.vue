@@ -1,17 +1,16 @@
 <!-- src/apps/secret/conceal/IncomingSuccess.vue -->
 
 <script setup lang="ts">
+  import { useClipboard } from '@/shared/composables/useClipboard';
   import { usePageTitle } from '@/shared/composables/usePageTitle';
-  import { useNotificationsStore } from '@/shared/stores/notificationsStore';
   import { receiptPageEnabled } from '@/shared/utils/receiptPage';
-  import { computed, ref } from 'vue';
+  import { computed, nextTick, ref, useId, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
 
   const { t } = useI18n();
   const route = useRoute();
   const router = useRouter();
-  const notifications = useNotificationsStore();
   // Creating the secret does not show that the notification email went out,
   // so the heading, browser tab and social metadata report submission only,
   // on the main site and on custom domains alike.
@@ -19,7 +18,22 @@
 
   const receiptKey = computed(() => route.params.receiptKey as string);
   const receiptUrl = computed(() => `/receipt/${receiptKey.value}`);
-  const copied = ref(false);
+  const { isCopied: copied, copyToClipboard } = useClipboard();
+  const copying = ref(false);
+  const copyFailed = ref(false);
+  // Once offered, keep the field mounted. A retry can succeed while the
+  // sender is selecting the reference manually.
+  const showReferenceField = ref(false);
+  const referenceField = ref<HTMLTextAreaElement>();
+  const copyStatus = ref<HTMLElement>();
+  const referenceId = useId();
+  const copyStatusId = useId();
+
+  watch(receiptKey, () => {
+    copied.value = false;
+    copyFailed.value = false;
+    showReferenceField.value = false;
+  });
 
   const handleCreateAnother = () => {
     router.push({ name: 'IncomingSecretForm' });
@@ -31,20 +45,33 @@
     }
   };
 
-  const copyToClipboard = async () => {
-    if (!receiptKey.value) return;
+  const offerManualCopy = async (focusAtStart: Element | null, scrollAtStart: number) => {
+    showReferenceField.value = true;
+    // A permission prompt can finish after the sender has moved on.
+    await nextTick();
+    if (document.activeElement !== focusAtStart || window.scrollY !== scrollAtStart) return;
+    referenceField.value?.focus({ preventScroll: true });
+    referenceField.value?.select();
+    copyStatus.value?.scrollIntoView?.({ block: 'nearest' });
+  };
 
-    try {
-      await navigator.clipboard.writeText(receiptKey.value);
-      copied.value = true;
-      notifications.show('Reference ID copied to clipboard', 'success', 'top');
+  const copyReference = async () => {
+    const key = receiptKey.value;
+    if (!key || copying.value) return;
 
-      setTimeout(() => {
-        copied.value = false;
-      }, 2000);
-    } catch {
-      notifications.show('Failed to copy reference ID', 'error', 'top');
+    const focusAtStart = document.activeElement;
+    const scrollAtStart = window.scrollY;
+    copying.value = true;
+    copied.value = false;
+    const success = await copyToClipboard(key);
+    copying.value = false;
+    if (key !== receiptKey.value) {
+      copied.value = false;
+      return;
     }
+
+    copyFailed.value = !success;
+    if (!success) await offerManualCopy(focusAtStart, scrollAtStart);
   };
 </script>
 
@@ -95,13 +122,28 @@
           v-if="receiptKey"
           class="mb-8">
           <label
+            :for="showReferenceField ? referenceId : undefined"
             class="mb-3 block text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
             {{ t('incoming.reference_id') }}
           </label>
           <div
             class="group relative overflow-hidden rounded-xl border-2 border-gray-200 bg-gray-50 transition-all duration-200 hover:border-gray-300 dark:border-gray-700 dark:bg-slate-900/50 dark:hover:border-gray-600">
             <div class="flex items-center justify-between gap-2 p-4">
+              <!-- prettier-ignore-attribute class -->
+              <textarea
+                v-if="showReferenceField"
+                :id="referenceId"
+                ref="referenceField"
+                readonly
+                rows="3"
+                :value="receiptKey"
+                :aria-describedby="copyFailed ? copyStatusId : undefined"
+                class="min-w-0 flex-1 resize-none rounded border-0 bg-transparent p-1
+                  font-mono text-sm text-gray-900 focus:ring-2 focus:ring-brand-500
+                  sm:text-base dark:text-white"
+                data-testid="incoming-reference-id"></textarea>
               <code
+                v-else
                 class="flex-1 select-all break-all font-mono text-sm font-medium text-gray-900 dark:text-white sm:text-base"
                 data-testid="incoming-reference-id">
                 {{ receiptKey }}
@@ -114,8 +156,9 @@
                     'bg-green-500 text-white hover:bg-green-500 dark:bg-green-600 dark:hover:bg-green-600':
                       copied,
                   }"
-                  @click="copyToClipboard"
-                  :title="copied ? 'Copied!' : 'Copy to clipboard'"
+                  @click="copyReference"
+                  :aria-disabled="copying"
+                  :title="copied ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard')"
                   data-testid="incoming-copy-reference-btn">
                   <svg
                     v-if="!copied"
@@ -163,6 +206,22 @@
               </div>
             </div>
           </div>
+          <p
+            :id="copyStatusId"
+            ref="copyStatus"
+            role="status"
+            class="text-sm text-gray-700 dark:text-gray-300">
+            <span
+              v-if="copyFailed"
+              class="block pt-2">
+              {{ t('web.secrets.copy_content_manually') }}
+            </span>
+            <span
+              v-else-if="copied"
+              class="sr-only">
+              {{ t('web.COMMON.copied_to_clipboard') }}
+            </span>
+          </p>
         </div>
 
         <!-- Information Box -->

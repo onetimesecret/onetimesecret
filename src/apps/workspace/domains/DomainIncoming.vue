@@ -9,7 +9,7 @@
  * entitlement gate -> form.
  */
 import { useI18n } from 'vue-i18n';
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRouter, RouterLink } from 'vue-router';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
@@ -22,6 +22,7 @@ import { useDomain } from '@/shared/composables/useDomain';
 import { useIncomingConfig } from '@/shared/composables/useIncomingConfig';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useTargetDomainPermissions } from '@/shared/composables/useResourcePermissions';
+import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
 import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
 import { isOrgsIncomingSecretsEnabled } from '@/utils/features';
 
@@ -67,6 +68,8 @@ const {
   isInitialized,
   isSaving,
   isDeleting,
+  needsReload,
+  reloadReason,
   error: incomingError,
   formState,
   savedFormState,
@@ -130,8 +133,23 @@ const homepageUsesIncoming = computed(() => {
   return (config?.enabled ?? false) && config?.secrets_mode === 'incoming';
 });
 
-// Unsaved changes guard
-useUnsavedRouteGuard(hasUnsavedChanges, 'web.domains.unsaved_changes_confirmation');
+const reloadButton = ref<HTMLButtonElement | null>(null);
+const reloadCount = ref(0);
+watch(needsReload, (stale) => {
+  if (stale) reloadButton.value?.focus();
+}, { flush: 'post' });
+
+async function reloadSettings() {
+  await initializeIncomingConfig();
+  // Clear component-local recipient and lifetime drafts only after a good read.
+  if (!needsReload.value) reloadCount.value++;
+}
+
+// An unfinished recipient needs a warning, but only Add Recipient should submit it.
+const configForm = ref<InstanceType<typeof DomainIncomingConfigForm> | null>(null);
+const hasUnsavedInput = computed(() => hasUnsavedChanges.value || !!configForm.value?.hasRecipientDraft);
+useUnsavedRouteGuard(hasUnsavedInput, 'web.domains.unsaved_changes_confirmation');
+useUnsavedInputGuard(hasUnsavedInput);
 
 // ---------------------------------------------------------------------------
 // Lifecycle
@@ -266,16 +284,22 @@ watch(canManageIncoming, allowed => {
               {{ t('web.domains.incoming.retry') }}
             </button>
           </div>
-          <template v-else>
+          <fieldset
+            v-else
+            :disabled="needsReload"
+            class="min-w-0">
             <DomainIncomingConfigForm
+              :key="reloadCount"
+              ref="configForm"
               :form-state="formState"
               :saved-form-state="savedFormState"
               :is-loading="incomingLoading"
               :is-saving="isSaving"
               :is-deleting="isDeleting"
+              :needs-reload="needsReload"
               :has-unsaved-changes="hasUnsavedChanges"
               :max-recipients="maxRecipients"
-              :error="incomingError?.message"
+              :error="needsReload ? undefined : incomingError?.message"
               :orgid="props.orgid"
               :domain-passphrase-required="customDomainRecord?.brand?.passphrase_required === true"
               @save="saveConfig"
@@ -289,7 +313,25 @@ watch(canManageIncoming, allowed => {
               @update:memo-prompt="formState.memo_prompt = $event"
               @update:memo-required="formState.memo_required = $event"
               @update:enabled="handleUpdateEnabled" />
-          </template>
+          </fieldset>
+          <div v-if="needsReload" class="space-y-3">
+            <p id="incoming-changed" role="alert">
+              {{ reloadReason === 'recipients'
+                ? t('web.domains.incoming.recipient_conflict')
+                : t('web.domains.incoming.delete_conflict') }}
+            </p>
+            <BasicFormAlerts v-if="incomingError" :error="incomingError.message" />
+            <button
+              ref="reloadButton"
+              type="button"
+              class="btn-secondary"
+              data-testid="incoming-reload"
+              aria-describedby="incoming-changed"
+              :disabled="incomingLoading"
+              @click="reloadSettings">
+              {{ t('web.domains.incoming.reload_settings') }}
+            </button>
+          </div>
         </div>
       </SettingsCard>
     </div>

@@ -235,6 +235,11 @@ RSpec.describe Onetime::Application::RequestLogger do
         ['/secret%2Fbearer-secret-value', '/secret/[REDACTED]'],
         ['/secret/bearer%2Dsecret%2Dvalue', '/secret/[REDACTED]'],
         ['/receipt/bearer-receipt-value/bearer-secret-value', '/receipt/[REDACTED]/[REDACTED]'],
+        ['/api/colonel/secrets/bearer-secret-value', '/api/colonel/secrets/[REDACTED]'],
+        ['/SECRET/bearer-secret-value', '/SECRET/[REDACTED]'],
+        ['/api/colonel/%53ecrets/bearer-secret-value', '/api/colonel/Secrets/[REDACTED]'],
+        ['/sec%00ret/bearer-secret-value', '/secret/[REDACTED]'],
+        ['/secret%5Cbearer-secret-value', '/secret/[REDACTED]'],
         # Account tokens: password reset, invitations, SSO linking, email change
         ['/forgot/bearer-secret-value', '/forgot/[REDACTED]'],
         ['/auth/reset-password/bearer-secret-value', '/auth/reset-password/[REDACTED]'],
@@ -295,7 +300,7 @@ RSpec.describe Onetime::Application::RequestLogger do
       end
 
       it 'keeps token-route collection paths readable' do
-        %w[/forgot /auth/reset-password /api/organizations/org1/invitations].each do |path|
+        %w[/forgot /auth/reset-password /api/organizations/org1/invitations /api/colonel/secrets].each do |path|
           expect(call(path: path).last['path']).to eq(path)
         end
       end
@@ -306,4 +311,49 @@ RSpec.describe Onetime::Application::RequestLogger do
     end
   end
 
+  it 'redacts a route name whose encoding is split by a NUL byte' do
+    expect(described_class.redact_path('/%7%003ecret/bearer-secret-value')).to eq('/secret/[REDACTED]')
+  end
+
+  # The Caddy example and bin/logship redact the same routes with lists of their
+  # own. A route added to one and not to the others leaks from the others.
+  describe 'the copies of the route list' do
+    let(:root) { File.expand_path('../../../..', __dir__) }
+    let(:caddy_patterns) do
+      File.read(File.join(root, 'etc/examples/Caddyfile-example')).scan(/request>uri regexp "(.*)" "\$1"$/).flatten
+    end
+
+    it 'has the same expression in both Caddy log filters' do
+      expect(caddy_patterns.size).to eq(2)
+      expect(caddy_patterns.uniq.size).to eq(1)
+    end
+
+    it 'has the same routes in the Caddy example' do
+      routes = caddy_patterns.first[%r{\(/\(\?:(.*?)\)\)/}, 1].split('|')
+      expect(routes).to match_array(described_class::CAPABILITY_ROUTES)
+    end
+
+    it 'has the same routes in logship' do
+      source = File.read(File.join(root, 'tools/logship/src/logship/entries.py'))
+      routes = source[/^_CAPABILITY_ROUTES = \((.*?)^\)/m, 1].scan(/"(.*)"/).join.split('|')
+      expect(routes).to match_array(described_class::CAPABILITY_ROUTES)
+    end
+
+    # The expression has the same meaning in Go, which Caddy uses, and in Ruby.
+    # tools/testsuite/test_caddy_log_redaction.py runs it in Caddy.
+    {
+      '/api/colonel/secrets/bearer-value' => '/api/colonel/secrets',
+      '/SECRET/bearer-value?a=1' => '/SECRET',
+      '/%73ecret/bearer-value' => '/',
+      '/secret%2Fbearer-value' => '/secret',
+      '/secret\\bearer-value' => '/secret',
+      '/receipt/bearer-value/burn' => '/receipt',
+      '/api/colonel/secrets?page=2' => '/api/colonel/secrets',
+      '/api/v2/status' => '/api/v2/status',
+    }.each do |uri, logged|
+      it "logs #{uri} as #{logged} in Caddy" do
+        expect(uri.gsub(Regexp.new(caddy_patterns.first), '\1')).to eq(logged)
+      end
+    end
+  end
 end

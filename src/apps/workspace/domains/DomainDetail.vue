@@ -19,6 +19,7 @@ import DomainHomepageNetworkAccess, {
 import DomainHomepageSelector, {
   type HomepageChoice,
 } from '@/apps/workspace/components/domains/DomainHomepageSelector.vue';
+import type { CustomDomain } from '@/schemas/shapes/v3';
 import { useDomain } from '@/shared/composables/useDomain';
 import { useDomainsManager } from '@/shared/composables/useDomainsManager';
 import { useEntitlements } from '@/shared/composables/useEntitlements';
@@ -35,7 +36,7 @@ import {
   isOrgsIncomingSecretsEnabled,
 } from '@/utils/features';
 import { storeToRefs } from 'pinia';
-import { computed, onMounted, ref } from 'vue';
+import { computed, getCurrentScope, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 const { t } = useI18n();
@@ -49,14 +50,6 @@ const notifications = useNotificationsStore();
 
 const handleBack = () => {
   router.push(`/org/${props.orgid}/domains`);
-};
-
-const handleRemoveDomain = async () => {
-  const { isCanceled } = await reveal();
-  if (!isCanceled) {
-    await deleteDomain(props.extid);
-    router.push(`/org/${props.orgid}/domains`);
-  }
 };
 
 const {
@@ -89,6 +82,7 @@ const canAdmin = computed(() => {
 
 // Removing a domain is owner-only — admins manage configuration but not lifecycle.
 const isOwner = computed(() => organization.value?.current_user_role === 'owner');
+const removing = ref(false);
 
 // ---------------------------------------------------------------------------
 // Homepage experience (private landing / create form / incoming form)
@@ -141,7 +135,7 @@ const incomingConfigRoute = computed(() => ({
 
 const handleHomepageSelect = async (choice: HomepageChoice) => {
   const domain = customDomainRecord.value;
-  if (!domain || homepageSaving.value) return;
+  if (!domain || removing.value || homepageSaving.value) return;
 
   // 'private' sends enabled only — merge semantics preserve the stored
   // secrets_mode, so re-enabling later restores the operator's selection.
@@ -216,7 +210,7 @@ useUnsavedInputGuard(homepageNetworkDirty);
 
 const handleHomepageNetworkSave = async (rules: HomepageNetworkRules) => {
   const domain = customDomainRecord.value;
-  if (!domain || homepageNetworkSaving.value || homepageSaving.value) return;
+  if (!domain || removing.value || homepageNetworkSaving.value || homepageSaving.value) return;
 
   homepageNetworkSaving.value = true;
   try {
@@ -238,6 +232,61 @@ const handleHomepageNetworkSave = async (rules: HomepageNetworkRules) => {
     }
   } finally {
     homepageNetworkSaving.value = false;
+  }
+};
+
+const pageScope = getCurrentScope();
+const removalStatus = ref<HTMLElement | null>(null);
+const displayedDomain = computed<CustomDomain | null>(() => {
+  const domain = customDomainRecord.value;
+  return domain?.extid === props.extid && domain.display_domain?.trim() ? domain : null;
+});
+const removalTarget = computed(() => {
+  const domain = displayedDomain.value;
+  if (!isOwner.value || domainLoading.value || !domain) return null;
+  return { host: domain.display_domain, extid: domain.extid, orgid: props.orgid };
+});
+
+const removalDisabled = computed(
+  () => !removalTarget.value || removing.value || homepageSaving.value || homepageNetworkSaving.value
+);
+
+const isCurrentRoute = (target: { extid: string; orgid: string }) =>
+  target.extid === props.extid && target.orgid === props.orgid;
+
+const confirmDiscardRules = () =>
+  !homepageNetworkDirty.value || window.confirm(t('web.domains.unsaved_changes_confirmation'));
+
+const reloadDomain = () => {
+  // Reload disappears during the read. Keep Tab next to the action that replaces it.
+  removalStatus.value?.focus();
+  return initializeDomain();
+};
+
+// A confirmation belongs to the name and route the owner saw when it opened.
+watch(removalTarget, () => {
+  if (isRevealed.value) cancel();
+});
+
+const handleRemoveDomain = async () => {
+  const target = removalTarget.value;
+  if (!target || isRevealed.value || removalDisabled.value) return;
+  const { isCanceled } = await reveal();
+  if (isCanceled || !pageScope?.active || target !== removalTarget.value) return;
+
+  // Ask before the destructive request. Keep staged rules if removal fails.
+  if (removalDisabled.value || !confirmDiscardRules()) return;
+
+  removing.value = true;
+  const removed = await deleteDomain(target.extid);
+  if (!removed) {
+    removing.value = false;
+    return;
+  }
+
+  if (pageScope.active && isCurrentRoute(target)) {
+    homepageNetworkDirty.value = false;
+    handleBack();
   }
 };
 
@@ -350,7 +399,7 @@ onMounted(() => {
          this hub is the homepage network editor. -->
     <div class="sticky top-[var(--stale-session-notice-height,0px)] z-30">
       <DomainHeader
-        :domain="customDomainRecord"
+        :domain="displayedDomain"
         :has-unsaved-changes="false"
         :orgid="props.orgid"
         external-path="/"
@@ -430,7 +479,7 @@ onMounted(() => {
               class="border-t border-gray-100 px-5 py-4 dark:border-gray-700/50">
               <DomainHomepageSelector
                 :model-value="homepageChoice"
-                :disabled="domainLoading || homepageSaving || homepageNetworkSaving || !canAdmin"
+                :disabled="domainLoading || removing || homepageSaving || homepageNetworkSaving || !canAdmin"
                 :incoming-available="homepageIncomingAvailable"
                 :incoming-ready="homepageIncomingReady"
                 :incoming-config-route="canManageIncoming ? incomingConfigRoute : undefined"
@@ -442,7 +491,7 @@ onMounted(() => {
                 class="mt-5 border-t border-gray-100 pt-4 dark:border-gray-700/50"
                 :allowed-cidrs="homepageAllowedCidrs"
                 :denied-cidrs="homepageDeniedCidrs"
-                :disabled="domainLoading || homepageSaving || !canAdmin"
+                :disabled="domainLoading || removing || homepageSaving || !canAdmin"
                 :saving="homepageNetworkSaving"
                 :lock-reason="homepageNetworkLockReason"
                 :incoming-mode="homepageChoice === 'incoming'"
@@ -545,7 +594,6 @@ onMounted(() => {
       <!-- Careful Consideration Zone (owner-only — domain removal is lifecycle, not config) -->
       <template v-if="isOwner">
         <hr class="my-10 border-gray-200 dark:border-gray-700/50" />
-        <div>
         <h2 class="mb-4 text-sm font-medium text-red-600 dark:text-red-400">
           {{ t('web.COMMON.caution_zone') }}
         </h2>
@@ -563,27 +611,53 @@ onMounted(() => {
                 <h3 class="font-brand text-sm font-semibold text-gray-900 dark:text-white">
                   {{ t('web.domains.remove_domain') }}
                 </h3>
-                <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('web.domains.remove_domain_description') }}
+                <p
+                  ref="removalStatus"
+                  role="status"
+                  tabindex="-1"
+                  class="mt-0.5 text-xs text-gray-600 dark:text-gray-300">
+                  <template v-if="domainLoading">
+                    {{ t('web.domains.loading_domain_information') }}
+                  </template>
+                  <template v-else-if="!removalTarget">
+                    {{ t('web.domains.detail.load_failed') }}
+                  </template>
+                  <template v-else>
+                    {{ t('web.domains.remove_domain_description') }}
+                  </template>
                 </p>
               </div>
             </div>
             <button
+              v-if="!domainLoading && !removalTarget"
               type="button"
-              class="shrink-0 rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 dark:border-red-700 dark:bg-transparent dark:text-red-400 dark:hover:bg-red-950/50 dark:focus:ring-offset-gray-900"
+              class="shrink-0 rounded-md px-3 py-1.5 text-sm font-medium text-brand-700
+                underline dark:text-brand-300"
+              @click="reloadDomain">
+              {{ t('web.LABELS.reload') }}
+            </button>
+            <button
+              v-else
+              type="button"
+              :disabled="removalDisabled"
+              class="shrink-0 rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm
+                font-medium text-red-600 transition-colors hover:bg-red-50 focus:ring-2
+                focus:ring-red-500 focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed
+                disabled:opacity-50 dark:border-red-700 dark:bg-transparent dark:text-red-400
+                dark:hover:bg-red-950/50 dark:focus:ring-offset-gray-900"
               @click="handleRemoveDomain">
               {{ t('web.COMMON.remove') }}
             </button>
           </div>
-        </div>
         </div>
       </template>
     </div>
 
     <!-- Confirm Dialog -->
     <ConfirmDialog
-      v-if="isRevealed"
-      :title="t('web.domains.remove_domain')"
+      v-if="isRevealed && removalTarget"
+      :title="removalTarget.host"
+      confirm-text="web.domains.remove_domain"
       :message="t('web.domains.are_you_sure_you_want_to_remove_this_domain')"
       type="danger"
       @confirm="confirm"

@@ -10,6 +10,7 @@ import { type ConcealDataResponse } from '@/schemas/api/v3/responses';
 import { ConcealPayload, GeneratePayload } from '@/schemas/api/v3/requests/content';
 import { DEFAULT_SECRET_DISPLAY_TYPE, SecretDisplayType } from '@/schemas/contracts/secret';
 import { loggingService } from '@/services/logging.service';
+import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
@@ -18,9 +19,9 @@ import { openConfirmationPage } from '@/shared/utils/confirmationPage';
 import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import { refocus } from '@/shared/utils/refocus';
 import { storeToRefs } from 'pinia';
-import { ref, watch } from 'vue';
+import { getCurrentScope, hasInjectionContext, inject, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
+import { matchedRouteKey, useRouter } from 'vue-router';
 
 import { useGeneratedPassword } from './useGeneratedPassword';
 import { useSecretForm } from './useSecretForm';
@@ -51,9 +52,13 @@ interface SecretConcealerOptions {
    * See staysOnPage for the rule both creation forms share.
    */
   stayOnPage?: () => boolean;
+  /** Show request failures beside the draft when the form has an error banner. */
+  onRequestError?: (message: string) => void;
   /** Use public /api/v3/guest endpoints instead of authenticated /api/v3 */
   usePublicApi?: boolean;
   shareDomain?: () => string;
+  /** The dashboard keeps one draft open across workspace switches. */
+  draftWorkspaceId?: () => string | undefined;
 }
 
 /**
@@ -101,10 +106,23 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
   const usePublicApi = options?.usePublicApi ?? !authStore.isAuthenticated;
   secretStore.setApiMode(usePublicApi ? 'public' : 'authenticated');
 
+  const scope = getCurrentScope();
   const isSubmitting = ref(false);
 
-  const { form, validation, operations } = useSecretForm(options?.shareDomain);
+  const { form, validation, operations } = useSecretForm(
+    options?.shareDomain,
+    options?.draftWorkspaceId
+  );
   const generatedPassword = useGeneratedPassword();
+
+  // Only a form under RouterView can guard in-app navigation. Both forms
+  // clear the draft on success before navigating to the receipt.
+  if (hasInjectionContext() && inject(matchedRouteKey, null)?.value) {
+    useUnsavedRouteGuard(
+      () => form.secret.trim().length > 0,
+      'web.domains.unsaved_changes_confirmation'
+    );
+  }
 
   // A bootstrap refresh can turn Markdown off while a form holds it. The
   // control goes away with the flag, so put the field back to text here;
@@ -118,8 +136,17 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
     }
   );
 
+  let dismissSubmitError: (() => void) | undefined;
   const asyncHandlerOptions: AsyncHandlerOptions = {
-    notify: (message, severity) => notifications.show(message, severity, 'top'),
+    notify: (message, severity) => {
+      if (scope?.active === false) {
+        notifications.enqueue(t('web.receipt.earlier_unconfirmed'), severity, 'top');
+      } else if (options?.onRequestError && !validation.errors.size) {
+        options.onRequestError(message);
+      } else {
+        dismissSubmitError = notifications.show(message, severity, 'top');
+      }
+    },
     setLoading: (loading) => (isSubmitting.value = loading),
   };
 
@@ -199,6 +226,13 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
     // Whatever comes next, the password on screen would pass for the new one.
     if (type === 'generate') generatedPassword.dismiss();
 
+    // Back can mount another form at the same URL. Its draft and notices
+    // belong to a different request. The earlier receipt is already saved.
+    if (scope?.active === false) {
+      notifications.enqueue(t('web.receipt.earlier_created'), 'success', 'top');
+      return;
+    }
+
     const stayed = attempt !== null && attempt === navigationAttempt(router);
     if (stayed) {
       if (staysOnPage(type, options?.stayOnPage?.() ?? false)) {
@@ -263,7 +297,13 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       }
 
       const receiptId = response?.record?.receipt?.identifier;
-      if (receiptId) await afterCreate(receiptId, context, attempt);
+      if (receiptId) {
+        await afterCreate(receiptId, context, attempt);
+        // Let any confirmation or warning replace the error first. Dismissing
+        // it sooner could advance the queue just as that message arrives.
+        dismissSubmitError?.();
+        dismissSubmitError = undefined;
+      }
 
       return response;
     });

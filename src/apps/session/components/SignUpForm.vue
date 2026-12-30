@@ -8,7 +8,7 @@
   import { useAuthStore } from '@/shared/stores/authStore';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import type { Jurisdiction } from '@/schemas/shapes/config';
-  import { computed, ref } from 'vue';
+  import { computed, getCurrentScope, ref } from 'vue';
   import { useRoute } from 'vue-router';
 
   export interface Props {
@@ -63,6 +63,7 @@
     showPassword.value = !showPassword.value;
   };
 
+  const scope = getCurrentScope();
   const isSubmitting = ref(false);
 
   const handleSubmit = async () => {
@@ -73,6 +74,8 @@
       // Best-effort CSRF token refresh through the refresh coordinator (#4459),
       // which never throws: on failure we proceed with the existing token.
       await authStore.refresh({ kind: 'ordinary', reason: 'csrf' });
+      // A later visit can have a different plan or redirect. Leave it to that form.
+      if (scope?.active === false) return;
       await signup(email.value, setPasswordOnSignup.value ? password.value : '', termsAgreed.value);
       // Navigation handled by useAuth composable
     } finally {

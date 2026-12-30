@@ -138,6 +138,13 @@ RSpec.describe Onetime::Session::Impersonation do
         )
       end
 
+      it 'reads as expired, not as refused, where the system roles are not in force' do
+        Onetime::AdminReach.without_system_roles(:no_host) { described_class.active(session) }
+
+        expect(Onetime::ColonelAuditEvent).to have_received(:record).once
+          .with(hash_including(detail: hash_including(ended_by: 'expired')))
+      end
+
       it 'audits exactly once even when read twice in a request' do
         described_class.active(session)
         described_class.active(session)

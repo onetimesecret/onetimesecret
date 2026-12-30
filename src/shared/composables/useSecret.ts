@@ -76,7 +76,13 @@ export function useSecret(secretIdentifier: string, options?: SecretOptions) {
       state.error = '';
       state.errorCode = null;
       store.clear();
-      await store.fetch(secretIdentifier);
+      const preview = await store.fetch(secretIdentifier);
+      // The API envelope allows missing details, but the confirmation form
+      // needs them. Treat an incomplete preview like any other failed read.
+      if (preview && !preview.details) {
+        store.clear();
+        throw new Error('Incomplete secret preview');
+      }
     });
 
   // True from the moment the reveal request is issued until it settles. The

@@ -48,8 +48,8 @@ module Onetime
       # every scheduled job relies on the same assumption: one
       # `bin/ots scheduler` per datastore. The shipped deployments hold to
       # it: docker-compose.full.yml defines one fixed-name scheduler
-      # container, and the S6 image supervises one scheduler per container.
-      # Replicating the all-in-one S6 container does break it; extra
+      # container, and the lite image supervises one scheduler per container.
+      # Replicating the lite container on one datastore breaks it; extra
       # replicas should run the web server only (docker/s6/README.md).
       #
       # With two schedulers on one datastore this job stays correct but

@@ -181,6 +181,7 @@ module Auth::Config::Hooks
       # (hooks/two_factor.rb, #4466).
       #
       auth.before_otp_setup do
+        Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
         note_two_factor_state_before_setup
       end
 
@@ -202,6 +203,7 @@ module Auth::Config::Hooks
       auth.after_otp_setup do
         # First, so a refused setup sends nothing (hooks/two_factor.rb, #4466).
         renew_session_id_after_factor_setup('totp')
+        end_other_sessions_after_first_factor
 
         recovery_codes_count = respond_to?(:recovery_codes) ? recovery_codes.length : 0
 
@@ -347,6 +349,41 @@ module Auth::Config::Hooks
           has_recovery_code: !recovery_code.to_s.empty?,
           correlation_id: correlation_id,
         )
+      end
+
+      # ========================================================================
+      # HOOK: Before Add Recovery Codes
+      # ========================================================================
+      #
+      # Runs when a person asks for new recovery codes, inside the transaction
+      # that adds them, and not when a second factor is set up. The old codes
+      # end here, so Rodauth then adds a full set. If the new codes cannot be
+      # stored, the old ones stay.
+      #
+      # The accounts row is locked before the second factor is read and any code
+      # is removed: without it, two requests at the same moment on PostgreSQL
+      # would each add a set and leave both in place. SQLite ignores the clause;
+      # its transactions already run one at a time.
+      #
+      # Rodauth checks the second factor before the transaction, and for a
+      # session that has used one it does not read the database. MFA can have
+      # been turned off since, here or in another session. Codes for an account
+      # without a second factor would make every later sign-in ask for one, so
+      # the request is then refused as Rodauth refuses it without a setup.
+      #
+      auth.before_add_recovery_codes do
+        Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
+        db[accounts_table].where(account_id_column => account_id).for_update.get(account_id_column)
+
+        if otp_key_ds.empty? && !(features.include?(:webauthn) && webauthn_setup?)
+          set_redirect_error_status(two_factor_not_setup_error_status)
+          set_error_reason :two_factor_not_setup
+          set_redirect_error_flash two_factor_not_setup_error_flash
+          redirect two_factor_need_setup_redirect
+        end
+
+        recovery_codes_remove
+        @recovery_codes = nil
       end
 
       # ========================================================================

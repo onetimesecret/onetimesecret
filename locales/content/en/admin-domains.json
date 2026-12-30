@@ -532,8 +532,8 @@
     "content_hash": "1b0b0655"
   },
   "web.admin.domains.actions.transfer.description": {
-    "text": "Move this domain to a different organization. Preview first to confirm both sides of the move.",
-    "content_hash": "457e852d"
+    "text": "Move this domain to a different organization. Its SSO configuration is removed and its SSO sessions end. Preview first to confirm both sides of the move.",
+    "content_hash": "474324e3"
   },
   "web.admin.domains.actions.transfer.toOrgLabel": {
     "text": "Destination organization ID",
@@ -568,8 +568,8 @@
     "content_hash": "801eb986"
   },
   "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "This moves {domain} to organization {org}. Retype the domain name to continue.",
-    "content_hash": "c6464fac"
+    "text": "This moves {domain} to organization {org} and removes its SSO configuration. Retype the domain name to continue.",
+    "content_hash": "13c48821"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Domain transferred.",

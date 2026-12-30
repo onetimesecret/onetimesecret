@@ -123,6 +123,35 @@ RSpec.describe 'after_verify_account with verify_account loaded by webauthn_veri
     expect(diagnosis.sections.fetch(:verification)).to include(available: true, pending: false)
   end
 
+  # Release 0.27.0 stored the password at sign-up. A passkey verification sets
+  # none, so nothing would replace it, and whoever chose it could sign in to
+  # an account whose address someone else has proven. The owner does not know
+  # that password, so the ceremony must not ask for it either.
+  it 'removes a password from before the verification, in both stores', :aggregate_failures do
+    account = sign_up!
+    auth_db[:account_password_hashes].insert(
+      id: account[:id],
+      password_hash: Argon2::Password.new(t_cost: 1, m_cost: 5, p_cost: 1).create(password),
+    )
+    customer.tap { |record| record.update_passphrase(password) }.save
+
+    verify_with_passkey!(emailed_verify_key)
+
+    # The ceremony still signs its owner in.
+    signed_in = Rack::Test::Session.new(Rack::MockSession.new(app))
+    signed_in.set_cookie "onetime.session=#{rack_mock_session.cookie_jar['onetime.session']}"
+    signed_in.get '/auth/account.json', {}, { 'HTTP_ACCEPT' => 'application/json' }
+    expect(signed_in.last_response.status).to eq(200)
+
+    expect(auth_db[:account_password_hashes].where(id: account[:id]).count).to eq(0)
+    expect(customer.has_passphrase?).to be(false)
+
+    clear_cookies
+    header 'Host', canonical_host
+    csrf_json_post('/auth/login', login: account_email, password: password)
+    expect(last_response.status).to eq(401)
+  end
+
   # What the verification page reads before it starts a browser ceremony
   # (useAuth.verifyAccountWithPasskey): a key that matches no pending account
   # is refused on the first request, with the reason and no creation options.

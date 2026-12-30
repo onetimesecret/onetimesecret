@@ -36,6 +36,7 @@ module DomainsAPI
 
           # Load domain and organization, verify ownership and entitlement
           authorize_domain_signup_config!(@domain_id)
+          require_operator_step_up!(@organization, 'manage_org')
 
           # Verify config exists and capture strategy for audit
           return if Onetime::CustomDomain::SignupConfig.exists_for_domain?(@custom_domain.identifier)

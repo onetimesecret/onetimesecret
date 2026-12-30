@@ -4,6 +4,7 @@
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
   import SettingsCard from '@/shared/components/ui/SettingsCard.vue';
   import { useInheritedPassphraseRequirement } from '@/shared/composables/useInheritedPassphraseRequirement';
+  import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
   import type { Organization } from '@/types/organization';
   import { computed, ref, useId, watch } from 'vue';
@@ -21,6 +22,7 @@
   const required = ref(false);
   const maxTtl = ref<number | ''>('');
   const saving = ref(false);
+  defineExpose({ saving });
   const error = ref('');
   const success = ref('');
 
@@ -36,12 +38,12 @@
     ttlHint: `${uid}-ttl-hint`,
   };
 
-  watch(() => props.policy, (policy) => {
+  function resetDraft(policy: SharingPolicy) {
     mode.value = policy.recipient_email_mode;
     domains.value = policy.recipient_email_domains.join('\n');
     required.value = policy.passphrase_required;
     maxTtl.value = policy.max_ttl ?? '';
-  }, { immediate: true });
+  }
 
   const draftPolicy = computed<SharingPolicy>(() => ({
     recipient_email_mode: mode.value,
@@ -50,24 +52,51 @@
     max_ttl: maxTtl.value === '' ? null : maxTtl.value,
   }));
 
-  // An unreadable stored policy is shown as the strictest policy. Saving it
-  // unchanged still replaces the stored value, so allow that.
-  const changed = computed(() => {
-    if (props.invalid) return true;
-    const saved = props.policy;
-    const draft = draftPolicy.value;
+  // Keep the text for a switch back, but only submit edits while the list is visible.
+  const policyToSave = computed<SharingPolicy>(() =>
+    mode.value === 'restricted'
+      ? draftPolicy.value
+      : { ...draftPolicy.value, recipient_email_domains: props.policy.recipient_email_domains }
+  );
+
+  function differsFrom(saved: SharingPolicy, draft: SharingPolicy) {
     return saved.recipient_email_mode !== draft.recipient_email_mode ||
       saved.passphrase_required !== draft.passphrase_required || saved.max_ttl !== draft.max_ttl ||
       saved.recipient_email_domains.join('\n') !== draft.recipient_email_domains.join('\n');
+  }
+
+  // A previous visit's save can advance the baseline during this edit.
+  watch(() => props.policy, (policy, previous) => {
+    if (!previous || !differsFrom(previous, draftPolicy.value)) resetDraft(policy);
+  }, { immediate: true });
+
+  // An unreadable policy can be replaced even if the displayed values are unchanged.
+  const hasEdits = computed(() => differsFrom(props.policy, policyToSave.value));
+  const canSave = computed(() => props.invalid || hasEdits.value);
+  const queued = computed(() => saving.value && store.hasQueuedSharingSave(props.extid));
+  // The store guards submitted changes, even if this form unmounts.
+  useUnsavedInputGuard(() => hasEdits.value && !saving.value);
+
+  function clearFeedback() {
+    error.value = '';
+    success.value = '';
+  }
+
+  // Clear the old result before resetDraft applies any server normalization
+  // and save displays the new confirmation.
+  watch([mode, domains, required, maxTtl], clearFeedback, { flush: 'sync' });
+  watch(canSave, (enabled) => {
+    // A refresh can confirm a failed draft without changing any input.
+    if (!enabled) error.value = '';
   });
 
   async function save() {
-    if (saving.value || !changed.value) return;
+    if (saving.value || !canSave.value) return;
     saving.value = true;
-    error.value = '';
-    success.value = '';
+    clearFeedback();
     try {
-      const updated = await store.updateSharingPolicy(props.extid, draftPolicy.value);
+      const updated = await store.updateSharingPolicy(props.extid, policyToSave.value);
+      if (updated.sharing_policy) resetDraft(updated.sharing_policy);
       emit('saved', updated);
       success.value = t('web.organizations.update_success');
     } catch (err) {
@@ -203,12 +232,22 @@
     <!-- The button sits in the card footer, outside the form element, so it
          names the form it submits and carries the saving state itself. -->
     <template #footer>
+      <span
+        role="status"
+        class="text-sm text-gray-600 dark:text-gray-300">
+        <template v-if="queued">
+          {{ t('web.organizations.sharing_policy.waiting_for_save') }}
+        </template>
+        <template v-else-if="hasEdits && !saving">
+          {{ t('web.organizations.sharing_policy.unsaved_changes') }}
+        </template>
+      </span>
       <button
         type="submit"
         :form="ids.form"
-        :disabled="!changed || saving"
+        :disabled="!canSave || saving"
         class="btn-primary">
-        {{ saving ? t('web.COMMON.saving') : t('web.COMMON.save_changes') }}
+        {{ saving && !queued ? t('web.COMMON.saving') : t('web.COMMON.save_changes') }}
       </button>
     </template>
   </SettingsCard>

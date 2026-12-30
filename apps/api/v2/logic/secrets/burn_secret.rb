@@ -13,8 +13,12 @@ module V2::Logic
     #
     # @api Permanently destroys a secret before its expiration time. Requires
     #   the receipt identifier, continue set to true to confirm the burn, and
-    #   a passphrase if one was set. Returns the updated receipt record with
-    #   burn confirmation and related URLs.
+    #   a passphrase if one was set. Returns the receipt record with related
+    #   URLs. success is true when this request burned the secret, and false
+    #   when the secret was already revealed, burned or expired. For a guest
+    #   while the guest receipt route is off, the answer to a burn has
+    #   success and details and no record, and a burn of a secret that was
+    #   already revealed, burned or expired is refused with 403.
     #
     # SECURITY NOTE: Ownership Not Required
     # =====================================
@@ -35,7 +39,7 @@ module V2::Logic
       include Onetime::Security::PassphraseRateLimiter
       include ActorAttribution
 
-      SCHEMAS = { response: 'receipt' }.freeze
+      SCHEMAS = { response: 'burnSecret' }.freeze
 
       attr_reader :identifier, :passphrase, :continue, :receipt, :secret, :correct_passphrase, :greenlighted
 
@@ -63,6 +67,11 @@ module V2::Logic
             error_type: :missing
         end
 
+        # A burn of a secret that is already gone destroys nothing and
+        # answers with the receipt, so it is a read of the receipt. A guest
+        # needs the receipt route for it, as for every other receipt read.
+        require_guest_route_enabled!(:receipt) if potential_secret.nil?
+
         # Check passphrase rate limit before allowing passphrase attempts.
         # Burn is the same brute-force oracle as show/reveal: each wrong
         # guess confirms the passphrase is wrong, and a correct guess
@@ -73,7 +82,7 @@ module V2::Logic
       end
 
       def process # rubocop:disable Metrics/PerceivedComplexity
-        return unless potential_secret
+        return secret_gone_data unless potential_secret
 
         # Verify the passphrase ONLY on a committed burn (continue=true): a
         # request that is not going through with the burn must never learn
@@ -160,6 +169,7 @@ module V2::Logic
                 action: 'burn',
                 result: :already_consumed,
               }
+            answer_without_secret!
           end
 
           # The receipt expired or was deleted while the burn ran. The
@@ -190,19 +200,33 @@ module V2::Logic
           message = I18n.t('web.COMMON.error_passphrase', locale: locale, default: 'Incorrect passphrase')
           raise_form_error message
 
+        elsif !viewable
+          # A reveal or a burn consumed the secret after raise_concerns
+          # loaded it. The instance from process_params predates that, so it
+          # is loaded again, as after a burn that loses the claim above.
+          answer_without_secret!
+          reload_receipt!
         end
 
         success_data
       end
 
       def success_data
+        # The record is a read of the receipt. A guest gets it only while the
+        # guest receipt route is on, as from the receipt view. Without the
+        # route the answer is the outcome of the burn and nothing else.
+        return outcome_data unless guest_route_enabled?(:receipt)
+
         # Get base receipt attributes
         attributes = receipt.safe_dump
 
         # Same share-link gate as ShowReceipt: no link (or bearer key) for a
         # provenance that withholds it, e.g. an incoming secret answered with
         # continue=false, or for a burned secret with nothing left to link to.
-        link_visible = receipt.share_link_available?
+        # A receipt can still name a secret that is gone: in a state that no
+        # transition marks, or before the request that consumed the secret has
+        # moved it. No secret, no link.
+        link_visible = receipt.share_link_available? && !potential_secret.nil?
 
         # secret_identifier as its own field follows ShowReceipt's stricter
         # rule: only while the receipt still offers the secret (no passphrase,
@@ -240,26 +264,45 @@ module V2::Logic
         {
           success: greenlighted,
           record: attributes,
-          details: {
-            type: 'record',
-            title: 'Secret burned',
-            display_lines: 0,
-            display_feedback: false,
-            no_cache: true,
-            view_count: 0,
-            has_passphrase: false,
-            can_decrypt: false,
-            show_secret: false,
-            show_secret_link: false,
-            show_receipt_link: false, # maintain public API
-            show_receipt: true, # maintain public API
-            show_recipients: !receipt.recipients.to_s.empty?,
-            is_orphaned: false,
-          },
+          details: answer_details(with_receipt: true),
         }
       end
 
       private
+
+      # The answer for a guest while the guest receipt route is off: success
+      # and details, and no record key. The secret is burned when success is
+      # true, because the burn route decides that and the receipt route does
+      # not. A request that burns nothing does not get this answer: it is
+      # refused in raise_concerns and in answer_without_secret!.
+      def outcome_data
+        {
+          success: greenlighted,
+          details: answer_details(with_receipt: false),
+        }
+      end
+
+      # The details of the answer. Only the last three depend on the receipt.
+      # In an answer with no record they are false, so that the answer gives
+      # nothing of the receipt.
+      def answer_details(with_receipt:)
+        {
+          type: 'record',
+          title: greenlighted ? 'Secret burned' : 'Secret not burned',
+          display_lines: 0,
+          display_feedback: false,
+          no_cache: true,
+          view_count: 0,
+          has_passphrase: false,
+          can_decrypt: false,
+          show_secret: false,
+          show_secret_link: false,
+          show_receipt_link: false, # maintain public API
+          show_receipt: with_receipt, # true with a record: maintain public API
+          show_recipients: with_receipt && !receipt.recipients.to_s.empty?,
+          is_orphaned: with_receipt && receipt.state?(:orphaned),
+        }
+      end
 
       # The secret behind the receipt, loaded once and memoized: raise_concerns
       # needs it for the rate-limit gate and #process needs it again. nil when
@@ -268,6 +311,49 @@ module V2::Logic
         return @potential_secret if defined?(@potential_secret)
 
         @potential_secret = receipt&.load_secret
+      end
+
+      # The answer when the secret is gone before the request arrives: the
+      # request burned nothing, so it gets what a burn that loses the race
+      # in #process gets, success false and the persisted receipt. The two
+      # differ only in timing. No passphrase is checked, because nothing is
+      # left to check it against, and no burn bookkeeping runs.
+      #
+      # A secret that expired leaves its receipt in a live state until a
+      # request marks it. It is marked here as the receipt view marks it, so
+      # the answer gives the state that a follow-up fetch gives. Each
+      # transition is a compare-and-set from a live state: a receipt that a
+      # reveal or a burn has moved stays as it is.
+      #
+      # The instance from process_params can predate the reveal or burn that
+      # consumed the secret, and would give the earlier state and a link to
+      # the destroyed secret, so the receipt is loaded again. A receipt that
+      # is gone as well answers not found, as a follow-up fetch would.
+      def secret_gone_data
+        @greenlighted = false
+        receipt.secret_expired? ? receipt.expired! : receipt.orphaned!
+        reload_receipt!
+
+        success_data
+      end
+
+      # The secret was consumed by another request while this one ran, so this
+      # one burned nothing and its answer is a read of the receipt. It gets
+      # what a request that starts after the secret is gone gets: a guest
+      # needs the receipt route (see raise_concerns), and the answer has no
+      # link. The other request may not have moved the receipt yet, so the
+      # receipt is not marked here and its link is withheld on the secret's
+      # account, not on the receipt's state.
+      def answer_without_secret!
+        require_guest_route_enabled!(:receipt)
+        @potential_secret = nil
+      end
+
+      def reload_receipt!
+        persisted_receipt = Onetime::Receipt.load(receipt.identifier)
+        raise OT::MissingSecret if persisted_receipt.nil?
+
+        @receipt = persisted_receipt
       end
 
       # Client IP for the per-secret+IP passphrase rate-limit tier (M-8). Sourced

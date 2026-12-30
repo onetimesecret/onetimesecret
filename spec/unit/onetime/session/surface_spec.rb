@@ -301,6 +301,61 @@ RSpec.describe Onetime::Session::Surface do
     end
   end
 
+  # A transferred domain keeps its identifier. The sessions its former
+  # organization's identity provider opened do not carry over.
+  describe 'a custom domain that changed organization' do
+    def env_at(generation)
+      host   = 'secrets.acme.com'
+      domain = instance_double(Onetime::CustomDomain, identifier: 'domain-abc', ownership_generation: generation)
+      env_for(strategy: :custom, display_domain: host, custom_domain_id: 'domain-abc').merge(
+        Onetime::CustomDomain::Lookup::ENV_KEY => Onetime::CustomDomain::Lookup.found(host, domain),
+      )
+    end
+
+    def session_from(generation, methods)
+      { 'authenticated_by' => methods }.tap { |session| described_class.record(session, env_at(generation)) }
+    end
+
+    it 'refuses a session SSO opened before the change, with or without a second factor' do
+      [%w[omniauth], %w[omniauth totp]].each do |methods|
+        expect(described_class.match_status(session_from(nil, methods), env_at(1))).to eq(:mismatch)
+        expect(described_class.match_status(session_from(1, methods), env_at(2))).to eq(:mismatch)
+      end
+    end
+
+    it 'matches a session SSO opened since the change' do
+      expect(described_class.match_status(session_from(nil, %w[omniauth]), env_at(nil))).to eq(:match)
+      expect(described_class.match_status(session_from(2, %w[omniauth]), env_at(2))).to eq(:match)
+    end
+
+    it 'reads a session from before the generation was recorded as generation 0' do
+      session = { described_class::KEY => { 'kind' => 'custom', 'id' => 'domain-abc' }, 'auth_method' => 'omniauth' }
+
+      expect(described_class.match_status(session, env_at(nil))).to eq(:match)
+      expect(described_class.match_status(session, env_at(1))).to eq(:mismatch)
+    end
+
+    it 'keeps the sessions the person opened without SSO' do
+      expect(described_class.match_status(session_from(nil, %w[password]), env_at(1))).to eq(:match)
+    end
+
+    it 'does not leave the generation of an earlier login on a canonical session' do
+      session = session_from(3, %w[omniauth])
+      described_class.record(session, env_for(strategy: :canonical))
+
+      expect(session).not_to have_key(described_class::GENERATION_KEY)
+    end
+
+    it 'reports :unavailable when the domain record could not be read' do
+      env = env_at(1).merge(
+        Onetime::CustomDomain::Lookup::ENV_KEY =>
+          Onetime::CustomDomain::Lookup.read_failed('secrets.acme.com', Redis::BaseError.new('down')),
+      )
+
+      expect(described_class.match_status(session_from(1, %w[omniauth]), env)).to eq(:unavailable)
+    end
+  end
+
   describe '.clear' do
     it 'removes the marker from the session' do
       session = { described_class::KEY => { 'kind' => 'canonical' } }

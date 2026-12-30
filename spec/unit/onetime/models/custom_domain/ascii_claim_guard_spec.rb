@@ -168,7 +168,50 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
               .to eq([false, nil, nil])
           end
         end
+
+        # A spelling the IDNA mapping turns into one of those names is
+        # claimed under that name. Stored, the first two would be found by
+        # a lookup of the site host and answer for it. The rewritten
+        # character is in the base domain: as typed, that is another base
+        # domain than the site host's.
+        {
+          'the site host spelled with a soft hyphen' =>
+            ->(suffix) { ["app.gu\u00ADard-#{suffix}.net", "app.guard-#{suffix}.net"] },
+          'the site host spelled with a fullwidth letter' =>
+            ->(suffix) { ["app.\uFF47uard-#{suffix}.net", "app.guard-#{suffix}.net"] },
+          'a subdomain under the site host\'s base domain spelled with a soft hyphen' =>
+            ->(suffix) { ["secrets.gu\u00ADard-#{suffix}.net", "secrets.guard-#{suffix}.net"] },
+        }.each do |label, names_for|
+          it "refuses #{label} on #{writer}, and writes nothing and takes no claim" do
+            name, wire_name = names_for.call(suffix)
+            rec             = build(name)
+
+            expect { write.call(rec) }.to raise_error(Onetime::Problem, overlap_message)
+            expect([rec.exists?, index.get(wire_name), described_class.display_domain_index.get(name)])
+              .to eq([false, nil, nil])
+            expect(described_class.resolve_domain_id(wire_name)).to be_nil
+          end
+        end
       end
+    end
+
+    # For a few names the wire form of the stored name and the wire form
+    # of its display form differ: the order of lower-casing and NFC decides
+    # them. The entry is made for the stored name, so the check is given
+    # that string.
+    it 'refuses a name that is the site host on the wire as stored, though not in its display form' do
+      name      = "x\u1FBC\u0342y-#{suffix}.com"
+      site_host = described_class.ascii_display_domain(name)
+      allow(Onetime::Utils::CanonicalHosts).to receive_messages(
+        normalized_hosts: [site_host], normalized_anchor_hosts: [site_host],
+      )
+      rec       = build(name)
+
+      expect(described_class.ascii_display_domain(described_class.display_domain(name))).not_to eq(site_host)
+      expect { rec.save }.to raise_error(Onetime::Problem, 'This domain overlaps with the default site domain')
+      expect([rec.exists?, index.get(site_host)]).to eq([false, nil])
+    ensure
+      index.remove_field(site_host) if site_host
     end
 
     it 'does not apply the canonical-host check to a record that is already stored' do

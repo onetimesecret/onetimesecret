@@ -7,7 +7,8 @@
 #   shell-tests, shell-lint, logship, bundler-audit
 #                    the four jobs of .github/workflows/static-analysis.yml.
 #                    In a merge request the last three run only when what
-#                    they read changes (rules.yml, lint-* rule sets).
+#                    they read changes (rules.yml, lint-* rule sets, which
+#                    also say where a failed bundler-audit is a warning).
 #   datacheck        the tools/datacheck suite (GitLab only)
 #   compose-quick-start
 #                    the documented Docker quick starts
@@ -116,6 +117,8 @@ logship:
   needs: []
   timeout: 10m
 
+# A failure means that a locked gem has a published advisory. Whether it
+# fails the pipeline or shows a warning is in the lint-gems rule set.
 bundler-audit:
   extends: .lint-ruby
   rules:

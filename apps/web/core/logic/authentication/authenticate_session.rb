@@ -18,6 +18,10 @@ module Core::Logic
       include Onetime::LoggerMethods
       include Onetime::Security::LoginRateLimiter
 
+      # Mirrors web.login.errors.not_a_domain_member.
+      NOT_A_DOMAIN_MEMBER = 'This account is not a member of the organization that this site belongs to. ' \
+                            'Ask an administrator of the organization for an invitation.'
+
       attr_reader :objid, :stay, :greenlighted, :session_ttl, :potential_email_address
 
       # cust is only populated if the passphrase matches
@@ -86,7 +90,16 @@ module Core::Logic
       def migrate_password_hash_if_needed(customer, password)
         return if customer.argon2_hash?(customer.passphrase)
 
-        customer.update_passphrase!(password)
+        unless customer.upgrade_passphrase_hash!(password)
+          auth_logger.info 'Password hash not migrated: the stored password changed',
+            {
+              user_id: customer.objid,
+              email: customer.obscure_email,
+              action: 'password_hash_migration_skipped',
+            }
+          return
+        end
+
         auth_logger.info 'Password hash migrated to argon2',
           {
             user_id: customer.objid,
@@ -187,6 +200,19 @@ module Core::Logic
             error_type: 'suspended'
         end
 
+        # On a custom domain, only a member of the domain's organization with
+        # access to that domain signs in (ADR-055, #4138). Asked after the
+        # credential was accepted, like the suspended check above, so the
+        # message is shown only to the holder of the account. The account can
+        # still sign in on the canonical host. Full mode asks the same module
+        # from before_login (apps/web/auth/config/hooks/login.rb).
+        #
+        # Not for a pending account: an account whose address is not verified
+        # gets no identity in its session either way, and the check makes a
+        # member of an account that signed up on the domain, so it must not
+        # run for an address nobody has proven.
+        refuse_non_member_on_custom_domain! unless cust.pending?
+
         # A pending login gets a fresh anonymous session for the verification
         # notice. Only a greenlit login writes identity into that session.
         start_new_session!
@@ -226,6 +252,13 @@ module Core::Logic
 
         @greenlighted = true
 
+        # Record the activity on the account, and nothing else. This copy was
+        # loaded before the password check, which takes time: a full save would
+        # undo a suspension or a new password stored since then. It comes before
+        # the identity goes into the session, so an account that was removed in
+        # the meantime gets none.
+        cust.persist_fields!
+
         # Set session authentication data (the session was emptied and
         # re-keyed by start_new_session! above)
         sess['external_id']      = cust.extid
@@ -235,7 +268,6 @@ module Core::Logic
         # Role is stored on the customer record and managed via CLI:
         # bin/ots customers role promote user@example.com --role colonel
         sess['role'] = cust.role
-        cust.save
 
         auth_logger.info 'Login successful',
           {
@@ -255,6 +287,36 @@ module Core::Logic
 
       def success_data
         { objid: cust.objid, role: cust.role }
+      end
+
+      # Refuse a sign-in on a custom domain to an account that is not a member
+      # of the domain's organization with access to that domain (ADR-055).
+      # Nothing happens on a canonical host.
+      #
+      # @raise [Onetime::FormError]
+      # @see Onetime::DomainSigninMembership
+      def refuse_non_member_on_custom_domain!
+        decision = Onetime::DomainSigninMembership.decide_for(
+          customer: cust,
+          domain_strategy: domain_strategy,
+          domain: custom_domain? ? custom_domain_lookup&.record! : nil,
+        )
+        return if decision.allowed?
+
+        auth_logger.warn 'Login rejected: not a member of the domain organization',
+          {
+            user_id: cust.objid,
+            email: cust.obscure_email,
+            session_handle: session_log_handle,
+            ip: @strategy_result.metadata[:ip],
+            reason: decision.reason,
+            domain_id: decision.domain&.identifier,
+            organization_id: decision.organization&.objid,
+          }
+
+        raise_form_error NOT_A_DOMAIN_MEMBER,
+          field: 'email',
+          error_type: 'not_a_domain_member'
       end
 
       def success?

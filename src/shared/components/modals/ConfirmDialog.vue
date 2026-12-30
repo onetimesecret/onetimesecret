@@ -65,11 +65,12 @@ const { onBackdropMousedown, onBackdropClick } = useBackdropClose(cancel);
         :allow-outside-click="true"
         @deactivate="cancel">
         <div
-          class="mx-4 w-full max-w-md rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800"
+          class="mx-4 max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-lg
+            bg-white p-6 shadow-xl dark:bg-gray-800"
           data-testid="confirm-dialog">
           <h2
             id="confirm-dialog-title"
-            class="mb-4 text-xl font-bold text-gray-900 dark:text-white">
+            class="mb-4 text-xl font-bold wrap-anywhere text-gray-900 dark:text-white">
             {{ title }}
           </h2>
           <p

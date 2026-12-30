@@ -17,6 +17,7 @@ import { updateSharingPolicyRequestSchema } from '@/schemas/api/organizations/re
 import type { SharingPolicy } from '@/schemas/contracts/sharing-policy';
 import { loggingService } from '@/services/logging.service';
 import { useApi } from '@/shared/composables/useApi';
+import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
 import type {
   CreateInvitationPayload,
   CreateOrganizationPayload,
@@ -31,9 +32,9 @@ import {
   updateOrganizationPayloadSchema,
 } from '@/types/organization';
 import { gracefulParse } from '@/utils/schemaValidation';
-import { CanceledError } from 'axios';
+import { CanceledError, isAxiosError, isCancel } from 'axios';
 import { defineStore } from 'pinia';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { z } from 'zod';
 
 import { useAuthStore } from './authStore';
@@ -101,7 +102,15 @@ function writePendingSelection(objid: string | null, custid = ''): void {
 /** How the server answered a selection write, if it did. */
 type SelectionReply = 'accepted' | 'refused' | 'unanswered';
 
+// The API client has no default deadline. A lost reply must not block later saves indefinitely.
+const ORGANIZATION_UPDATE_TIMEOUT_MS = 10_000;
+
 const DEFAULT_CHANGE_FAILED = 'Unable to update the default organization. Please try again.';
+
+function defaultChangeRefused(error: unknown): boolean {
+  const status = isAxiosError(error) ? error.response?.status : undefined;
+  return status !== undefined && status >= 400 && status < 500 && status !== 408;
+}
 
 /* eslint-disable max-lines-per-function */
 export const useOrganizationStore = defineStore('organization', () => {
@@ -110,15 +119,36 @@ export const useOrganizationStore = defineStore('organization', () => {
   // State
   const organizations = ref<Organization[]>([]);
   const currentOrganization = ref<Organization | null>(null);
+  // A remounted editor needs the result of a previous visit's save.
+  // Selecting an organization or loading the list does not confirm an edit.
+  const lastSettingsSave = shallowRef<Organization | null>(null);
+  // Both the save and the check failed. Keep the last list for navigation,
+  // but don't use its default flag to prevent an explicit retry.
+  const defaultUnconfirmed = ref(false);
+  const currentOrganizationId = computed(() => currentOrganization.value?.objid);
   const invitations = ref<OrganizationInvitation[]>([]);
   const _initialized = ref(false);
-  const _listFetched = ref(false); // Tracks whether fetchOrganizations() was called (full list)
+  // Only a validated full list advances this, never a local change to the default.
+  const listRevision = ref(0);
   const loading = ref(false);
-  // A list fetch is in flight. Unlike `loading`, which every action shares,
-  // this tells a caller whether fetchOrganizations() would cancel one.
-  const _listLoading = ref(false);
-  // AbortController for list fetches only - single-org fetches don't need cancellation
-  const abortController = ref<AbortController | null>(null);
+  type PlanFields = Pick<Organization, 'planid' | 'limits'>;
+  type ConfirmedRecord = {
+    updated: number;
+    name: string;
+    plan: PlanFields;
+    preferNameOnTie: boolean;
+    preferPlanOnTie: boolean;
+  };
+  type SharingFields = Pick<Organization, 'sharing_policy' | 'sharing_policy_invalid'>;
+  // Confirmations apply only to the list request in flight when they arrive.
+  type PendingList = {
+    controller: AbortController;
+    records: Map<string, ConfirmedRecord>;
+    sharing: Map<string, SharingFields>;
+  };
+  const pendingList = shallowRef<PendingList | null>(null);
+  type PendingDetail = { extid: string; sharing?: SharingFields };
+  const pendingDetails = new Set<PendingDetail>();
 
   // Getters
   const hasOrganizations = computed(() => organizations.value.length > 0);
@@ -158,8 +188,8 @@ export const useOrganizationStore = defineStore('organization', () => {
   );
 
   const isInitialized = computed(() => _initialized.value);
-  const isListFetched = computed(() => _listFetched.value);
-  const isListLoading = computed(() => _listLoading.value);
+  const isListFetched = computed(() => listRevision.value > 0);
+  const isListLoading = computed(() => pendingList.value !== null);
 
   // Actions
 
@@ -177,11 +207,106 @@ export const useOrganizationStore = defineStore('organization', () => {
    * Abort ongoing list fetch request
    */
   function abort() {
-    if (abortController.value) {
-      abortController.value.abort();
-      abortController.value = null;
+    pendingList.value?.controller.abort();
+    pendingList.value = null;
+  }
+
+  // Timestamps have second precision. On a tie, a detail read begun after
+  // the list confirms both fields. A rename alone confirms only the name.
+  function confirmRecord(org: Organization, source: 'detail' | 'earlierDetail' | UpdateKind) {
+    const records = pendingList.value?.records;
+    if (!records) return;
+    const updated = org.updated.getTime();
+    const prior = records.get(org.objid);
+    if (prior && prior.updated > updated) return;
+    const next: ConfirmedRecord = {
+      updated,
+      name: org.display_name,
+      plan: org,
+      preferNameOnTie: source === 'detail' || source === 'general',
+      preferPlanOnTie: source === 'detail',
+    };
+    if (prior?.updated === updated) {
+      if (prior.preferPlanOnTie && source === 'earlierDetail') return;
+      if (prior.preferNameOnTie && !next.preferNameOnTie) {
+        next.name = prior.name;
+        next.preferNameOnTie = true;
+      }
+      next.preferPlanOnTie ||= prior.preferPlanOnTie;
     }
-    _listLoading.value = false;
+    records.set(org.objid, next);
+  }
+
+  function sharingFields(org: Organization): SharingFields {
+    return {
+      sharing_policy: org.sharing_policy,
+      sharing_policy_invalid: org.sharing_policy_invalid,
+    };
+  }
+
+  // Sharing is saved independently of the workspace name and its timestamp.
+  // A sharing save or a detail read begun after the list can supersede it.
+  function confirmSharing(org: Organization, saved = false) {
+    if (!org.sharing_policy) return;
+    const fields = sharingFields(org);
+    pendingList.value?.sharing.set(org.objid, fields);
+    // A detail read already in flight can also predate an explicit Sharing save.
+    if (saved) {
+      for (const detail of pendingDetails) {
+        if (detail.extid === org.extid) detail.sharing = fields;
+      }
+    }
+  }
+
+  // The list can omit individual limits. Only refresh the lifetime used by
+  // the composer, leaving unrelated details on the destination intact.
+  function planFields(source: PlanFields, target: Organization) {
+    const lifetime = source.limits?.secret_lifetime;
+    return {
+      planid: source.planid,
+      ...(lifetime !== undefined && { limits: { ...target.limits, secret_lifetime: lifetime } }),
+    };
+  }
+
+  function refreshSelection(current: Organization, org: Organization) {
+    const lifetime = org.limits?.secret_lifetime;
+    const lifetimeChanged = lifetime !== undefined && lifetime !== current.limits?.secret_lifetime;
+    if (
+      current.display_name === org.display_name && current.planid === org.planid &&
+      !org.sharing_policy && !lifetimeChanged
+    ) return;
+
+    currentOrganization.value = {
+      ...current,
+      display_name: org.display_name,
+      ...(org.sharing_policy && sharingFields(org)),
+      ...planFields(org, current),
+    };
+  }
+
+  function applyConfirmation(org: Organization, confirmed: ConfirmedRecord) {
+    const updated = org.updated.getTime();
+    if (confirmed.updated < updated) return;
+    if (confirmed.updated > updated || confirmed.preferNameOnTie) {
+      org.display_name = confirmed.name;
+    }
+    if (confirmed.updated > updated || confirmed.preferPlanOnTie) {
+      Object.assign(org, planFields(confirmed.plan, org));
+    }
+  }
+
+  function refreshRecords(records: Organization[], list: PendingList, read: number) {
+    const current = currentOrganization.value;
+    for (const org of records) {
+      const confirmed = list.records.get(org.objid);
+      if (confirmed) applyConfirmation(org, confirmed);
+      const sharing = list.sharing.get(org.objid);
+      if (sharing) Object.assign(org, sharing);
+
+      // A newer detail can supply the plan without changing the list timestamp.
+      rememberRefresh(org, read, confirmed?.updated);
+      if (current?.objid === org.objid) refreshSelection(current, org);
+    }
   }
 
   /**
@@ -195,30 +320,33 @@ export const useOrganizationStore = defineStore('organization', () => {
    * refusal. On a throw the store is left exactly as a network rejection
    * leaves it: `organizations` untouched and `isListFetched` not set.
    */
-  async function fetchOrganizations(): Promise<Organization[]> {
+  async function fetchOrganizations(timeout?: number): Promise<Organization[]> {
     abort(); // Cancel any previous list fetch (deduplication)
     const controller = new AbortController();
-    abortController.value = controller;
+    const list: PendingList = { controller, records: new Map(), sharing: new Map() };
+    pendingList.value = list;
     loading.value = true;
-    _listLoading.value = true;
 
     try {
+      const read = ++readSequence;
       const response = await $api.get('/api/organizations', {
         signal: controller.signal,
+        timeout,
       });
 
       const result = gracefulParse(organizationsResponseSchema, response.data, 'OrganizationsResponse');
       if (!result.ok) {
         throw new Error('Unable to load organizations. Please try again.');
       }
+      refreshRecords(result.data.records, list, read);
       organizations.value = result.data.records;
-      _listFetched.value = true;
+      defaultUnconfirmed.value = false;
+      listRevision.value += 1;
       resumePendingSelection();
       return organizations.value;
     } finally {
       loading.value = false;
-      // A fetch that replaced this one still holds the flag.
-      if (abortController.value === controller) _listLoading.value = false;
+      if (pendingList.value?.controller === controller) pendingList.value = null;
     }
   }
 
@@ -227,18 +355,34 @@ export const useOrganizationStore = defineStore('organization', () => {
    *
    * @param extid - The external ID for API calls (e.g., "on1234abc")
    */
-  async function fetchOrganization(extid: string): Promise<Organization> {
+  async function fetchOrganization(
+    extid: string,
+    isCurrent: () => boolean = () => true
+  ): Promise<Organization> {
     // No abort() call here - single-org fetches are fast and shouldn't
     // cancel in-flight list fetches (which would break the org dropdown)
+    const list = pendingList.value;
+    const detail: PendingDetail = { extid };
+    pendingDetails.add(detail);
     loading.value = true;
 
     try {
+      const read = ++readSequence;
       const response = await $api.get(`/api/organizations/${extid}`);
 
       const result = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
       if (!result.ok) {
         throw new Error('Unable to load organization. Please try again.');
       }
+      // A settings view may have been replaced while its detail request was pending.
+      if (!isCurrent()) return result.data.record;
+      if (detail.sharing && result.data.record.extid === extid) {
+        Object.assign(result.data.record, detail.sharing);
+      }
+      const afterList = list === pendingList.value;
+      confirmRecord(result.data.record, afterList ? 'detail' : 'earlierDetail');
+      if (afterList) confirmSharing(result.data.record);
+      rememberRefresh(result.data.record, read);
       currentOrganization.value = result.data.record;
 
       // Update in organizations array if exists (use returned objid for matching)
@@ -251,6 +395,7 @@ export const useOrganizationStore = defineStore('organization', () => {
 
       return result.data.record;
     } finally {
+      pendingDetails.delete(detail);
       loading.value = false;
     }
   }
@@ -258,7 +403,10 @@ export const useOrganizationStore = defineStore('organization', () => {
   /**
    * Create a new organization
    */
-  async function createOrganization(payload: CreateOrganizationPayload): Promise<Organization> {
+  async function createOrganization(
+    payload: CreateOrganizationPayload,
+    shouldSelect: () => boolean = () => true
+  ): Promise<Organization> {
     loading.value = true;
 
     try {
@@ -274,9 +422,8 @@ export const useOrganizationStore = defineStore('organization', () => {
         throw new Error('Unable to create organization. Please try again.');
       }
       organizations.value.push(orgResult.data.record);
-      // The app moves the user into the org they just created; record that
-      // server-side too so a reload does not drop them back into the old one.
-      await selectOrganization(orgResult.data.record);
+      // Keep the new workspace listed even if Back has already started.
+      if (shouldSelect()) await selectOrganization(orgResult.data.record);
 
       return orgResult.data.record;
     } finally {
@@ -295,39 +442,161 @@ export const useOrganizationStore = defineStore('organization', () => {
   ): Promise<Organization> {
     const result = gracefulParse(updateOrganizationPayloadSchema, payload, 'UpdateOrganizationPayload');
     if (!result.ok) throw new Error('Invalid organization update data.');
-    return putOrganization(`/api/organizations/${extid}`, result.data);
+    return putOrganization(extid, result.data);
   }
 
   async function updateSharingPolicy(extid: string, policy: SharingPolicy): Promise<Organization> {
     const payload = updateSharingPolicyRequestSchema.parse({ sharing_policy: policy });
-    return putOrganization(`/api/organizations/${extid}/sharing-policy`, payload);
+    return putOrganization(extid, payload);
   }
 
-  async function putOrganization(path: string, payload: object): Promise<Organization> {
+  // Each form returns a full organization. Carry the confirmed fields of
+  // concurrent saves into later replies that may predate those changes.
+  type UpdateKind = 'general' | 'sharing' | 'billing';
+  interface PendingUpdate {
+    extid: string;
+    kind: UpdateKind;
+    done: Promise<void>;
+    confirmed?: Partial<Organization>;
+    readsAtSend?: number;
+    refreshedPlan?: PlanFields & { updated: number };
+  }
+  const pendingUpdates = shallowReactive(new Set<PendingUpdate>());
+  let readSequence = 0;
+
+  // A Sharing save can outlive its form. Keep the reload warning through
+  // the wait for an earlier visit's reply and the subsequent PUT.
+  const sharingSaves = computed(() => [...pendingUpdates].filter(update => update.kind === 'sharing'));
+  useUnsavedInputGuard(() => sharingSaves.value.length > 0);
+
+  function hasQueuedSharingSave(extid: string): boolean {
+    return sharingSaves.value.filter(update => update.extid === extid).length > 1;
+  }
+
+  // A rename or billing reply includes a snapshot of unrelated sharing settings.
+  // Carry forward only reads started after the PUT went out, even for queued saves.
+  function rememberRefresh(org: Organization, read: number, confirmedAt = 0) {
+    for (const update of pendingUpdates) {
+      if (update.extid !== org.extid) continue;
+      if (update.readsAtSend === undefined || read <= update.readsAtSend) continue;
+      // A partial list can update the plan ID without repeating its lifetime.
+      update.refreshedPlan = {
+        updated: Math.max(org.updated.getTime(), confirmedAt),
+        planid: org.planid,
+        limits: org.limits?.secret_lifetime === undefined
+          ? update.refreshedPlan?.limits
+          : org.limits,
+      };
+      if (update.kind !== 'sharing' && org.sharing_policy) {
+        update.confirmed = { ...update.confirmed, ...sharingFields(org) };
+      }
+    }
+  }
+
+  function confirmedFields(kind: UpdateKind, record: Organization): Partial<Organization> {
+    switch (kind) {
+      case 'sharing':
+        return sharingFields(record);
+      case 'billing':
+        return { billing_email: record.billing_email, contact_email: record.contact_email };
+      case 'general':
+        return { display_name: record.display_name, description: record.description };
+    }
+  }
+
+  function mergeUpdate(request: PendingUpdate, record: Organization): Organization {
+    const updated = { ...record, ...request.confirmed };
+    // Plan timestamps can tie within a second. Prefer the later read on a tie.
+    const plan = request.refreshedPlan;
+    if (plan && plan.updated >= record.updated.getTime()) {
+      Object.assign(updated, planFields(plan, updated));
+    }
+    return updated;
+  }
+
+  function applyUpdate(request: PendingUpdate, record: Organization): Organization {
+    if (!pendingUpdates.has(request)) return record; // Store reset while awaiting the response.
+    for (const other of pendingUpdates) {
+      if (other.extid !== request.extid || other.kind === request.kind) continue;
+      other.confirmed = { ...other.confirmed, ...confirmedFields(request.kind, record) };
+    }
+
+    const updated = mergeUpdate(request, record);
+    confirmRecord(updated, request.kind);
+    // A rename or billing reply cannot establish a sharing override on its
+    // own. Once a detail or sharing save has done so, keep that override in
+    // step with the record we apply, including any concurrent sharing save.
+    if (request.kind === 'sharing' || pendingList.value?.sharing.has(updated.objid)) {
+      confirmSharing(updated, request.kind === 'sharing');
+    }
+    const index = organizations.value.findIndex((o) => o.objid === updated.objid);
+    if (index !== -1) organizations.value[index] = updated;
+    if (currentOrganization.value?.objid === updated.objid) {
+      currentOrganization.value = updated;
+      if (request.kind !== 'billing') lastSettingsSave.value = updated;
+    }
+    return updated;
+  }
+
+  // Switching away and back creates a new editor while a PUT may still
+  // be in flight. Wait for the last save from the same settings form.
+  function queueUpdate(extid: string, payload: object) {
+    let kind: UpdateKind = 'general';
+    if ('sharing_policy' in payload) kind = 'sharing';
+    else if ('billing_email' in payload) kind = 'billing';
+    let previous: Promise<void> | undefined;
+    for (const update of pendingUpdates) {
+      if (kind !== 'billing' && update.extid === extid && update.kind === kind) {
+        previous = update.done;
+      }
+    }
+
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    const request: PendingUpdate = { extid, kind, done };
+    pendingUpdates.add(request);
+    return { request, previous, finish };
+  }
+
+  async function sendUpdate(request: PendingUpdate, payload: object): Promise<Organization> {
+    const suffix = request.kind === 'sharing' ? '/sharing-policy' : '';
+    const path = `/api/organizations/${request.extid}${suffix}`;
+    // Billing can wait for Stripe after the local save. Keep its normal client timeout.
+    const config = request.kind === 'billing'
+      ? undefined
+      : { timeout: ORGANIZATION_UPDATE_TIMEOUT_MS };
+    request.readsAtSend = readSequence;
+    const response = await $api.put(path, payload, config);
+    const result = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
+    if (!result.ok || result.data.record.extid !== request.extid) {
+      throw new Error('Unable to update organization. Please try again.');
+    }
+
+    return applyUpdate(request, result.data.record);
+  }
+
+  async function putOrganization(extid: string, payload: object): Promise<Organization> {
+    const { request, previous, finish } = queueUpdate(extid, payload);
     loading.value = true;
 
     try {
-      const response = await $api.put(path, payload);
-
-      const orgResult = gracefulParse(organizationResponseSchema, response.data, 'OrganizationResponse');
-      if (!orgResult.ok) {
-        throw new Error('Unable to update organization. Please try again.');
+      if (previous) {
+        const account = bootstrap.custid;
+        await previous;
+        if (
+          !pendingUpdates.has(request) ||
+          account !== bootstrap.custid ||
+          !useAuthStore().protectedActionsAvailable
+        ) {
+          throw new CanceledError();
+        }
+        // Only carry over changes that overlap the PUT itself.
+        request.confirmed = undefined;
       }
-
-      // Update in organizations array (use returned objid for matching)
-      const index = organizations.value.findIndex((o) => o.objid === orgResult.data.record.objid);
-      if (index !== -1) {
-        organizations.value[index] = orgResult.data.record;
-      }
-
-      // Update currentOrganization if it's the same organization
-      if (currentOrganization.value?.objid === orgResult.data.record.objid) {
-        currentOrganization.value = orgResult.data.record;
-      }
-
-      return orgResult.data.record;
+      return await sendUpdate(request, payload);
     } finally {
-      loading.value = false;
+      if (pendingUpdates.delete(request)) loading.value = pendingUpdates.size > 0;
+      finish();
     }
   }
 
@@ -348,6 +617,8 @@ export const useOrganizationStore = defineStore('organization', () => {
       if (orgToDelete) {
         organizations.value = organizations.value.filter((o) => o.objid !== orgToDelete.objid);
 
+        if (lastSettingsSave.value?.objid === orgToDelete.objid) lastSettingsSave.value = null;
+
         // Clear currentOrganization if it's the deleted organization
         if (currentOrganization.value?.objid === orgToDelete.objid) {
           currentOrganization.value = null;
@@ -366,6 +637,16 @@ export const useOrganizationStore = defineStore('organization', () => {
    */
   function setCurrentOrganization(org: Organization | null) {
     currentOrganization.value = org;
+  }
+
+  // A Settings route is a newer choice for this tab, even when it names
+  // the workspace already shown. It can open before the first list arrives.
+  let settingsExtid: string | undefined;
+
+  function enterOrganizationSettings(extid: string) {
+    settingsExtid = extid;
+    const cached = getOrganizationByExtid.value(extid);
+    if (cached) setCurrentOrganization(cached);
   }
 
   /**
@@ -424,12 +705,22 @@ export const useOrganizationStore = defineStore('organization', () => {
   // Numbers the writes that joined the chain; the highest is its end.
   let writesJoined = 0;
   let pendingSelectionResumed = false;
+
+  // A retry predates all edits on this page. A default save should only
+  // yield to edits made since that save started, including during the POST.
+  let draftEdits = 0;
+
+  function noteDraftEdit() {
+    draftEdits += 1;
+  }
+
   // Counts selectOrganization calls, so a selection sent again can tell
   // whether the user has chosen since.
   let selectionsMade = 0;
-  // Counts setDefaultOrganization calls, so an earlier one answered later
-  // leaves the tab to the newer one.
-  let defaultChangesMade = 0;
+  // Each accepted change gets a distinct reference, even for the same id.
+  // A queued save can tell our own earlier change from another tab's.
+  type DefaultChange = { objid: string } | null;
+  let lastDefaultChange: DefaultChange = null;
 
   function settlePendingSelection(objid: string): void {
     // A later selection has replaced the note; that one is still unanswered.
@@ -469,13 +760,20 @@ export const useOrganizationStore = defineStore('organization', () => {
   async function resendOrganizationContext(org: Organization, at: number): Promise<SelectionReply> {
     const generation = syncGeneration;
     const selections = selectionsMade;
-    const shown = currentOrganization.value?.objid;
+    const shown = currentOrganizationId.value;
     const reply = await postOrganizationContext(org, Math.max(0, Date.now() - at));
     const untouched =
       generation === syncGeneration &&
+      // A matching retry can supply a Members route that skipped the detail read.
+      (settingsExtid === undefined || settingsExtid === org.extid) &&
       selections === selectionsMade &&
-      currentOrganization.value?.objid === shown;
-    if (reply === 'accepted' && untouched) currentOrganization.value = org;
+      currentOrganizationId.value === shown;
+    const wouldMoveDraft = draftEdits > 0 && shown !== undefined && shown !== org.objid;
+    if (reply === 'accepted' && untouched && !wouldMoveDraft) {
+      // The list record may have been updated or removed during the retry.
+      const latest = getOrganizationById.value(org.objid);
+      if (latest) currentOrganization.value = latest;
+    }
     return reply;
   }
 
@@ -596,26 +894,58 @@ export const useOrganizationStore = defineStore('organization', () => {
     void joinChain((ticket) => postOrganizationContexts(org, ticket, note.at));
   }
 
-  /**
-   * Send a default change as the newest write in the chain. Resolves with the
-   * reply body; rejects on a refusal, or with a CanceledError and unsent
-   * when the store was reset while it waited its turn (as an aborted request
-   * would). Either way the chain carries on to the selections made while it
-   * was on its way.
-   */
+  // Unlike defaultOrganization, this never falls back to the first membership.
+  const savedDefaultId = () =>
+    organizations.value.find((org) => org.is_current_user_default)?.objid;
+
+  type DefaultReply = UpdateDefaultOrganizationResponse | 'changed' | 'unchecked';
+  type DefaultContext = { generation: number; selections: number; edits: number };
+
+  async function sendDefault(
+    payload: UpdateDefaultOrganizationRequest,
+    generation: number,
+    queued: { expected: string | undefined; previous: DefaultChange } | null
+  ): Promise<DefaultReply> {
+    if (generation !== syncGeneration) throw new CanceledError();
+    if (queued) {
+      // A different tab may have saved while a switch was in flight. Allow
+      // changes made ahead of us in this tab, in the order they were made.
+      try {
+        await refreshDirectory(ORGANIZATION_UPDATE_TIMEOUT_MS);
+      } catch {
+        return 'unchecked';
+      }
+      if (generation !== syncGeneration) throw new CanceledError();
+      const expected = queued.previous === lastDefaultChange
+        ? queued.expected
+        : lastDefaultChange?.objid;
+      if (savedDefaultId() !== expected) return 'changed';
+    }
+    const response = await $api.post('/api/account/update-default-organization', payload);
+    const result = gracefulParse(
+      updateDefaultOrganizationResponseSchema,
+      response.data,
+      'UpdateDefaultOrganizationResponse'
+    );
+    if (!result.ok || result.data.organization_id !== payload.organization_id) {
+      throw new Error(DEFAULT_CHANGE_FAILED);
+    }
+    return result.data;
+  }
+
+  // Take a snapshot only if this write has to wait. Later selections must
+  // still go out if the default was refused or we decided not to send it.
   function postDefaultOrganization(
     payload: UpdateDefaultOrganizationRequest,
     generation: number
-  ): Promise<unknown> {
+  ): Promise<DefaultReply> {
+    const queued = syncInFlight
+      ? { expected: savedDefaultId(), previous: lastDefaultChange }
+      : null;
     return new Promise((resolve, reject) => {
       void joinChain(async (ticket) => {
-        if (generation !== syncGeneration) {
-          reject(new CanceledError());
-          return;
-        }
         try {
-          const response = await $api.post('/api/account/update-default-organization', payload);
-          resolve(response.data);
+          resolve(await sendDefault(payload, generation, queued));
         } catch (error) {
           reject(error);
         }
@@ -626,6 +956,118 @@ export const useOrganizationStore = defineStore('organization', () => {
     });
   }
 
+  function waitForList(deadline?: number): Promise<void> {
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const stop = watch(isListLoading, () => {
+        clearTimeout(timer);
+        resolve();
+      }, { once: true });
+      // A replacement read belongs to another page. Stop waiting for it
+      // at the original deadline without cancelling that page's request.
+      if (deadline !== undefined) {
+        timer = setTimeout(() => {
+          stop();
+          resolve();
+        }, Math.max(0, deadline - performance.now()));
+      }
+    });
+  }
+
+  // A default save started on another page can replace the directory's
+  // request. Use its result even if it finished before the cancellation.
+  async function refreshDirectory(timeout?: number): Promise<void> {
+    const generation = syncGeneration;
+    const revision = listRevision.value;
+    const deadline = timeout === undefined ? undefined : performance.now() + timeout;
+    try {
+      await fetchOrganizations(timeout);
+    } catch (error) {
+      if (!isCancel(error) || generation !== syncGeneration) throw error;
+      if (isListLoading.value) await waitForList(deadline);
+      if (generation !== syncGeneration || listRevision.value === revision) throw error;
+    }
+  }
+
+  /** Did a fresh list replace the locally updated flags after this save? */
+  async function refreshAfterDefaultChange(
+    generation: number,
+    change: DefaultChange
+  ): Promise<boolean> {
+    const localList = organizations.value;
+    try {
+      await fetchOrganizations();
+      return true;
+    } catch (error) {
+      if (generation !== syncGeneration || lastDefaultChange !== change) return false;
+      if (isListLoading.value) {
+        // Another page replaced this fetch. Wait for the list it requested
+        // before announcing success or selecting the submitted workspace.
+        await waitForList();
+      } else if (!(error instanceof CanceledError)) {
+        console.warn('[organizationStore] Failed to refresh after the default change:', error);
+      }
+      // A replacement fetch may already have finished. A failed fetch leaves
+      // the local array intact, even if an earlier list had loaded.
+      return organizations.value !== localList;
+    }
+  }
+
+  // Saving the account default can finish after the sender starts a
+  // draft. Keep that workspace unless a fresh list rules it out.
+  function followDefault(next: Organization | null, edits: number, refreshed: boolean) {
+    const current = currentOrganization.value;
+    if (draftEdits !== edits && current && current.objid !== next?.objid) {
+      const listed = getOrganizationById.value(current.objid);
+      if (listed || !refreshed) {
+        // The switcher reads the active record, which can predate the list.
+        current.is_current_user_default = listed?.is_current_user_default ?? false;
+        return;
+      }
+    }
+    currentOrganization.value = next;
+  }
+
+  // An inconclusive reply doesn't tell us whether the session moved.
+  // Only replace an active workspace the fresh list rules out.
+  function unavailableDefault(
+    org: Organization
+  ): UpdateDefaultOrganizationResponse & { unavailable: true } {
+    const current = currentOrganizationId.value;
+    if (current && !getOrganizationById.value(current)) {
+      currentOrganization.value = defaultOrganization.value;
+    }
+    return { organization_id: org.objid, unavailable: true };
+  }
+
+  // A lost reply can follow a successful write. Check the personal flag
+  // once, without posting again or treating the list fallback as evidence.
+  async function checkDefaultAfterError(
+    org: Organization,
+    error: unknown,
+    { generation, selections, edits }: DefaultContext
+  ): Promise<UpdateDefaultOrganizationResponse & { unavailable?: true }> {
+    if (generation !== syncGeneration || isCancel(error)) throw new CanceledError();
+    if (defaultChangeRefused(error)) throw error;
+
+    const shown = currentOrganizationId.value;
+    const change = lastDefaultChange;
+    const refreshed = await refreshAfterDefaultChange(generation, change);
+    if (generation !== syncGeneration || change !== lastDefaultChange) throw new CanceledError();
+    defaultUnconfirmed.value = !refreshed;
+    if (!refreshed) throw error;
+    const saved = getOrganizationById.value(org.objid);
+    if (!saved) return unavailableDefault(org);
+    if (!saved.is_current_user_default) throw error;
+
+    lastDefaultChange = { objid: org.objid };
+    if (selectionsMade === selections) {
+      writePendingSelection(null);
+      if (currentOrganizationId.value === shown) followDefault(saved, edits, refreshed);
+    }
+    return { organization_id: saved.objid };
+  }
+
   /**
    * Make `org` this user's default organization. The server records the
    * default and also selects the org for the current session, so the write
@@ -634,34 +1076,50 @@ export const useOrganizationStore = defineStore('organization', () => {
    * nothing: refused, earlier selections go out and apply as if it had not
    * been made. Accepted, the tab follows: the default flag moves locally,
    * the list is refetched, and the org becomes current unless a later
-   * choice or anything else moved the tab meanwhile. Throws on refusal or an
-   * unreadable response; nothing local changes then. A failed refetch does
-   * not throw: the change was made, and the local flags already show it.
+   * choice, a new draft or a route change intervened. If the refreshed list
+   * excludes the workspace, use the usual fallback and tell the caller.
+   * A failed refetch still leaves the accepted change in effect.
    */
   async function setDefaultOrganization(
     org: Organization
-  ): Promise<UpdateDefaultOrganizationResponse> {
+  ): Promise<UpdateDefaultOrganizationResponse & { unavailable?: true; changedElsewhere?: true }> {
     const payload = updateDefaultOrganizationRequestSchema.parse({ organization_id: org.objid });
-    const generation = syncGeneration;
-    const selections = selectionsMade;
+    const context = { generation: syncGeneration, selections: selectionsMade, edits: draftEdits };
+    let result: DefaultReply;
+    try {
+      result = await postDefaultOrganization(payload, context.generation);
+    } catch (error) {
+      return checkDefaultAfterError(org, error, context);
+    }
+    if (typeof result !== 'string') return applyAcceptedDefault(org, result, context);
 
-    const result = gracefulParse(
-      updateDefaultOrganizationResponseSchema,
-      await postDefaultOrganization(payload, generation),
-      'UpdateDefaultOrganizationResponse'
-    );
-    if (!result.ok) {
+    // No POST was sent. Keep the active workspace and the user's draft.
+    if (context.generation !== syncGeneration) throw new CanceledError();
+    if (result === 'unchecked') {
+      defaultUnconfirmed.value = true;
       throw new Error(DEFAULT_CHANGE_FAILED);
     }
+    const current = currentOrganization.value;
+    if (current) current.is_current_user_default = current.objid === savedDefaultId();
+    if (!getOrganizationById.value(org.objid)) return unavailableDefault(org);
+    return { organization_id: org.objid, changedElsewhere: true };
+  }
+
+  async function applyAcceptedDefault(
+    org: Organization,
+    result: UpdateDefaultOrganizationResponse,
+    { generation, selections, edits }: DefaultContext
+  ): Promise<UpdateDefaultOrganizationResponse & { unavailable?: true }> {
     // Logged out or switched account since: nothing here is that account's.
-    if (generation !== syncGeneration) return result.data;
+    if (generation !== syncGeneration) return result;
     // Counted once accepted, so a later change the server refuses can't keep
     // this one from moving the tab.
-    defaultChangesMade += 1;
-    const changes = defaultChangesMade;
+    lastDefaultChange = { objid: org.objid };
+    defaultUnconfirmed.value = false;
+    const change = lastDefaultChange;
     // Earlier selections have been answered by now and may have moved the
     // tab; the server holds this choice after them.
-    const shown = currentOrganization.value?.objid;
+    const shown = currentOrganizationId.value;
 
     // The default belongs to the account, not to this tab: the flags move
     // even when the user has chosen another org since.
@@ -671,27 +1129,24 @@ export const useOrganizationStore = defineStore('organization', () => {
     }));
     // A newer selection keeps its note; an older one is superseded.
     if (selectionsMade === selections) writePendingSelection(null);
-    try {
-      await fetchOrganizations();
-    } catch (error) {
-      console.warn('[organizationStore] Failed to refresh after the default change:', error);
-    }
+    const refreshed = await refreshAfterDefaultChange(generation, change);
 
-    // Only if nothing moved the tab meanwhile: no reset, no later choice, no
-    // route change while the list reloaded.
-    const untouched =
-      generation === syncGeneration &&
-      selectionsMade === selections &&
-      defaultChangesMade === changes &&
-      currentOrganization.value?.objid === shown;
+    if (generation !== syncGeneration || lastDefaultChange !== change) return result;
+
+    // Preserve a later choice or route change, unless it selected the very
+    // workspace the refreshed list just ruled out.
+    const current = currentOrganizationId.value;
+    const untouched = selectionsMade === selections && current === shown;
+    const selected = getOrganizationById.value(org.objid);
+    if (refreshed && !selected && (untouched || current === org.objid)) {
+      followDefault(defaultOrganization.value, edits, refreshed);
+      return { ...result, unavailable: true };
+    }
     if (untouched) {
-      currentOrganization.value = organizations.value.find((o) => o.objid === org.objid) ?? {
-        ...org,
-        is_current_user_default: true,
-      };
+      followDefault(selected ?? { ...org, is_current_user_default: true }, edits, refreshed);
     }
 
-    return result.data;
+    return result;
   }
 
   /**
@@ -761,10 +1216,16 @@ export const useOrganizationStore = defineStore('organization', () => {
     loading.value = true;
 
     try {
-      await $api.post(`/api/organizations/${extid}/invitations/${id}/resend`);
+      const response = await $api.post(`/api/organizations/${extid}/invitations/${id}/resend`);
 
-      // Refresh invitations to get updated resend count
-      await fetchInvitations(extid);
+      // Members owns the list refresh and its visit guards. Update only the
+      // matching cached row from the POST, never repopulate a cleared list.
+      const result = organizationInvitationSchema.safeParse(response.data?.record);
+      if (result.success && result.data.id === id && result.data.organization_id === extid) {
+        invitations.value = invitations.value.map(invitation =>
+          invitation.id === id && invitation.organization_id === extid ? result.data : invitation
+        );
+      }
     } finally {
       loading.value = false;
     }
@@ -788,21 +1249,31 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
+  function resetSelectionSync() {
+    syncGeneration += 1;
+    draftEdits = 0;
+    lastDefaultChange = null;
+    settingsExtid = undefined;
+    queuedSelection = null;
+    syncInFlight = null;
+    writePendingSelection(null);
+  }
+
   /**
    * Reset the store
    */
   function $reset() {
+    pendingUpdates.clear();
+    pendingDetails.clear();
+    lastSettingsSave.value = null;
     abort();
-    syncGeneration += 1;
-    queuedSelection = null;
-    syncInFlight = null;
-    writePendingSelection(null);
+    resetSelectionSync();
     organizations.value = [];
     currentOrganization.value = null;
     invitations.value = [];
     _initialized.value = false;
-    _listFetched.value = false;
-    _listLoading.value = false;
+    listRevision.value = 0;
+    defaultUnconfirmed.value = false;
     loading.value = false;
   }
 
@@ -880,6 +1351,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     // State
     organizations,
     currentOrganization,
+    lastSettingsSave,
     invitations,
     loading,
     _initialized,
@@ -889,7 +1361,9 @@ export const useOrganizationStore = defineStore('organization', () => {
     hasNonDefaultOrganizations,
     getOrganizationById,
     getOrganizationByExtid,
+    hasQueuedSharingSave,
     defaultOrganization,
+    defaultUnconfirmed,
     isInitialized,
     isListFetched,
     isListLoading,
@@ -897,12 +1371,15 @@ export const useOrganizationStore = defineStore('organization', () => {
     // Actions
     init,
     fetchOrganizations,
+    refreshDirectory,
     fetchOrganization,
     createOrganization,
     updateOrganization,
     updateSharingPolicy,
     deleteOrganization,
     setCurrentOrganization,
+    enterOrganizationSettings,
+    noteDraftEdit,
     selectOrganization,
     setDefaultOrganization,
     fetchInvitations,

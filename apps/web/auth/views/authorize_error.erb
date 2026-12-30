@@ -1,0 +1,14 @@
+<h1 class="mb-8 text-center text-3xl font-bold tracking-tight text-balance text-gray-900 system-dark:text-white">
+  This sign-in request can't be completed
+</h1>
+
+<div class="space-y-6 rounded-lg border border-gray-200 bg-white p-6 shadow-md system-dark:border-gray-700 system-dark:bg-gray-800">
+  <p class="text-gray-600 system-dark:text-gray-300">
+    Go back to the application and try again. If it happens again, send this
+    message to the people who run the application:
+  </p>
+  <p role="alert" class="alert-danger rounded-md bg-gray-50 px-4 py-3 text-sm break-words text-gray-900 system-dark:bg-gray-900 system-dark:text-gray-100">
+    <%= h(@error) %>
+  </p>
+  <a href="<%= h(@back_url) %>" class="block w-full rounded-md bg-brand-600 px-4 py-3 text-center text-lg font-medium text-white hover:bg-brand-700 focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none system-dark:focus:ring-offset-gray-800">Go back</a>
+</div>

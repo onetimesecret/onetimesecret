@@ -12,7 +12,7 @@
 # are published by then and the product's footers link to this page. Such a
 # page names no GitLab release: a link to a release that does not exist is
 # what v0.26.21 had. Create the GitLab release (`bin/ci gitlab-release --tag
-# <tag>`), then run the workflow by hand with that tag, and the page takes
+# <tag> --run`), then run the workflow by hand with that tag, and the page takes
 # the release's text.
 #
 # A new page also needs the images: it is created only when the registry has
@@ -59,8 +59,8 @@
 #   REGISTRY                the registry asked for the images
 #                           (https://ghcr.io)
 #   IMAGES                  the image repositories there, separated by spaces
-#                           (onetimesecret/onetimesecret and its -s6 and
-#                           -lite variants)
+#                           (onetimesecret/onetimesecret and its -lite
+#                           variant)
 #   ARCHIVE                 the repository there that visual-archive.yml
 #                           pushes a tag's archive to (<GH_REPO>/visual-baselines)
 #   GITLAB_PROJECT_ID       the numeric GitLab project id (required)
@@ -95,7 +95,7 @@ GITLAB_URL="${GITLAB_URL:-https://gitlab.com/onetimesecret/onetimesecret}"
 RELEASE_WAIT_ATTEMPTS="${RELEASE_WAIT_ATTEMPTS:-10}"
 RELEASE_WAIT_SECONDS="${RELEASE_WAIT_SECONDS:-30}"
 REGISTRY="${REGISTRY:-https://ghcr.io}"
-IMAGES="${IMAGES:-onetimesecret/onetimesecret onetimesecret/onetimesecret-s6 onetimesecret/onetimesecret-lite}"
+IMAGES="${IMAGES:-onetimesecret/onetimesecret onetimesecret/onetimesecret-lite}"
 ARCHIVE="${ARCHIVE:-${GH_REPO:-}/visual-baselines}"
 # What a tag's manifest can be: an index for several platforms, or one image.
 MANIFEST_TYPES='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
@@ -323,7 +323,7 @@ This page is a copy of the [GitLab release](${page}). Development, issues and me
 EOF
 else
   notes_from="${GITLAB_URL}/-/blob/${TAG}/CHANGELOG.rst"
-  echo "::warning::GitLab has no release for ${TAG} (${page}). Create it with \`bin/ci gitlab-release --tag ${TAG}\`, then run this workflow by hand with tag ${TAG}: the GitHub page takes its text."
+  echo "::warning::GitLab has no release for ${TAG} (${page}). Create it with \`bin/ci gitlab-release --tag ${TAG} --run\`, then run this workflow by hand with tag ${TAG}: the GitHub page takes its text."
   cat > "${work}/notes.md" << EOF
 The changes in ${TAG} are in the [changelog](${notes_from}).
 

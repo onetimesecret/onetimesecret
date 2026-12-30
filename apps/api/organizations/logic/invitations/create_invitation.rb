@@ -10,7 +10,8 @@ module OrganizationAPI::Logic
     #
     # POST /api/org/:extid/invitations
     #
-    # Requires the manage_members capability in the target organization.
+    # Requires the manage_members capability in the target organization, and
+    # the admin or owner role to invite an admin.
     # Params:
     #   - email (required): Email address to invite
     #   - role (optional): Role to assign ('member' or 'admin', default: 'member')
@@ -33,7 +34,8 @@ module OrganizationAPI::Logic
 
       def process_params
         @extid = sanitize_identifier(params['extid'])
-        @email = sanitize_email(params['email'])
+        # The form that the invitation stores, so the mail goes to it.
+        @email = OT::Utils.canonical_email(sanitize_email(params['email']))
         @role  = sanitize_plain_text(params['role'])
         @role  = 'member' if @role.empty?
       end
@@ -54,7 +56,10 @@ module OrganizationAPI::Logic
         if @email.empty?
           raise_form_error(error_key: 'api.organizations.invitations.errors.email_required', field: 'email', error_type: :missing)
         end
-        unless valid_email?(@email)
+        # The invitation opens an account for its stored address, which is the
+        # normalized one. Refuse an address that is a different mailbox there
+        # (ß -> ss): the mail would go to one and the account to the other.
+        unless OT::Utils.normalized_email?(@email) && valid_email?(@email)
           raise_form_error(error_key: 'api.organizations.invitations.errors.invalid_email_format', field: 'email', error_type: :invalid)
         end
 
@@ -67,6 +72,8 @@ module OrganizationAPI::Logic
         if @role == 'owner'
           raise_form_error(error_key: 'api.organizations.invitations.errors.cannot_invite_as_owner', field: 'role', error_type: :forbidden)
         end
+
+        require_invitation_role!(@organization, @role)
 
         # Check if user is already a member
         existing_customer = Onetime::Customer.find_by_email(@email)
@@ -81,6 +88,9 @@ module OrganizationAPI::Logic
         if existing_invite
           raise_form_error(error_key: 'api.organizations.invitations.errors.invitation_already_pending', field: 'email', error_type: :exists)
         end
+
+        # An invitation adds a member, as the console's own add does.
+        require_operator_step_up!(@organization, 'manage_members')
 
         # Log-only: records member counts against the plan values.
         note_member_counts

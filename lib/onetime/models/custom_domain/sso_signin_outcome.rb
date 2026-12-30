@@ -45,7 +45,7 @@
 #             allowlist: domain_not_allowed, missing_email, invalid_email)
 #   account   the identity was accepted but no account could sign in
 #             (JIT create refusals, tenant_sso_link_unavailable,
-#             org_join_failed)
+#             org_join_failed, sso_account_not_a_member, not_a_domain_member)
 #
 # Redis key: custom_domain__sso_signin_outcome:{domain_id}:object (Horreum)
 #

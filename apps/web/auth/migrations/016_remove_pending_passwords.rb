@@ -1,15 +1,19 @@
 # frozen_string_literal: true
 
-# Pending accounts now choose a password at verification. Clear their
-# earlier hashes and leave verified accounts unchanged. This data change
-# is irreversible.
+# Does nothing, on purpose. The 0.27.1 release candidates deleted the password
+# hashes of unverified accounts here, which made an upgrade delete data with no
+# way back. That is now a command an operator runs when they choose to:
+# `bin/ots customers clear-pending-passwords`
+# (Auth::Operations::Customers::ClearPendingPasswords).
+#
+# The file stays because databases that ran it record schema version 16, and
+# the migrator refuses a database whose version is higher than its files.
 Sequel.migration do
   up do
-    pending_ids = self[:accounts].where(status_id: 1).select(:id)
-    self[:account_password_hashes].where(id: pending_ids).delete
+    # Nothing to change.
   end
 
   down do
-    # Password hashes removed for pending accounts cannot be restored.
+    # Nothing to change.
   end
 end

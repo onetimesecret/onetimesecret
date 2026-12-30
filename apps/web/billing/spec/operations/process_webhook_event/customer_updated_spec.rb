@@ -117,6 +117,24 @@ RSpec.describe 'ProcessWebhookEvent: customer.updated', :integration, :process_w
           expect(organization.contact_email).to eq(new_billing_email)
         end
 
+        it 'keeps a cancellation that was applied after the organization was loaded' do
+          organization.planid              = 'identity_plus_v1'
+          organization.subscription_status = 'active'
+          organization.save
+
+          canceled                     = Onetime::Organization.load(organization.objid)
+          canceled.planid              = 'free_v1'
+          canceled.subscription_status = 'canceled'
+          canceled.save
+
+          operation.call
+
+          stored = Onetime::Organization.load(organization.objid)
+          expect(stored.billing_email).to eq(new_billing_email)
+          expect(stored.planid).to eq('free_v1')
+          expect(stored.subscription_status).to eq('canceled')
+        end
+
         it 'updates the organization timestamp' do
           original_updated = organization.updated
           sleep 0.01 # Ensure time difference
@@ -138,7 +156,7 @@ RSpec.describe 'ProcessWebhookEvent: customer.updated', :integration, :process_w
         end
       end
 
-      context 'when org.save raises an error' do
+      context 'when the organization write raises an error' do
         let(:new_billing_email) { 'error-test@example.com' }
 
         let(:stripe_customer) do
@@ -156,7 +174,7 @@ RSpec.describe 'ProcessWebhookEvent: customer.updated', :integration, :process_w
 
         it 'clears WebhookSyncFlag when save fails' do
           # Stub save to raise after flag is set
-          allow(organization).to receive(:save).and_raise(StandardError.new('Redis connection error'))
+          allow(organization).to receive(:persist_fields!).and_raise(StandardError.new('Redis connection error'))
 
           expect(Billing::WebhookSyncFlag).to receive(:set_skip_stripe_sync)
             .with(organization.extid)
@@ -173,13 +191,13 @@ RSpec.describe 'ProcessWebhookEvent: customer.updated', :integration, :process_w
 
         it 're-raises the original exception' do
           original_error = RuntimeError.new('Database failure')
-          allow(organization).to receive(:save).and_raise(original_error)
+          allow(organization).to receive(:persist_fields!).and_raise(original_error)
 
           expect { operation.call }.to raise_error(original_error)
         end
 
         it 'logs the error with context' do
-          allow(organization).to receive(:save).and_raise(StandardError.new('Test error'))
+          allow(organization).to receive(:persist_fields!).and_raise(StandardError.new('Test error'))
 
           # The billing_logger should receive an error log
           # We can't easily verify the exact message without more mocking,

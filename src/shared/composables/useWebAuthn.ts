@@ -419,6 +419,10 @@ export function useWebAuthn() {
         return false;
       }
 
+      // The removal ends the other sessions and moves this one to a new id
+      // (after_webauthn_remove), and the snapshot epoch with it (ADR-046). As
+      // in registerWebAuthn, adopt the new epoch in place.
+      await authStore.refresh({ kind: 'auth-mutation', reason: 'passkey-removal' });
       return true;
     } catch (err: unknown) {
       handleWebAuthnError(err, 'web.auth.passkeys.remove_failed');

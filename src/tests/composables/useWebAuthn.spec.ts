@@ -712,12 +712,19 @@ describe('useWebAuthn', () => {
   describe('removeWebAuthn', () => {
     it('removes a credential with password confirmation', async () => {
       axiosMock.onPost('/auth/webauthn-remove').reply(200, { success: 'Removed' });
+      const authRefresh = vi.spyOn(useAuthStore(), 'refresh').mockResolvedValue('applied');
 
       const { removeWebAuthn, error } = useWebAuthn();
       const result = await removeWebAuthn('credential-id-123', 'testpassword');
 
       expect(result).toBe(true);
       expect(error.value).toBeNull();
+      // The removal moves the session to a new id, like a first second factor.
+      expect(authRefresh).toHaveBeenCalledTimes(1);
+      expect(authRefresh).toHaveBeenCalledWith({
+        kind: 'auth-mutation',
+        reason: 'passkey-removal',
+      });
 
       const body = JSON.parse(axiosMock.history.post[0].data);
       expect(body.webauthn_remove).toBe('credential-id-123');
@@ -727,12 +734,19 @@ describe('useWebAuthn', () => {
 
     it('removes a credential without a password and omits the password key', async () => {
       axiosMock.onPost('/auth/webauthn-remove').reply(200, { success: 'Removed' });
+      const authRefresh = vi.spyOn(useAuthStore(), 'refresh').mockResolvedValue('applied');
 
       const { removeWebAuthn, error } = useWebAuthn();
       const result = await removeWebAuthn('credential-id-123');
 
       expect(result).toBe(true);
       expect(error.value).toBeNull();
+      // The removal moves the session to a new id, like a first second factor.
+      expect(authRefresh).toHaveBeenCalledTimes(1);
+      expect(authRefresh).toHaveBeenCalledWith({
+        kind: 'auth-mutation',
+        reason: 'passkey-removal',
+      });
 
       const body = JSON.parse(axiosMock.history.post[0].data);
       expect(body.webauthn_remove).toBe('credential-id-123');
@@ -741,6 +755,7 @@ describe('useWebAuthn', () => {
     });
 
     it('returns false and sets error on a 200 error-body response', async () => {
+      const authRefresh = vi.spyOn(useAuthStore(), 'refresh').mockResolvedValue('applied');
       axiosMock.onPost('/auth/webauthn-remove').reply(200, {
         error: 'invalid password',
       });
@@ -749,6 +764,7 @@ describe('useWebAuthn', () => {
       const result = await removeWebAuthn('credential-id-123', 'wrong');
 
       expect(result).toBe(false);
+      expect(authRefresh).not.toHaveBeenCalled();
       expect(error.value).toBe('invalid password');
     });
 

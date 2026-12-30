@@ -274,7 +274,7 @@ module Onetime
             # with it, but `Organization#owner?` alone is not what the doctor
             # reads today.
             @org.owner_id = @new_owner.objid.to_s
-            @org.save
+            @org.persist_fields!(:owner_id)
 
             # STEP 3 — demote every other owner. sole_owner? is false now (step 1
             # created a second owner), so SetRole's guard passes. change_role!
@@ -332,7 +332,7 @@ module Onetime
 
         def rollback!(original_owner_id, previous_target_role)
           @org.owner_id = original_owner_id
-          @org.save
+          @org.persist_fields!(:owner_id)
           set_role!(@new_owner, previous_target_role) if previous_target_role
         rescue StandardError => ex
           # Never mask the original failure with a rollback failure.

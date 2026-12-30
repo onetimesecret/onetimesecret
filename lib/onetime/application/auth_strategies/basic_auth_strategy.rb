@@ -80,7 +80,7 @@ module Onetime
             # Use the real Rack session if present; nil for stateless calls.
             # OrganizationLoader guards session access with `if session`.
             session     = env['rack.session']
-            org_context = load_organization_context(cust, session, env)
+            org_context = load_organization_context(cust, session, env, session_auth: false)
 
             # Build complete metadata hash, then splat it into success()
             metadata_hash = build_metadata(env, { auth_type: 'basic' }).merge(

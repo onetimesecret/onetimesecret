@@ -10,12 +10,12 @@ module Onetime
       # What an adopted orphan is left with, for the operator who adopted it.
       #
       # Adoption (CustomDomain.claim_orphaned_domain) keeps the record's
-      # identifier. It resets the ownership verification and issues a new TXT
-      # value; everything else keyed by the identifier stays: the per-domain
-      # configs, the brand, logo and icon hashes, and the receipts index. The
-      # operator tools (Create, Repair, Transfer) show this report so the
-      # operator can decide what to do with that state. Nothing is cleared
-      # here.
+      # identifier. It resets the ownership verification, issues a new TXT
+      # value and removes the SSO config; everything else keyed by the
+      # identifier stays: the other per-domain configs, the brand, logo and
+      # icon hashes, and the receipts index. The operator tools (Create,
+      # Repair, Transfer) show this report so the operator can decide what to
+      # do with that state. Nothing is cleared here.
       #
       # Built after the adoption has landed, so it never raises: a read that
       # fails is logged and the kept-state fields are nil.
@@ -107,6 +107,7 @@ module Onetime
         def lines
           [
             "Ownership verification reset; new TXT value #{txt_record} = #{txt_value}",
+            'SSO configuration of the earlier owner removed, if there was one',
             "Kept from the earlier owner: #{kept_summary}",
           ]
         end

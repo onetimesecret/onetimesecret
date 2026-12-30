@@ -43,6 +43,21 @@ module Onetime
       # Allows: 0-9, a-f, A-F (hex), dots, colons, forward slash
       IP_ADDRESS_STRIP_PATTERN = %r{[^0-9a-fA-F.:/]}
 
+      # Hard ceiling on raw input handed to the HTML5 parser (Sanitize, which
+      # is backed by Nokogiri::HTML5), applied BEFORE parsing. A caller's
+      # max_length bounds the OUTPUT only and is applied after the parse, so it
+      # does not limit the work the parser does; this does. The longest
+      # legitimate caller passes max_length: 500, so 4096 leaves wide headroom
+      # for stripped markup while keeping input far below the size where the
+      # HTML5 parser's cloning of unclosed formatting elements grows
+      # superlinearly (nokogiri GHSA-gqcm-cgjr-rj43, capped in >= 1.19.8).
+      # sanitize_identifier and sanitize_ip_address do no HTML parsing and are
+      # not bounded here.
+      MAX_HTML_SANITIZE_INPUT = 4096
+
+      # Reject oversized raw addresses. A prefix can name a different mailbox.
+      MAX_EMAIL_SANITIZE_INPUT = 512
+
       # Sanitize identifiers (extid, objid, custid, etc.)
       #
       # Uses strict allowlist to permit only safe characters.
@@ -69,14 +84,18 @@ module Onetime
       #
       # @param value [String, nil] The text value to sanitize
       # @param max_length [Integer, nil] Optional maximum length
-      # @return [String] Sanitized plain text with HTML stripped, entities decoded,
-      #   and whitespace normalized
-      def sanitize_plain_text(value, max_length: nil)
+      # @param on_error [String, nil] Return value on parser failure or
+      #   non-convergence. Use nil to distinguish failure from an empty edit.
+      # @return [String, nil] Normalized plain text or on_error
+      def sanitize_plain_text(value, max_length: nil, on_error: '')
         # Decode-then-sanitize in a loop until output stabilizes. A single
         # pass misses multiply-encoded payloads (e.g. &amp;lt;script&amp;gt;)
         # where step-1 decode reveals entity-encoded tags that Sanitize
         # preserves, and a final blanket decode would re-introduce them.
-        result            = value.to_s
+        # Bound the input before it reaches the HTML5 parser (below). A
+        # caller's max_length is applied only to the output at the end, so it
+        # never limits the parse itself (GHSA-gqcm-cgjr-rj43).
+        result            = value.to_s.slice(0, MAX_HTML_SANITIZE_INPUT) || ''
         max_decode_passes = 10
         converged         = false
         max_decode_passes.times do
@@ -93,7 +112,7 @@ module Onetime
         # Fail closed. A payload still changing after ten decode passes is
         # nested encoding (`&amp;amp;...lt;script`), and decoding it below
         # would hand back live markup. No legitimate text needs that depth.
-        return '' unless converged
+        return on_error unless converged
 
         # At the fixed point, decoding `result` gives text that Sanitize only
         # re-encoded (it stripped nothing), so a full decode is safe and is
@@ -104,9 +123,12 @@ module Onetime
         result = Nokogiri::HTML5.fragment(result).text
         result = result.strip.gsub(WHITESPACE_NORMALIZE_PATTERN, ' ')
         max_length ? result.slice(0, max_length) : result
+      rescue ArgumentError
+        # Nokogiri reports HTML5 parser limits as ArgumentError.
+        on_error
       end
 
-      # Sanitize strings that we area treating as email addresses.
+      # Sanitize strings treated as email addresses.
       #
       # NOTE: This is not a validator. It treats the input as a string that
       # is presumed to be an email address.
@@ -116,9 +138,16 @@ module Onetime
       # Validation (format checking) is handled separately by valid_email?
       #
       # @param value [String, nil] The email value to sanitize
-      # @return [String] Sanitized email, lowercase and stripped
-      def sanitize_email(value)
-        Sanitize.fragment(value.to_s).gsub(NEWLINE_STRIP_PATTERN, '').strip.downcase
+      # @param on_error [String, nil] Return value for oversized input or
+      #   parser failure. Use nil when blank entries are skipped.
+      # @return [String, nil] Lowercase, stripped email or on_error
+      def sanitize_email(value, on_error: '')
+        raw = value.to_s
+        return on_error if raw.length > MAX_EMAIL_SANITIZE_INPUT
+
+        Sanitize.fragment(raw).gsub(NEWLINE_STRIP_PATTERN, '').strip.downcase
+      rescue ArgumentError
+        on_error
       end
 
       # Sanitize IP addresses (IPv4 and IPv6) with optional CIDR notation

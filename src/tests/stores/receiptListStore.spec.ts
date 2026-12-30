@@ -753,6 +753,20 @@ describe('receiptListStore', () => {
       expect(store.details?.pending_receipts?.[0].memo).toBe('later after reset');
     });
 
+    it('keeps a refreshed memo when a lone save returns an older confirmation', async () => {
+      const first = holdReply();
+      axiosMock.onPatch(memoPath).replyOnce(() => first.response);
+      const saving = store.updateMemo(id, 'earlier edit');
+      axiosMock.onGet(recentPath).replyOnce(200, listReply([{ ...initial, memo: 'other tab' }]));
+      await store.fetchList();
+      first.respond([200, memoReply('earlier edit')]);
+      await saving;
+
+      expect(store.records?.[0].memo).toBe('other tab');
+      expect(store.details?.pending_receipts?.[0].memo).toBe('other tab');
+      expect(store.memoSaveFor(id)).toBeUndefined();
+    });
+
     it('keeps the latest queued draft separate from the acknowledged memo', async () => {
       const first = holdReply();
       const second = holdReply();
@@ -763,6 +777,8 @@ describe('receiptListStore', () => {
       expect(store.pendingMemoFor(id)).toBe('first draft');
       const clearSave = store.updateMemo(id, '');
       const rejection = expect(clearSave).rejects.toThrow();
+      const queued = store.memoSaveFor(id);
+      expect(queued?.confirmed).toBeUndefined();
       expect(store.pendingMemoFor(id)).toBe('');
       expect(store.pendingMemoFor('another-receipt')).toBeUndefined();
       expect(store.records?.[0].memo).toBe('initial memo');
@@ -770,12 +786,25 @@ describe('receiptListStore', () => {
       first.respond([200, memoReply('normalized first memo')]);
       await firstSave;
       expect(store.pendingMemoFor(id)).toBe('');
+      expect(queued?.confirmed).toBe('normalized first memo');
       expect(store.records?.[0].memo).toBe('normalized first memo');
 
       second.respond([500, {}]);
       await rejection;
       expect(store.pendingMemoFor(id)).toBeUndefined();
+      expect(store.memoSaveFor(id)).toMatchObject({
+        confirmed: 'normalized first memo',
+        failed: true,
+      });
       expect(store.records?.[0].memo).toBe('normalized first memo');
+
+      axiosMock.onPatch(memoPath).replyOnce(200, memoReply('new memo'));
+      const retry = store.updateMemo(id, 'new  memo');
+      const reopened = store.memoSaveFor(id);
+      expect(reopened?.confirmed).toBeUndefined();
+      await retry;
+      expect(store.memoSaveFor(id)).toBeUndefined();
+      expect(reopened?.confirmed).toBe('new memo');
     });
 
     it('clears the edit hint when resetting while a save is in flight', async () => {
@@ -792,6 +821,7 @@ describe('receiptListStore', () => {
       expect(beforeReset).toBe('draft before reset');
       expect(afterReset).toBeUndefined();
       expect(store.pendingMemoFor(initial.identifier)).toBeUndefined();
+      expect(store.memoSaveFor(initial.identifier)).toBeUndefined();
       expect(store.records).toBeNull();
     });
   });
@@ -836,6 +866,88 @@ describe('receiptListStore', () => {
       });
       return { dispatched, settle };
     }
+
+    async function refreshMemo(memo: string) {
+      const row = { ...mockReceiptRecentRecords[0], memo };
+      axiosMock.onGet('/api/v3/receipt/recent').replyOnce(200, {
+        records: [row],
+        details: { ...mockReceiptRecentDetails, pending_receipts: [row], revealed_receipts: [] },
+        count: 1,
+      });
+      await store.fetchList({ passive: true });
+    }
+
+    it.each([
+      { status: 200, draft: 'replacement', refreshed: 'other tab' },
+      { status: 200, draft: '', refreshed: 'other tab' },
+      { status: 500, draft: 'replacement', refreshed: '' },
+      { status: 500, draft: '', refreshed: 'other tab' },
+    ])('returns queued $draft for review after a refresh and a $status reply', async ({
+      status, draft, refreshed,
+    }) => {
+      await refreshMemo('original');
+      const { dispatched, settle } = holdFirstSave();
+      const first = store.updateMemo(receiptId, 'first edit');
+      const queued = store.updateMemo(receiptId, draft);
+
+      await refreshMemo(refreshed);
+      settle([status, ack(receiptId, 'first edit')]);
+      if (status === 500) await expect(first).rejects.toThrow();
+      else await first;
+      await queued;
+
+      expect(dispatched).toEqual(['first edit']);
+      expect(store.records?.[0].memo).toBe(refreshed);
+      expect(store.details?.pending_receipts?.[0].memo).toBe(refreshed);
+      expect(store.pendingMemoFor(receiptId)).toBeUndefined();
+      expect(store.failedMemoFor(receiptId)).toBe(draft);
+
+      await store.updateMemo(receiptId, draft);
+      expect(dispatched).toEqual(['first edit', draft]);
+      expect(store.records?.[0].memo).toBe(draft);
+      expect(store.failedMemoFor(receiptId)).toBeUndefined();
+    });
+
+    it('sends the queued edit if a matching refresh precedes the first write', async () => {
+      await refreshMemo('original');
+      let finish!: () => void;
+      const delay = new Promise<void>((resolve) => { finish = resolve; });
+      let saved = 'original';
+      axiosMock.onPatch(`/api/v3/receipt/${receiptId}`).reply(async (request) => {
+        const { memo } = JSON.parse(request.data);
+        if (memo === 'first edit') await delay;
+        saved = memo;
+        return [200, ack(receiptId, saved)];
+      });
+      const first = store.updateMemo(receiptId, 'first edit');
+      const queued = store.updateMemo(receiptId, 'replacement');
+      saved = 'replacement';
+      await refreshMemo(saved);
+      finish();
+      await Promise.all([first, queued]);
+
+      await refreshMemo(saved);
+      expect(store.records?.[0].memo).toBe('replacement');
+      expect(store.memoSaveFor(receiptId)).toBeUndefined();
+    });
+
+    it.each([
+      ['first edit', 'first edit'],
+      ['two  spaces', 'two spaces'],
+    ])('continues after a refresh and confirmation of %s', async (submitted, refreshed) => {
+      await refreshMemo('original');
+      const { dispatched, settle } = holdFirstSave();
+      const first = store.updateMemo(receiptId, submitted);
+      const queued = store.updateMemo(receiptId, 'replacement');
+
+      await refreshMemo(refreshed);
+      settle([200, ack(receiptId, refreshed)]);
+      await Promise.all([first, queued]);
+
+      expect(dispatched).toEqual([submitted, 'replacement']);
+      expect(store.records?.[0].memo).toBe('replacement');
+      expect(store.memoSaveFor(receiptId)).toBeUndefined();
+    });
 
     it('sends same-receipt saves in order and lets another receipt save in parallel', async () => {
       const { dispatched, settle } = holdFirstSave();

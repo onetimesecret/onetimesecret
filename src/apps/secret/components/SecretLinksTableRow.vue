@@ -41,6 +41,7 @@
       record: RecentSecretRecord;
       /** Row index (1-based) for visual reference */
       index: number;
+      copyDescriptionId?: string;
       /** Whether this is the last item (affects connector/separator display) */
       isLast?: boolean;
       /** A/B test variant to render */
@@ -48,6 +49,7 @@
     }>(),
     {
       isLast: false,
+      copyDescriptionId: undefined,
       variant: 'console',
     }
   );
@@ -91,6 +93,7 @@
     :is="ActiveComponent"
     :record="record"
     :index="index"
+    v-bind="copyDescriptionId ? { copyDescriptionId } : {}"
     :is-last="isLast"
     @copy="$emit('copy')"
     @update:memo="forwardMemoUpdate" />

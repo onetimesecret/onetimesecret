@@ -146,6 +146,15 @@ module Onetime
           "#{prefix}:#{identifier}:#{SUFFIX}"
         end
 
+        # The identifier a set member holds. Familia writes an identifier raw
+        # when it is given a record, and JSON-quoted when it is given a
+        # string: pending_invitations is stored quoted, and other sets can
+        # have quoted members from earlier versions. Build a key from this,
+        # and pass the member as stored to ZREM.
+        def member_identifier(member)
+          Familia.legacy_json_encoded?(member) ? member[1..-2] : member
+        end
+
         # SCAN pattern matching only model instance dbkeys.
         # e.g., "customer:*:object" — excludes indexes and sorted sets.
         def model_scan_pattern(prefix)

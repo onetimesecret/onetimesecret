@@ -39,7 +39,7 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
       passphrase: '$argon2id$...'
     )
     allow(cust).to receive(:role=)
-    allow(cust).to receive(:save)
+    allow(cust).to receive(:persist_fields!)
     cust
   end
 
@@ -310,8 +310,8 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
           expect(session_data['authenticated_at']).to be_a(Integer)
         end
 
-        it 'saves customer' do
-          expect(customer).to receive(:save)
+        it 'records the activity, and writes no other field' do
+          expect(customer).to receive(:persist_fields!).with(no_args)
           logic.process
         end
 
@@ -352,6 +352,44 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
   # env['rack.session']), and only then is any identity key written. The
   # paths that refuse the login never rotate. The end-to-end check against
   # the real store is spec/integration/simple/login_session_rotation_spec.rb.
+  describe 'membership on a custom domain (ADR-055)' do
+    let(:custom_domain) { instance_double(Onetime::CustomDomain, identifier: 'dom-1') }
+    let(:lookup) { instance_double(Onetime::CustomDomain::Lookup, record!: custom_domain) }
+    let(:decision) do
+      Onetime::DomainSigninMembership::Decision.new(
+        allowed: false, reason: :not_a_member, domain: custom_domain, organization: nil,
+      )
+    end
+
+    before do
+      allow(strategy_result).to receive(:metadata).and_return(
+        { ip: '127.0.0.1', domain_strategy: :custom, custom_domain_lookup: lookup },
+      )
+      allow(Onetime::DomainSigninMembership).to receive(:decide_for).and_return(decision)
+    end
+
+    it 'refuses an account that is not a member, before the session changes', :aggregate_failures do
+      expect { logic.process }.to raise_error(Onetime::FormError) { |error|
+        expect(error.message).to eq(described_class::NOT_A_DOMAIN_MEMBER)
+        expect(error.error_type).to eq('not_a_domain_member')
+      }
+      expect(Onetime::DomainSigninMembership).to have_received(:decide_for).with(
+        customer: customer, domain_strategy: :custom, domain: custom_domain,
+      )
+      expect(Onetime::Session::Rotation).not_to have_received(:rotate!)
+      expect(session_data['authenticated']).to be_nil
+    end
+
+    it 'does not ask for a pending account' do
+      allow(customer).to receive(:pending?).and_return(true)
+      allow_any_instance_of(described_class).to receive(:send_verification_email)
+
+      logic.process
+
+      expect(Onetime::DomainSigninMembership).not_to have_received(:decide_for)
+    end
+  end
+
   describe '#4466 session id rotation' do
     let(:session_data) { { 'seeded_by_previous_occupant' => 'yes', 'csrf' => 'pre-login-token' } }
 
@@ -491,7 +529,7 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
         expect { logic.process }.to raise_error(Onetime::Session::Rotation::Incomplete, /marker_not_written/)
         expect(session_data).to be_empty
         expect(logic.greenlighted).to be_nil
-        expect(customer).not_to have_received(:save)
+        expect(customer).not_to have_received(:persist_fields!)
       end
 
       it 'refuses a pending account before resending its verification email' do
