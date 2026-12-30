@@ -40,6 +40,7 @@ export type IncomingStore = {
   // Actions
   init: () => { isInitialized: boolean };
   loadConfig: (options?: { timeout: number }) => Promise<IncomingConfig | undefined>;
+  nextSubmissionNumber: () => number;
   createIncomingSecret: (payload: IncomingSecretPayload) => Promise<IncomingSecretResponse>;
   getReceipt: (key: string) => Promise<ReceiptResponse>;
   clear: () => void;
@@ -71,6 +72,11 @@ export const useIncomingStore = defineStore('incoming', () => {
   // Clear Form and a newly opened form share this store. Only the latest
   // settings request may update the form or report an error to its caller.
   let configRequestId = 0;
+
+  // Earlier requests can still report a result after the form or config is
+  // cleared. Keep numbering across visits for the lifetime of this app.
+  let submissionSequence = 0;
+  const nextSubmissionNumber = () => ++submissionSequence;
 
   // Getters
   const isInitialized = computed(() => _initialized.value);
@@ -214,6 +220,7 @@ export const useIncomingStore = defineStore('incoming', () => {
     // Actions
     init,
     loadConfig,
+    nextSubmissionNumber,
     createIncomingSecret,
     getReceipt,
     clear,

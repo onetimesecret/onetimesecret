@@ -29,19 +29,19 @@
     "content_hash": "c93050d9"
   },
   "incoming.previous_submission_accepted": {
-    "text": "An earlier secret was submitted.",
-    "context": "A success response arrived after the sender left the Incoming form. Another draft may now be open.",
-    "content_hash": "369475ff"
+    "text": "Secret #{number} for {recipient} was submitted.",
+    "context": "A submitted Incoming secret. The number was shown while sending. The recipient is the selected display name. This does not confirm delivery.",
+    "content_hash": "c0245913"
   },
   "incoming.previous_submission_unconfirmed": {
-    "text": "We couldn't confirm whether an earlier secret was submitted.",
-    "context": "A request from a previous Incoming form failed. The sender may already have submitted another secret.",
-    "content_hash": "fa8b389d"
+    "text": "We couldn't confirm whether secret #{number} for {recipient} was submitted.",
+    "context": "An Incoming request ended without confirmation. The number and recipient identify the earlier send. It may have succeeded.",
+    "content_hash": "c886a27a"
   },
   "incoming.previous_submission_rejected": {
-    "text": "Your previous secret was not sent.",
-    "context": "The sender left an Incoming form before the server rejected its reference. A different draft may now be open.",
-    "content_hash": "7ed9b327"
+    "text": "Secret #{number} for {recipient} was not sent.",
+    "context": "The server rejected the reference after the sender left the Incoming form. The number and recipient identify that send.",
+    "content_hash": "89470d44"
   },
   "incoming.discard_draft": {
     "text": "Discard draft",

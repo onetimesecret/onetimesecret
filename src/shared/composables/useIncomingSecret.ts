@@ -79,6 +79,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
 
   const errors = ref<ValidationErrors>({});
   const isSubmitting = ref(false);
+  const submission = ref({ number: 0, recipient: '' });
 
   // The last secret was submitted and its confirmation page did not open. The
   // form says so until the sender starts a new secret: the corner notice hides
@@ -203,8 +204,8 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       const memoRefused = rejectedMemo.value?.value === form.value.memo;
       if (scope?.active === false) {
         const earlier = memoRefused
-          ? t('incoming.previous_submission_rejected')
-          : t('incoming.previous_submission_unconfirmed');
+          ? t('incoming.previous_submission_rejected', submission.value)
+          : t('incoming.previous_submission_unconfirmed', submission.value);
         notifications.enqueue(earlier, severity, 'top');
       } else if (!memoRefused) {
         // The memo field or draft recovery view already explains a rejected reference.
@@ -341,7 +342,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     // If it completes, the labelled notice must survive the form's disposal.
     if (scope?.active !== false) justSubmitted.value = true;
     if (scope?.active === false || navigationAttempt(router) === null) {
-      notifications.enqueue(t('incoming.previous_submission_accepted'), 'success', 'top');
+      notifications.enqueue(t('incoming.previous_submission_accepted', submission.value), 'success', 'top');
       return;
     }
     dismissSuccess = notifications.show(t('incoming.submitted_title'), 'success', 'top');
@@ -360,6 +361,12 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       }
 
       const payload = createPayload();
+      // A later form can reload the recipient list before this reply arrives.
+      const recipient = recipients.value.find((entry) => entry.digest === payload.recipient);
+      submission.value = {
+        number: incomingStore.nextSubmissionNumber(),
+        recipient: recipient?.display_name.trim() || t('incoming.unnamed_recipient'),
+      };
       const attempt = navigationAttempt(router);
       const response = await incomingStore
         .createIncomingSecret(payload)
@@ -410,6 +417,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     form,
     errors,
     isSubmitting,
+    submissionNumber: computed(() => submission.value.number),
     justSubmitted,
     recoveringDraft,
     discardDraft: clearForm,

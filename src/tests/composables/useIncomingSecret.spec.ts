@@ -34,6 +34,7 @@ const mockIncomingStore = {
   isLoading: false,
   configError: null as string | null,
   loadConfig: vi.fn().mockResolvedValue(undefined),
+  nextSubmissionNumber: () => 1,
   createIncomingSecret: vi.fn(),
 };
 
