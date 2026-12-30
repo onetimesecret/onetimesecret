@@ -140,7 +140,7 @@ distinguishes an unknown account from a wrong password or an unverified one.
 |---|---|---|---|
 | `invalid_credentials` | `credential` | `POST /auth/login` (Rodauth's `no matching login` and `invalid password` alike), a passkey assertion, a second factor (`otp-auth`, `recovery-auth`, `webauthn-auth`), a password confirmation on an account route (`change-password`, `change-login`, `close-account`, `otp-setup`, `otp-disable`, `webauthn-setup`, `webauthn-remove`, `recovery-codes`), `POST /auth/reauth`, the password on `POST /auth/link-sso`, and the simple-mode `POST /auth/login` | 401 |
 | `api_key_invalid` | `credential` | A rejected `Authorization` header on any `basicauth` route: wrong scheme, malformed payload, unknown account, wrong key (one code, one constant-time path) | 401 |
-| `api_token_invalid` | `credential` | A `Bearer` token presented on a `pasetoauth` route (#2427) and rejected for anything but expiry: not a v4.public token, unknown signing key, bad signature, wrong audience or issuer, unsupported scope, unknown subject, or issued at or before the account's last password change or API key rotation (one code; the reason is in the debug log) | 401 |
+| `api_token_invalid` | `credential` | A `Bearer` token presented on a `pasetoauth` route (#2427) and rejected for anything but expiry: not a v4.public token, unknown signing key, bad signature, wrong audience or issuer, unsupported scope, unknown subject, or issued at or before the account's last password change, passkey removal or API key rotation (one code; the reason is in the debug log) | 401 |
 | `api_token_expired` | `credential` | A `Bearer` token whose signature verified and whose `exp` has passed. Its own code because the client's answer is routine: mint a new token | 401 |
 | `suspended_credentials` | `credential` | A valid API key, or the simple-mode password, on a suspended account. Only observable to a holder of the valid credential | 401 |
 | `account_locked` | `credential` | `POST /auth/login` on a locked-out account (Rodauth lockout; `lockout_error_status`, rodauth 2.45.0 `lib/rodauth/features/base.rb:54`). Rodauth already answers it with its own message | 403 |
@@ -470,7 +470,7 @@ valid:
 | Customer store could not answer | `customer_session_evaluator.rb:184-203` | `customer_storage_unavailable` | Same shape as above. |
 | Request surface could not be read | `Onetime::Session::Surface.match_status` | `customer_storage_unavailable` | Same shape as above. Until #4450, a blip on a custom-domain or subdomain host destroyed the session as `tenant_surface_mismatch`, a real sign-out. |
 | Tenant surface did not match | `customer_session_evaluator.rb:139` | `tenant_surface_mismatch` | A session established on one host presented on another refuses there and only there. |
-| Credential watermark | `customer_session_evaluator.rb:148`, `:205-210` | `credential_stale` | A password change elsewhere invalidates this session. |
+| Credential watermark | `customer_session_evaluator.rb:148`, `:205-210` | `credential_stale` | A password change or a passkey removal elsewhere invalidates this session. |
 
 A seventh mechanism was found later, by the first real run of the #4459
 browser tests, and runs the OTHER way (a signed-out user still shown as signed
