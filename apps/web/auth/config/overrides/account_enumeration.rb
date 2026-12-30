@@ -347,8 +347,12 @@ module Auth::Config::Overrides
         # in after_create_account when plan params were captured. Mirror that
         # here so a probe carrying product/interval params cannot use the key's
         # absence as an oracle. Method exists only when billing is enabled.
+        # Rescued because after_create_account rescues it: a failed plan lookup
+        # must not give the two sign-ups different answers.
         if json_request? && respond_to?(:add_billing_redirect_to_response)
-          add_billing_redirect_to_response
+          Onetime::ErrorHandler.safe_execute('add_billing_redirect') do
+            add_billing_redirect_to_response
+          end
         end
 
         create_account_response

@@ -671,8 +671,14 @@ module Auth::Config::Hooks
         # Billing.configure defines add_billing_redirect_to_response via auth_class_eval,
         # so the method is only available when billing is enabled. Check respond_to?
         # to avoid NoMethodError when billing is disabled (self-hosted).
+        # Rescued for the same reason as the plan intent above: the plan lookup
+        # reads the catalog, and its failure must not undo the sign-up. The
+        # answer to a duplicate sign-up (overrides/account_enumeration.rb)
+        # rescues it too, so that both stay the same.
         if json_request? && respond_to?(:add_billing_redirect_to_response)
-          add_billing_redirect_to_response
+          Onetime::ErrorHandler.safe_execute('add_billing_redirect', account_id: account_id) do
+            add_billing_redirect_to_response
+          end
         end
       end
 
