@@ -66,6 +66,7 @@ STRICT_GLOBS=(
   ".github/scripts/ci-metrics-breakdown.sh"
   ".github/scripts/extract-frontend-dist.sh"
   ".github/scripts/gitlab-pipeline-gate.sh"
+  ".github/scripts/image-tags.sh"
   ".github/scripts/sentry-sourcemap-preflight.sh"
   ".github/scripts/sentry-status.sh"
   ".github/scripts/sentry-verify-artifacts.sh"

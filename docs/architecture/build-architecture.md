@@ -121,14 +121,14 @@ all       main, lite, caddy      Full local build
 Two variables control Docker image tags:
 
 - **`IMAGE_TAG`** — v-prefixed version for release builds (e.g. `v0.24.0-rc15`). Empty for non-release builds, which suppresses the version tag entirely.
-- **`EXTRA_TAGS`** — comma-separated additional tags (e.g. `latest`, `next`, `nightly`). Always applied when non-empty.
+- **`EXTRA_TAGS`** — comma-separated additional tags (e.g. `v0.24`, `latest`, `next`, `nightly`). Always applied when non-empty.
 
 `VERSION` (clean semver) is used only for build args and OCI labels — never as a Docker tag.
 
 ```
 Event                 IMAGE_TAG         EXTRA_TAGS            Registries
 ────────────────────  ────────────────  ────────────────────  ──────────────────────────────
-v1.0.0 tag push       v1.0.0            latest                GHCR + DockerHub (or custom)
+v1.0.0 tag push       v1.0.0            v1.0,latest           GHCR + DockerHub (or custom)
 v1.0.0-rc1 tag push   v1.0.0-rc1        next                  "
 v1.0.0-beta1 tag push v1.0.0-beta1      next                  "
 Branch push           (empty)           {branch-name},edge    "
@@ -137,7 +137,15 @@ Manual dispatch       (empty)           dev or custom         "
 Nightly schedule      (empty)           nightly               "
 ```
 
-A tag with any suffix after the version (`-rc1`, `-beta1`, `-alpha.2`) is a pre-release and moves `next`; only a tag without one moves `latest`. The release pages use the same test.
+A tag with any suffix after the version (`-rc1`, `-beta1`, `-alpha.2`) is a pre-release and moves `next`; only a tag without one moves its line's tag (`v1.0`) and `latest`. The release pages use the same test.
+
+These three tags move forward only. `.github/scripts/image-tags.sh` compares the pushed tag with the other version tags:
+
+- `vX.Y` moves to the newest release of that line.
+- `latest` moves to the newest release of all, so v1.1.9 after v1.2.3 moves `v1.1` and not `latest`.
+- `next` moves to a pre-release only when no version is newer and its own version is not released.
+
+The workflow runs from the tagged commit. A release branch cut before this script has the old rule, which moves `latest` for every release, until the change is on that branch too.
 
 `REGISTRY_MODE=custom` routes all tags to a single private registry instead of GHCR+DockerHub.
 

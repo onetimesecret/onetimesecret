@@ -51,13 +51,14 @@ source "${TEST_DIR}/lib/assert.sh"
 SCRIPT="${REPO_ROOT}/.github/scripts/github-release.sh"
 WORKFLOW="${REPO_ROOT}/.github/workflows/github-release.yml"
 OCI_WORKFLOW="${REPO_ROOT}/.github/workflows/build-and-publish-oci-images.yml"
+IMAGE_TAGS="${REPO_ROOT}/.github/scripts/image-tags.sh"
 ARCHIVE_WORKFLOW="${REPO_ROOT}/.github/workflows/visual-archive.yml"
 BAKE="${REPO_ROOT}/docker/bake.hcl"
 RELEASE_SCRIPT="${REPO_ROOT}/tools/ci/gitlab-release.py"
 
 printf '%s\n' "$ASSERT_SUITE"
 
-for file in "$SCRIPT" "$WORKFLOW" "$OCI_WORKFLOW" "$ARCHIVE_WORKFLOW" "$BAKE" "$RELEASE_SCRIPT"; do
+for file in "$SCRIPT" "$WORKFLOW" "$OCI_WORKFLOW" "$IMAGE_TAGS" "$ARCHIVE_WORKFLOW" "$BAKE" "$RELEASE_SCRIPT"; do
   if [ ! -f "$file" ]; then
     printf 'FAIL: %s not found\n' "$file" >&2
     exit 1
@@ -711,8 +712,9 @@ assert_eq "the job's limit covers every request and pause of the script" enough 
 protects "a pre-release never moves the image tag a release moves"
 # Three places decide whether a tag is a pre-release: the GitLab release
 # (tools/ci/gitlab-release.py: a tag with a suffix), this page (the script: a
-# tag with a hyphen) and the image workflow, which moves `latest` for a
-# release and `next` for a pre-release. The workflow read only `-rc` as a
+# tag with a hyphen) and the image workflow, which moves `latest` and the
+# line's tag for a release and `next` for a pre-release
+# (.github/scripts/image-tags.sh). The workflow once read only `-rc` as a
 # pre-release, so v1.2.3-beta1 would have been published as `latest` while
 # both pages called it a pre-release. `docker pull ...:latest` must give the
 # newest release, never a build its own page says is not for production.
@@ -722,17 +724,32 @@ tags_step="$(awk '
   step && /^        run: \|$/ { body = 1; next }
   body { sub(/^          /, ""); print }
 ' "$OCI_WORKFLOW")"
-assert_contains "the step that names the image tags is read" 'EXTRA_TAGS="latest"' "$tags_step"
+# shellcheck disable=SC2016 # the text of the step
+assert_contains "the step that names the image tags is read" './.github/scripts/image-tags.sh "${GITHUB_REF#refs/tags/}"' "$tags_step"
 cat > "$WORK/stubs/node" << 'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$STUB_VERSION"
 STUB
 chmod +x "$WORK/stubs/node"
-# Prints the extra tags the workflow gives the images of a pushed <tag>.
-image_tags() { # <tag>
+# A checkout with <tag> and the other tags, for the step to read.
+tagged_checkout() { # <tag>...
+  rm -rf "$WORK/checkout"
+  mkdir -p "$WORK/checkout/.github/scripts"
+  cp "$IMAGE_TAGS" "$WORK/checkout/.github/scripts/"
+  git -C "$WORK/checkout" init --quiet
+  git -C "$WORK/checkout" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false \
+    commit --quiet --allow-empty -m test
+  local tag
+  for tag in "$@"; do git -C "$WORK/checkout" -c tag.gpgsign=false tag "$tag"; done
+}
+# Prints the extra tags the workflow gives the images of a pushed <tag>, in a
+# checkout that has the other tags too.
+image_tags() { # <tag> [<other tag>...]
+  tagged_checkout "$@"
   : > "$WORK/tags.output"
-  env PATH="$WORK/stubs:$PATH" STUB_VERSION="${1#v}" GITHUB_REF="refs/tags/$1" EVENT_NAME=push \
-    INPUT_VERSION_TAG='' GITHUB_OUTPUT="$WORK/tags.output" bash -e -c "$tags_step" > /dev/null 2>&1 || return 1
+  (cd "$WORK/checkout" && env PATH="$WORK/stubs:$PATH" STUB_VERSION="${1#v}" GITHUB_REF="refs/tags/$1" \
+    EVENT_NAME=push INPUT_VERSION_TAG='' GITHUB_OUTPUT="$WORK/tags.output" \
+    bash -e -c "$tags_step") > /dev/null 2>&1 || return 1
   sed -n 's/^extra_tags=//p' "$WORK/tags.output"
 }
 # Prints `pre-release` when the GitLab release of <tag> is one, else `release`.
@@ -758,7 +775,7 @@ while read -r tag kind moves; do
   assert_eq "${tag}: the GitHub page is a ${kind}" "$kind" "$page"
   assert_eq "${tag}: the images move ${moves}" "$moves" "$(image_tags "$tag")"
 done << 'TAGS'
-v1.2.3 release latest
+v1.2.3 release v1.2,latest
 v1.2.3-rc0 pre-release next
 v1.2.3-rc.1 pre-release next
 v1.2.3-RC1 pre-release next
@@ -767,5 +784,35 @@ v1.2.3-alpha.2 pre-release next
 v1.2.3-PRE pre-release next
 v1.2.3-1 pre-release next
 TAGS
+
+protects "a moving image tag never goes back"
+# `docker pull ...:v1.2` must give the newest release of that line, and
+# `latest` the newest release of all. The workflow once moved `latest` for
+# every release, so a fix for an older line would have taken each install
+# that follows `latest` back to that line, with a database from a newer one.
+# The versions here are invented. They do not follow the project's releases.
+while IFS='|' read -r tag others moves why; do
+  # shellcheck disable=SC2086 # one tag per word
+  assert_eq "${tag} ${why}" "$moves" "$(image_tags "$tag" $others)"
+done << 'TAGS'
+v1.2.2|v1.2.1 v1.2.0 v1.1.21 v1.2.2-rc1|v1.2,latest|is the newest release: its line and latest
+v1.3.0|v1.2.2 v1.3.0-rc0|v1.3,latest|starts a line
+v1.1.22|v1.1.21 v1.2.2|v1.1|fixes an older line: that line only
+v1.1.22|v1.1.21 v1.2.0-rc1|v1.1,latest|comes before v1.2.0 is out
+v1.2.1|v1.2.2||is built again after v1.2.2: nothing
+v1.2.10|v1.2.9 v1.2.2|v1.2,latest|is compared as numbers
+v1.2.10|v1.2.9 v1.27.2|v1.2|is not of the 1.27 line
+v1.2.2-rc1|v1.2.1 v1.2.2-rc0|next|is of the next version
+v1.3.0-rc0|v1.2.2|next|is of the next line
+v1.1.22-rc1|v1.1.21 v1.2.2||is of an older line: nothing
+v1.2.3-rc0|v1.2.2 v1.3.0-rc0||comes after a newer version's pre-release: nothing
+v1.2.2-rc1|v1.2.2||is built again after its release: nothing
+v1.2.2|v1.2.1 v1.0.1b v1|v1.2,latest|is not compared with tags that are not versions
+TAGS
+tagged_checkout v1.2.1
+(cd "$WORK/checkout" && ./.github/scripts/image-tags.sh v1.2.2) > /dev/null 2>&1
+assert_eq "a checkout without the tag fails" 1 "$?"
+(cd "$WORK/checkout" && ./.github/scripts/image-tags.sh v1.2) > /dev/null 2>&1
+assert_eq "a line's own name is not a release tag" 64 "$?"
 
 finish

@@ -227,6 +227,7 @@ final stage: COPY --from=build package.json (patched version)
 | `Dockerfile` (build stage) | In-container VERSION fallback + gate |
 | `docker/bake.hcl` | Build orchestration, `_common` target passes VERSION arg |
 | `.github/workflows/build-and-publish-oci-images.yml` | Release gate, image build + audit steps (tags, nightly, dispatch) |
+| `.github/scripts/image-tags.sh` | The moving image tags (`vX.Y`, `latest`, `next`) of a `v*` tag |
 | `.github/scripts/gitlab-pipeline-gate.sh` | The release gate: waits for GitLab's pipeline for a `v*` tag |
 | `.github/workflows/ci.yml` (`check-oci-image`) | PR container validation |
 | `.github/workflows/debug-oci.yml` | Interactive debugging |
