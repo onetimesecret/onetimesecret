@@ -253,8 +253,9 @@ sign-in method. When the credentials were saved again, or the configuration was
 deleted and created again, it ends with `sso_failed`, and a new sign-in works.
 For OIDC and Entra ID the SSO settings form saves the client ID with every
 change, so any save there has this effect on a sign-in that is under way. The log
-event is `omniauth_tenant_config_not_current`. The organization join makes the
-same check again before it adds a member.
+event is `omniauth_tenant_config_not_current`, except for a lapsed verification,
+which has the events it has at the start of a sign-in. The organization join
+makes the same check again before it adds a member.
 
 This validation proves that the SSO transaction was initiated and completed for
 the same custom domain. It does **not** prove that an existing authenticated

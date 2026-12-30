@@ -116,6 +116,40 @@ RSpec.describe Auth::Operations::JoinDomainOrganization do
     end
   end
 
+  # An administrator can disable, replace or delete the SSO configuration
+  # while a sign-in through it is on its way.
+  context 'when the sign-in names the SSO configuration it was validated with' do
+    subject(:result) do
+      described_class.new(customer: customer, domain_id: 'dom_1', sso_config: used).call
+    end
+
+    let(:used) { instance_double(Onetime::CustomDomain::SsoConfig) }
+    let(:stored) { instance_double(Onetime::CustomDomain::SsoConfig, grant_org_scope?: false) }
+    let(:refusal) { nil }
+
+    before do
+      allow(domain_org).to receive(:member?).with(customer).and_return(false)
+      allow(Onetime::OrganizationMembership).to receive(:ensure_membership)
+      allow(Onetime::CustomDomain::SsoConfig).to receive(:find_by_domain_id).with('dom_1').and_return(stored)
+      allow(Onetime::CustomDomain::SsoConfig).to receive(:sign_in_refusal_reason)
+        .with('dom_1', used: used, stored: stored).and_return(refusal)
+    end
+
+    it 'joins while that configuration is current' do
+      expect(result[:joined]).to be(true)
+    end
+
+    context 'when it is no longer current' do
+      let(:refusal) { :sso_config_disabled }
+
+      it 'joins nobody', :aggregate_failures do
+        expect(result[:joined]).to be(false)
+        expect(Onetime::OrganizationMembership).not_to have_received(:ensure_membership)
+        expect(customer).not_to have_received(:save)
+      end
+    end
+  end
+
   context 'with no explicit preference (implicit fallback)' do
     it 'repoints to the domain org from the owned default (not the foreign one listed first) and archives nothing' do
       expect_pointer_only_adoption(previous: owned_default)
