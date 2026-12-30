@@ -163,7 +163,7 @@ module InviteAPI
 
         {
           provider_type: sso_config.provider_type,
-          display_name: sso_config.display_name,
+          display_name: Onetime::CustomDomain::SsoConfig.public_display_name(sso_config.display_name),
           enabled: true,
           platform_route_name: sso_config.platform_route_name,
         }

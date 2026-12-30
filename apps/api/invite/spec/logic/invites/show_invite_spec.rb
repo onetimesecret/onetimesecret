@@ -504,6 +504,13 @@ RSpec.describe InviteAPI::Logic::Invites::ShowInvite do
         expect(sso).to include(platform_route_name: 'acme-oidc', display_name: 'Acme SSO')
       end
 
+      it 'cuts a display name that was saved before the limit' do
+        allow(sso_config).to receive(:display_name).and_return('n' * 50_000)
+
+        sso = record[:auth_methods].find { |m| m[:type] == 'sso' }
+        expect(sso[:display_name]).to eq('n' * 100)
+      end
+
       it 'checks the tenant route through the runtime availability ladder' do
         expect(Onetime::CustomDomain::SsoConfig).to receive(:tenant_sso_available_for?)
           .with('domain-acme-123', sso_config: sso_config, custom_domain: custom_domain)

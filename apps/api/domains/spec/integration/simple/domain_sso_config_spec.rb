@@ -2617,6 +2617,30 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
       end
     end
 
+    describe 'length of the submitted values' do
+      {
+        idp_sso_service_url: "https://idp.example.com/#{'s' * 2025}",
+        idp_entity_id: "https://idp.example.com/#{'e' * 1001}",
+        idp_metadata_url: "https://idp.example.com/#{'m' * 2025}",
+        # Sixteen origins, the number that is allowed, each with a long host.
+        callback_origins: Array.new(16) { |i| "https://#{Array.new(12) { "a#{i}" + ('b' * 50) }.join('.')}.example.com" },
+      }.each do |field, value|
+        it "refuses a PUT and a PATCH with a #{field} above the limit" do
+          csrf_put api_path(test_custom_domain.extid), valid_saml_params.merge(field => value)
+          expect(last_response.status).to eq(422), last_response.body[0, 500]
+          expect(json_body['error']).to include("#{field} is longer than")
+          expect(stored_config).to be_nil
+
+          csrf_put api_path(test_custom_domain.extid), valid_saml_params
+          expect(last_response.status).to eq(200), last_response.body[0, 500]
+
+          csrf_patch api_path(test_custom_domain.extid), { field => value }
+          expect(last_response.status).to eq(422), last_response.body[0, 500]
+          expect(json_body['error']).to include("#{field} is longer than")
+        end
+      end
+    end
+
     describe 'PUT' do
       it 'creates a saml config without any client credential' do
         csrf_put api_path(test_custom_domain.extid), valid_saml_params
@@ -4029,6 +4053,150 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
   # ==========================================================================
   # Model-level Validation (SsoConfig.create!)
   # ==========================================================================
+
+  describe 'length of the submitted values' do
+    let(:model) { Onetime::CustomDomain::SsoConfig }
+
+    before do
+      enable_sso_feature_flag
+      login_as(test_owner)
+    end
+
+    def stored
+      model.find_by_domain_id(test_custom_domain.identifier)
+    end
+
+    def raw_record
+      Familia.dbclient.hgetall(model.dbkey(test_custom_domain.identifier))
+    end
+
+    # The key of a list or text field, and a value one step above its limit.
+    too_long = {
+      display_name: 'n' * 101,
+      client_id: 'c' * 1025,
+      client_secret: 's' * 4097,
+      tenant_id: 't' * 256,
+      issuer: "https://auth.example.com/#{'i' * 1256}",
+      allowed_domains: Array.new(1_500) { |i| "tenant-#{i}.example.com" },
+    }
+
+    too_long.each do |field, value|
+      it "refuses a PUT with a #{field} above the limit and stores nothing" do
+        csrf_put api_path(test_custom_domain.extid), valid_oidc_params.merge(field => value)
+
+        expect(last_response.status).to eq(422), last_response.body[0, 500]
+        expect(json_body['error']).to include("#{field} is longer than")
+        expect(stored).to be_nil
+      end
+
+      it "refuses a PATCH with a #{field} above the limit and keeps the record" do
+        csrf_put api_path(test_custom_domain.extid), valid_oidc_params
+        before = raw_record
+
+        csrf_patch api_path(test_custom_domain.extid), { field => value }
+
+        expect(last_response.status).to eq(422), last_response.body[0, 500]
+        expect(json_body['error']).to include("#{field} is longer than")
+        expect(raw_record).to eq(before)
+      end
+    end
+
+    it 'does not resolve the host of an issuer above the limit' do
+      expect(Resolv).not_to receive(:getaddresses)
+
+      csrf_put api_path(test_custom_domain.extid), valid_oidc_params.merge(issuer: too_long[:issuer])
+
+      expect(last_response.status).to eq(422)
+    end
+
+    it 'refuses the same values in a connection test' do
+      csrf_post "#{api_path(test_custom_domain.extid)}/test", valid_oidc_params.merge(client_id: too_long[:client_id])
+
+      expect(last_response.status).to eq(422), last_response.body[0, 500]
+      expect(json_body['error']).to include('client_id is longer than')
+    end
+
+    it 'accepts each value at its limit' do
+      issuer = 'https://auth.example.com/'
+      issuer += 'i' * (1280 - issuer.bytesize)
+
+      csrf_put api_path(test_custom_domain.extid), valid_oidc_params.merge(
+        display_name: 'ü' * 100,
+        client_id: 'c' * 1024,
+        client_secret: 's' * 4096,
+        issuer: issuer,
+        allowed_domains: Array.new(1_000) { |i| "tenant-#{i}.example.com" },
+      )
+
+      expect(last_response.status).to eq(200), last_response.body[0, 500]
+      expect(stored.display_name).to eq('ü' * 100)
+      expect(stored.allowed_domains.size).to eq(1_000)
+    end
+
+    context 'with a record that was saved before the limits' do
+      before do
+        csrf_put api_path(test_custom_domain.extid), valid_oidc_params.merge(enabled: true)
+        stored.update_stored!(client_id: 'c' * 5_000)
+      end
+
+      it 'accepts a PATCH that only disables it' do
+        csrf_patch api_path(test_custom_domain.extid), { enabled: false }
+
+        expect(last_response.status).to eq(200), last_response.body[0, 500]
+        expect(stored.enabled?).to be false
+      end
+
+      it 'accepts an edit only with a value that fits' do
+        csrf_patch api_path(test_custom_domain.extid), { display_name: 'Renamed' }
+        expect(last_response.status).to eq(422)
+        expect(json_body['error']).to include('client_id is longer than')
+
+        csrf_patch api_path(test_custom_domain.extid), { display_name: 'Renamed', client_id: 'short' }
+        expect(last_response.status).to eq(200), last_response.body[0, 500]
+        expect(stored.display_name).to eq('Renamed')
+      end
+    end
+  end
+
+  describe 'SsoConfig length limits' do
+    let(:model) { Onetime::CustomDomain::SsoConfig }
+    let(:oidc_attributes) do
+      { provider_type: 'oidc', client_id: 'client', client_secret: 'secret', issuer: 'https://auth.example.com' }
+    end
+    let(:saml_attributes) do
+      {
+        provider_type: 'saml',
+        idp_sso_service_url: 'https://idp.example.com/sso',
+        idp_entity_id: 'https://idp.example.com/metadata',
+        idp_cert: DomainSsoTestFixtures.saml_cert_pem,
+      }
+    end
+
+    {
+      oidc_attributes: {
+        display_name: 'n' * 101,
+        client_id: 'c' * 1025,
+        client_secret: 's' * 4097,
+        tenant_id: 't' * 256,
+        issuer: "https://auth.example.com/#{'i' * 1256}",
+        allowed_domains: Array.new(1_500) { |i| "tenant-#{i}.example.com" },
+      },
+      saml_attributes: {
+        idp_sso_service_url: "https://idp.example.com/#{'s' * 2025}",
+        idp_entity_id: "https://idp.example.com/#{'e' * 1001}",
+        idp_metadata_url: "https://idp.example.com/#{'m' * 2025}",
+        callback_origins: Array.new(16) { |i| "https://#{Array.new(12) { "a#{i}" + ('b' * 50) }.join('.')}.example.com" },
+      },
+    }.each do |attributes, too_long|
+      too_long.each do |field, value|
+        it "refuses to create a record with a #{field} above the limit" do
+          expect { model.create!(domain_id: test_custom_domain.identifier, **public_send(attributes), field => value) }
+            .to raise_error(Onetime::Problem, /#{field} is longer than/)
+          expect(model.exists_for_domain?(test_custom_domain.identifier)).to be false
+        end
+      end
+    end
+  end
 
   describe 'SsoConfig.create! validation' do
     it 'raises Onetime::Problem when required provider fields are missing' do
