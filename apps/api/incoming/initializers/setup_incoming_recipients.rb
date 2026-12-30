@@ -3,7 +3,6 @@
 # frozen_string_literal: true
 
 require 'digest/sha2'
-require 'onetime/utils/email_format'
 
 module Onetime
   module Initializers
