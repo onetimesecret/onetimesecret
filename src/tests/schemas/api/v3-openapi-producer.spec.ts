@@ -125,6 +125,21 @@ describe('actual OpenAPI generator, without generated output writes', () => {
         }
       });
     }
+
+    // A burn counts passphrase attempts as a reveal does, and answers 429
+    // when the attempts are spent.
+    it(`${version}: every burn route documents the passphrase attempt limit`, () => {
+      const burns = Object.keys(documents[version].paths).filter((path) => path.endsWith('/burn'));
+      expect(burns).toContain(`/api/${version}/receipt/{identifier}/burn`);
+      expect(burns).toContain(`/api/${version}/guest/receipt/{identifier}/burn`);
+      for (const path of burns) {
+        expect(operation(version, path, 'post').responses['429'], path).toEqual(
+          standardErrorResponses[429]
+        );
+      }
+      const reveal = operation(version, `/api/${version}/secret/{identifier}/reveal`, 'post');
+      expect(reveal.responses['429']).toEqual(standardErrorResponses[429]);
+    });
   }
 
   it('V2 response mappings, deprecated aliases, and access metadata are unchanged', () => {

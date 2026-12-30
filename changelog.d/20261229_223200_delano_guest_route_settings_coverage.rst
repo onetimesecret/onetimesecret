@@ -20,3 +20,10 @@ Security
   while it is off. The V3 status routes read a session and no API key: with
   ``show`` or all guest routes off, a request with an API key is refused
   there too. Use the V2 status routes with an API key.
+
+Documentation
+-------------
+
+- The generated OpenAPI documents now list the ``429`` answer of the V2 and
+  V3 burn routes. A burn with a passphrase counts wrong attempts, as a
+  reveal does, and answers ``429`` when the limit is reached.
