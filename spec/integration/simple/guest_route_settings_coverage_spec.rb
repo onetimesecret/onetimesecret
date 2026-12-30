@@ -6,11 +6,11 @@
 # V2 and V3 route that serves a guest, through the full Rack stack.
 #
 # A guest is a request to which the route gives no account. The V2 routes
-# here read an API key, and the V3 status routes read a session and no API
-# key. With the global toggle off, or with the toggle of its operation off,
-# the guest gets 403 with the code of the toggle, before the route reads or
-# changes a record. A caller with an account is not a guest and is not
-# affected.
+# here read an API key, and the V3 status routes read a session only: no API
+# key and no bearer token. With the global toggle off, or with the toggle of
+# its operation off, the guest gets 403 with the code of the toggle, before
+# the route reads or changes a record. A caller with an account is not a
+# guest and is not affected.
 #
 # Operation of the routes in this file:
 #   GET  /secret/:identifier/status, POST /secret/status   show
@@ -177,13 +177,17 @@ RSpec.describe 'V2 and V3 guest routes follow the guest route settings', type: :
       expect(last_response.status).to eq(200), last_response.body
 
       json_get "/api/v3/secret/#{secret.identifier}/status"
-
       expect(last_response.status).to eq(200), last_response.body
       expect(json_response.dig('record', 'state')).to eq('new')
+
+      post_json '/api/v3/secret/status', { identifiers: secret.identifier }
+      expect(last_response.status).to eq(200), last_response.body
+      expect(json_response['count']).to eq(1)
     end
 
-    # The V3 status routes read a session and no API key, so a request with
-    # an API key is a guest there. The V2 status routes read the key.
+    # The V3 status routes read a session only, so a request with an API key
+    # or with a bearer token is a guest there. The V2 status routes read the
+    # key.
     it 'refuses an API key on the V3 routes while guest routes are off' do
       guest_routes('enabled' => false)
       customer         = api_customer
@@ -195,6 +199,27 @@ RSpec.describe 'V2 and V3 guest routes follow the guest route settings', type: :
 
       json_post '/api/v3/secret/status', { identifiers: secret.identifier }
       expect_refusal('GUEST_ROUTES_DISABLED')
+    end
+
+    it 'refuses a bearer token on the V3 routes while the show toggle is off, and the secret route answers it' do
+      allow(Onetime.auth_config).to receive(:paseto_enabled?).and_return(true)
+      customer         = api_customer
+      _receipt, secret = live_pair
+      basic_authorize customer.email, customer.apitoken
+      json_post '/api/v3/token'
+      expect(last_response.status).to eq(200), last_response.body
+      header 'Authorization', "Bearer #{json_response.dig('record', 'token')}"
+      guest_routes('show' => false)
+
+      json_get "/api/v3/secret/#{secret.identifier}/status"
+      expect_refusal('GUEST_SHOW_DISABLED')
+
+      json_post '/api/v3/secret/status', { identifiers: secret.identifier }
+      expect_refusal('GUEST_SHOW_DISABLED')
+
+      json_get "/api/v3/secret/#{secret.identifier}"
+      expect(last_response.status).to eq(200), last_response.body
+      expect(json_response.dig('record', 'state')).to eq('new')
     end
   end
 

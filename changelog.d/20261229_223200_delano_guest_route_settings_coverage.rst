@@ -17,9 +17,10 @@ Security
   .../secret/status``, V2 and V3) answered a guest while ``show`` or all
   guest routes were off. A status answer is the secret view without the
   value, so these routes now need ``show`` and give a guest the same ``403``
-  while it is off. The V3 status routes read a session and no API key: with
-  ``show`` or all guest routes off, a request with an API key is refused
-  there too. Use the V2 status routes with an API key.
+  while it is off. The V3 status routes read a session only: with ``show``
+  or all guest routes off, a request with an API key or with a bearer token
+  is refused there too. With a bearer token, read ``GET
+  /api/v3/secret/:identifier``. With an API key, use the V2 status routes.
 
 Documentation
 -------------

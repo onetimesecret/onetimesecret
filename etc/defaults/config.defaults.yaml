@@ -254,6 +254,8 @@ site:
       # When enabled, /api/v3/guest/* endpoints allow unauthenticated requests.
       # A request with no credentials on a secret or receipt route of /api/v2
       # needs the same toggles: docs/architecture/guest-routes.md has the list.
+      # The secret status routes of /api/v3 need the show toggle from a request
+      # with no session.
       guest_routes:
         # Global toggle - disables all guest routes when false
         enabled: <%= ENV['API_GUEST_ROUTES_ENABLED'] != 'false' %>

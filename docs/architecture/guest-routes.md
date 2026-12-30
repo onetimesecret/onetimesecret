@@ -54,9 +54,10 @@ Two request forms need two toggles:
   answers with the secret view. A guest needs `reveal` and `show` for it.
 
 A secret status answer is the secret view without the value, so the status
-routes use `show`. The V3 status routes read a session and no API key: a
-request with an API key is a guest there. With `show` off, a script with an
-API key uses the V2 status routes.
+routes use `show`. The V3 status routes read a session only: a request with an
+API key or with a bearer token is a guest there. With `show` off, a script with
+a bearer token reads `GET /api/v3/secret/:identifier`, and a script with an API
+key uses the V2 status routes.
 
 A guest cannot update a receipt. With `receipt` off, `PATCH
 /api/v2/receipt/:identifier` gives a guest the `403` refusal below, for a
