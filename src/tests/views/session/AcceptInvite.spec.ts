@@ -149,11 +149,16 @@ describe('AcceptInvite', () => {
     getGlobalAxiosMock().reset();
   });
 
-  const mountComponent = async (token = 'test-token-123', stubs: Stubs = {}) => {
+  const mountComponent = async (
+    token = 'test-token-123',
+    stubs: Stubs = {},
+    attachTo?: HTMLElement
+  ) => {
     await router.push(`/invite/${token}`);
     await router.isReady();
 
     const wrapper = mount(AcceptInvite, {
+      attachTo,
       global: {
         plugins: [i18n, pinia, router],
         provide: {
@@ -316,7 +321,7 @@ describe('AcceptInvite', () => {
         'Unable to complete signup for this invitation. If you already have an ' +
         'account, sign in and then open your invitation link again.';
 
-      const mountInSignupState = async () => {
+      const mountInSignupState = async (attachTo?: HTMLElement) => {
         // cust lives on bootstrapStore, not authStore (see CUSTOMER OBJECT
         // STATE notes in authStore.ts) — it already defaults to null, this is
         // an explicit reset in case an earlier test in this file left it set.
@@ -325,7 +330,7 @@ describe('AcceptInvite', () => {
           record: mockInvitation,
         });
 
-        const wrapper = await mountComponent();
+        const wrapper = await mountComponent('test-token-123', {}, attachTo);
         expect(wrapper.find('[data-testid="invite-signup-required"]').exists()).toBe(true);
         return wrapper;
       };
@@ -457,27 +462,27 @@ describe('AcceptInvite', () => {
         });
 
         it('moves focus with the form, both ways', async () => {
-          const wrapper = await mountInSignupState();
-          // Only an element in the document can take focus.
-          document.body.appendChild(wrapper.element.parentElement!);
-          getGlobalAxiosMock()
-            .onPost(SIGNUP_URL)
-            .reply(422, { error: SERVER_MESSAGE, error_type: 'signup_unavailable' });
-          expect(document.activeElement).toBe(document.body);
+          // Only an element in the document can take focus, also at page load.
+          const wrapper = await mountInSignupState(document.body);
+          try {
+            getGlobalAxiosMock()
+              .onPost(SIGNUP_URL)
+              .reply(422, { error: SERVER_MESSAGE, error_type: 'signup_unavailable' });
+            expect(document.activeElement).toBe(document.body);
 
-          await submitSignup(wrapper);
-          expect(document.activeElement).toBe(
-            wrapper.find('[data-testid="signup-refused-message"]').element
-          );
+            await submitSignup(wrapper);
+            expect(document.activeElement).toBe(
+              wrapper.find('[data-testid="signup-refused-message"]').element
+            );
 
-          await wrapper.find('[data-testid="invite-signup-retry"]').trigger('click');
-          await flushPromises();
-          const form = document.activeElement!;
-          expect(form.querySelector('[data-testid="invite-signup-form"]')).not.toBeNull();
-          expect(form.getAttribute('aria-label')).toBe('web.TITLES.signup');
-
-          wrapper.element.parentElement!.remove();
-          wrapper.unmount();
+            await wrapper.find('[data-testid="invite-signup-retry"]').trigger('click');
+            await flushPromises();
+            const form = document.activeElement!;
+            expect(form.querySelector('[data-testid="invite-signup-form"]')).not.toBeNull();
+            expect(form.getAttribute('aria-label')).toBe('web.TITLES.signup');
+          } finally {
+            wrapper.unmount();
+          }
         });
 
         it('shows one notice for every cause, not the server text', async () => {
