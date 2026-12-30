@@ -26,8 +26,8 @@
     useSsoLinkConfirm();
 
   // Set when the display context cannot be loaded (GET failed) OR any confirm
-  // (POST) fails: the single-use token is spent or the account moved, so there is
-  // nothing to retry — render the terminal panel, not the consent CTA. The
+  // (POST) fails: the single-use token is spent, the account moved, or the link
+  // belongs to another browser, so there is nothing to retry here — render the terminal panel, not the consent CTA. The
   // specific reason lives in `error`.
   const linkUnavailable = ref(false);
 
@@ -53,7 +53,7 @@
   const providerDisplayName = computed(() => providerLabel(pendingLink.value?.provider ?? ''));
 
   // Terminal-panel body: the specific dead-end reason when one was classified
-  // (expired / conflict / invalidated), else the generic expired copy (e.g. the
+  // (expired / other browser / conflict / invalidated), else the generic expired copy (e.g. the
   // token was missing from the URL entirely, so no fetch ran).
   const unavailableMessage = computed(
     () => error.value ?? t('web.sso_link_confirm.unavailable_message')
@@ -98,7 +98,8 @@
     // user's explicit consent below — never auto-POST on load.
     const context = await fetchPendingLink(token.value);
     if (!context) {
-      // Token spent / expired / unknown — render the terminal panel.
+      // Token spent / expired / unknown, or for another browser — render the
+      // terminal panel.
       linkUnavailable.value = true;
     }
   });

@@ -4,6 +4,8 @@
 
 require 'securerandom'
 
+require_relative 'sso_link_session_binding'
+
 module Onetime
   # SsoLinkVerification — a single-use, short-lived capability token that carries a
   # MAILBOX-PROOF SSO link across the email round-trip (#3840 Phase 4).
@@ -45,10 +47,6 @@ module Onetime
   #
   #   - TTL is 900s (15 min), not 300s — a human must switch to their inbox, open
   #     the message, and click, which is slower than entering a password inline.
-  #   - Adds `sid` — the id of the session that INITIATED the SSO round-trip. This
-  #     is a SOFT (compare-and-warn) binding, NOT a hard gate: mailbox proof is
-  #     inherently cross-device (the user may open the link on their phone), so a
-  #     sid mismatch is logged for observability but never rejected.
   #   - Adds `password_watermark` — a snapshot of the account's
   #     Customer#last_password_update at issuance. Consume-time re-checks it and
   #     rejects if it advanced, so ANY credential change (password set/reset/change,
@@ -57,13 +55,20 @@ module Onetime
   #     watermark comparison, not a token-enumeration sweep — no need to find and
   #     delete outstanding tokens on every credential change.
   #
-  # ## Not the security boundary
+  # ## Bound to the browser session that made the SSO sign-in
   #
-  # Possession of a token proves only that SOMEONE completed an SSO round-trip for
-  # this email AND received the email at the on-file inbox. The mailbox delivery is
-  # the boundary; account_id/email/watermark carried here are defence-in-depth
-  # consistency checks re-verified at consume time (Auth::Operations::ConfirmSsoLink),
-  # never the authorization to bind.
+  # The mailbox proves who owns the ACCOUNT. The (provider, issuer, uid) identity
+  # in the token belongs to whoever made the SSO round-trip, and that can be
+  # somebody else: the mail goes to the account's owner whoever asked for it. So
+  # the token answers only in the browser session that made the round-trip
+  # (SsoLinkSessionBinding#issued_to?), as SsoLinkChallenge does. A person who
+  # reads the mail on another device goes back to the first browser, or starts
+  # the SSO sign-in again on that device.
+  #
+  # Both halves are needed: the mailbox delivery proves the account and the
+  # session proves the identity. account_id/email/watermark carried here are
+  # defence-in-depth consistency checks re-verified at consume time
+  # (Auth::Operations::ConfirmSsoLink), never the authorization to bind.
   class SsoLinkVerification < Familia::Horreum
     feature :expiration
 
@@ -82,8 +87,10 @@ module Onetime
     field :uid                # IdP subject (sub) to bind
     field :email              # normalized on-file email that LOCATED the account — display + login
     field :account_id         # snapshotted account PK — defence-in-depth consistency check
-    field :sid                # initiating session id — SOFT (compare-and-warn) binding
     field :password_watermark # Customer#last_password_update snapshot — credential-change guard
+
+    # Adds the session_digest field, #issued_to? and .digest_session.
+    include SsoLinkSessionBinding
 
     class << self
       # Mint a new single-use verification token and persist it with its TTL.
@@ -92,11 +99,13 @@ module Onetime
       # @param uid                [String]          IdP subject identifier
       # @param email              [String]          normalized on-file email that located the account
       # @param account_id         [Integer, String] located account's primary key
-      # @param sid                [String, nil]     initiating session id (soft-bound)
+      # @param sid                [String, #public_id] id of the browser session that
+      #   made the SSO round-trip; the token answers only there
       # @param password_watermark [Integer, String] Customer#last_password_update at issuance
       # @param issuer             [String, nil]     resolved issuer ('' sentinel permitted)
       # @return [SsoLinkVerification] the persisted token (available as #token)
-      def issue(provider:, uid:, email:, account_id:, sid: nil, password_watermark: 0, issuer: nil)
+      # @raise [ArgumentError] when sid is empty
+      def issue(provider:, uid:, email:, account_id:, sid:, password_watermark: 0, issuer: nil)
         verification = new(
           token: SecureRandom.urlsafe_base64(32),
           provider: provider.to_s,
@@ -104,7 +113,7 @@ module Onetime
           uid: uid.to_s,
           email: email.to_s,
           account_id: account_id.to_s,
-          sid: sid.to_s,
+          session_digest: digest_for_issue(sid),
           password_watermark: password_watermark.to_i.to_s,
         )
         verification.save
@@ -113,10 +122,10 @@ module Onetime
     end
 
     # Display-only projection for GET /auth/sso-link-confirm/:token. Intentionally
-    # omits uid, issuer, account_id, sid, and the watermark — the consent screen
-    # only needs to NAME the requesting provider and echo the claimed email
-    # (criterion 2); nothing else is safe to surface to a caller who merely holds
-    # the token.
+    # omits uid, issuer, account_id, session_digest, and the watermark — the
+    # consent screen only needs to NAME the requesting provider and echo the
+    # claimed email (criterion 2); nothing else is safe to surface to a caller who
+    # merely holds the token.
     def to_display
       { provider: provider, email: email }
     end

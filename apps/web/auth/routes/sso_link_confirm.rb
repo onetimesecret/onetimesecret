@@ -38,6 +38,11 @@ require_relative '../restrict_to'
 # SECURITY MODEL (the invariant: email may LOCATE, only a demonstrated credential
 # may BIND — here the credential is MAILBOX CONTROL):
 #   - The token is delivered ONLY to the on-file inbox, so holding it is the proof.
+#   - SAME BROWSER SESSION: the mailbox proves the account, not the SSO identity in
+#     the token, which belongs to whoever made the SSO round-trip. GET and POST
+#     answer a token only in the session whose callback minted it
+#     (Onetime::SsoLinkSessionBinding#issued_to?). Any other session gets
+#     link_other_browser, binds nothing, is not signed in and spends nothing.
 #   - SINGLE-USE: the POST consumes the token atomically (#delete!) before binding,
 #     so it is good for exactly one confirmation (Auth::Operations::ConfirmSsoLink).
 #   - RATE LIMITED (#3840 PR #3900 review): single-use caps attempts per TOKEN, but
@@ -76,6 +81,10 @@ module Auth
       #   invalid_request  — token missing from the POST body
       #   link_expired     — token missing / already consumed / expired, or the
       #                      snapshotted account vanished or was closed
+      #   link_other_browser — the token is good, but another browser session made
+      #                      the SSO sign-in (GET and POST, 409). The token is
+      #                      kept for that browser. Its own code, so that the page
+      #                      can say where to open the link
       #   account_unverified — the account is not verified (403). The code, and the
       #                      `code` beside it, are the ones /auth/login gives
       #   link_conflict    — the account was re-emailed since issuance, OR the
@@ -114,13 +123,20 @@ module Auth
 
           # GET /auth/sso-link-confirm/:token — consent display context.
           # Returns ONLY the provider name and claimed email; never the account id,
-          # uid, issuer, sid, or watermark. NEVER consumes the token (see the
-          # module comment). Missing/consumed/expired token → 404.
+          # uid, issuer, session digest, or watermark. NEVER consumes the token (see
+          # the module comment). Missing/consumed/expired token → 404; a token from
+          # another browser session → 409.
           r.get String do |token|
             verification = Onetime::SsoLinkVerification.load(token)
             unless verification
               response.status = 404
               next { error: 'This linking request is no longer valid.', error_code: 'link_expired' }
+            end
+
+            unless verification.issued_to?(session.id)
+              Auth::Operations::ConfirmSsoLink.log_other_session(verification)
+              response.status = 409
+              next sso_link_confirm_other_browser_body
             end
 
             response.headers['Content-Type'] = 'application/json'
@@ -154,7 +170,7 @@ module Auth
             result = Auth::Operations::ConfirmSsoLink.call(
               db: rodauth.db,
               token: token,
-              current_sid: sso_link_confirm_current_sid,
+              current_sid: session.id,
               mfa_feature_loaded: rodauth.respond_to?(:otp_auth_route),
               webauthn_feature_loaded: rodauth.respond_to?(:webauthn_auth_route),
             )
@@ -171,6 +187,11 @@ module Auth
                 error: 'This linking request has expired. Please sign in with SSO again.',
                 error_code: 'link_expired',
               }
+            when :link_other_browser
+              # A real token, so not a guess and not counted as one. It was not
+              # consumed: the browser that made the SSO sign-in can still use it.
+              response.status = 409
+              next sso_link_confirm_other_browser_body
             when :account_unverified
               # The answer /auth/login has for this account. The token was real,
               # so this is not a guess and is not counted as one.
@@ -278,28 +299,12 @@ module Auth
 
       private
 
-      # Current request's session id, for the op's SOFT cross-device check. Best
-      # effort: mailbox proof is inherently cross-device, so a nil here just means
-      # the soft check is skipped — never a failure.
-      def sso_link_confirm_current_sid
-        rodauth.session.id&.public_id
-      rescue StandardError => ex
-        # Surface the swallowed error rather than resolving to nil in silence. We
-        # still fall through to nil (fail SOFT: the cross-device check is advisory
-        # and is simply skipped), but the sid feeds ONLY that check — and
-        # ConfirmSsoLink#warn_on_cross_device early-returns on an empty sid — so a
-        # SYSTEMIC session.id failure would stop the cross-device audit event
-        # emitting permanently and undetectably.
-        #
-        # SAME event name as the identical resolver in config/hooks/account.rb
-        # (after_change_password) so one audit query covers both sites.
-        Auth::Logging.log_auth_event(
-          :current_session_id_unresolved,
-          level: :warn,
-          route: :sso_link_confirm,
-          error: ex.message,
-        )
-        nil
+      # One answer for GET and POST.
+      def sso_link_confirm_other_browser_body
+        {
+          error: 'Open this link in the browser where you started to sign in.',
+          error_code: 'link_other_browser',
+        }
       end
 
       # Throttle subject for the confirm POST.

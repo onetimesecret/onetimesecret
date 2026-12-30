@@ -2,10 +2,9 @@
 #
 # frozen_string_literal: true
 
-require 'digest'
 require 'securerandom'
 
-require 'rack/utils'
+require_relative 'sso_link_session_binding'
 
 module Onetime
   # SsoLinkChallenge — a single-use, short-lived capability token that carries an
@@ -63,9 +62,8 @@ module Onetime
   # would have them bind the sender's identity with their own password.
   #
   # The callback redirects the same browser to the interstitial, so the person
-  # signing in never leaves the session. Unlike the emailed SsoLinkVerification,
-  # which is opened wherever the mail is read, there is no second device here and
-  # the binding is strict.
+  # signing in never leaves the session. The emailed SsoLinkVerification has the
+  # same binding (SsoLinkSessionBinding).
   class SsoLinkChallenge < Familia::Horreum
     feature :expiration
 
@@ -84,9 +82,9 @@ module Onetime
     field :uid         # IdP subject (sub) to bind
     field :email       # normalized email that LOCATED the account — display + login
     field :account_id  # snapshotted account PK — defence-in-depth consistency check
-    # SHA-256 of the id of the session that made the SSO round-trip. A digest,
-    # so that this record is not a second place a session id can be read from.
-    field :session_digest
+
+    # Adds the session_digest field, #issued_to? and .digest_session.
+    include SsoLinkSessionBinding
 
     class << self
       # Mint a new single-use challenge and persist it with its TTL.
@@ -102,10 +100,6 @@ module Onetime
       # @return [SsoLinkChallenge] the persisted challenge (token available as #token)
       # @raise [ArgumentError] when sid is empty
       def issue(provider:, uid:, email:, account_id:, sid:, issuer: nil)
-        if plain_session_id(sid).empty?
-          raise ArgumentError, 'an SSO link challenge needs the session that made the sign-in'
-        end
-
         challenge = new(
           token: SecureRandom.urlsafe_base64(32),
           provider: provider.to_s,
@@ -113,7 +107,7 @@ module Onetime
           uid: uid.to_s,
           email: email.to_s,
           account_id: account_id.to_s,
-          session_digest: digest_session(sid),
+          session_digest: digest_for_issue(sid),
         )
         challenge.save
         challenge
@@ -135,34 +129,6 @@ module Onetime
         yield challenge if block_given?
         nil
       end
-
-      # @param sid [String, #public_id, nil] a session id
-      # @return [String] hex SHA-256 of the plain id
-      def digest_session(sid)
-        Digest::SHA256.hexdigest(plain_session_id(sid))
-      end
-
-      # The plain id, from a string or from the session's own id object
-      # (Rack::Session::SessionId), as Onetime::Session::Ended takes it.
-      #
-      # @param sid [String, #public_id, nil]
-      # @return [String] '' when there is none
-      def plain_session_id(sid)
-        (sid.respond_to?(:public_id) ? sid.public_id : sid).to_s
-      end
-    end
-
-    # Whether this challenge was minted for the session `sid` names. False for an
-    # empty sid, and for a record that names no session: one written before the
-    # binding existed is refused, and the person signs in with SSO again.
-    #
-    # @param sid [String, #public_id, nil] the current request's session id
-    # @return [Boolean]
-    def issued_to?(sid)
-      expected = session_digest.to_s
-      return false if expected.empty? || self.class.plain_session_id(sid).empty?
-
-      Rack::Utils.secure_compare(expected, self.class.digest_session(sid))
     end
 
     # Display-only projection for GET /auth/link-sso/:token. Intentionally omits

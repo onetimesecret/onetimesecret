@@ -33,6 +33,9 @@ RSpec.describe Auth::Routes::SsoLinkConfirm, type: :rack do
   let(:issuer)     { 'https://accounts.google.com' }
   let(:uid)        { 'sub-123' }
   let(:sid)        { 'a' * 64 }
+  # The session of the request. The one that made the SSO sign-in, unless an
+  # example names another.
+  let(:current_sid) { sid }
 
   let(:tokens)    { [] }
   let(:customers) { [] }
@@ -58,10 +61,6 @@ RSpec.describe Auth::Routes::SsoLinkConfirm, type: :rack do
       super
     end
 
-    def session
-      nil # -> nil.id raises; the route's current-sid resolver warns and returns nil
-    end
-
     def account_from_login(login)
       @account_from_login_calls << login
       @account_found
@@ -83,12 +82,14 @@ RSpec.describe Auth::Routes::SsoLinkConfirm, type: :rack do
   def app
     rd  = rodauth
     log = null_logger
+    browser = Struct.new(:id).new(current_sid)
     Class.new(Roda) do
       plugin :json
       plugin :halt
       include Auth::Routes::SsoLinkConfirm
       define_method(:rodauth) { rd }
       define_method(:auth_logger) { log }
+      define_method(:session) { browser }
       route do |r|
         handle_sso_link_confirm_routes(r)
       end
@@ -187,6 +188,25 @@ RSpec.describe Auth::Routes::SsoLinkConfirm, type: :rack do
       expect(Onetime::SsoLinkVerification.load(token)).not_to be_nil
     end
 
+    context 'from a browser session other than the one that made the SSO sign-in' do
+      let(:current_sid) { 'b' * 64 }
+
+      it 'answers 409 link_other_browser, shows nothing and keeps the token' do
+        events = with_captured_events
+        token  = issue_token
+
+        get "/sso-link-confirm/#{token}"
+
+        expect(last_response.status).to eq(409)
+        expect(body.keys).to contain_exactly('error', 'error_code')
+        expect(body['error_code']).to eq('link_other_browser')
+        expect(last_response.body).not_to include(email)
+        expect(Onetime::SsoLinkVerification.load(token)).not_to be_nil
+        expect(events.map(&:first)).to eq([:sso_link_verification_other_session])
+        expect(events.first.last.to_s).not_to include(token, sid, current_sid)
+      end
+    end
+
     it 'returns 404 link_expired for an unknown token' do
       get '/sso-link-confirm/nope'
       expect(last_response.status).to eq(404)
@@ -275,28 +295,21 @@ RSpec.describe Auth::Routes::SsoLinkConfirm, type: :rack do
       expect(identities.where(provider: provider, issuer: issuer, uid: uid).count).to eq(1)
     end
 
-    # The sid feeds ONLY the op's SOFT cross-device check, which early-returns on an
-    # empty sid — so a SYSTEMIC session.id failure would silently stop the
-    # cross-device audit event emitting. The swallow must therefore be observable.
-    # FakeRodauth#session returns nil (so nil.id raises) and EVERY POST example above
-    # drives this branch incidentally; this one names and asserts it.
-    it 'warns :current_session_id_unresolved when the sid cannot be resolved, and still confirms' do
-      seed_account
-      events = with_captured_events
+    context 'from a browser session other than the one that made the SSO sign-in' do
+      let(:current_sid) { 'b' * 64 }
 
-      json_post(issue_token)
+      it 'answers 409 link_other_browser, binds nothing, signs nobody in and keeps the token' do
+        seed_account
+        token = issue_token
 
-      # Fails SOFT: the confirmation completes despite the unresolved sid.
-      expect(last_response.status).to eq(200)
-      expect(rodauth.login_calls).to eq(['sso_link_confirm'])
+        json_post(token)
 
-      entry = events.find { |(event, _)| event == :current_session_id_unresolved }
-      expect(entry).not_to be_nil
-      # Same event name the after_change_password resolver uses (hooks/account.rb),
-      # discriminated by route, so one audit query covers both sites.
-      expect(entry.last).to include(level: :warn, route: :sso_link_confirm)
-      expect(entry.last[:error]).to be_a(String)
-      expect(entry.last[:error]).not_to be_empty
+        expect(last_response.status).to eq(409)
+        expect(body['error_code']).to eq('link_other_browser')
+        expect(identities.count).to eq(0)
+        expect(rodauth.login_calls).to be_empty
+        expect(Onetime::SsoLinkVerification.load(token)).not_to be_nil
+      end
     end
 
     context 'when the account is no longer loginable at login time' do

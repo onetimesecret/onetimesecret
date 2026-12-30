@@ -199,6 +199,11 @@
     "renderer": "erb",
     "content_hash": "88c72144"
   },
+  "email.sso_link_verification.same_browser_notice": {
+    "text": "Open the link in the browser where you started signing in. It does not work in another browser or on another device.",
+    "renderer": "erb",
+    "content_hash": "941a3b7e"
+  },
   "email.sso_link_verification.expiration_notice": {
     "text": "This link expires in 15 minutes and can be used only once.",
     "renderer": "erb",

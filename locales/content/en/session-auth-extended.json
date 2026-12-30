@@ -553,7 +553,7 @@
   },
   "web.sso_link_confirm.prompt": {
     "text": "You signed in with {provider}, which matches your account {email}. Confirm to connect {provider} to this account and finish signing in.",
-    "context": "Consent instruction on the #3840 Phase 4 mailbox-proof SSO linking page. {provider} is a friendly provider name (e.g. Microsoft Entra); {email} is the claimed account email returned by GET /auth/sso-link-confirm/:token. No password is asked — clicking the emailed link is the proof.",
+    "context": "Consent instruction on the #3840 Phase 4 mailbox-proof SSO linking page. {provider} is a friendly provider name (e.g. Microsoft Entra); {email} is the claimed account email returned by GET /auth/sso-link-confirm/:token. No password is asked — clicking the emailed link in the browser that started the sign-in is the proof.",
     "content_hash": "6ff0d6cc"
   },
   "web.sso_link_confirm.submit": {
@@ -585,6 +585,11 @@
     "text": "This linking request has expired or was already used. Sign in with your provider again and we'll email you a fresh link.",
     "context": "Terminal error on the #3840 Phase 4 mailbox-proof SSO linking page when the single-use token is missing, expired, or already consumed (backend error_code link_expired; also the GET dead-end).",
     "content_hash": "a50538df"
+  },
+  "web.sso_link_confirm.errors.link_other_browser": {
+    "text": "This link works only in the browser and on the site address where you started signing in. To continue here instead, sign in with your provider and we'll email you a new link.",
+    "context": "Shown on the mailbox-proof SSO linking page when the emailed link is opened in a browser other than the one that started the SSO sign-in, for example on a phone, or on a custom domain while the link opens on the main site (backend error_code link_other_browser, HTTP 409). Nothing was linked and nobody was signed in. The link is NOT used up: it still works in the first browser, so the text must not say that it expired.",
+    "content_hash": "42add1cd"
   },
   "web.sso_link_confirm.errors.account_unverified": {
     "text": "Your account's email address isn't verified yet, so we didn't connect this sign-in method. Use the verification email we sent when you signed up, or contact your administrator.",
