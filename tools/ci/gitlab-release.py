@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 """tools/ci/gitlab-release.py — bin/ci gitlab-release: the GitLab release of a tag.
 
-Creates the release page of a v* tag on GitLab, from two parts of the tag:
+Creates the release page of a v* tag on GitLab, from three parts of the tag:
 
+  - The security summary in the message of the annotated tag, three lines
+    above the Deployment Notes: `Security:`, `Affects:` and `Upgrade:`. It
+    opens the page, so a self-hoster sees first how urgent the release is.
   - The Deployment Notes in the message of the annotated tag: Markdown, from
-    the line `## Deployment Notes` to the end. Copied as they are, to the top
-    of the page. The text above that line is not copied.
+    the line `## Deployment Notes` to the end. Copied as they are, below the
+    security summary. Of the text above that line, only the security summary
+    is used.
   - The section of the tag's version in CHANGELOG.rst at the tag, converted
     from reStructuredText to Markdown. A release candidate (v1.2.3-rc0) reads
     the section of the version it leads to (1.2.3).
 
-A tag with no suffix must have both, or the command fails and creates
+A tag with no suffix must have all three, or the command fails and creates
 nothing. A tag with a suffix is a pre-release: its page says so and may have
-neither.
+none of them. A security summary that is there must be complete and valid in
+both. The command checks what the summary says against the changelog only: it
+cannot know of a fix that neither names.
 
 git removes each line that starts with `#` from a tag's message, headings
 included, unless the tag is made with --cleanup=whitespace. A dry run of the
@@ -48,8 +54,9 @@ Environment:
 Exit status:
   0   the release exists now, or the description was printed
   1   the tag cannot be released: it is not a release tag, it is not in
-      this clone, or it has no suffix and lacks its Deployment Notes or
-      its changelog section
+      this clone, its security summary is not valid, or it has no suffix and
+      lacks its security summary, its Deployment Notes or its changelog
+      section
   64  usage
   75  the tag can be released, and GitLab refused a request or did not
       answer. Nothing was created.
@@ -75,6 +82,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from itertools import pairwise
 
 TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
 ANCHOR_RE = re.compile(r"^\.\. _changelog-v?([0-9A-Za-z.-]+):\s*$")
@@ -89,6 +97,15 @@ CONTRIBUTION_RE = re.compile(r"^`Contribution records <[^>]+>`__\.?$")
 
 NOTES_RE = re.compile(r"^## Deployment Notes[ \t]*\n", re.MULTILINE)
 HEADING_RE = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
+SECURITY_SUMMARY_RE = re.compile(r"^[ \t]*\**(Security|Affects|Upgrade)\**:\**(.*)$", re.IGNORECASE)
+
+# What `Security:` and `Upgrade:` can say. The severities are those of GitHub's
+# security advisories; `none` is a release with no security fix.
+SEVERITIES = ("none", "low", "moderate", "high", "critical")
+UPGRADES = {
+    "no steps": "Change the version. There are no other steps.",
+    "steps": "Read the Deployment Notes before you change the version.",
+}
 
 CHANGELOG = "CHANGELOG.rst"
 DEFAULT_API = "https://gitlab.com/api/v4"
@@ -361,6 +378,76 @@ def deployment_notes(message: str) -> str | None:
     return None
 
 
+def security_summary(message: str) -> dict[str, str]:
+    """The security summary above the Deployment Notes: its values by lower-case name.
+
+    A line that follows a value with no blank line between continues it, so
+    a long `Affects:` can be wrapped. Other text after its first line is
+    refused: it would not be on the page. Text above it is not.
+    """
+    notes = NOTES_RE.search(message)
+    found: dict[str, str] = {}
+    name = None
+    for line in message[: notes.start() if notes else None].splitlines():
+        match = SECURITY_SUMMARY_RE.match(line)
+        text = line.strip()
+        if match:
+            name = match.group(1).lower()
+            if name in found:
+                raise ReleaseError(f"the tag's message has more than one '{name.capitalize()}:' line")
+            found[name] = match.group(2).strip()
+        elif not text:
+            name = None
+        elif name is not None and not HEADING_RE.match(line) and not BULLET_RE.match(line):
+            found[name] = f"{found[name]} {text}".strip()
+        elif found:
+            raise ReleaseError(
+                f"the tag's message has text between its security summary and its Deployment Notes "
+                f"that the page would not show: '{text[:60]}'. Put it in the Deployment Notes."
+            )
+    for name in ("security", "upgrade"):
+        if name in found:
+            found[name] = found[name].removesuffix(".").lower()
+    return found
+
+
+def security_problems(summary: dict[str, str], section: list[str] | None, has_notes: bool) -> list[str]:
+    """What keeps the security summary off the page: nothing when it is valid."""
+    problems = []
+    severity = summary.get("security", "")
+    if severity not in SEVERITIES:
+        problems.append(f"'Security:' must be one of: {', '.join(SEVERITIES)}")
+    elif severity == "none":
+        if summary.get("affects"):
+            problems.append("'Affects:' is for a security fix, and 'Security:' is none")
+        if section is not None and has_security_category(section):
+            problems.append(
+                f"'Security:' is none, and the version's section of {CHANGELOG} has a Security category"
+            )
+    elif not summary.get("affects"):
+        problems.append("'Affects:' must name the installs and versions that need the fix")
+    upgrade = summary.get("upgrade", "")
+    if upgrade not in UPGRADES:
+        problems.append(f"'Upgrade:' must be one of: {', '.join(UPGRADES)}")
+    elif upgrade == "steps" and not has_notes:
+        problems.append("'Upgrade:' is steps, and there are no Deployment Notes with the steps")
+    return problems
+
+
+def has_security_category(section: list[str]) -> bool:
+    return any(
+        title.strip() == "Security" and UNDERLINE_RE.match(underline)
+        for title, underline in pairwise(section)
+    )
+
+
+def security_summary_markdown(summary: dict[str, str]) -> str:
+    """A valid security summary, as the list that opens the page."""
+    severity = summary["security"]
+    fix = "None." if severity == "none" else f"{severity.capitalize()} severity. Affects: {summary['affects']}"
+    return f"- **Security fix:** {fix}\n- **Upgrade:** {UPGRADES[summary['upgrade']]}"
+
+
 def describe(tag: str, project_url: str, message: str | None = None) -> str:
     """The release's description. A message replaces the tag's own."""
     version, suffix = parse_tag(tag)
@@ -375,28 +462,40 @@ def describe(tag: str, project_url: str, message: str | None = None) -> str:
             section = changelog_section(changelog, name)
             if section is not None:
                 break
-    notes = deployment_notes(tag_message(tag) if message is None else message)
+    source = f"the message of tag {tag}" if message is None else "the file given with --notes"
+    text = tag_message(tag) if message is None else message
+    notes = deployment_notes(text)
+    summary = security_summary(text)
+    problems = []
+    if summary or suffix is None:
+        found = security_problems(summary, section, notes is not None)
+        if found:
+            problems.append(
+                f"{source} needs a valid security summary above the Deployment Notes: {'; '.join(found)}. "
+                'See "Tag a release" in tools/ci/README.md.'
+            )
     if suffix is None:
-        problems = []
         if section is None:
             problems.append(
                 f"{CHANGELOG} at {tag} has no section for {number} "
                 f"(.. _changelog-{number}:). Run `scriv collect` and commit it before tagging."
             )
         if notes is None:
-            source = f"the message of tag {tag}" if message is None else "the file given with --notes"
             problems.append(
                 f"{source} has no '## Deployment Notes' line with text below it. "
                 "Make the tag with `git tag -a --cleanup=whitespace -F <file>`, or see "
                 '"When the release job fails" in tools/ci/README.md for a tag that is pushed.'
             )
-        if problems:
-            raise ReleaseError("\n".join(problems))
+    if problems:
+        raise ReleaseError("\n".join(problems))
 
     parts: list[str] = []
     if suffix is not None:
         kind = "Release candidate" if suffix.lower().startswith("rc") else "Pre-release"
         parts.append(f"**{kind}.** Not for production.")
+
+    if summary:
+        parts.append(security_summary_markdown(summary))
 
     if notes is not None:
         parts.append(notes)
@@ -473,7 +572,7 @@ def main(argv: list[str]) -> int:
     message = None
     if args.notes is not None:
         try:
-            with open(args.notes, encoding="utf-8") as handle:
+            with open(args.notes, encoding="utf-8-sig") as handle:
                 message = handle.read()
         except (OSError, UnicodeDecodeError) as error:
             print(f"bin/ci gitlab-release: --notes {args.notes}: {error}", file=sys.stderr)
