@@ -456,6 +456,30 @@ describe('AcceptInvite', () => {
           expect(wrapper.find('[data-testid="sign-in-notice"]').text()).toContain(NOTICE_KEY);
         });
 
+        it('moves focus with the form, both ways', async () => {
+          const wrapper = await mountInSignupState();
+          // Only an element in the document can take focus.
+          document.body.appendChild(wrapper.element.parentElement!);
+          getGlobalAxiosMock()
+            .onPost(SIGNUP_URL)
+            .reply(422, { error: SERVER_MESSAGE, error_type: 'signup_unavailable' });
+          expect(document.activeElement).toBe(document.body);
+
+          await submitSignup(wrapper);
+          expect(document.activeElement).toBe(
+            wrapper.find('[data-testid="signup-refused-message"]').element
+          );
+
+          await wrapper.find('[data-testid="invite-signup-retry"]').trigger('click');
+          await flushPromises();
+          const form = document.activeElement!;
+          expect(form.querySelector('[data-testid="invite-signup-form"]')).not.toBeNull();
+          expect(form.getAttribute('aria-label')).toBe('web.TITLES.signup');
+
+          wrapper.element.parentElement!.remove();
+          wrapper.unmount();
+        });
+
         it('shows one notice for every cause, not the server text', async () => {
           // The text of the answer does not reach the page, so a cause that a
           // later server version put in the message could not show here.

@@ -358,7 +358,7 @@ const handleSubmit = async () => {
                     class="block w-full appearance-none rounded-md
                            border border-gray-300
                            bg-gray-50 px-3
-                           py-1.5 pr-10 text-sm
+                           py-2 pr-10 text-lg
                            text-gray-600
                            dark:border-gray-600 dark:bg-gray-600 dark:text-gray-300"
                     data-testid="invite-signup-email-input" />
@@ -395,7 +395,7 @@ const handleSubmit = async () => {
                     :aria-describedby="fieldErrors.password ? 'password-error' : 'password-requirements'"
                     class="block w-full appearance-none rounded-md
                            border border-gray-300
-                           px-3 py-1.5 pr-10 text-sm
+                           px-3 py-2 pr-10 text-lg
                            text-gray-900 placeholder:text-gray-500
                            focus:border-brand-500 focus:outline-none focus:ring-brand-500
                            disabled:cursor-not-allowed disabled:opacity-50
@@ -444,7 +444,7 @@ const handleSubmit = async () => {
                     :aria-describedby="passwordMismatch ? 'confirm-password-error' : undefined"
                     class="block w-full appearance-none rounded-md
                            border
-                           px-3 py-1.5 pr-10 text-sm
+                           px-3 py-2 pr-10 text-lg
                            text-gray-900 placeholder:text-gray-500
                            focus:border-brand-500 focus:outline-none focus:ring-brand-500
                            disabled:cursor-not-allowed disabled:opacity-50
@@ -786,7 +786,7 @@ aria-hidden="true" />
                 :aria-describedby="fieldErrors.password ? 'password-error' : 'password-requirements-single'"
                 class="block w-full appearance-none rounded-md
                        border border-gray-300
-                       px-3 py-1.5 pr-10 text-sm
+                       px-3 py-2 pr-10 text-lg
                        text-gray-900 placeholder:text-gray-500
                        focus:border-brand-500 focus:outline-none focus:ring-brand-500
                        disabled:cursor-not-allowed disabled:opacity-50
@@ -835,7 +835,7 @@ aria-hidden="true" />
                 :aria-describedby="passwordMismatch ? 'confirm-password-error-single' : undefined"
                 class="block w-full appearance-none rounded-md
                        border
-                       px-3 py-1.5 pr-10 text-sm
+                       px-3 py-2 pr-10 text-lg
                        text-gray-900 placeholder:text-gray-500
                        focus:border-brand-500 focus:outline-none focus:ring-brand-500
                        disabled:cursor-not-allowed disabled:opacity-50
@@ -985,7 +985,7 @@ aria-hidden="true" />
               class="block w-full appearance-none rounded-md
                      border border-gray-300
                      bg-gray-50 px-3
-                     py-1.5 pr-10 text-sm
+                     py-2 pr-10 text-lg
                      text-gray-600
                      dark:border-gray-600 dark:bg-gray-600 dark:text-gray-300"
               data-testid="invite-signup-magic-link-email" />
