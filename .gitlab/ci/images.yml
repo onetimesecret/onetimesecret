@@ -1,6 +1,6 @@
 # .gitlab/ci/images.yml
 #
-# The application image, built once per pipeline for testing, and the two
+# The application image, built once per pipeline for testing, and the three
 # jobs that run it (docs/planning/2026-1110-gitlab-ci-migration-plan.md,
 # §4.6 "Image build" and §4.3 "Container jobs"):
 #
@@ -8,10 +8,13 @@
 #                          container registry under this pipeline's tag
 #   container-validation   ci.yml's check-oci-image: the image boots and
 #                          serves /
+#   container-lite         the lite image, built on top of that image, in every
+#                          auth mode, with jobs off and on, on its own Valkey
+#                          and on an external one
 #   container-e2e          e2e.yml's container-e2e-tests: the Playwright suite
 #                          of each lane against the running image
 #
-# On GitHub each of those jobs builds its own image, four builds where this
+# On GitHub each of the other jobs builds its own image, four builds where this
 # pipeline has one. No job here publishes: Docker Hub and GHCR get their
 # images from .github/workflows/build-and-publish-oci-images.yml.
 #
@@ -25,7 +28,7 @@
 # medium runner class (.gitlab-ci.yml, `variables:`).
 #
 # The image is linux/amd64 in every pipeline (bin/oci stage), and an ARM64
-# runner neither builds nor runs it without emulation. So the three jobs
+# runner neither builds nor runs it without emulation. So these jobs
 # take their tags from the .amd64 map (rules.yml): the class tag on hosted
 # runners, whose tags name the architecture, and the class tag with
 # RUNNER_AMD64 on a self-managed class.
@@ -114,6 +117,39 @@ container-validation:
     expire_in: 3 days
     # The daemon's log and the logs of the two containers. The GitHub job
     # uploads nothing and prints the container's log when it fails.
+    paths:
+      - tmp/ci/
+
+# The lite image (bin/oci lite), which the release workflow publishes and no
+# GitHub job tests. The job builds it from this pipeline's application image
+# and runs it in twelve lanes: accounts off, simple mode and full mode with
+# SQLite, each with JOBS_ENABLED off and on (RabbitMQ), on the Valkey in the
+# image and on an external one. tools/oci/lite.sh says what each lane checks.
+#
+# It runs where container-validation runs. That includes tag pipelines, so a
+# release tag whose lite image fails here publishes no image
+# (docs/architecture/build-architecture.md).
+container-lite:
+  extends: .image-job
+  stage: test
+  needs:
+    - job: image-build
+      artifacts: true
+  # A lane takes about half a minute, and they run one after the other.
+  timeout: 25m
+  rules:
+    - !reference [.rules, full-suite]
+    - !reference [.rules, container-image]
+  before_script:
+    - bin/ci toolchain
+    - bin/ci docker up
+  script:
+    - bin/oci pull
+    - bin/oci lite
+  artifacts:
+    when: always
+    expire_in: 3 days
+    # The daemon's log and each lane's container log.
     paths:
       - tmp/ci/
 

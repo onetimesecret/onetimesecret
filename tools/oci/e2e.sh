@@ -252,7 +252,7 @@ oci_valkey_up "$NETWORK" "$VALKEY"
 mailer='logger'
 if [ "$LANE" = full ]; then
   docker run -d --name "$MAILPIT" --network "$NETWORK" --network-alias mailpit -p 127.0.0.1::8025 \
-    axllent/mailpit:v1.31.6@sha256:23fe39e81bde596a918000b3135c0f85dc8bb4c9ea6be274b051143f3e300387 > /dev/null ||
+    "$OCI_MAILPIT_IMAGE" > /dev/null ||
     oci_die "could not start Mailpit"
   mailbox="$(docker port "$MAILPIT" 8025/tcp)" || oci_die "could not find the Mailpit HTTP port"
   export MAILPIT_URL="http://${mailbox}"

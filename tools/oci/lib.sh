@@ -18,6 +18,13 @@ OCI_OUT_DIR="${OCI_REPO_ROOT}/tmp/ci"
 # reaches Valkey over a Docker network. Change both together;
 # tools/testsuite/gitlab-image-jobs-test.sh fails when they differ.
 OCI_VALKEY_IMAGE='ghcr.io/valkey-io/valkey:8.1.3-bookworm@sha256:fea8b3e67b15729d4bb70589eb03367bab9ad1ee89c876f54327fc7c6e618571'
+# The other two images the container jobs start: the rabbitmq service of
+# compose.test.yml and the mailpit service of compose.e2e.yml. The same test
+# compares them.
+# shellcheck disable=SC2034
+OCI_RABBITMQ_IMAGE='rabbitmq:4.2@sha256:0ea64c69ef2ced52e7188c6db826152d42f78e448433ed8b4e570170c427a437'
+# shellcheck disable=SC2034
+OCI_MAILPIT_IMAGE='axllent/mailpit:v1.31.6@sha256:23fe39e81bde596a918000b3135c0f85dc8bb4c9ea6be274b051143f3e300387'
 
 oci_die() {
   printf 'bin/oci: %s\n' "$*" >&2

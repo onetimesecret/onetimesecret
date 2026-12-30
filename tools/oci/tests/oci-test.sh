@@ -211,7 +211,7 @@ dotenv() { cat "$DOTENV" 2> /dev/null || printf '<no file>'; }
 protects "bin/oci dispatch: help, and usage errors exit 64"
 run -- --help
 assert_eq "--help exits 0" 0 "$RC"
-for command in stage pull 'smoke [<image>]' 'e2e <lane> [<image>]'; do
+for command in stage pull 'smoke [<image>]' 'e2e <lane> [<image>]' 'lite [<lite image> [<lane>...]]'; do
   assert_contains "--help lists ${command}" "bin/oci ${command}" "$OUT"
 done
 run --
@@ -235,6 +235,19 @@ assert_contains "the unknown lane is named" "not a lane: billing" "$OUT"
 run -- e2e simple
 assert_eq "e2e with no image and no OCI_IMAGE_REF exits 64" 64 "$RC"
 assert_eq "a usage error reaches no docker, curl or pnpm" "" "$CALLED"
+run -- lite
+assert_eq "lite with no image and no OCI_IMAGE_REF exits 64" 64 "$RC"
+run -- lite lite-test full-jobs-sqlite
+assert_eq "lite with an unknown lane exits 64" 64 "$RC"
+assert_contains "the unknown lane is named" "not a lane: full-jobs-sqlite" "$OUT"
+assert_eq "a usage error of lite reaches no docker" "" "$CALLED"
+for accounts in off simple full; do
+  for jobs in nojobs jobs; do
+    for datastore in bundled external; do
+      assert_contains "lite has the lane ${accounts}-${jobs}-${datastore}" " ${accounts}-${jobs}-${datastore}" "${OUT/)/ }"
+    done
+  done
+done
 
 protects "stage: one image per pipeline, under the pipeline's own tag, built as the GitHub test jobs build it"
 run "${JOB[@]}" STUB_DIGEST="$DIGEST" -- stage
@@ -528,5 +541,25 @@ run OCI_IMAGE_REF="$REF" STUB_REPORT="$CLEAN_REPORT" STUB_PLAYWRIGHT_STATUS=1 \
   PLAYWRIGHT_JUNIT_OUTPUT_FILE=e2e/test-results/junit.xml -- e2e simple
 assert_eq "a red lane stays red" 1 "$RC"
 assert_contains "a red lane is converted too" "pnpm exec playwright merge-reports" "$CALLED"
+
+protects "lite: the image under test is built from this pipeline's application image, and nothing starts without it"
+# The stand-ins answer for no container, so lite-startup.sh fails here and no
+# lane starts. The lanes themselves run in the container-lite job.
+SEED=seed_loose_checkout run OCI_IMAGE_REF="$REF" GITLAB_CI=true -- lite
+assert_contains "the build is the bake target lite on the pulled image, loaded and not pushed" \
+  "docker buildx bake -f docker/bake.hcl --set lite.contexts.main=docker-image://${REF} --set lite.tags=oci-lite:test --set lite.args.VERSION=ci-test --set *.platform=linux/amd64 --load lite" "$CALLED"
+assert_contains "group and other write access is gone when the build starts" "context drwxr-xr-x -rw-r--r--" "$CALLED"
+assert_eq "a failed lite-startup.sh exits 1" 1 "$RC"
+assert_contains "it is named" "lite-startup.sh failed" "$OUT"
+assert_eq "no lane starts after it" 0 "$(calls_of 'docker run -d')"
+run OCI_IMAGE_REF="$REF" STUB_BAKE_STATUS=1 -- lite
+assert_eq "a failed build exits 1" 1 "$RC"
+assert_eq "a failed build starts no container" 0 "$(calls_of 'docker run')"
+run OCI_IMAGE_REF="$REF" STUB_IMAGE_STATUS=1 -- lite
+assert_eq "an application image that is not in the store exits 1" 1 "$RC"
+assert_eq "nothing is built without it" 0 "$(calls_of 'docker buildx')"
+run OCI_IMAGE_REF="$REF" -- lite lite-test off-nojobs-bundled
+assert_eq "a given image is not built" 0 "$(calls_of 'docker buildx')"
+assert_contains "it is the one that is tested" " lite-test " "$CALLED"
 
 finish

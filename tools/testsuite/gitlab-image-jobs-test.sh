@@ -44,6 +44,7 @@ E2E_WORKFLOW="${REPO_ROOT}/.github/workflows/e2e.yml"
 RULES="${REPO_ROOT}/.gitlab/ci/rules.yml"
 IMAGES="${REPO_ROOT}/.gitlab/ci/images.yml"
 COMPOSE_TEST="${REPO_ROOT}/compose.test.yml"
+COMPOSE_E2E="${REPO_ROOT}/compose.e2e.yml"
 PLAYWRIGHT_CONFIG="${REPO_ROOT}/e2e/playwright.config.ts"
 OCI_LIB="${REPO_ROOT}/tools/oci/lib.sh"
 OCI_STAGE="${REPO_ROOT}/tools/oci/stage.sh"
@@ -54,7 +55,7 @@ SHELL_LINT="${REPO_ROOT}/tools/lint/shell.sh"
 
 printf '%s\n' "$ASSERT_SUITE"
 
-for file in "$ROOT_CONFIG" "$CI_WORKFLOW" "$E2E_WORKFLOW" "$RULES" "$IMAGES" "$COMPOSE_TEST" \
+for file in "$ROOT_CONFIG" "$CI_WORKFLOW" "$E2E_WORKFLOW" "$RULES" "$IMAGES" "$COMPOSE_TEST" "$COMPOSE_E2E" \
   "$PLAYWRIGHT_CONFIG" "$OCI_LIB" "$OCI_STAGE" "$OCI_SMOKE" "$OCI_E2E" "$OCI_README" "$SHELL_LINT"; do
   if [ ! -f "$file" ]; then
     printf 'FAIL: %s not found\n' "$file" >&2
@@ -156,9 +157,10 @@ jq_programs() { tr '\n' ' ' < "$1" | grep -oE "jq -r '[^']*'" | sed -E 's/ +/ /g
 
 protects "the image jobs are part of the pipeline"
 assert_contains ".gitlab-ci.yml includes images.yml" "  - local: .gitlab/ci/images.yml" "$(cat "$ROOT_CONFIG")"
-assert_eq "images.yml defines the build job, container validation and container e2e" "\
+assert_eq "images.yml defines the build job and the jobs that run the image" "\
 image-build
 container-validation
+container-lite
 container-e2e" "$(sed -nE 's/^([a-z][a-z0-9-]*):$/\1/p' "$IMAGES")"
 
 protects "rules.yml frontend and oci select what ci.yml's filters select for check-oci-image"
@@ -283,6 +285,11 @@ protects "each job uses the rule set of its GitHub job, and the build job exists
 assert_eq "container-validation uses full-suite, then container-image" "\
     - !reference [.rules, full-suite]
     - !reference [.rules, container-image]" "$(job_block container-validation rules)"
+# No GitHub job tests the lite image. This one runs in tag pipelines too, whose
+# success .github/scripts/gitlab-pipeline-gate.sh waits for before the release
+# workflow publishes an image.
+assert_eq "container-lite runs where container-validation runs" \
+  "$(job_block container-validation rules)" "$(job_block container-lite rules)"
 assert_eq "container-e2e uses not-draft, then container-e2e-checks" "\
     - !reference [.rules, not-draft]
     - !reference [.rules, container-e2e-checks]" "$(job_block container-e2e rules)"
@@ -315,7 +322,7 @@ while read -r file; do
       on { exit }')
   done < <(sed -nE 's/^([A-Za-z0-9_.][^:]*):$/\1/p' "$file")
 done < <(ci_files)
-assert_at_least "jobs that need image-build found" 2 "$consumers" "jobs"
+assert_at_least "jobs that need image-build found" 3 "$consumers" "jobs"
 
 protects "a consumer takes the build job's reference and pulls it before it uses the image"
 assert_eq "image-build builds and pushes with bin/oci stage" "    - bin/oci stage" "$(job_block image-build script)"
@@ -323,7 +330,7 @@ assert_eq "image-build reports the reference where bin/oci stage writes it" \
   "      dotenv: tmp/ci/oci-image.env" "$(job_block image-build artifacts | grep 'dotenv:')"
 assert_contains "bin/oci stage writes that file" 'dotenv="${OCI_OUT_DIR}/oci-image.env"' "$(cat "$OCI_STAGE")"
 assert_contains "the file is under tmp/ci/" 'OCI_OUT_DIR="${OCI_REPO_ROOT}/tmp/ci"' "$(cat "$OCI_LIB")"
-for job in container-validation container-e2e; do
+for job in container-validation container-lite container-e2e; do
   assert_eq "${job} needs image-build with its artifacts, which carry the dotenv report" "\
     - job: image-build
       artifacts: true" "$(job_block "$job" needs)"
@@ -331,10 +338,13 @@ done
 assert_eq "container-validation pulls, then validates" "\
     - bin/oci pull
     - bin/oci smoke" "$(job_block container-validation script)"
+assert_eq "container-lite pulls, then builds and tests the lite image, every lane of it" "\
+    - bin/oci pull
+    - bin/oci lite" "$(job_block container-lite script)"
 assert_eq "container-e2e pulls, then runs its lane" "\
     - bin/oci pull
     - bin/oci e2e \$E2E_LANE" "$(job_block container-e2e script)"
-for job in image-build container-validation container-e2e; do
+for job in image-build container-validation container-lite container-e2e; do
   assert_eq "${job} starts a daemon after installing one" "\
     - bin/ci toolchain
     - bin/ci docker up" "$(job_block "$job" before_script | head -n 2)"
@@ -361,6 +371,12 @@ assert_eq "tools/oci/lib.sh pins one Valkey image" 1 "$(count "$pinned")"
 assert_eq "it is the image of ci.yml's check-oci-image service" "$(valkey_of "$CI_WORKFLOW")" "$pinned"
 assert_eq "it is the image e2e.yml starts" "$(valkey_of "$E2E_WORKFLOW")" "$pinned"
 assert_eq "it is the valkey service of compose.test.yml" "$(valkey_of "$COMPOSE_TEST")" "$pinned"
+image_of() { grep -oE "$1:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}" "$2" | sort -u; }
+for pair in "rabbitmq $COMPOSE_TEST" "axllent/mailpit $COMPOSE_E2E" "axllent/mailpit $E2E_WORKFLOW"; do
+  name="${pair%% *}" other="${pair#* }"
+  assert_eq "tools/oci/lib.sh pins one ${name}" 1 "$(count "$(image_of "$name" "$OCI_LIB")")"
+  assert_eq "it is the ${name} of $(basename "$other")" "$(image_of "$name" "$other")" "$(image_of "$name" "$OCI_LIB")"
+done
 assert_eq "images.yml names no image of its own" "" "$(grep -nE '^ *(image|services):' "$IMAGES" || true)"
 
 protects "the image is built as the GitHub test jobs build it"
@@ -391,7 +407,7 @@ assert_eq "the image job template selects amd64 in the medium class" "!reference
   "$(gitlab_job "$IMAGES" .image-job | sed -n 's/^  tags: //p')"
 assert_eq "container-validation selects amd64 in the light Docker class" "!reference [.amd64, light_docker]" \
   "$(job_value container-validation tags)"
-for job in image-build container-e2e; do
+for job in image-build container-lite container-e2e; do
   assert_eq "${job} takes the template's runner tags" "" "$(job_value "$job" tags)"
 done
 assert_eq "no image job names a runner class without the architecture" "" \

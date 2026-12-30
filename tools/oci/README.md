@@ -1,13 +1,14 @@
 # tools/oci
 
 The application image in CI, behind one command, `bin/oci` (ADR-042): build
-it once per pipeline for testing, and run it in the two container jobs. The
+it once per pipeline for testing, and run it in the container jobs. The
 GitLab jobs in `.gitlab/ci/images.yml` call it, one `script:` entry each:
 
 ```console
 $ bin/oci stage        # build the bake target main, push it to the project registry, write OCI_IMAGE_REF
 $ bin/oci pull         # pull $OCI_IMAGE_REF (name@sha256:...)
 $ bin/oci smoke        # container validation: the image boots next to Valkey and serves /
+$ bin/oci lite         # build the lite image on top of it and test every combination of its settings
 $ bin/oci e2e full     # container e2e: boot the image for a lane and run its Playwright suite
 ```
 
@@ -25,6 +26,16 @@ $ docker buildx bake -f docker/bake.hcl main --load \
     --set main.tags=onetime-test --set main.args.ALLOW_DEV_VERSION=true
 $ bin/oci smoke onetime-test
 $ bin/oci e2e simple onetime-test
+```
+
+`lite` takes a lite image, and after it the lanes to run (all twelve without
+any). It needs no port on the host:
+
+```console
+$ docker buildx bake -f docker/bake.hcl lite --load --set lite.tags=lite-test \
+    --set main.args.ALLOW_DEV_VERSION=true
+$ bin/oci lite lite-test
+$ bin/oci lite lite-test full-jobs-external
 ```
 
 ## One build per pipeline
@@ -77,7 +88,7 @@ Running the pipeline's build job again pushes the image again.
 
 ## The container jobs
 
-Both run the image next to a Valkey container on a Docker network inside the
+They run the image next to a Valkey container on a Docker network inside the
 job's daemon, where the application reaches Valkey as `redis`. They cannot
 use `compose.test.yml`, which publishes Valkey on `127.0.0.1` only.
 `OCI_VALKEY_IMAGE` in `lib.sh` is the Valkey they use, the same image as the
@@ -87,16 +98,35 @@ use `compose.test.yml`, which publishes Valkey on `127.0.0.1` only.
 |---|---|---|
 | `smoke` | `check-oci-image` in `ci.yml`, with the `test-docker-container` action | `/` answers 2xx within 30 attempts, 2 seconds apart, and again as an endpoint |
 | `e2e <lane>` | `container-e2e-tests` in `e2e.yml` | the application answers within two minutes, `/` is 200 with the bootstrap state, the full lane has its authdb, Playwright passes the lane's suite, and no test passed only on a retry |
+| `lite` | none | `tools/oci/tests/lite-startup.sh` passes, and so does every lane below |
 
 `e2e` knows the three lanes of `e2e.yml`: `simple` (`e2e/all/`), `full`
 (`e2e/full/`, full authentication mode) and `i18n` (`e2e/i18n/`, with
 internationalization on). The settings each lane boots with, and the reason
 for each, are in `e2e.sh`.
 
+`lite` tests the image as people run it, in all twelve combinations of the
+settings that change what runs in the container. A lane's name is its
+combination, such as `full-jobs-external`:
+
+| Part | Values |
+|---|---|
+| accounts | `off`; `simple`; `full`, the only mode with a SQLite authdb |
+| jobs | `nojobs`; `jobs`, which is `JOBS_ENABLED=true` with RabbitMQ |
+| datastore | `bundled`, the Valkey in the image; `external`, another Valkey through `REDIS_URL` |
+
+Each lane creates and reads a secret, compares the running services with the
+table in `docker/s6/README.md`, signs up and looks for the account in
+`/app/data/auth.db` (or for no such file), sends mail, requires that no
+service was started again by itself, and stops the container. With jobs on,
+the mail must wait in RabbitMQ while the worker is stopped: the application
+sends mail itself when it cannot publish a job, so a mail that arrives does
+not show that the queue works.
+
 Secrets for the containers are generated per run, passed to `docker run` by
 name and never printed. The logs of both containers are written before the
-containers are removed: to `tmp/ci/container-validation/` by `smoke` and to
-`tmp/e2e-container-logs/` by `e2e`. A GitLab job's daemon is gone by
+containers are removed: to `tmp/ci/container-validation/` by `smoke`, to
+`tmp/ci/container-lite/` by `lite` and to `tmp/e2e-container-logs/` by `e2e`. A GitLab job's daemon is gone by
 `after_script`, so the commands collect them.
 
 When `PLAYWRIGHT_JUNIT_OUTPUT_FILE` names a file, `e2e` also converts
