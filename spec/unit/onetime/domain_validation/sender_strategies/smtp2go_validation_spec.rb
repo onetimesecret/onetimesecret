@@ -24,7 +24,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::Smtp2goValidation do
     ]
   end
 
-  let(:dns_records_field) { double(value: provisioned_dns_records) }
+  let(:sender_dns_records) { provisioned_dns_records }
 
   let(:mailer_config) do
     instance_double(
@@ -33,7 +33,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::Smtp2goValidation do
       provider: 'smtp2go',
       custom_domain: custom_domain,
       domain_id: "#{domain}:mailer",
-      dns_records: dns_records_field
+      sender_dns_records: sender_dns_records
     )
   end
 
@@ -108,7 +108,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::Smtp2goValidation do
       end
 
       it 'is included when provisioned without the optional flag' do
-        allow(dns_records_field).to receive(:value).and_return([
+        allow(mailer_config).to receive(:sender_dns_records).and_return([
           {'type' => 'CNAME', 'name' => "track.#{domain}", 'value' => 'track.smtp2go.net'},
         ])
 
@@ -117,32 +117,15 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::Smtp2goValidation do
     end
 
     it 'upcases the record type' do
-      allow(dns_records_field).to receive(:value).and_return([
+      allow(mailer_config).to receive(:sender_dns_records).and_return([
         {'type' => 'cname', 'name' => "em1234._domainkey.#{domain}", 'value' => 'dkim.smtp2go.net'},
       ])
 
       expect(records.first[:type]).to eq('CNAME')
     end
 
-    context 'when dns_records returns nil' do
-      let(:mailer_config) do
-        instance_double(
-          'Onetime::CustomDomain::MailerConfig',
-          from_address: "sender@#{domain}",
-          provider: 'smtp2go',
-          custom_domain: custom_domain,
-          domain_id: "#{domain}:mailer",
-          dns_records: nil
-        )
-      end
-
-      it 'returns empty array' do
-        expect(records).to eq([])
-      end
-    end
-
-    context 'when dns_records.value returns empty array' do
-      let(:dns_records_field) { double(value: []) }
+    context 'when nothing is provisioned' do
+      let(:sender_dns_records) { [] }
 
       it 'returns empty array' do
         expect(records).to eq([])
@@ -230,7 +213,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::Smtp2goValidation do
       custom_records = [
         {'type' => 'CNAME', 'name' => "bounce.#{domain}", 'value' => 'custom-return.example.net'},
       ]
-      allow(dns_records_field).to receive(:value).and_return(custom_records)
+      allow(mailer_config).to receive(:sender_dns_records).and_return(custom_records)
 
       records = strategy.required_dns_records(mailer_config)
       expect(records.first[:purpose]).to eq('SPF/Return-Path')
@@ -240,7 +223,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::Smtp2goValidation do
       custom_records = [
         {'type' => 'CNAME', 'name' => "mail-bounce.#{domain}", 'value' => 'return.smtp2go.net'},
       ]
-      allow(dns_records_field).to receive(:value).and_return(custom_records)
+      allow(mailer_config).to receive(:sender_dns_records).and_return(custom_records)
 
       records = strategy.required_dns_records(mailer_config)
       expect(records.first[:purpose]).to eq('SPF/Return-Path')
@@ -250,7 +233,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::Smtp2goValidation do
       custom_records = [
         {'type' => 'CNAME', 'name' => "link.#{domain}", 'value' => 'track.smtp2go.net'},
       ]
-      allow(dns_records_field).to receive(:value).and_return(custom_records)
+      allow(mailer_config).to receive(:sender_dns_records).and_return(custom_records)
 
       records = strategy.required_dns_records(mailer_config)
       expect(records.first[:purpose]).to eq('Tracking')
@@ -260,7 +243,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::Smtp2goValidation do
       dmarc_records = [
         {'type' => 'TXT', 'name' => "_dmarc.#{domain}", 'value' => 'v=DMARC1;p=none'},
       ]
-      allow(dns_records_field).to receive(:value).and_return(dmarc_records)
+      allow(mailer_config).to receive(:sender_dns_records).and_return(dmarc_records)
 
       records = strategy.required_dns_records(mailer_config)
       expect(records.first[:purpose]).to eq('DMARC')
@@ -270,7 +253,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::Smtp2goValidation do
       spf_records = [
         {'type' => 'TXT', 'name' => domain, 'value' => 'v=spf1 include:spf.smtp2go.com ~all'},
       ]
-      allow(dns_records_field).to receive(:value).and_return(spf_records)
+      allow(mailer_config).to receive(:sender_dns_records).and_return(spf_records)
 
       records = strategy.required_dns_records(mailer_config)
       expect(records.first[:purpose]).to eq('SPF')
@@ -280,7 +263,7 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::Smtp2goValidation do
       other_records = [
         {'type' => 'A', 'name' => domain, 'value' => '1.2.3.4'},
       ]
-      allow(dns_records_field).to receive(:value).and_return(other_records)
+      allow(mailer_config).to receive(:sender_dns_records).and_return(other_records)
 
       records = strategy.required_dns_records(mailer_config)
       expect(records.first[:purpose]).to eq('A')

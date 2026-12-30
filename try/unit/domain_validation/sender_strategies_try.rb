@@ -53,27 +53,31 @@ DnsWrapper = Struct.new(:value)
   'secrets.example.com', 'cd:test123'
 )
 
-@mock_ses_config = Struct.new(:custom_domain, :domain_id, :provider, :from_address, :dns_records).new(
+@mock_config_class = Struct.new(:custom_domain, :domain_id, :provider, :from_address, :dns_records) do
+  def sender_dns_records = dns_records&.value || []
+end
+
+@mock_ses_config = @mock_config_class.new(
   @mock_custom_domain, 'cd:test123', 'ses', 'sender@example.com',
   DnsWrapper.new(@ses_provisioned)
 )
 
-@mock_sg_config = Struct.new(:custom_domain, :domain_id, :provider, :from_address, :dns_records).new(
+@mock_sg_config = @mock_config_class.new(
   @mock_custom_domain, 'cd:test123', 'sendgrid', 'sender@example.com',
   DnsWrapper.new(@sg_provisioned)
 )
 
-@mock_lm_config = Struct.new(:custom_domain, :domain_id, :provider, :from_address, :dns_records).new(
+@mock_lm_config = @mock_config_class.new(
   @mock_custom_domain, 'cd:test123', 'lettermint', 'sender@example.com',
   DnsWrapper.new(@lm_provisioned)
 )
 
-@mock_empty_config = Struct.new(:custom_domain, :domain_id, :provider, :from_address, :dns_records).new(
+@mock_empty_config = @mock_config_class.new(
   @mock_custom_domain, 'cd:test123', 'ses', 'sender@example.com',
   DnsWrapper.new([])
 )
 
-@mock_nil_config = Struct.new(:custom_domain, :domain_id, :provider, :from_address, :dns_records).new(
+@mock_nil_config = @mock_config_class.new(
   @mock_custom_domain, 'cd:test123', 'ses', 'sender@example.com',
   nil
 )

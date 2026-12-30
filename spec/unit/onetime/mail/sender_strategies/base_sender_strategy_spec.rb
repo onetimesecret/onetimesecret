@@ -337,21 +337,14 @@ RSpec.describe Onetime::Mail::SenderStrategies::BaseSenderStrategy do
     end
 
     def mailer_config_with(records)
-      records_key = records.nil? ? nil : instance_double('Familia::JsonKey', value: records)
-      instance_double(Onetime::CustomDomain::MailerConfig, dns_records: records_key)
+      instance_double(Onetime::CustomDomain::MailerConfig, sender_dns_records: records)
     end
 
-    it 'short-circuits with empty records when nothing is provisioned (nil)' do
-      result = strategy.check_dns_records(mailer_config_with(nil))
-
-      expect(result[:records]).to eq([])
-      expect(result[:checked_at]).to be_a(Time)
-    end
-
-    it 'short-circuits with empty records when the provisioned list is empty' do
+    it 'short-circuits with empty records when nothing is provisioned' do
       result = strategy.check_dns_records(mailer_config_with([]))
 
       expect(result[:records]).to eq([])
+      expect(result[:checked_at]).to be_a(Time)
     end
 
     it 'checks only required records, rejecting optional true and "true"' do
@@ -411,11 +404,8 @@ RSpec.describe Onetime::Mail::SenderStrategies::BaseSenderStrategy do
     after { silent_nameserver.close }
 
     it 'reports the lookup as a timeout, not as a missing record' do
-      records_key = instance_double(
-        'Familia::JsonKey',
-        value: [{ 'type' => 'TXT', 'name' => '_dmarc.example.com', 'value' => 'v=DMARC1; p=none;' }],
-      )
-      config      = instance_double(Onetime::CustomDomain::MailerConfig, dns_records: records_key)
+      records = [{ 'type' => 'TXT', 'name' => '_dmarc.example.com', 'value' => 'v=DMARC1; p=none;' }]
+      config  = instance_double(Onetime::CustomDomain::MailerConfig, sender_dns_records: records)
 
       record = strategy.check_dns_records(config)[:records].first
 
@@ -427,14 +417,11 @@ RSpec.describe Onetime::Mail::SenderStrategies::BaseSenderStrategy do
     it 'reports a name over the DNS size limits as a missing record, not as a timeout' do
       over_long_label = "#{'a' * 64}.example.com"
       over_long_name  = "#{Array.new(5) { 'a' * 50 }.join('.')}.example.com"
-      records_key     = instance_double(
-        'Familia::JsonKey',
-        value: [
-          { 'type' => 'TXT', 'name' => over_long_label, 'value' => 'token' },
-          { 'type' => 'CNAME', 'name' => over_long_name, 'value' => 'target.example.net' },
-        ],
-      )
-      config          = instance_double(Onetime::CustomDomain::MailerConfig, dns_records: records_key)
+      records = [
+        { 'type' => 'TXT', 'name' => over_long_label, 'value' => 'token' },
+        { 'type' => 'CNAME', 'name' => over_long_name, 'value' => 'target.example.net' },
+      ]
+      config  = instance_double(Onetime::CustomDomain::MailerConfig, sender_dns_records: records)
 
       records = strategy.check_dns_records(config)[:records]
 
@@ -455,11 +442,8 @@ RSpec.describe Onetime::Mail::SenderStrategies::BaseSenderStrategy do
       allow(Resolv::DNS::Config).to receive(:default_config_hash).and_return(
         nameserver_port: [['127.0.0.1', server.port]], search: [], ndots: 1,
       )
-      records_key = instance_double(
-        'Familia::JsonKey',
-        value: [{ 'type' => 'TXT', 'name' => '_dmarc.example.com', 'value' => 'v=DMARC1; p=none;' }],
-      )
-      config      = instance_double(Onetime::CustomDomain::MailerConfig, dns_records: records_key)
+      records = [{ 'type' => 'TXT', 'name' => '_dmarc.example.com', 'value' => 'v=DMARC1; p=none;' }]
+      config  = instance_double(Onetime::CustomDomain::MailerConfig, sender_dns_records: records)
       strategy.check_dns_records(config)[:records].first
     end
 

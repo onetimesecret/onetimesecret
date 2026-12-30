@@ -51,6 +51,11 @@ require 'api/domains/logic/sender_config/validate_sender_config'
 @org       = Onetime::Organization.create!("Lease Refusal Org #{@timestamp}", @owner, "lease_#{@timestamp}@test.com")
 @domain    = Onetime::CustomDomain.create!("lease-refusal-#{@timestamp}.example.com", @org.objid)
 
+# The sender address is on the custom domain itself. With its ownership
+# verified, the sender needs no proof of its domain (SenderDomainProof).
+@domain.ownership_verified = true
+@domain.save
+
 Onetime::CustomDomain::MailerConfig.create!(
   domain_id: @domain.identifier,
   provider: 'ses',

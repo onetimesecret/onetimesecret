@@ -616,7 +616,7 @@ RSpec.describe Onetime::Jobs::Publisher do
       cfg = double(
         'MailerConfig',
         domain_id: 'dom_inline', from_address: 'sender@example.com', effective_provider: 'ses',
-        dns_check_results: dns_results, derive_verification_status: nil
+        dns_check_results: dns_results, derive_verification_status: nil, assign_sender_domain_proof: nil
       )
       written_fields.each do |field|
         allow(cfg).to receive(:"#{field}=") { |value| writes[field] = value }
@@ -707,6 +707,8 @@ RSpec.describe Onetime::Jobs::Publisher do
 
       before do
         require 'onetime/operations/check_provider_verification'
+        # The proof of the sender domain has its own spec (sender_domain_proof_spec.rb).
+        allow(mailer_config).to receive(:sender_domain_proven?).and_return(true)
         allow(mailer_config).to receive_messages(dns_check_results: dns_results, provider_dns_data: double(value: {}, :value= => nil))
         allow(Onetime::Mail::SenderStrategies).to receive(:for_provider).with('ses').and_return(sender_strategy)
         allow(Onetime::Mail::Mailer).to receive(:provider_credentials).with('ses')
@@ -896,6 +898,7 @@ RSpec.describe Onetime::Jobs::Publisher do
         allow(mailer_config).to receive(:verification_status=) { |value| writes[:verification_status] = value }
         allow(mailer_config).to receive(:verified_at=) { |value| writes[:verified_at] = value }
         allow(mailer_config).to receive(:verification_status) { writes[:verification_status] }
+        allow(mailer_config).to receive(:permitted_verification_status) { |status| status }
       end
 
       # The worker passes persist: false so verification_status is derived from
@@ -936,6 +939,7 @@ RSpec.describe Onetime::Jobs::Publisher do
 
         before do
           allow(mailer_config).to receive_messages(provider_verified: provider_verified, dns_check_status: nil)
+          allow(mailer_config).to receive(:verified?) { writes[:verification_status] == 'verified' }
           allow(mailer_config).to receive(:parse_boolean_field) do |value|
             { 'true' => true, 'false' => false }[value]
           end

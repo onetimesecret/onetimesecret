@@ -83,6 +83,10 @@ end
 @owner = Onetime::Customer.create!(email: "vsd_owner_#{@timestamp}_#{@entropy}@test.com")
 @org = Onetime::Organization.create!("VSD Test Org #{@timestamp}", @owner, "vsd_#{@timestamp}@test.com")
 @domain = Onetime::CustomDomain.create!("vsd-test-#{@timestamp}.example.com", @org.objid)
+# The sender address is on the custom domain itself, whose ownership is
+# verified: no proof of the sender domain is needed (SenderDomainProof).
+@domain.ownership_verified = true
+@domain.save
 
 @config = Onetime::CustomDomain::MailerConfig.create!(
   domain_id: @domain.identifier,
