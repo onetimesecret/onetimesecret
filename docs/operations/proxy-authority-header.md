@@ -274,10 +274,11 @@ account lookup, reset-key changes, or email publication. Request rate limiting
 still runs first and may return its usual HTTP 429. Existing reset keys are not
 changed by the missing-origin refusal.
 
-Emails with a password-reset, sign-in or verification link use the first source
+Emails with a password-reset, sign-in, verification or unlock link use the first source
 only for a member of the domain's organization whose account was created on that
 domain. For every other account, and when custom domains are off, they start at
-the second source.
+the second source. Without `site.host`, a request on the custom domain therefore
+sends no such email to those accounts.
 
 Configure `site.host` with the public canonical authority, including its port
 when needed, or complete verification of the request's custom domain. A verified

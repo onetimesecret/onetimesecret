@@ -139,4 +139,58 @@ RSpec.describe 'Credentials and a session on a custom domain', :full_auth_mode, 
     expect(last_response.status).to eq(422), last_response.body
     expect(json_body).to include('otp_setup')
   end
+
+  describe 'emails for a sign-in on the custom domain' do
+    before do
+      tenant.verified = true
+      tenant.save
+    end
+
+    # The host of the link in the one sign-in mail for a request there.
+    def magic_link_host
+      signin = Onetime::CustomDomain::SigninConfig.find_by_domain_id(tenant.identifier)
+      signin.email_auth_enabled = true
+      signin.save
+      delivered = []
+      allow(Onetime::Jobs::Publisher).to receive(:enqueue_email_raw) do |mail, **_kwargs|
+        delivered << mail
+        true
+      end
+      header 'Host', tenant.display_domain
+      csrf_json_post('/auth/email-login-request', login: email)
+      expect(last_response.status).to eq(200), last_response.body
+      expect(delivered.size).to eq(1)
+      URI.parse(delivered.first[:body].to_s[%r{https?://\S+?/email-login\?key=\S+}]).host
+    end
+
+    it 'links to the main site for a member whose account was not created there' do
+      expect(magic_link_host).to eq(URI.parse(Auth::PublicHost.canonical_base_url).host)
+    end
+
+    it 'links to the domain for a member whose account was created there' do
+      customer.signup_domain_id!(tenant.identifier)
+
+      expect(magic_link_host).to eq(tenant.display_domain)
+    end
+
+    it 'names the domain in the alert after a second factor, for every member', :aggregate_failures do
+      header 'Host', canonical_host
+      secret, = provision_totp(email)
+      allow_immediate_otp_reuse!(account_id)
+      alerts = []
+      allow(Onetime::Jobs::Publisher).to receive(:enqueue_email) do |template, data, **_kwargs|
+        alerts << data if template == :new_login_alert
+        true
+      end
+
+      sign_in_on(tenant.display_domain)
+      expect(alerts).to be_empty
+      csrf_json_post('/auth/otp-auth', otp_code: ROTP::TOTP.new(secret).now)
+      expect(last_response.status).to eq(200), last_response.body
+
+      expect(alerts.size).to eq(1)
+      expect(alerts.first[:display_domain]).to eq(tenant.display_domain)
+      expect(URI.parse(alerts.first[:baseuri]).host).to eq(tenant.display_domain)
+    end
+  end
 end
