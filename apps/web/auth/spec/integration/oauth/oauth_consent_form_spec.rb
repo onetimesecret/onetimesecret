@@ -284,6 +284,23 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
     expect(submit(*open_consent_form).status).to eq(302)
   end
 
+  # The sign-in methods of an account whose address was never proven are removed
+  # while the consent is under way (Auth::Operations::RemoveUnprovenAccess).
+  it 'refuses a consent that the removal of the sign-in methods has overtaken', :aggregate_failures do
+    auth_db[:accounts].where(id: @account_id).update(email_verified_at: nil, email_verification_hold: 'idp_unverified')
+    customer             = Onetime::Customer.find_by_email(email)
+    customer.verified_by = 'sso'
+    customer.save
+    action, fields       = open_consent_form
+    customer.unproven_access_removal.value = Auth::Operations::RemoveUnprovenAccess::REMOVING
+
+    expect(submit(action, fields).status).to eq(503)
+    expect(grants.count).to eq(0)
+
+    customer.unproven_access_removal.value = Familia.now.to_i - 5
+    expect(submit(*open_consent_form).status).to eq(302)
+  end
+
   # Rodauth's json feature skips its token check for a JSON request, and the
   # Rack layer exempts this path, so this would otherwise reach the grant.
   it 'refuses a JSON consent POST without a token and creates no grant' do

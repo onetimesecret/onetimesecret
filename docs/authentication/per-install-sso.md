@@ -523,10 +523,16 @@ Set the value to the string `true` to enable; anything else (or unset) is disabl
 **Except when nobody has proven the address of the account.** An account that was opened by such a sign-in is open, and records the reason (`verification_hold` on the Customer, `email_verification_hold` on the `accounts` row). Whoever opened it need not own the address. Until the address is proven, by a link mailed to it or by an operator, a trusted provider that finds the account by its address needs a sign-in to the account first: an account with a password gets the [sign-in interstitial](#sign-in-interstitial-password-challenge-linking), and one without gets `account_exists_link_required`. No link is mailed. The `omniauth_trusted_link_held` event has the reason as `recorded_hold`. Nothing on the account changes. The ways in are:
 
 - the provider that opened the account, which still signs in to it;
-- a password reset, which mails the address and gives its owner a password for the interstitial;
+- a password reset, which mails the address and gives its owner a password for the interstitial (and closes the first way, see below);
 - an operator, who looks at the account and then runs `bin/ots customers verify`. The trusted provider links it at the next sign-in.
 
-Everything that was set up on the account before stays on it. If the owner of the address did not open it, the operator should look at `external_identities` in `bin/ots customers diagnose` first. See [the runbook](../runbooks/sso-accounts-unverified.md).
+A verification by an operator keeps everything that was set up on the account before. If the owner of the address did not open it, the operator should look at `external_identities` in `bin/ots customers diagnose` first. See [the runbook](../runbooks/sso-accounts-unverified.md).
+
+**The first mailed link removes the sign-in methods from before.** When the owner of the mailbox first uses a password reset, an emailed sign-in link or an emailed SSO link on such an account, these are removed (`Auth::Operations::RemoveUnprovenAccess`): SSO identities, passkeys, second factors and recovery codes, the password, the API key, OAuth grants and an email change that waits for its confirmation. The other sessions end. The password that a reset has just set stays, and so does the identity that an emailed SSO link has just connected. Nothing on the account says who set up the others, so this also removes what the owner set up. The owner gets an email with a list, and can set them up again. To connect an identity again, the owner chooses a password with a password reset, signs in with it and uses Connected identities, which asks for a recent password or passkey. On the main site an SSO sign-in to the account also offers to connect the identity, with the password or, without one, with an emailed link.
+
+A sign-in, or the setup of a sign-in method, that began before the removal and ends after it is refused with a request to try again (`unproven_access_overtaken`).
+
+This happens once for an address. It does not verify the account: the reason stays recorded, and a trusted provider still needs a sign-in first. The log event is `unproven_access_removed`, with the reason, the link and what was removed. An account that an operator has verified is not changed.
 
 ### Threat-model caveat
 

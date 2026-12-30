@@ -979,10 +979,20 @@ module Auth::Config::Hooks
       # This hook is triggered after a user successfully resets their password.
       #
       auth.after_reset_password do
+        # The reset link was mailed to the address. On an account that an SSO
+        # sign-in opened without a verified address, this is where the sign-in
+        # methods from before go. Not rescued, for the reason below.
+        unproven_access_removed = Auth::Operations::RemoveUnprovenAccess.call(
+          db: db, account_id: account_id, link: 'reset_password', keep_password: true,
+        )
+
         # An email change that waits for its confirmation goes with the old
         # password. Not rescued: when it cannot be cancelled, the password stays
-        # as it was and the reset link keeps working.
-        Auth::Config::Hooks::Account.resolve_customer(account)&.cancel_email_change_for_credentials!(db: db)
+        # as it was and the reset link keeps working. RemoveUnprovenAccess has
+        # done it, and has the lock for it until the commit.
+        unless unproven_access_removed
+          Auth::Config::Hooks::Account.resolve_customer(account)&.cancel_email_change_for_credentials!(db: db)
+        end
 
         Auth::Logging.log_auth_event(
           :password_reset_complete,
@@ -1172,6 +1182,12 @@ module Auth::Config::Hooks
             end
           end
         end
+      end
+
+      # A session can choose a first password without another credential, so this
+      # is one of the ways to set up a sign-in method.
+      auth.before_change_password do
+        Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
       end
 
       #

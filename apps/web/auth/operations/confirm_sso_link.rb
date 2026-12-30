@@ -7,6 +7,7 @@ require 'auth/lib/logging'
 require 'auth/operations/bind_sso_identity'
 require 'auth/operations/mfa_state_checker'
 require 'auth/operations/detect_mfa_requirement'
+require 'auth/operations/remove_unproven_access'
 
 #
 # Consume a mailbox-proof SsoLinkVerification token and bind the SSO identity
@@ -56,6 +57,10 @@ require 'auth/operations/detect_mfa_requirement'
 #     rejected just as hard — the guard fails secure, never open — but under its
 #     OWN status (:link_error), because an outage on our side is not a credential
 #     change the user made and must not be reported to them as one.
+#   - UNPROVEN ACCESS REMOVED FIRST: an account that an SSO sign-in opened without
+#     a verified address loses the sign-in methods it had, before the identity in
+#     the token is bound (RemoveUnprovenAccess). In one transaction, and before the
+#     second factor is looked at: a factor on it is not known to be the owner's.
 #   - MFA-SAFE BIND: SSO logins are MFA-exempt, so binding an SSO path before a
 #     pending second factor is satisfied would attach an MFA-bypassing login to the
 #     account. When the account has a pending second factor the bind is DEFERRED
@@ -188,6 +193,23 @@ module Auth
         when :unreadable then return probe_failed(verification)
         end
 
+        # One transaction: an error in the bind brings the old sign-in methods
+        # back. An identity that belongs to another account (:link_conflict) is no
+        # error, and does not: the mailbox was proven.
+        @db.transaction do
+          RemoveUnprovenAccess.call(
+            db: @db,
+            account_id: account[:id],
+            link: 'sso_link_confirm',
+            except_session_id: @current_sid.respond_to?(:public_id) ? @current_sid.public_id : @current_sid,
+          )
+          bind_or_defer(verification)
+        end
+      end
+
+      private
+
+      def bind_or_defer(verification)
         account_id = verification.account_id
 
         if second_factor_pending?(account_id)
@@ -246,8 +268,6 @@ module Auth
           second_factor_pending: false,
         )
       end
-
-      private
 
       # Has a credential change advanced the account's watermark since issuance?
       # Tri-state: :unchanged (bind may proceed) | :advanced (a real credential

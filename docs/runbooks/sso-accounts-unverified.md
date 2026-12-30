@@ -82,8 +82,12 @@ cannot use a system role. Once you have confirmed the address, run
 
   A verification by an operator also keeps the password, the API key and an
   email change that waits for its confirmation. If you do not know who set
-  them, have the owner reset the password, which cancels the email change, and
-  make a new API key.
+  them, have the owner reset the password **before** you verify the account. The
+  first password reset, emailed sign-in link or emailed SSO link on an account
+  with a hold removes the identities, passkeys, second factors, API key and
+  email change from before, and the owner gets an email with a list. After a
+  verification by an operator, a reset leaves identities, passkeys and second
+  factors in place.
 
 - **A customer recreated at login without provenance.** When login finds an
   auth account but no Customer, it recreates one (`provisioning_origin:

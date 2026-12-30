@@ -143,6 +143,7 @@ module Auth
       # (create/verify/reset). Prepended, so it chains with the
       # active-sessions update_session override regardless of order.
       Overrides::SurfaceBinding.configure(self)
+      Overrides::LoginAuthType.configure(self)
       RodauthOverrides.configure(self)
 
       # Lockout: brute force protection

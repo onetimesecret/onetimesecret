@@ -23,6 +23,7 @@ require 'onetime/mail/views/expiration_warning'
 require 'onetime/mail/views/new_login_alert'
 require 'onetime/mail/views/mfa_enabled'
 require 'onetime/mail/views/mfa_disabled'
+require 'onetime/mail/views/sign_in_methods_removed'
 require 'onetime/mail/views/password_changed'
 require 'onetime/mail/views/role_changed'
 require 'onetime/mail/views/member_removed'
@@ -735,6 +736,11 @@ RSpec.describe 'Email Template Rendering', type: :integration do
         email_address: 'recipient@example.com',
         disabled_at: '2024-01-15T10:30:00Z',
       },
+      Onetime::Mail::Templates::SignInMethodsRemoved => {
+        email_address: 'recipient@example.com',
+        removed: %w[sso passkeys two_factor password api_key connected_apps],
+        removed_at: '2024-01-15T10:30:00Z',
+      },
       Onetime::Mail::Templates::PasswordChanged => {
         email_address: 'recipient@example.com',
         changed_at: '2024-01-15T10:30:00Z',
@@ -758,6 +764,21 @@ RSpec.describe 'Email Template Rendering', type: :integration do
     }.each do |template_class, sample_data|
       describe template_class do
         it_behaves_like 'a rendered notification template', template_class, sample_data
+      end
+    end
+
+    it 'SignInMethodsRemoved lists what was removed and nothing else' do
+      template = Onetime::Mail::Templates::SignInMethodsRemoved.new({
+        email_address: test_email,
+        removed: %w[two_factor sso unknown],
+        removed_at: '2024-01-15T10:30:00Z',
+      })
+
+      [template.render_text, template.render_html].each do |body|
+        expect(body).to include('SSO sign-in connections', 'Two-factor authentication and recovery codes')
+        expect(body).not_to include('Passkeys')
+        expect(body).not_to include('The password')
+        expect(body).not_to include('unknown')
       end
     end
 

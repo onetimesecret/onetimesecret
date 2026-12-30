@@ -30,9 +30,11 @@ module Auth
     # address (Customer#verification_hold) was open before anything was proven,
     # so there they may not be. An SSO sign-in does not verify such an account
     # (omniauth_verify_account?, config/features/omniauth.rb), so it does not
-    # get here. One whose hold was not recorded does, and cannot be told apart:
-    # created by a release before the field, or its customer record was lost
-    # and made again.
+    # get here. RemoveUnprovenAccess removes them, and calls this, when the
+    # owner first uses a link that was mailed to the address. An account whose
+    # hold was not recorded does get here, and cannot be told apart: created by
+    # a release before the field, or its customer record was lost and made
+    # again.
     #
     # Not called for a verification by an operator, which removes the password
     # of a pending sign-up only (SetCustomerVerification).
@@ -51,20 +53,28 @@ module Auth
       # @param account [Hash] the accounts row being verified
       # @param customer [Onetime::Customer, nil] its customer record
       # @param except_session_id [String, nil] the session that is signing in
-      def initialize(db:, account:, customer:, except_session_id: nil)
+      # @param keep_password [Boolean] true when the owner has just chosen the
+      #   password through a link that was mailed to the address
+      def initialize(db:, account:, customer:, except_session_id: nil, keep_password: false)
         @db                = db
         @account           = account
         @customer          = customer
         @except_session_id = except_session_id
+        @keep_password     = keep_password
       end
 
       def call
-        DiscardUnprovenPassword.call(db: @db, account: @account, customer: @customer)
-        DiscardUnprovenApiKey.call(customer: @customer, email: @account[:email], db: @db)
+        DiscardUnprovenPassword.call(db: @db, account: @account, customer: @customer) unless @keep_password
+        # The sessions first: whoever has one can make an API key, and what makes
+        # it checks afterwards whether the session has ended (AccountAPI
+        # GenerateAPIToken). A key made before this is removed here, and one made
+        # after it is taken back there.
         end_other_sessions
+        DiscardUnprovenApiKey.call(customer: @customer, email: @account[:email], db: @db)
 
         auth_logger.info '[discard-unproven-credentials] Password, API key and other sessions removed',
           account_id: @account[:id],
+          password_kept: @keep_password,
           customer_id: @customer&.extid
         nil
       end

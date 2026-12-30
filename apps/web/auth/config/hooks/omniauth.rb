@@ -1767,7 +1767,7 @@ module Auth::Config::Hooks
     # @param customer [Onetime::Customer, nil] its customer record
     # @return [String, nil]
     def self.recorded_verification_hold(account, customer = Auth::Config::Hooks::Account.resolve_customer(account))
-      [account[:email_verification_hold], customer&.verification_hold].map(&:to_s).find { |reason| !reason.empty? }
+      Auth::UnprovenAddress.recorded_hold(account, customer)
     end
 
     # The recorded reason, when nobody has proven the address since. A proof is
@@ -1783,14 +1783,7 @@ module Auth::Config::Hooks
     # @param customer [Onetime::Customer, nil] its customer record
     # @return [String, nil]
     def self.unproven_address_hold(account, customer = Auth::Config::Hooks::Account.resolve_customer(account))
-      return if account[:status_id] == Auth::AccountStatuses::UNVERIFIED
-
-      hold = recorded_verification_hold(account, customer)
-      return if hold.nil? || account[:email_verified_at]
-      return if customer&.mailbox_verified? &&
-                OT::Utils.same_mailbox?(customer.email, account.fetch(:email, customer.email))
-
-      hold
+      Auth::UnprovenAddress.hold(account, customer)
     end
 
     # Why a pending invitation for the customer's address is not theirs to use

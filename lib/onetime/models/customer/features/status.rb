@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'openssl'
+
 require_relative '../../field_types'
 
 module Onetime::Customer::Features
@@ -53,6 +55,12 @@ module Onetime::Customer::Features
       # verification was withheld on purpose (never auto-repaired; an
       # operator verifies by hand once the address is confirmed).
       base.field :verification_hold
+
+      # The address, as a keyed digest, for which the sign-in methods from
+      # before its first mailed link were removed from an account with a
+      # verification_hold (Auth::Operations::RemoveUnprovenAccess). No proof
+      # of the mailbox for any other purpose: see #mailbox_verified?.
+      base.field :unproven_access_removed_for
 
       # Reversible trust & safety pause (NOT a role, NOT destructive).
       # A suspended customer keeps all of their data but cannot authenticate:
@@ -438,6 +446,18 @@ module Onetime::Customer::Features
         !verification_hold.to_s.empty?
       end
 
+      # @param address [String] the address of the accounts row
+      # @return [Boolean] false for an address the account got later
+      def unproven_access_removed_for?(address)
+        recorded = unproven_access_removed_for.to_s
+        !recorded.empty? && Rack::Utils.secure_compare(recorded, unproven_access_digest(address))
+      end
+
+      # @param address [String] the address of the accounts row
+      def record_unproven_access_removed!(address)
+        unproven_access_removed_for!(unproven_access_digest(address))
+      end
+
       # Reversible trust & safety pause. Stored form is canonical
       # 'true' / 'false' (BooleanFieldType), so — like account_verified? — the
       # predicate is a plain string equality check. nil (records that
@@ -504,6 +524,13 @@ module Onetime::Customer::Features
       end
 
       private
+
+      # Keyed with the record's own id and not with the site secret: a new site
+      # secret must not make the next mailed link remove what the owner has set
+      # up since.
+      def unproven_access_digest(address)
+        OpenSSL::HMAC.hexdigest('SHA256', objid.to_s, OT::Utils.normalize_email(address))
+      end
 
       # Does this standalone pointer (reset_secret / pending_email_change)
       # currently name the given secret? Blank pointer: no.

@@ -258,6 +258,26 @@ module Auth::Config::Hooks
 
         Auth::Config::Hooks::Login.refuse_account_of_removed_customer!(self)
         Auth::Config::Hooks::Login.refuse_non_member_on_custom_domain!(self)
+
+        # The sign-in link was mailed to the address. On an account that an SSO
+        # sign-in opened without a verified address, the sign-in methods from
+        # before go now: ahead of the second-factor check in after_login, and
+        # ahead of the session of this sign-in, which stays. Not rescued: when
+        # it fails, nobody is signed in. The emailed SSO link does this before
+        # it gets here (ConfirmSsoLink).
+        #
+        # Every other sign-in is refused when that happened after its request
+        # came in: its credential was accepted, and is gone.
+        case (login_auth_type if respond_to?(:login_auth_type))
+        when 'email_auth'
+          Auth::Operations::RemoveUnprovenAccess.call(
+            db: db, account_id: account_id, link: 'email_auth', except_session_id: session.id&.public_id,
+          )
+        when 'sso_link_confirm'
+          nil
+        else
+          Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
+        end
       end
 
       #
@@ -621,12 +641,16 @@ module Auth::Config::Hooks
             # here has the cutoff already, so both came after it: stamp them
             # later than it.
             #
-            # Only for an account without a password, which is what that
-            # verification leaves. The other writer of the cutoff is a password
+            # The two mailed links do the same on an account whose address was
+            # never proven (RemoveUnprovenAccess).
+            #
+            # Only for an account without a password, which is what those
+            # leave. The other writer of the cutoff is a password
             # change or reset. It leaves a password, and it goes on refusing
             # every sign-in of its second.
-            cutoff = signed_in&.last_password_update.to_i
-            if via_omniauth && session['authenticated'] && session['authenticated_at'].to_i <= cutoff &&
+            cutoff      = signed_in&.last_password_update.to_i
+            mailed_link = %w[email_auth sso_link_confirm].include?(primary_auth)
+            if (via_omniauth || mailed_link) && session['authenticated'] && session['authenticated_at'].to_i <= cutoff &&
                db[:account_password_hashes].where(id: account_id).empty?
               session['authenticated_at'] = cutoff + 1
             end

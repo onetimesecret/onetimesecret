@@ -30,6 +30,7 @@ require_relative 'views/email_changed'
 require_relative 'views/new_login_alert'
 require_relative 'views/mfa_enabled'
 require_relative 'views/mfa_disabled'
+require_relative 'views/sign_in_methods_removed'
 require_relative 'views/password_changed'
 require_relative 'views/role_changed'
 require_relative 'views/member_removed'
@@ -322,6 +323,8 @@ module Onetime
             Templates::MfaEnabled
           when :mfa_disabled
             Templates::MfaDisabled
+          when :sign_in_methods_removed
+            Templates::SignInMethodsRemoved
           when :password_changed
             Templates::PasswordChanged
           when :role_changed

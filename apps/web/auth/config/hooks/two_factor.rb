@@ -41,6 +41,15 @@ module Auth::Config::Hooks
       # authentication of any type.
       #
       auth.after_two_factor_authentication do
+        # The second factor was accepted and has been removed since. Rodauth has
+        # marked the session by now, so it goes.
+        begin
+          Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
+        rescue Onetime::TemporarilyUnavailable
+          clear_session
+          raise
+        end
+
         correlation_id = session[:auth_correlation_id]
 
         # Calculate verification duration if we have start time
@@ -94,11 +103,14 @@ module Auth::Config::Hooks
         # that didn't come through the interstitial's deferred branch (the
         # common case: one Redis GETDEL, no DB access).
         Onetime::ErrorHandler.safe_execute('complete_deferred_sso_bind', account_id: account_id) do
-          outcome = Auth::Operations::DeferredSsoBind.complete(
-            db: db,
-            sid: session.id&.public_id,
-            account_id: account_id,
-          )
+          outcome = db.transaction do
+            Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
+            Auth::Operations::DeferredSsoBind.complete(
+              db: db,
+              sid: session.id&.public_id,
+              account_id: account_id,
+            )
+          end
           unless outcome == :none
             Auth::Logging.log_auth_event(
               :sso_deferred_bind_completed,
