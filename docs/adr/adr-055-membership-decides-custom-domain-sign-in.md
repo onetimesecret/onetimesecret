@@ -133,6 +133,30 @@ The code does not fully match the decision yet. These known gaps are tracked in
   is for a custom domain whose organization the account does not belong to, or
   when the account's membership is limited to a different domain. Anonymous
   creation follows the domain's homepage settings instead.
+- **What a session reaches:** a session on a custom domain reaches only the
+  organization that owns the domain, also when the account belongs to others.
+  API keys and bearer tokens are not limited.
+- **Operations on the whole account:** on a custom domain these are available
+  only to an account that was created on that domain: the API key, a new bearer
+  token, an OAuth grant, the password, the email address, the second factor and
+  recovery codes, removal of a passkey or a linked identity, account deletion and
+  the default organization. Other people do these on the main site. This check
+  reads the request host, in addition to the policy that
+  [Account management](#account-management-and-second-factors) describes. The
+  list of active sessions is not limited, so that a person can end a session from
+  any host.
+- **Passkeys:** a passkey registered on a custom domain signs in on that domain
+  only. The server checks this, in addition to the browser. An account with no
+  password that was not created on the domain registers passkeys on the main site.
+- **Linked identities:** an OIDC or Entra identity is stored without the domain it
+  was connected on, so it signs in wherever the same provider and issuer are
+  accepted. On a custom domain, an identity that the main site accepts too, or a
+  domain of another organization of the account, can be connected only to an
+  account that was created on that domain. This is checked when the identity is
+  connected, against the configurations of that moment.
+- **Domains that move:** the domain that an account was created on is recorded by
+  its identifier, which stays the same when the domain moves to a different
+  organization.
 
 ## References
 
@@ -142,4 +166,6 @@ The code does not fully match the decision yet. These known gaps are tracked in
 - `apps/web/auth/operations/join_domain_organization.rb`
 - `lib/onetime/models/organization_membership.rb`
 - `lib/onetime/application/auth_strategies/basic_auth_strategy.rb`
+- `lib/onetime/session/organization_scope.rb`
+- `apps/web/auth/account_wide_routes.rb`
 - [Domain permissions for secret creation](../specs/domain-permissions/domain-permissions.md)
