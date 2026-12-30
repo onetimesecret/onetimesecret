@@ -11,12 +11,13 @@ require 'auth/operations/detect_mfa_requirement'
 #
 # Consume a mailbox-proof SsoLinkVerification token and bind the SSO identity
 # (#3840 Phase 4). This is the orchestration step for the passwordless linking
-# flow: load -> atomic single-use consume -> re-verify ownership + credential
-# watermark -> (MFA gate) -> bind via the shared primitive -> audit.
+# flow: load -> session check -> atomic single-use consume -> re-verify ownership
+# + credential watermark -> (MFA gate) -> bind via the shared primitive -> audit.
 #
 # It does NOT decide whether mailbox proof was valid — the fact that the token was
 # delivered ONLY to the on-file inbox (never in the callback redirect) IS the
-# proof, and holding the token is holding that proof. This op re-checks that the
+# proof, and holding the token is holding that proof. This op checks that the token
+# is used in the browser session that made the SSO sign-in, re-checks that the
 # snapshot still holds (account unchanged, email unchanged, no credential change)
 # and performs the bind through Auth::Operations::BindSsoIdentity.
 #
@@ -24,15 +25,21 @@ require 'auth/operations/detect_mfa_requirement'
 # account by its snapshotted primary key in `db[:accounts]`. Session establishment
 # (login) is NOT its job — that requires a live Rodauth request and is done by the
 # calling route (Auth::Routes::SsoLinkConfirm) after this op returns :ok. The op is
-# handed `current_sid` (for the soft cross-device check) plus `mfa_feature_loaded`
-# and `webauthn_feature_loaded` (whether the OTP / WebAuthn features are present)
+# handed `current_sid` (the session the token must have been minted for) plus
+# `mfa_feature_loaded` and `webauthn_feature_loaded` (whether the OTP / WebAuthn features are present)
 # so it stays free of Rodauth internals.
 #
 # SECURITY MODEL (mirrors SsoLinkChallenge/LinkSso, mailbox proof replacing the
 # password proof):
+#   - SAME BROWSER SESSION: the mailbox proves who owns the account, not who owns
+#     the SSO identity in the token. Only the session that made the SSO round-trip
+#     may use it (Onetime::SsoLinkSessionBinding#issued_to?). Any other session is
+#     :link_other_browser: nothing is bound, nobody is signed in, and the token is
+#     not consumed, so the first browser can still use it.
 #   - SINGLE-USE: #delete! is the atomic consume gate. Exactly one of two
 #     concurrent consumers gets the delete count 1; the loser gets 0 -> :link_expired.
-#     Consumed up front, before the bind, so the token is worth one attempt.
+#     Consumed after the session check and before the bind, so the token is worth
+#     one attempt.
 #   - OWNERSHIP RE-CHECK: the account is re-located by the snapshotted account_id and
 #     its email must STILL normalize to the token's email. A drift (account re-emailed,
 #     or the row gone) fails closed (:link_conflict / :link_expired) rather than
@@ -58,6 +65,7 @@ require 'auth/operations/detect_mfa_requirement'
 # Returns a Result (see below). The route maps status -> HTTP:
 #   :ok             -> establish session (or MFA hand-off); 200
 #   :link_expired   -> 401 (token missing / consumed / expired, or account vanished)
+#   :link_other_browser -> 409 (another session made the SSO sign-in; token kept)
 #   :account_unverified -> 403 (the account is not verified; the answer /auth/login has)
 #   :link_conflict  -> 409 (account/email drift, or the identity is owned elsewhere)
 #   :link_invalidated -> 409 (a credential change advanced the watermark since issuance)
@@ -67,8 +75,8 @@ require 'auth/operations/detect_mfa_requirement'
 module Auth
   module Operations
     class ConfirmSsoLink
-      # @!attribute status [Symbol] :ok | :link_expired | :account_unverified |
-      #   :link_conflict | :link_invalidated | :link_error
+      # @!attribute status [Symbol] :ok | :link_expired | :link_other_browser |
+      #   :account_unverified | :link_conflict | :link_invalidated | :link_error
       # @!attribute account_id [String, nil] the bound/target account id (for the route's login)
       # @!attribute email [String, nil] the normalized login the route logs in as
       # @!attribute provider [String, nil] provider name (logging + response context)
@@ -98,7 +106,8 @@ module Auth
       # @param db [Sequel::Database] the auth database (explicit — NOT rodauth.db, so
       #   the op is usable outside a Rodauth request context)
       # @param token [String] the raw single-use verification token from the email link
-      # @param current_sid [String, nil] the current request's session id (soft-bound)
+      # @param current_sid [String, #public_id, nil] the current request's session id.
+      #   Without one the token is refused.
       # @param mfa_feature_loaded [Boolean] whether the OTP feature is enabled for this
       #   deploy (route passes rodauth.respond_to?(:otp_auth_route))
       # @param webauthn_feature_loaded [Boolean] whether the WebAuthn feature is enabled
@@ -119,10 +128,25 @@ module Auth
         ).call
       end
 
+      # Audit a token presented by a session other than the one that made the SSO
+      # sign-in. The event is the only trace of it: never the token or a session
+      # id. The confirm route's GET uses it too.
+      #
+      # @param verification [Onetime::SsoLinkVerification]
+      def self.log_other_session(verification)
+        Auth::Logging.log_auth_event(
+          :sso_link_verification_other_session,
+          level: :warn,
+          email: OT::Utils.obscure_email(verification.email),
+          provider: verification.provider,
+          account_id: verification.account_id,
+        )
+      end
+
       def initialize(db:, token:, current_sid: nil, mfa_feature_loaded: false, webauthn_feature_loaded: false)
         @db                      = db
         @token                   = token.to_s
-        @current_sid             = current_sid.to_s
+        @current_sid             = current_sid
         @mfa_feature_loaded      = mfa_feature_loaded
         @webauthn_feature_loaded = webauthn_feature_loaded
       end
@@ -132,11 +156,13 @@ module Auth
         verification = Onetime::SsoLinkVerification.load(@token)
         return expired unless verification
 
+        # Before the consume: a refusal here leaves the token to the browser that
+        # made the SSO sign-in.
+        return other_browser(verification) unless verification.issued_to?(@current_sid)
+
         # SINGLE-USE (atomic): consume NOW, before any bind. #delete! returns the
         # Redis DEL count; exactly one of two racing consumers gets 1.
         return expired unless verification.delete! == 1
-
-        warn_on_cross_device(verification)
 
         account = @db[:accounts].where(id: verification.account_id.to_i).first
         return expired unless account
@@ -223,21 +249,6 @@ module Auth
 
       private
 
-      # SOFT session binding: the initiating sid is recorded for observability, but
-      # mailbox proof is inherently cross-device (the user may click on their phone),
-      # so a mismatch is logged and TOLERATED — never rejected.
-      def warn_on_cross_device(verification)
-        token_sid = verification.sid.to_s
-        return if token_sid.empty? || @current_sid.empty? || token_sid == @current_sid
-
-        Auth::Logging.log_auth_event(
-          :sso_link_verification_cross_device,
-          level: :info,
-          provider: verification.provider,
-          account_id: verification.account_id,
-        )
-      end
-
       # Has a credential change advanced the account's watermark since issuance?
       # Tri-state: :unchanged (bind may proceed) | :advanced (a real credential
       # change) | :unreadable (the watermark could not be read at all).
@@ -317,6 +328,19 @@ module Auth
 
       def expired
         Result.new(status: :link_expired, bound: false, second_factor_pending: false)
+      end
+
+      # The person at this browser did not make the SSO sign-in, or made it in
+      # another browser.
+      def other_browser(verification)
+        self.class.log_other_session(verification)
+        Result.new(
+          status: :link_other_browser,
+          account_id: verification.account_id,
+          provider: verification.provider,
+          bound: false,
+          second_factor_pending: false,
+        )
       end
 
       def unverified(verification)

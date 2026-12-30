@@ -754,9 +754,11 @@ module Auth::Config::Hooks
             # emailed link — NEVER in this callback redirect. We redirect the browser
             # to a TOKEN-LESS notice; the token reaches only the on-file inbox. A
             # caller who merely completed an SSO round-trip asserting the victim's
-            # email therefore cannot self-consume it. Still honours "email may
-            # LOCATE, only a demonstrated credential may BIND" — mailbox control is
-            # the credential.
+            # email therefore cannot self-consume it. The reverse is closed too: the
+            # token answers only in the browser session making this callback, so the
+            # victim who opens the mail does not bind the caller's identity. Still
+            # honours "email may LOCATE, only a demonstrated credential may BIND" —
+            # mailbox control is the credential.
             #
             # PLATFORM-ONLY (the elsif guard, NOT redundant): an unauthenticated
             # TENANT callback also reaches this email branch with
@@ -863,7 +865,9 @@ module Auth::Config::Hooks
                 # confirm-time ownership re-check compares the normalized form).
                 email: normalized_email,
                 account_id: existing_id,
-                sid: session.id&.public_id,
+                # Only this session may use the token
+                # (SsoLinkSessionBinding#issued_to?).
+                sid: session.id,
                 password_watermark: watermark,
               )
 
