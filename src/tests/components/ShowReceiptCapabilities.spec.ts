@@ -191,6 +191,7 @@ describe('ShowReceipt while the one-time generated value is on screen', () => {
       await flushPromises();
 
       expect(wrapper.findAll('[role="status"]').some((el) => el.text() === manualCopy)).toBe(true);
+      expect(linkButton.attributes('aria-label')).toBe('web.STATUS.copied');
       expect(button.attributes('aria-label')).not.toContain('web.STATUS.copied');
       expect(document.activeElement).toBe(field);
       expect([field.selectionStart, field.selectionEnd]).toEqual([0, password.length]);
@@ -200,6 +201,7 @@ describe('ShowReceipt while the one-time generated value is on screen', () => {
 
       expect(writeText.mock.calls).toEqual([[link], [password], [password]]);
       expect(wrapper.text()).not.toContain(manualCopy);
+      expect(linkButton.attributes('aria-label')).toBe('web.LABELS.copy_to_clipboard');
       expect(button.attributes('aria-label')).toContain('web.STATUS.copied');
     });
 
