@@ -53,6 +53,20 @@ module Onetime
     # would get the clears. #bad_cookies decides once per request, from the
     # header as it arrived, and keeps the answer in the request environment.
     #
+    # The clears are one Set-Cookie per name, domain and path, and the request
+    # supplies all three: the session name has thousands of percent-encoded
+    # spellings, and a Host header or a path can have thousands of labels or
+    # segments. So one refusal has at most MAX_CLEARS of them. The paths and
+    # the domains have limits of their own, and the names share what is left:
+    # a browser with one path and two domains gets the clears for 256 names in
+    # one response, more than it keeps for a site. With more names than that,
+    # each refusal clears some, until the request passes. The refusal itself
+    # has no limit: every repeated or encoded name gets the 403.
+    #
+    # A cookie on a path or a domain past its limit is not cleared, and a URL
+    # that the browser sends it to stays refused until it expires. No route
+    # of the application is that deep.
+    #
     # Cookie detection has three application-specific details:
     #
     # 1. The cookie name. The gem's `session_key` option shares its name with
@@ -116,6 +130,29 @@ module Onetime
       # and boot.rb's SESSION_DEFAULTS.
       DEFAULT_SESSION_KEY = 'onetime.session'
 
+      # The most clears that one refusal sends, and the most paths and domains
+      # (the request host included) among them. The product of the last two is
+      # not above the first, so there is always room for one name. See the
+      # class comment.
+      MAX_CLEARS          = 512
+      MAX_CLEARED_PATHS   = 16
+      MAX_CLEARED_DOMAINS = 32
+
+      # A browser ignores a Path attribute above 1,024 bytes (RFC 6265bis).
+      # Only a cookie that was set without one, from a URL as long as that,
+      # has a longer path, and it counts as past the limit.
+      MAX_CLEARED_PATH_BYTES = 1024
+
+      # The longest DNS name, without its final dot. A browser cannot have
+      # addressed a longer host, so there is no cookie to clear for it.
+      MAX_HOST_BYTES = 253
+
+      # The start of a path, up to its last segment that gets a clear. The
+      # root is one of the paths, so the segments are one fewer. A trailing
+      # slash stays only when the whole path is within the limit.
+      CLEARED_PATH_HEAD = %r{\A/*[^/]*(?:/+[^/]+){0,#{MAX_CLEARED_PATHS - 2}}(?:/+\z)?}n
+      private_constant :CLEARED_PATH_HEAD
+
       # A cookie name with a session id (Onetime::Session::Sidecar::SID_FORMAT)
       # after a comma. Read from the header as bytes.
       JOINED_SESSION_COOKIE = /,[ \t]*([^=;,\s]+)=[a-f0-9]{64}/n
@@ -137,18 +174,44 @@ module Onetime
       end
 
       # The gem's clear (host-scoped, one per path prefix) plus the same clear
-      # for each parent domain of the request host; see the class comment.
+      # for each parent domain of the request host, within the limits; see the
+      # class comment.
       def remove_bad_cookies(request, response)
         names = bad_cookies(request.env)
         return if names.empty?
 
-        paths = cookie_paths(request.path)
-        host  = clear_host(request)
-        [host, *parent_domains(host)].each do |domain|
+        paths   = cookie_paths(request.path)
+        domains = clear_domains(clear_host(request))
+        return if paths.empty? || domains.empty?
+
+        names = names.first(MAX_CLEARS / (paths.size * domains.size))
+        domains.each do |domain|
           names.each do |name|
             paths.each { |path| response.set_cookie(name, empty_cookie(domain, path)) }
           end
         end
+      end
+
+      # The gem's path prefixes, shortest first, within the limits. The path is
+      # cut before the gem walks it: the prefixes of a long path take the
+      # square of its length.
+      #
+      # @param path [String, nil]
+      # @return [Array<String>]
+      def cookie_paths(path)
+        super(path.to_s.b[CLEARED_PATH_HEAD]).select { |prefix| prefix.bytesize <= MAX_CLEARED_PATH_BYTES }
+      end
+
+      # The host and its parent domains, within the limits. Of too many
+      # parents the shortest stay: any site below the registered domain can
+      # plant a cookie there.
+      #
+      # @param host [String, nil]
+      # @return [Array<String, nil>]
+      def clear_domains(host)
+        return [] if host.to_s.delete_suffix('.').bytesize > MAX_HOST_BYTES
+
+        [host, *parent_domains(host).last(MAX_CLEARED_DOMAINS - 1)]
       end
 
       # The host Rack::DetectHost resolved, or Rack's host when it resolved
