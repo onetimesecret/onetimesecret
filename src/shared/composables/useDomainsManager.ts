@@ -138,7 +138,7 @@ export function useDomainsManager() {
         if (existingDomain && canRedirect()) {
           redirectTimer = setTimeout(() => {
             redirectTimer = undefined;
-            if (canRedirect()) navigateAfterAdd(existingDomain);
+            if (canRedirect()) navigateAfterAdd(existingDomain, orgid.value);
           }, 2000);
         }
       } catch {
@@ -166,12 +166,13 @@ export function useDomainsManager() {
    * Other installs manage their own DNS/TLS with no ownership check, so they
    * go to the simpler CNAME-instructions screen. See isDomainOwnershipChecked().
    */
-  const navigateAfterAdd = (record: CustomDomain) => {
-    if (!orgid.value) return;
+  const navigateAfterAdd = (record: CustomDomain, submittedOrg: string | undefined) => {
+    // Back can dispose this visit and reopen the same URL before the picker refresh finishes.
+    if (!pageScope?.active || !submittedOrg || submittedOrg !== orgid.value) return;
 
     router.push({
       name: isDomainOwnershipChecked() ? 'DomainVerify' : 'DomainDns',
-      params: { orgid: orgid.value, extid: record.extid },
+      params: { orgid: submittedOrg, extid: record.extid },
     });
   };
 
@@ -198,7 +199,7 @@ export function useDomainsManager() {
         notifications.show(t(message), 'success', 'top');
 
         await addition.finish(details?.domain_context);
-        navigateAfterAdd(record);
+        navigateAfterAdd(record, submittedOrg);
         return record;
       } catch (err: unknown) {
         addition.cancel();

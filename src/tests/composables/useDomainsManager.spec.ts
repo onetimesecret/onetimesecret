@@ -7,8 +7,8 @@ import { AxiosError, AxiosHeaders } from 'axios';
 import { mockDomains, newDomainData } from '@/tests/fixtures/domains.fixture';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ref, computed, defineComponent } from 'vue';
-import { mount } from '@vue/test-utils';
+import { ref, computed, defineComponent, effectScope } from 'vue';
+import { flushPromises, mount } from '@vue/test-utils';
 
 import type { MockDependencies } from '../types.d';
 
@@ -316,6 +316,35 @@ describe('useDomainsManager', () => {
 
         expect(mockDependencies.router.push).toHaveBeenCalledTimes(1);
       });
+
+      it.each(['add response', 'picker refresh'])(
+        'does not redirect a new visit to the same workspace after a late %s',
+        async (delay) => {
+          let release!: () => void;
+          const gate = new Promise<void>((resolve) => { release = resolve; });
+          const response = {
+            record: newDomainData,
+            details: { domain_context: newDomainData.display_domain },
+          };
+          mockDependencies.domainsStore.addDomain.mockReturnValueOnce(
+            delay === 'add response' ? gate.then(() => response) : Promise.resolve(response)
+          );
+          if (delay === 'picker refresh') mockDomainContext.afterAdd.mockReturnValueOnce(gate);
+
+          const visit = effectScope();
+          const manager = visit.run(useDomainsManager)!;
+          const pending = manager.handleAddDomain(newDomainData.domainid);
+          await flushPromises();
+          expect(mockDomainContext.afterAdd).toHaveBeenCalledTimes(delay === 'add response' ? 0 : 1);
+
+          // Back disposes this visit. Reopening Add Domain can have the same orgid.
+          visit.stop();
+          release();
+          expect(await pending).toEqual(newDomainData);
+          expect(mockDomainContext.afterAdd).toHaveBeenCalledExactlyOnceWith(newDomainData.display_domain);
+          expect(mockDependencies.router.push).not.toHaveBeenCalled();
+        }
+      );
 
       // The server sets no context for a new domain that is not served yet
       // (pending ownership verification): it would become the share_domain
