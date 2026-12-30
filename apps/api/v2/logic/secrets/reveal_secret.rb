@@ -63,6 +63,9 @@ module V2::Logic
 
       def raise_concerns
         require_guest_route_enabled!(:reveal)
+        # Without continue this request reveals nothing and answers with the
+        # secret view, so a guest needs the show toggle for it.
+        require_guest_route_enabled!(:show) unless continue
         require_entitlement!('api_access')
         raise OT::MissingSecret if secret.nil? || !secret.viewable?
 

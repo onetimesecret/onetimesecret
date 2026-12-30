@@ -115,7 +115,7 @@ Place this proposed warning beside the private receipt link.
 
 The warning about an unopened secret applies to receipts today, with or
 without replies. At `79d7acdc62`, [the receipt response](../../../apps/api/v2/logic/secrets/show_receipt.rb#L335)
-includes the link to share until the reveal, and the [guest routes](../../../apps/api/v3/routes.txt#L51-L52)
+includes the link to share until the reveal, and the [guest routes](../../../apps/api/v3/routes.txt#L55-L56)
 let an anonymous caller read the receipt and burn the secret. If the secret
 has a passphrase, opening or burning it still requires that. Receipts for
 [Incoming Secrets](../../../lib/onetime/models/receipt.rb#L97-L100) leave the

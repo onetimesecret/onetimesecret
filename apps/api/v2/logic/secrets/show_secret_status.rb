@@ -16,6 +16,7 @@ module V2::Logic
     class ShowSecretStatus < V2::Logic::Base
       include AccessTelemetry
       include ActorAttribution # fetch events record their actor (#3637)
+      include Onetime::Logic::GuestRouteGating
 
       SCHEMAS = { response: 'secretStatus' }.freeze
 
@@ -27,6 +28,9 @@ module V2::Logic
       end
 
       def raise_concerns
+        # The status is the secret view without the value, so a guest needs
+        # the same toggle for it.
+        require_guest_route_enabled!(:show)
         require_entitlement!('api_access')
       end
 
