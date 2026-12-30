@@ -351,6 +351,25 @@ module Auth::Config::Hooks
       end
 
       # ========================================================================
+      # HOOK: Before Add Recovery Codes
+      # ========================================================================
+      #
+      # Runs when a person asks for new recovery codes, inside the transaction
+      # that adds them, and not when a second factor is set up. The old codes
+      # end here, so Rodauth then adds a full set. If the new codes cannot be
+      # stored, the old ones stay.
+      #
+      # The accounts row is locked first: without it, two requests at the same
+      # moment on PostgreSQL would each add a set and leave both in place.
+      # SQLite ignores the clause; its transactions already run one at a time.
+      #
+      auth.before_add_recovery_codes do
+        db[accounts_table].where(account_id_column => account_id).for_update.get(account_id_column)
+        recovery_codes_remove
+        @recovery_codes = nil
+      end
+
+      # ========================================================================
       # HOOK: After Add Recovery Codes
       # ========================================================================
       #
