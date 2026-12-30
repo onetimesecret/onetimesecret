@@ -168,6 +168,124 @@ RSpec.describe Onetime::Middleware::CookieTossing do
     end
   end
 
+  # One clear per name, domain and path, and the request supplies all three.
+  describe 'the size of a refusal' do
+    let(:repeated) { 'onetime.session=a; onetime.session=b' }
+
+    # Percent-encoded spellings of the session name: one per subset of its
+    # characters, so all of them are different.
+    def spellings(count)
+      name = 'onetime.session'
+      (1..count).map do |bits|
+        name.each_char.with_index.map { |char, i| bits[i] == 1 ? format('%%%02X', char.ord) : char }.join
+      end
+    end
+
+    def cookie_names(headers)
+      set_cookie_lines(headers).map { |line| line[/\A[^=]+/] }.uniq
+    end
+
+    # Sizes just above the limits, so that the example fails without them and
+    # does not use up the memory of the test process.
+    it 'has a limit when names, domains and paths are all many' do
+      status, headers, = request(
+        spellings(40).map { |name| "#{name}=1" }.join('; '),
+        path: '/a' * 40,
+        host: "#{'a.' * 40}example.com",
+      )
+      lines            = set_cookie_lines(headers)
+
+      expect(status).to eq(403)
+      expect(lines.size).to eq(described_class::MAX_CLEARS)
+      expect(cookie_names(headers).size).to eq(1)
+    end
+
+    it 'has the same limit when only the names are many' do
+      status, headers, = request(spellings(2_000).map { |name| "#{name}=1" }.join('; '), path: '/', host: 'example.com')
+
+      expect(status).to eq(403)
+      expect(set_cookie_lines(headers).size).to eq(described_class::MAX_CLEARS)
+    end
+
+    it 'clears the shortest paths of a path with many segments' do
+      status, headers, = request(repeated, path: '/a' * 2_000, host: 'example.com')
+      paths            = set_cookie_lines(headers).map { |line| line[/path=([^;]+)/i, 1] }
+
+      expect(status).to eq(403)
+      expect(paths).to eq(['/', *(1..15).map { |depth| '/a' * depth }])
+    end
+
+    it 'does not walk the whole path to find them' do
+      expect(Pathname).to receive(:new).at_least(:once).with(satisfy { |path| path.bytesize < 40 }).and_call_original
+
+      expect(middleware.cookie_paths('/a' * 2_000).size).to eq(16)
+    end
+
+    it 'leaves out a path that is too long for a Path attribute' do
+      _status, headers, = request(repeated, path: "/a/#{'b' * 1_021}/#{'c' * 2_000}", host: 'example.com')
+      paths             = set_cookie_lines(headers).map { |line| line[/path=([^;]+)/i, 1] }
+
+      expect(paths).to eq(['/', '/a', "/a/#{'b' * 1_021}"])
+    end
+
+    it 'clears the host and the shortest parent domains of a host with many labels' do
+      host              = "#{(1..40).map { |i| "l#{i}" }.join('.')}.example.com"
+      _status, headers, = request(repeated, path: '/', host: host)
+      domains           = set_cookie_lines(headers).map { |line| line[/domain=([^;]+)/i, 1] }
+
+      expect(domains.size).to eq(32)
+      expect(domains.first).to eq(host)
+      expect(domains.last(2)).to eq(%w[l40.example.com example.com])
+    end
+
+    it 'clears every parent domain of a host with ten labels' do
+      _status, headers, = request(repeated, path: '/', host: 'a.b.c.d.e.f.g.h.example.com')
+
+      expect(set_cookie_lines(headers).size).to eq(9)
+    end
+
+    it 'refuses a host that is too long for a DNS name, with no clears' do
+      status, headers, = request(repeated, path: '/', host: "#{'a.' * 5_000}example.com")
+
+      expect(status).to eq(403)
+      expect(set_cookie_lines(headers)).to be_empty
+    end
+
+    it 'clears every path of the deepest routes' do
+      path              = '/api/colonel/organizations/o1/members/m1/entitlements/overrides/x'
+      _status, headers, = request(repeated, path: path, host: 'example.com')
+      paths             = set_cookie_lines(headers).map { |line| line[/path=([^;]+)/i, 1] }
+
+      expect(paths.size).to eq(10)
+      expect(paths.last).to eq(path)
+    end
+
+    # About as many cookies as a browser keeps for one site.
+    it 'clears 180 names in one refusal' do
+      names             = spellings(180)
+      _status, headers, = request(names.map { |name| "#{name}=1" }.join('; '), path: '/', host: 'eu.example.com')
+
+      expect(cookie_names(headers)).to eq(names)
+    end
+
+    # What a browser does: it drops the cookies that a refusal clears and
+    # sends the others again.
+    it 'clears other names at each refusal when there are more than the limit' do
+      names    = spellings(1_100)
+      refusals = 0
+
+      until names.empty? || refusals > 5
+        status, headers, = request(names.map { |name| "#{name}=1" }.join('; '), path: '/', host: 'example.com')
+        expect(status).to eq(403)
+
+        names    -= cookie_names(headers)
+        refusals += 1
+      end
+
+      expect(refusals).to eq(3)
+    end
+  end
+
   # A browser separates cookies with `;` only and sends a comma as part of
   # the value. Rack::Utils.parse_cookies_header, the reader behind the
   # session's Rack::Request#cookies, splits the header the same way, so the
