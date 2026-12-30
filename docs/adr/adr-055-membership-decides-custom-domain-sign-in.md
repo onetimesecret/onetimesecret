@@ -89,6 +89,13 @@ the robust fix and lives in this ADR going forward.
 These notes describe the code on the date given. They are not part of the
 decision.
 
+### Linked SSO identities (2026-12-30)
+
+[ADR-057](adr-057-linked-sso-identity-needs-membership.md) replaces a part of
+[Accounts on a custom domain](#accounts-on-a-custom-domain): for a linked OIDC or
+Entra identity of an account that was not created on the domain, SSO no longer
+creates the membership, and an open invitation does not let the sign-in through.
+
 ### Sign-in check and sign-up join (2026-12-29)
 
 The two gaps that #4138 tracked are closed. `Onetime::DomainSigninMembership`
@@ -106,14 +113,20 @@ calls it from `AuthenticateSession`. A sign-in on a canonical host is not read.
   tells nobody else anything about the account. The account can still sign in on
   the canonical host. No role is exempt: an operator account that is not a member
   is refused too.
-- **The domain's own SSO:** the first sign-in of an account that is not in the
-  organization is let through, and the join that follows creates the
-  membership. An account that is in the organization already is checked like
-  every other, because the join does nothing for it: a membership that is
+- **The domain's own SSO:** a sign-in that creates the account also creates the
+  membership. An existing account that is not in the organization is let through
+  only when it was created on the domain, or when the identity is a SAML one,
+  which is stored with its domain. The join that follows creates the membership.
+  Another account with a linked OIDC or Entra identity is refused with the code
+  `sso_account_not_a_member`, because domains of different organizations can use
+  one issuer. An open invitation does not change that: the person accepts it
+  after another sign-in. An account that is in the organization already is
+  checked like every other, because the join does nothing for it: a membership that is
   limited to a sibling domain does not pass. A platform provider used on a
   custom domain is checked like a password.
 - **Invitations:** an account with a pending invitation that is not expired is
-  let through, and the invitation stays pending until the person accepts it.
+  let through, except with the linked identity described above, and the
+  invitation stays pending until the person accepts it.
   The address of the account is not proved again here. The session gives no
   membership, and to accept needs the token from the invitation email.
 - **Invitation sign-up:** `POST /api/invite/:token/signup` makes a session
@@ -167,8 +180,9 @@ calls it from `AuthenticateSession`. A sign-in on a canonical host is not read.
 
 ### What the code does (2026-12-29)
 
-- **SSO:** a sign-in through the domain's own provider adds an account that is
-  not yet a member of the organization. The membership covers that domain, or the
+- **SSO:** a sign-in through the domain's own provider adds an account that it
+  creates, or that was created on the domain before, to the organization. The
+  membership covers that domain, or the
   whole organization when the domain's SSO settings grant it. A pending
   invitation for the address is used, with its own role and scope, unless it has
   expired or there is reason to doubt the address. The account then joins as any

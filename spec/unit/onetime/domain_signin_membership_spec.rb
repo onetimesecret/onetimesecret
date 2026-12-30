@@ -42,8 +42,14 @@ RSpec.describe Onetime::DomainSigninMembership do
     allow(organization).to receive(:member?).with(customer).and_return(in_member_set)
   end
 
-  def decide(strategy: :custom, on: domain, sso: nil)
-    described_class.decide_for(customer: customer, domain_strategy: strategy, domain: on, tenant_sso_domain_id: sso)
+  def decide(strategy: :custom, on: domain, sso: nil, names_domain: false)
+    described_class.decide_for(
+      customer: customer,
+      domain_strategy: strategy,
+      domain: on,
+      tenant_sso_domain_id: sso,
+      identity_names_domain: names_domain,
+    )
   end
 
   def membership_double(active: true, access: true)
@@ -125,12 +131,42 @@ RSpec.describe Onetime::DomainSigninMembership do
     end
 
     context "with a sign-in through the domain's own SSO provider" do
-      it 'allows before the account is a member' do
+      it 'allows an account that was created on the domain and is not a member' do
+        allow(customer).to receive_messages(provisioning_origin: 'sso_jit', signup_domain_id: 'dom-1')
+
         expect(decide(sso: 'dom-1')).to have_attributes(allowed: true, reason: :tenant_sso)
       end
 
+      it 'refuses an account that was not created on the domain and is not a member', :aggregate_failures do
+        [nil, '', 'dom-2'].each do |created_on|
+          allow(customer).to receive(:signup_domain_id).and_return(created_on)
+
+          expect(decide(sso: 'dom-1')).to have_attributes(allowed: false, reason: :linked_identity_of_non_member)
+        end
+      end
+
+      it 'allows an identity that is stored with this domain' do
+        expect(decide(sso: 'dom-1', names_domain: true)).to have_attributes(allowed: true, reason: :tenant_sso)
+      end
+
       it "does not allow for another domain's provider" do
-        expect(decide(sso: 'dom-2').allowed?).to be(false)
+        expect(decide(sso: 'dom-2', names_domain: true).allowed?).to be(false)
+      end
+
+      context 'when the account has an open invitation' do
+        let(:invitation) { instance_double(Onetime::OrganizationMembership, pending?: true, expired?: false) }
+
+        it 'refuses, because the join would use the invitation without the person' do
+          expect(decide(sso: 'dom-1')).to have_attributes(allowed: false, reason: :linked_identity_of_non_member)
+        end
+
+        context 'with a membership that is not active' do
+          let(:membership) { membership_double(active: false) }
+
+          it 'refuses too' do
+            expect(decide(sso: 'dom-1').allowed?).to be(false)
+          end
+        end
       end
 
       context 'when the account has a membership that is limited to a sibling domain' do

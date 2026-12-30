@@ -529,6 +529,7 @@ Tenant callbacks run the same pipeline plus the tenant gates described below:
 | Authenticated session with a valid connect intent, tenant callback | Bound by full tuple after the surface, enablement, exact-domain membership, and issuer gates pass. Refused: `identity_connect_conflict` for principal and ownership failures; `identity_connect_wrong_domain` for surface, enablement, membership, or issuer failures |
 | Unlinked tenant identity whose asserted email matches an existing account, or a Customer record with no `accounts` row | `tenant_sso_link_unavailable` |
 | Linked tenant identity whose `accounts` row names no Customer record, while a Customer record has the address of the row | `tenant_sso_link_unavailable` ([what the operator checks](switching-to-full-mode.md#before-you-link-an-existing-row)) |
+| Linked OIDC or Entra identity whose account is not a member of the domain's organization and was not created on the domain | `sso_account_not_a_member` ([why](#linked-identities-of-non-members)) |
 
 The surface refusal in the first row is defence-in-depth behind the host-bound
 session (below): the auth router refuses a platform session on a tenant host
@@ -865,7 +866,8 @@ allowed to access the exact domain whose SSO issuer returned the identity
 ```
 
 `Auth::Operations::JoinDomainOrganization` produces this scope model for SSO
-joins but does not enforce it. A first tenant SSO login creates a membership
+joins but does not enforce it. The first tenant SSO login of an account that it
+creates, or that was created on the domain, creates a membership
 scoped to that domain, unless the domain's `grant_org_scope` setting is on, in
 which case the membership is organization-scoped. Its existing-member
 short-circuit is `organization.member?(customer)`, the check the Acme example
@@ -912,6 +914,35 @@ already the enforcement primitive for domain resource access (the domains API,
 before changing a legacy identity row, and
 `Auth::Operations::AuthorizeTenantConnect` (#4413) uses it as the pre-bind gate
 for a new tenant connection; the SSO join path does not.
+
+#### Linked identities of non-members
+
+An OIDC or Entra identity is stored with its provider and issuer, and not with
+the domain it was connected on. Domains of different organizations can use the
+same issuer. A match on a custom domain therefore does not show that the
+identity was connected there. `Onetime::DomainSigninMembership` accepts it only
+when one of these is true:
+
+- The account is an active member of the domain's organization with access to
+  the domain.
+- The account was created on the domain (`customer.signup_domain_id`). It joins
+  the organization again if it is not a member.
+
+Every other account is refused with `sso_account_not_a_member`, before anything
+on the account changes. An open invitation is not sufficient, because the join
+would use it without the person. The person accepts the invitation after another
+sign-in, on the domain or on the main site, and can then use SSO on the domain.
+The refusal is in the domain's SSO settings as the last sign-in.
+
+This includes accounts of the same install that were created on the main site.
+After an upgrade from a version without this rule, look at the members with the
+source `sso` on the Members page. An account that joined through a shared
+provider before the upgrade stays a member until an owner removes it. Also see
+[ADR-055](../adr/adr-055-membership-decides-custom-domain-sign-in.md) for accounts
+of a domain that moved to a different organization: they still count as created
+on the domain.
+
+A SAML identity is stored with its domain, so this rule does not apply to it.
 
 #### Why issuer backfill has an additional provenance gate
 

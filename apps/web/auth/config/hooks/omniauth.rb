@@ -980,7 +980,15 @@ module Auth::Config::Hooks
       # A sign-in with an identity that is linked already.
       auth.account_from_omniauth_identity do
         located = super()
-        Auth::Config::Hooks::OmniAuth.refuse_row_without_customer!(self, located) if located
+        if located
+          Auth::Config::Hooks::OmniAuth.refuse_row_without_customer!(self, located)
+          # Before the account is verified on the provider's word or its
+          # identity is written. before_login asks again.
+          unless Auth::Config::Hooks::OmniAuth.platform_surface?(self)
+            @account = located
+            Auth::Config::Hooks::Login.refuse_non_member_on_custom_domain!(self)
+          end
+        end
         located
       end
 

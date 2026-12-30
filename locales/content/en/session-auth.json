@@ -214,6 +214,11 @@
     "context": "Shown on the signin page of a custom domain when the password, emailed link, passkey or install-wide SSO sign-in was correct, but the account is not a member of the organization that owns the domain (or is a member with access to a different domain of it). The account itself is fine and can still sign in on the main site; do not say that the password is wrong.",
     "content_hash": "8f3ced2e"
   },
+  "web.login.errors.sso_account_not_a_member": {
+    "text": "This SSO sign-in belongs to an account that is not a member of the organization that this site belongs to. Ask an administrator of the organization for an invitation, and accept it after you sign in another way, for example on the main site. Then you can use SSO here.",
+    "context": "Shown on the signin page of a custom domain when the domain's own SSO sign-in was correct, but the identity is connected to an existing account that was not created on this domain and is not a member of the organization that owns it. An invitation alone is not enough: the person has to accept it with another sign-in method first. The account itself is fine; do not say that the sign-in failed at the identity provider.",
+    "content_hash": "2d4a2dda"
+  },
   "web.login.errors.account_unverified": {
     "text": "Your account's email address is not verified, and this sign-in did not confirm it. Please contact your administrator.",
     "context": "Shown on signin page when an SSO sign-in reaches an account whose email address is not verified and does not verify it: the identity provider sent a different address or none, did not verify the address, or had not verified it when the account was created. An operator un-verified the account or changed its address, so there may be no verification email to point to.",

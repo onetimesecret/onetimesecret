@@ -12,8 +12,9 @@ Security
   the domain organization``. The
   account can still sign in on the main site. To let it in, an administrator
   of the organization invites it. No role is exempt, so a colonel that is not a
-  member is refused too. A sign-in through the domain's own SSO provider and an
-  account with a pending invitation to the organization are let through.
+  member is refused too. An account with a pending invitation to the
+  organization is let through. So is a sign-in through the domain's own SSO
+  provider, with the limit for linked identities that !5532 adds.
   Invitation sign-up on a custom domain answers 404 for an invitation from a
   different organization. API
   keys and open sessions are not affected. There is no setting to turn the
