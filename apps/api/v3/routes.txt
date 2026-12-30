@@ -6,8 +6,9 @@
 # V3 API returns native JSON types (numbers, booleans, null) instead of
 # string-serialized values. Normal secret routes require a session, or a
 # PASETO v4.public bearer token once auth.paseto.enabled is set (#2427).
-# Explicit guest routes and status metadata remain public; /version accepts
-# session, bearer or Basic auth.
+# Explicit guest routes and the secret status routes need no credentials, but a
+# guest needs the toggle of the operation (site.interface.api.guest_routes);
+# /version accepts session, bearer or Basic auth.
 
 # head=reject refuses one-time HEAD reads after GET authentication; GET is unchanged.
 # Secrets - Authenticated (session; or a bearer token from POST /token when enabled)
@@ -35,7 +36,7 @@ POST   /secret/:identifier/reveal                 V3::Logic::Secrets::RevealSecr
 # is set.
 POST   /token                                     V3::Logic::Auth::GenerateToken response=json auth=sessionauth,basicauth
 
-# Meta/Public endpoints (static information, no auth required)
+# Meta/Public endpoints (no credentials required)
 # The two status routes read the guest show toggle (GuestRouteGating). noauth
 # reads the session only, so a request with a bearer token or an API key is a
 # guest here.

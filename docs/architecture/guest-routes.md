@@ -32,8 +32,9 @@ string) and returns at most 25 receipts. It uses the `receipt` guest-route toggl
 The toggles in [Configuration](#configuration) apply to a guest: a request to
 which the route gives no account. A request with valid credentials that the
 route reads is not a guest, and the toggles do not apply to it. The V2 routes
-in this table read an API key (Basic authentication), except the routes under
-`/api/v2/guest/`: those read a session only, as the V3 routes in this table do.
+in this table read an API key (Basic authentication) or a session, except the
+routes under `/api/v2/guest/`: those read a session only, as the V3 routes in
+this table do.
 
 | Toggle | V3 routes | V2 routes |
 | ------ | --------- | --------- |
