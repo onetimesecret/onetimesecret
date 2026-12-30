@@ -422,8 +422,7 @@ export const useOrganizationStore = defineStore('organization', () => {
         throw new Error('Unable to create organization. Please try again.');
       }
       organizations.value.push(orgResult.data.record);
-      // Back can dismiss the creation page while the request is in flight.
-      // Keep the new workspace in the list, but only switch if the page is still open.
+      // Keep the new workspace listed even if Back has already started.
       if (shouldSelect()) await selectOrganization(orgResult.data.record);
 
       return orgResult.data.record;
