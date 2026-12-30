@@ -597,14 +597,14 @@ module Auth::Config::Hooks
       auth.auth_class_eval do
         def omniauth_email
           info  = omniauth_info || {}
-          claim = info['email']
+          claim = Auth::Config::Hooks::OmniAuth.bounded_email_claim(info['email'])
           if Auth::Config::Hooks::OmniAuth.blank_claim?(claim)
             raw   = (omniauth_extra && omniauth_extra['raw_info']) || {}
-            claim = raw['mail']
+            claim = Auth::Config::Hooks::OmniAuth.bounded_email_claim(raw['mail'])
           end
           return nil if Auth::Config::Hooks::OmniAuth.blank_claim?(claim)
 
-          Auth::Config::Hooks::OmniAuth.trimmed_claim(claim)
+          claim
         end
       end
       # rubocop:enable Lint/NestedMethodDefinition
