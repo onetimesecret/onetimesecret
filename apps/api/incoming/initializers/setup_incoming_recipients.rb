@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'digest/sha2'
+require 'onetime/utils/email_format'
 
 module Onetime
   module Initializers
@@ -43,7 +44,7 @@ module Onetime
           raise OT::Problem, '[IncomingSecrets] site.secret must be configured before enabling incoming secrets'
         end
 
-        raw_recipients.each do |recipient|
+        raw_recipients.each_with_index do |recipient, index|
           # Skip nil entries (from unset env vars)
           next if recipient.nil?
 
@@ -61,6 +62,11 @@ module Onetime
           end
 
           next if email.empty?
+
+          unless Onetime::Utils::EmailFormat.single_mailbox?(email)
+            OT.lw "[IncomingSecrets] Skipping recipient #{index + 1}: expected a single mailbox"
+            next
+          end
 
           # Generate a hash for this email
           # Use site secret as salt for consistency within process lifetime

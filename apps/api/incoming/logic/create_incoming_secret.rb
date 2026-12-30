@@ -6,6 +6,7 @@ require 'onetime/jobs/publisher'
 require 'onetime/logic/passphrase_validation'
 require 'onetime/security/no_client_ip'
 require 'onetime/security/incoming_rate_limiter'
+require 'onetime/utils/email_format'
 
 require_relative 'base'
 
@@ -116,11 +117,10 @@ module Incoming
 
         resolve_config
 
-        # Corruption guard: email was validated at config time, this catches
-        # data corruption or misconfigured storage. Uses Truemail :regex mode
-        # (no DNS) since this runs on every incoming secret creation.
-        # Flow: POST /api/incoming/secret -> resolve_recipient -> resolve_config -> here
-        unless Truemail.validate(recipient_email.to_s, with: :regex).result.valid?
+        # A stale lookup can still contain a value Truemail accepts but
+        # delivery refuses. Check both locally before creating the secret.
+        unless Onetime::Utils::EmailFormat.single_mailbox?(recipient_email) &&
+               Truemail.validate(recipient_email.to_s, with: :regex).result.valid?
           secret_logger.error '[IncomingSecret] Lookup returned invalid email for hash', recipient_hash: @recipient_hash
           raise_form_error 'Invalid recipient configuration'
         end
