@@ -38,6 +38,9 @@ module OrganizationAPI::Logic
           @organizations = Onetime::Organization.load_multi(org_ids).compact.reject(&:archived?) if org_ids.any?
         end
 
+        # On a custom domain the session reaches only the domain's organization.
+        @organizations = @organizations.select { |org| session_scope.admits?(org) }
+
         OT.ld "[ListOrganizations] Found #{@organizations.size} organizations"
 
         success_data

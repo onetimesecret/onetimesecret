@@ -47,6 +47,9 @@ module AccountAPI::Logic
       # it is withheld from one (ADR-041). The response contract allows null.
       def visible_apitoken
         return nil if Onetime::Session::Impersonation.active_context?
+        # The key works on every host and for every organization of the
+        # account, so a session on a custom domain does not read it.
+        return nil unless session_scope.account_wide?(cust)
 
         cust.apitoken
       end

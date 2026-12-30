@@ -47,6 +47,15 @@ module InviteAPI::Logic
           )
         end
 
+        # On a custom domain a session joins only the organization that owns
+        # the domain.
+        unless session_scope.admits?(@organization)
+          raise Onetime::Forbidden.new(
+            'Open this invitation on the main site',
+            error_key: 'api.invite.errors.other_organization_on_custom_domain',
+          )
+        end
+
         # Check if invitation is still pending
         raise_already_processed(@invitation) unless @invitation.pending?
 

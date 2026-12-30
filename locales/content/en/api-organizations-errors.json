@@ -23,6 +23,11 @@
     "context": "Returned when a non-member attempts a member-only operation",
     "content_hash": "f66f4a60"
   },
+  "api.organizations.errors.create_on_custom_domain": {
+    "text": "Sign in on the main site to create an organization",
+    "context": "Returned when a session on a custom domain asks to create an organization",
+    "content_hash": "307ad0d9"
+  },
   "api.organizations.errors.organization_admin_required": {
     "text": "Only organization owners and admins can perform this action",
     "context": "Generic fallback for verify_organization_admin when callers don't pass a per-action key",

@@ -143,7 +143,7 @@ module V1
       logic.display_domain  = req.env['onetime.display_domain']
       logic.ip_match        = req.env['otto.ip_match']
       if logic.is_a?(V1::Logic::Secrets::BaseSecretAction)
-        context = Onetime::Application::OrganizationLoader.load_organization_context(cust, nil, req.env)
+        context = Onetime::Application::OrganizationLoader.load_organization_context(cust, nil, req.env, session_auth: false)
         raise Onetime::FormError, 'Organization context unavailable' if context[:domain_scope_refused]
 
         logic.auth_org = context[:organization]

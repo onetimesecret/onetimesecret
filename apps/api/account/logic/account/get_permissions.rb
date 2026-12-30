@@ -186,7 +186,7 @@ module AccountAPI::Logic
 
       def load_user_organizations_with_memberships
         # Get all organizations for this user via Familia participation
-        organizations = cust.organization_instances.to_a.reject(&:archived?)
+        organizations = cust.organization_instances.to_a.reject(&:archived?).select { |org| session_scope.admits?(org) }
 
         # Pair each org with its membership
         organizations.filter_map do |org|
@@ -321,7 +321,7 @@ module AccountAPI::Logic
 
       def load_organization_resource!
         @resource = Onetime::Organization.find_by_extid(resource_id)
-        raise_not_found_error('Organization not found') unless @resource
+        raise_not_found_error('Organization not found') unless @resource && session_scope.admits?(@resource)
 
         @organization = @resource
       end

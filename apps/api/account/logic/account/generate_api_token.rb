@@ -32,6 +32,7 @@ module AccountAPI::Logic
         end
 
         verify_authenticated!
+        require_account_wide_session!
 
         # A key that opens nothing is not worth issuing, and the rotation would
         # replace the one that works again once the API is back on.

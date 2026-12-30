@@ -36,6 +36,15 @@ module OrganizationAPI::Logic
         # Require authenticated user
         verify_authenticated!
 
+        # On a custom domain the session reaches only the domain's
+        # organization. A new one would not be reachable there.
+        if session_scope.restricted?
+          raise Onetime::Forbidden.new(
+            'Sign in on the main site to create an organization',
+            error_key: 'api.organizations.errors.create_on_custom_domain',
+          )
+        end
+
         # Validate display_name (basic validation before quota check)
         if display_name.empty?
           raise_form_error(
