@@ -42,7 +42,7 @@ interface ValidationErrors {
   submission?: string;
 }
 
-function isSettingsRejection(field: unknown, key: unknown) {
+function isSettingsRejection(field: unknown, key: unknown): field is 'recipient' | 'passphrase' {
   return (
     (field === 'recipient' && key === 'api.incoming.errors.invalid_recipient') ||
     (field === 'passphrase' && key === 'api.secrets.errors.passphrase_required')
@@ -126,7 +126,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     () => (requiredByServer.value = false)
   );
   const rejectedMemo = ref<{ value: string; message: string }>();
-  const settingsRejected = ref(false);
+  const rejectedSetting = ref<'recipient' | 'passphrase'>();
   const settingsUnavailable = ref(false);
   const memoRequired = computed(
     () => customDomain.value && (requiredByServer.value || !!incomingStore.config?.memo_required)
@@ -166,7 +166,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const recoveringDraft = computed(
     () =>
       !isFeatureEnabled.value &&
-      (settingsRejected.value || !!rejectedMemo.value) &&
+      (!!rejectedSetting.value || !!rejectedMemo.value) &&
       !!form.value.secret
   );
   const passphraseRequired = computed(
@@ -184,6 +184,16 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
         config: bootstrap.secret_options?.passphrase,
       })
   );
+  // Dismiss only the rejection the sender just corrected. Other submission
+  // errors still need to be visible after editing the form.
+  watch([() => form.value.recipientId, passphraseValid], ([recipient, valid]) => {
+    if (
+      (rejectedSetting.value === 'recipient' && recipient) ||
+      (rejectedSetting.value === 'passphrase' && valid)
+    ) {
+      errors.value.submission = undefined;
+    }
+  });
   const isFormValid = computed(() =>
     Boolean(
       !settingsUnavailable.value &&
@@ -216,7 +226,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     notify: (message, severity) => {
       const memoRefused = rejectedMemo.value?.value === form.value.memo;
       if (scope?.active === false) {
-        const earlier = memoRefused || settingsRejected.value
+        const earlier = memoRefused || rejectedSetting.value
           ? t('incoming.previous_submission_rejected', submission.value)
           : t('incoming.previous_submission_unconfirmed', submission.value);
         notifications.enqueue(earlier, severity, 'top');
@@ -284,7 +294,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const clearValidation = () => {
     errors.value = {};
     rejectedMemo.value = undefined;
-    settingsRejected.value = false;
+    rejectedSetting.value = undefined;
     settingsUnavailable.value = false;
   };
 
@@ -341,7 +351,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       await rejectMemo(data.error, data.error_key);
     } else if (isSettingsRejection(data.field, data.error_key)) {
       // Keep the draft mounted even if the new settings disable delivery.
-      settingsRejected.value = true;
+      rejectedSetting.value = data.field;
       await reloadRejectedSettings();
     } else {
       throw error;
@@ -393,7 +403,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
         throw createError(t('incoming.validation_form_errors'), 'human');
       }
 
-      settingsRejected.value = false;
+      rejectedSetting.value = undefined;
       const payload = createPayload();
       // A later form can reload the recipient list before this reply arrives.
       const recipient = recipients.value.find((entry) => entry.digest === payload.recipient);

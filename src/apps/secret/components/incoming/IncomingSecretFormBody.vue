@@ -199,6 +199,17 @@
         :aria-label="t('incoming.secret_content_label')"
         aria-describedby="incoming-unsent"
         class="block w-full rounded-lg border-gray-300 font-mono text-base text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"></textarea>
+      <label v-if="form.memo" class="block text-sm font-medium">
+        {{ memoLabel || t('incoming.memo_label') }}
+        <input
+          type="text"
+          readonly
+          dir="auto"
+          autocomplete="off"
+          :value="form.memo"
+          aria-describedby="incoming-unsent"
+          class="mt-1 w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-900" />
+      </label>
       <button
         type="button"
         class="rounded-lg border border-gray-300 px-5 py-3 font-medium text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:text-white dark:hover:bg-gray-700"

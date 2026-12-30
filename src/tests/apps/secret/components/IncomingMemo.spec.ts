@@ -188,7 +188,9 @@ describe.each([
     expect(submit.element.disabled).toBe(true);
     const correction = needsPassphrase ? 'incoming-passphrase-input' : 'confirm-recipient';
     expect(document.activeElement).toBe(wrapper.get(`[data-testid="${correction}"]`).element);
-    await form.trigger('submit');
+    const alert = '[data-testid="incoming-submission-error"]';
+    expect(wrapper.get(alert).text()).toBe(rejection.error);
+    submit.element.click();
     await flushPromises();
     expect(api.history.post).toHaveLength(1);
 
@@ -199,6 +201,7 @@ describe.each([
       await wrapper.get('[data-testid="confirm-recipient"]').trigger('click');
     }
     expect(submit.element.disabled).toBe(false);
+    expect(wrapper.find(alert).exists()).toBe(false);
     api.onPost('/api/incoming/secret').reply(200, {
       success: true, message: 'Submitted',
       record: {
@@ -242,7 +245,8 @@ describe.each([
       data: { entitlement: 'incoming_secrets', error: 'Unavailable' },
     },
   ])('lets the sender copy or discard the draft when delivery is $reason', async ({ status, data, rejection }) => {
-    const { wrapper, api, submit } = await openForm(page, {});
+    const { wrapper, api, submit, memo } = await openForm(page, {});
+    if (rejection) await memo.setValue('CASE-246');
     api.onPost('/api/incoming/secret').replyOnce(422, rejection ?? {
       field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.',
     });
@@ -256,6 +260,12 @@ describe.each([
     expect(draft.exists()).toBe(true);
     expect(draft.element.value).toBe('example');
     expect(document.activeElement).toBe(draft.element);
+    const reference = wrapper.find<HTMLInputElement>('input[readonly]');
+    expect(reference.exists()).toBe(!!rejection);
+    if (rejection) {
+      expect(reference.element.value).toBe('CASE-246');
+      expect(reference.element.labels?.[0].textContent).toContain('incoming.memo_label');
+    }
     expect(wrapper.text()).toContain('incoming.unsent_draft');
     expect(wrapper.find('[data-testid="incoming-form"], #incoming-recipient, #incoming-memo').exists()).toBe(false);
     expect(wrapper.find('input[type="password"]').exists()).toBe(false);
@@ -263,7 +273,7 @@ describe.each([
 
     await wrapper.get('[data-testid="incoming-discard-draft"]').trigger('click');
     await flushPromises();
-    expect(wrapper.find('textarea, [data-testid="incoming-form"]').exists()).toBe(false);
+    expect(wrapper.find('textarea, input[readonly], [data-testid="incoming-form"]').exists()).toBe(false);
     expect(api.history.get).toHaveLength(2);
     expect(api.history.post).toHaveLength(1);
   });
