@@ -87,6 +87,11 @@
 
   const isAvailable = computed(() => active.value && !linkExpired.value);
   const unconfirmed = computed(() => active.value && linkExpired.value);
+  const recipient = computed(() => {
+    if (record.value?.recipient_name) return record.value.recipient_name;
+    const recipients = record.value?.recipients;
+    return Array.isArray(recipients) ? recipients.join(', ') : recipients;
+  });
 
   const checkOutcome = async (options: { passive: boolean }) => {
     if (!unconfirmed.value || checking.value) return;
@@ -234,32 +239,34 @@
             v-if="details.show_recipients || record.memo"
             class="border-t border-gray-200/60 p-4 sm:p-6 dark:border-gray-700/40">
             <!-- Recipient (primary): who this secret is for -->
+            <!-- prettier-ignore-attribute class -->
             <h3
               v-if="details.show_recipients"
-              class="flex items-center text-lg font-semibold text-gray-900 dark:text-white">
-              <OIcon
-                collection="mdi"
-                name="email-outline"
-                class="mr-2 size-5 shrink-0 text-brand-500 dark:text-brand-400" />
-              <span class="mr-2 text-gray-500 dark:text-gray-400">{{ t('web.COMMON.sent_to') }}</span>
-              <span class="min-w-0 wrap-anywhere">{{
-                record.recipient_name || record.recipients
-              }}</span>
+              class="flex flex-wrap items-center gap-x-2 gap-y-1
+                text-lg font-semibold text-gray-900 dark:text-white">
+              <span class="flex items-center gap-2 text-gray-500 dark:text-gray-400">
+                <OIcon
+                  collection="mdi"
+                  name="email-outline"
+                  class="size-5 shrink-0 text-brand-500 dark:text-brand-400" />
+                {{ t('web.COMMON.sent_to') }}
+              </span>
+              <span class="min-w-0 wrap-anywhere">{{ recipient }}</span>
             </h3>
 
             <!-- Memo (secondary): supporting context -->
             <p
               v-if="record.memo"
-              :class="[
-                'flex items-start text-sm text-gray-600 dark:text-gray-400',
-                details.show_recipients ? 'mt-2 pl-7' : '',
-              ]">
-              <OIcon
-                v-if="!details.show_recipients"
-                collection="mdi"
-                name="text-box-outline"
-                class="mr-2 mt-0.5 size-4 shrink-0 text-gray-400 dark:text-gray-500" />
-              <span class="mr-1 text-gray-500 dark:text-gray-400">{{ t('incoming.memo_label') }}:</span>
+              class="flex flex-wrap items-start gap-1 text-sm text-gray-600 dark:text-gray-400"
+              :class="{ 'mt-2 sm:pl-7': details.show_recipients }">
+              <span class="flex items-center gap-2 text-gray-500 dark:text-gray-400">
+                <OIcon
+                  v-if="!details.show_recipients"
+                  collection="mdi"
+                  name="text-box-outline"
+                  class="size-4 shrink-0 text-gray-400 dark:text-gray-500" />
+                {{ t('incoming.memo_label') }}:
+              </span>
               <span class="min-w-0 wrap-anywhere">{{ record.memo }}</span>
             </p>
           </div>
