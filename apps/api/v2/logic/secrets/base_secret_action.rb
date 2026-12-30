@@ -208,21 +208,40 @@ module V2::Logic
       # Sanitization keeps trash out but does not validate as an email address.
       #
       def process_recipient
-        # Flatten nested `recipient[]` arrays and bound the candidate count so an
-        # oversized list is never fully parsed (a nested array never reaches
-        # sanitize_email). Keep the first valid address; reject rather than
-        # silently drop when a usable address could lie beyond the bound.
-        candidates      = [payload['recipient']].flatten.compact.first(MAX_RECIPIENT_CANDIDATES + 1)
-        @recipient      = candidates.take(MAX_RECIPIENT_CANDIDATES).lazy.filter_map do |value|
-          sanitized = sanitize_email(value, on_error: nil)
-          raise_form_error 'Invalid email address', field: 'recipient', error_type: 'invalid_email' if sanitized.nil?
-
-          sanitized unless sanitized.empty?
-        end.first(1)
-        if @recipient.empty? && candidates.size > MAX_RECIPIENT_CANDIDATES
+        # Collect recipient candidates incrementally, descending into nested
+        # `recipient[]` arrays and stopping at the first usable address or once
+        # MAX_RECIPIENT_CANDIDATES have been examined, so a large list is never
+        # copied or fully parsed. Reject rather than silently drop when the cap
+        # is reached before a usable address is found.
+        @recipient          = []
+        @recipient_examined = 0
+        @recipient_overflow = false
+        catch(:recipient_done) { scan_recipient_candidate(payload['recipient']) }
+        if @recipient.empty? && @recipient_overflow
           raise_form_error 'Too many recipient addresses', field: 'recipient', error_type: 'invalid_email'
         end
-        @recipient_safe = recipient.collect { |r| OT::Utils.obscure_email(r) }
+        @recipient_safe     = recipient.collect { |r| OT::Utils.obscure_email(r) }
+      end
+
+      # Depth-first, bounded walk for #process_recipient. Throws :recipient_done
+      # as soon as a usable address is found or the candidate cap is exceeded, so
+      # neither the list nor its nesting is traversed or copied in full.
+      def scan_recipient_candidate(value)
+        return value.each { |child| scan_recipient_candidate(child) } if value.is_a?(Array)
+        return if value.nil?
+
+        if @recipient_examined >= MAX_RECIPIENT_CANDIDATES
+          @recipient_overflow = true
+          throw :recipient_done
+        end
+        @recipient_examined += 1
+
+        sanitized = sanitize_email(value, on_error: nil)
+        raise_form_error 'Invalid email address', field: 'recipient', error_type: 'invalid_email' if sanitized.nil?
+        return if sanitized.empty?
+
+        @recipient = [sanitized]
+        throw :recipient_done
       end
 
       # Capture the selected domain the link is meant for, as long as it's
