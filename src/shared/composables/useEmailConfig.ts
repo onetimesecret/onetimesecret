@@ -127,6 +127,22 @@ function sameSender(a: EmailConfigFormState, b: EmailConfigFormState): boolean {
   );
 }
 
+// Take the saved value of each field that still has its baseline text. The
+// others are edits, and stay as typed.
+function mergeSender(
+  current: EmailConfigFormState,
+  baseline: EmailConfigFormState,
+  saved: EmailConfigFormState
+): EmailConfigFormState {
+  return {
+    from_name: current.from_name === baseline.from_name ? saved.from_name : current.from_name,
+    from_address:
+      current.from_address === baseline.from_address ? saved.from_address : current.from_address,
+    reply_to: current.reply_to === baseline.reply_to ? saved.reply_to : current.reply_to,
+    enabled: current.enabled === baseline.enabled ? saved.enabled : current.enabled,
+  };
+}
+
 // Preserve explicit client errors, including the missing-domain redirect.
 // Timeouts, server errors and unreadable responses leave the outcome uncertain.
 function isSaveRejected(error: unknown): boolean {
@@ -291,8 +307,10 @@ export function useEmailConfig(domainExtId: string) {
   };
 
   const finishSave = (submitted: EmailConfigFormState) => {
-    if (!savedFormState.value || !sameSender(formState.value, submitted)) return;
-    formState.value = { ...savedFormState.value };
+    if (!savedFormState.value) return;
+    const unchanged = sameSender(formState.value, submitted);
+    formState.value = mergeSender(formState.value, submitted, savedFormState.value);
+    if (!unchanged) return;
     notifications.show(t('web.domains.email.update_success'), 'success', 'top');
   };
 
@@ -306,13 +324,20 @@ export function useEmailConfig(domainExtId: string) {
       return undefined;
     }
 
+    const previous = savedFormState.value;
     recordSender(config);
     unconfirmedDraft.value = undefined;
     // Both sender endpoints collapse ASCII whitespace in the display name.
     // Only normalize the comparison with the server, never the current draft.
     const expected = senderPayload(submitted);
     expected.from_name = expected.from_name.replace(/[ \t\n\r\f\v]+/g, ' ');
-    return config !== null && sameSender(configToFormState(config), expected);
+    const confirmed = config !== null && sameSender(configToFormState(config), expected);
+    // The submitted text is still a draft. Only refresh the fields that the
+    // owner has not changed since the sender was last read.
+    if (!confirmed && previous && savedFormState.value) {
+      formState.value = mergeSender(formState.value, previous, savedFormState.value);
+    }
+    return confirmed;
   };
 
   const retrySaveCheck = async () => {
@@ -384,14 +409,15 @@ export function useEmailConfig(domainExtId: string) {
   const canApplyValidation = (sender: CustomDomainEmailConfig | null) =>
     !isSaving.value && emailConfig.value === sender;
 
-  // A check may update a clean form, but the owner can edit the sender while
-  // either the initial request or a follow-up read is in flight.
+  // The owner can edit the sender while either the initial request or a
+  // follow-up read is in flight. Keep those edits and refresh the other fields.
+  // An unconfirmed save still needs the earlier snapshot for its comparison.
   const applyValidation = (config: CustomDomainEmailConfig) => {
     emailConfig.value = config;
-    if (!hasUnsavedChanges.value) {
-      formState.value = configToFormState(config);
-      savedFormState.value = { ...formState.value };
-    }
+    if (needsSaveCheck.value || !savedFormState.value) return;
+    const saved = configToFormState(config);
+    formState.value = mergeSender(formState.value, savedFormState.value, saved);
+    savedFormState.value = saved;
   };
 
   const validateDomain = async () => {

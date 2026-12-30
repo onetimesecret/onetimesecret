@@ -1,6 +1,7 @@
 Fixed
 -----
 
-- Checking DNS keeps unsaved changes to a custom domain's email sender.
-  If you edit a field while saving, the newer value stays in the form
-  for the next update. (#3550)
+- When you edit one Email Sending field, a DNS check or a save now
+  updates the fields that you did not change, and Discard uses the
+  latest saved values. Before, the next update could replace a Reply-To
+  address that was changed in another window. (#3550)

@@ -26,7 +26,7 @@ test('a sender can check DNS, save and keep editing before the reply arrives', a
       enabled: true,
       from_address: 'no-reply@' + domain.display_domain,
       from_name: 'Support',
-      reply_to: null,
+      reply_to: 'team@example.com',
       verification_status: 'pending',
       dns_records: [],
       last_validated_at: null,
@@ -39,6 +39,8 @@ test('a sender can check DNS, save and keep editing before the reply arrives', a
     const verified = {
       ...config,
       verification_status: 'verified',
+      // Changed in another window since the page loaded.
+      reply_to: 'updated@example.com',
       dns_check_completed_at: 1735681550,
       provider_check_completed_at: 1735681550,
     };
@@ -66,13 +68,13 @@ test('a sender can check DNS, save and keep editing before the reply arrives', a
     const update = page.getByRole('button', { name: 'Update', exact: true });
     await expect(name).toHaveValue('Support');
     await name.fill('Help desk');
-    await reply.fill('team@example.com');
+    await expect(reply).toHaveValue('team@example.com');
     await page.getByRole('button', { name: 'Re-validate' }).press('Enter');
     await expect(page.getByRole('status').filter({ hasText: 'Domain verified' })).toBeVisible({
       timeout: 10000,
     });
     await expect(name).toHaveValue('Help desk');
-    await expect(reply).toHaveValue('team@example.com');
+    await expect(reply).toHaveValue('updated@example.com');
     await update.press('Enter');
     await expect.poll(() => writes.length).toBe(1);
     await name.fill('Help desk West');
@@ -82,10 +84,10 @@ test('a sender can check DNS, save and keep editing before the reply arrives', a
     await expect(name).toBeFocused();
     await page.getByRole('button', { name: 'Discard Changes' }).click();
     await expect(name).toHaveValue('Help desk');
-    await expect(reply).toHaveValue('team@example.com');
+    await expect(reply).toHaveValue('updated@example.com');
     await expect(update).toBeDisabled();
     expect(writes).toEqual([
-      expect.objectContaining({ from_name: 'Help desk', reply_to: 'team@example.com' }),
+      expect.objectContaining({ from_name: 'Help desk', reply_to: 'updated@example.com' }),
     ]);
   } finally {
     finishSave();

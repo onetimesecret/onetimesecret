@@ -1,5 +1,5 @@
 AI Assistance
 -------------
 
-- Codex reproduced lost edits in email sender settings, updated the form
-  and added regression tests for delayed replies. (#3550)
+- Codex and Claude found that Email Sending kept old values in unedited
+  fields, updated the form and added regression tests. (#3550)
