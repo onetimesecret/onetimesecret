@@ -261,7 +261,11 @@ def suffix_key(suffix: str) -> list[tuple[int, int | str]]:
 
 
 def previous_tag(tag: str, candidates: list[str]) -> str | None:
-    """The release this one follows, among the tags its commit contains.
+    """The release this one follows, by version number.
+
+    The candidates are all the tags, not only those in this one's history: a
+    release is tagged on main, and develop, where the next version's first
+    pre-release is tagged, does not contain that merge.
 
     A release follows the release before it. A pre-release follows the
     newest of: the release before it, and the earlier pre-releases of its
@@ -409,8 +413,8 @@ def describe(tag: str, project_url: str, message: str | None = None) -> str:
     parts.append(container_images(tag))
 
     links = [f"[Changelog]({project_url}/-/blob/{tag}/{CHANGELOG})"]
-    merged = git("tag", "--list", "v*", "--merged", f"refs/tags/{tag}")
-    previous = previous_tag(tag, merged.split()) if merged else None
+    tags = git("tag", "--list", "v*")
+    previous = previous_tag(tag, tags.split()) if tags else None
     if previous:
         links.append(f"[Contribution records]({project_url}/-/compare/{previous}...{tag})")
     parts.append(" · ".join(links))
