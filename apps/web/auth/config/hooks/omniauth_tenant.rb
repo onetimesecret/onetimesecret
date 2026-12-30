@@ -521,6 +521,14 @@ module Auth::Config::Hooks
           request.halt
         end
 
+        # The strategy ran with the record that omniauth_setup loaded, and it
+        # has talked to the provider since. Read the record again: a sign-in
+        # does not outlast the configuration it started with. The current
+        # record replaces the copy for everything that follows.
+        request.env['onetime.tenant_sso_config'] = HELPERS.enforce_current_tenant_config!(
+          current_domain, self, used: injected_config
+        )
+
         # ────────────────────────────────────────────────────────────────
         # TENANT SSO EMAIL-DOMAIN ALLOWLIST
         # ────────────────────────────────────────────────────────────────
@@ -700,6 +708,46 @@ module Auth::Config::Hooks
       return false if host.to_s.empty?
 
       Onetime::Middleware::DomainStrategy.canonical_host?(host)
+    end
+
+    # Halt the callback when the SSO configuration that the strategy ran with
+    # is no longer the domain's (SsoConfig.sign_in_refusal_reason).
+    #
+    # A configuration that is gone, disabled or withheld gets the answer that
+    # a new sign-in on the domain gets. One with other credentials gets
+    # sso_failed, because a new sign-in works.
+    #
+    # @param custom_domain [Onetime::CustomDomain] the flow's validated domain
+    # @param rodauth [Rodauth] Rodauth instance (for session + redirect)
+    # @param used [Onetime::CustomDomain::SsoConfig, nil] the record that
+    #   omniauth_setup injected on this request
+    # @return [Onetime::CustomDomain::SsoConfig] the record as stored now
+    def self.enforce_current_tenant_config!(custom_domain, rodauth, used:)
+      domain_id = custom_domain.identifier
+      stored    = Onetime::CustomDomain::SsoConfig.find_by_domain_id(domain_id)
+      reason    = Onetime::CustomDomain::SsoConfig.sign_in_refusal_reason(domain_id, used: used, stored: stored)
+      return stored if reason.nil?
+
+      host = public_host(rodauth.request)
+      refuse_if_awaiting_verification(host, custom_domain, stored, reason, rodauth)
+
+      clear_pending_tenant_context(rodauth.session)
+
+      Auth::Logging.log_auth_event(
+        :omniauth_tenant_config_not_current,
+        level: :warn,
+        host: host,
+        domain_id: domain_id,
+        reason: reason,
+      )
+
+      error = reason == :sso_config_changed ? 'sso_failed' : 'sso_not_configured'
+      # With the copy that was used: the outcome belongs to that
+      # configuration, and nothing is recorded once it was replaced.
+      Onetime::CustomDomain::SsoSigninOutcome.record_failure!(
+        domain_id, stage: 'callback', code: error, config: used, provider_type: used&.provider_type
+      )
+      rodauth.send(:redirect, "/signin?auth_error=#{error}")
     end
 
     # Enforce a tenant's SSO email-domain allowlist, halting the callback when

@@ -42,7 +42,7 @@ module Auth
     class JoinDomainOrganization
       include Onetime::LoggerMethods
 
-      attr_reader :customer, :domain_id, :address_hold, :ownership_generation
+      attr_reader :customer, :domain_id, :address_hold, :ownership_generation, :sso_config
 
       # @param customer [Onetime::Customer] The authenticated customer
       # @param domain_id [String] The custom domain identifier (domainid)
@@ -53,11 +53,15 @@ module Auth
       #   ownership_generation when the sign-in was validated. The provider
       #   that vouched for the person belongs to that organization, so nobody
       #   joins the one that received the domain since. nil is not checked.
-      def initialize(customer:, domain_id:, address_hold: nil, ownership_generation: nil)
+      # @param sso_config [Onetime::CustomDomain::SsoConfig, nil] the SSO
+      #   configuration the sign-in was validated with. Nobody joins through
+      #   one that was disabled, replaced or deleted since. nil is not checked.
+      def initialize(customer:, domain_id:, address_hold: nil, ownership_generation: nil, sso_config: nil)
         @customer             = customer
         @domain_id            = domain_id
         @address_hold         = address_hold
         @ownership_generation = ownership_generation
+        @sso_config           = sso_config
       end
 
       # Execute the operation
@@ -102,8 +106,14 @@ module Auth
         # address is not in doubt, otherwise creates membership directly.
         # provisioning_source: 'sso' attributes lifecycle to the JIT path
         # regardless of prior invite state.
-        sso_config = Onetime::CustomDomain::SsoConfig.find_by_domain_id(domain.identifier)
-        scope_id   = sso_config&.grant_org_scope? ? nil : domain.objid
+        stored_config = Onetime::CustomDomain::SsoConfig.find_by_domain_id(domain.identifier)
+        if sso_config
+          refusal = Onetime::CustomDomain::SsoConfig.sign_in_refusal_reason(
+            domain.identifier, used: sso_config, stored: stored_config
+          )
+          return skip_result("SSO configuration no longer current (#{refusal}): #{domain_id}") if refusal
+        end
+        scope_id      = stored_config&.grant_org_scope? ? nil : domain.objid
 
         membership = Onetime::OrganizationMembership.ensure_membership(
           organization,
