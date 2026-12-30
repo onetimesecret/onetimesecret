@@ -3,6 +3,7 @@ import DashboardIndex from '@/apps/workspace/dashboard/DashboardIndex.vue';
 import { mockReceiptRecent } from '@/tests/fixtures/receipt.fixture';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
+import { captureAppLogs, captureConsole } from '@tests/utils/appLogs';
 import { useRealRouter } from '@tests/utils/routerSetup';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,7 +26,7 @@ function receipt(id: string, created: number) {
   };
 }
 
-async function dashboard() {
+async function dashboard(records: ReturnType<typeof receipt>[] = [], receiptPage = true) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/dashboard', component: { render: () => null } }],
@@ -37,14 +38,14 @@ async function dashboard() {
   });
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', { clipboard: { writeText } });
-  const records: ReturnType<typeof receipt>[] = [];
-  const get = vi.fn(async () => ({
+  const list = () => ({
     data: {
       records: [...records],
       count: records.length,
       details: { ...mockReceiptRecent.details, pending_receipts: records, revealed_receipts: [] },
     },
-  }));
+  });
+  const get = vi.fn<() => Promise<{ data: unknown }>>(async () => list());
   const post = vi.fn();
   const pinia = createTestingPinia({
     createSpy: vi.fn,
@@ -53,6 +54,7 @@ async function dashboard() {
       bootstrap: {
         authenticated: true,
         authStatus: 'authenticated',
+        ui: { capabilities: { receipt: receiptPage } },
         domains_enabled: true,
         site_host: 'site.invalid',
         secret_options: { default_ttl: 300, ttl_options: [300] },
@@ -91,10 +93,75 @@ async function dashboard() {
     expect(get).toHaveBeenCalledTimes(reads + 1);
   }
 
-  return { wrapper, records, create, writeText, post };
+  return { wrapper, records, create, writeText, post, get, list };
 }
 
 describe('Stay on page confirmation', () => {
+  const copy = 'button[title="web.LABELS.copy_to_clipboard"]';
+  const retry = '[data-testid="receipt-list-retry"]';
+  const confirmation = '[data-testid="unlisted-receipt"]';
+
+  it.each(['503', 'html', 'empty'])('keeps the new receipt reachable after %s', async (failure) => {
+    const now = Math.floor(Date.now() / 1000);
+    const prior = failure === 'empty' ? [] : [receipt('prior', now - 10)];
+    const { wrapper, create, records, get, post, writeText } = await dashboard(prior);
+    await vi.waitFor(() => expect(wrapper.findAll(copy)).toHaveLength(prior.length));
+    if (failure === 'html') {
+      captureConsole('error');
+      get.mockResolvedValueOnce({ data: '<html>Maintenance</html>' });
+    } else {
+      captureAppLogs();
+      get.mockRejectedValueOnce({ response: { status: 503 } });
+    }
+    const own = receipt('own', now);
+    records.unshift(own);
+    await create(own);
+
+    expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('');
+    expect(wrapper.get(confirmation).text()).toContain('web.receipt.created_success');
+    expect(wrapper.get(confirmation).get('a').attributes('to')).toBe('/receipt/receipt-own');
+    expect(wrapper.findAll(copy).some((button) => button.isVisible())).toBe(false);
+    expect(wrapper.get(retry).text()).toBe('web.secrets.guest_read_retry');
+    await wrapper.get(retry).trigger('click');
+    await flushPromises();
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(post).toHaveBeenCalledOnce();
+    expect(wrapper.find(retry).exists()).toBe(false);
+    expect(wrapper.find(confirmation).exists()).toBe(false);
+    await vi.waitFor(() => expect(wrapper.get(copy).isVisible()).toBe(true));
+    await wrapper.get(copy).trigger('click');
+    await flushPromises();
+    expect(writeText.mock.calls[0][0] === 'https://own.invalid/secret/secret-own').toBe(true);
+  });
+
+  it('hides the previous actions until the new list arrives', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const { wrapper, create, records, get, list } = await dashboard([receipt('prior', now - 1)]);
+    let finish!: () => void;
+    get.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve(list());
+    }));
+    const own = receipt('own', now);
+    records.unshift(own);
+    await create(own);
+    expect(wrapper.get(confirmation).get('a').attributes('to')).toBe('/receipt/receipt-own');
+    expect(wrapper.findAll(copy).some((button) => button.isVisible())).toBe(false);
+    expect(wrapper.find(retry).exists()).toBe(false);
+    finish();
+    await flushPromises();
+    expect(wrapper.find(confirmation).exists()).toBe(false);
+    expect(wrapper.get('[data-testid="created-receipt"]').isVisible()).toBe(true);
+  });
+
+  it('offers retry without a disabled receipt route', async () => {
+    captureAppLogs();
+    const { wrapper, create, get } = await dashboard([], false);
+    get.mockRejectedValueOnce({ response: { status: 503 } });
+    await create(receipt('own', Math.floor(Date.now() / 1000)));
+    expect(wrapper.get(confirmation).find('a').exists()).toBe(false);
+    expect(wrapper.get(retry).isVisible()).toBe(true);
+  });
+
   it.each([0, 1])('offers this tab’s link first when another is %i second(s) newer', async (gap) => {
     const { wrapper, records, create, writeText } = await dashboard();
     const now = Math.floor(Date.now() / 1000);
