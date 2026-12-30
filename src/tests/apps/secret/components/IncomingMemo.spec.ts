@@ -259,6 +259,28 @@ describe.each([
     expect(api.history.post).toHaveLength(1);
   });
 
+  it.each(changes)('lets the sender send again when the reloaded settings accept a rejected $rejection.field', async ({ rejection }) => {
+    const { wrapper, submit, api } = await openForm(page, {});
+    api.onPost('/api/incoming/secret').replyOnce(422, rejection);
+    api.onGet('/api/incoming/config').networkError();
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(submit.element.disabled).toBe(true);
+
+    api.onGet('/api/incoming/config').reply(200, {
+      config: { enabled: true, recipients: [{ digest: 'abc', display_name: 'Support' }] },
+    });
+    const retry = wrapper.get<HTMLButtonElement>('[data-testid="incoming-retry-settings"]');
+    retry.element.focus();
+    await retry.trigger('click');
+    dropFocus();
+    await flushPromises();
+    expect(wrapper.find('[data-testid="incoming-submission-error"]').exists()).toBe(false);
+    expect(submit.element.disabled).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get('textarea').element);
+    expect(api.history.post).toHaveLength(1);
+  });
+
   it('retries a failed settings read without resending the rejected draft', async () => {
     const { wrapper, memo, submit, api } = await openForm(page, {});
     await memo.setValue('CASE-246');

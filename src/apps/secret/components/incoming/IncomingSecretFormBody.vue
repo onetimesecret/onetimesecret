@@ -161,7 +161,9 @@
       await refresh;
     } finally {
       refreshing.value = undefined;
-      await refocus(focused, invalidField);
+      // The retry button leaves the page after a successful read. With nothing
+      // to correct, the message takes the focus.
+      await refocus(focused, () => invalidField() ?? formRef.value?.querySelector('textarea'));
     }
   };
 </script>

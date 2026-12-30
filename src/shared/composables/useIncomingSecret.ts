@@ -322,6 +322,11 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const reloadRejectedSettings = async () => {
     if (scope?.active === false) return;
     settingsUnavailable.value = !(await refreshSettings());
+    // The settings can be back to what the draft already meets. Nothing is
+    // left to correct then, so no later edit would dismiss the rejection.
+    if (!settingsUnavailable.value && form.value.recipientId && passphraseValid.value) {
+      errors.value.submission = undefined;
+    }
   };
 
   // Keep the localized message next to the rejected memo until it is corrected.
