@@ -5,7 +5,7 @@
   import SecretLinksTable from '@/apps/secret/components/SecretLinksTable.vue';
   import { useBackgroundRefresh } from '@/shared/composables/useBackgroundRefresh';
   import { useListCountAnnouncement } from '@/shared/composables/useListCountAnnouncement';
-  import { useRecentSecrets } from '@/shared/composables/useRecentSecrets';
+  import { receiptRouteFor, useRecentSecrets } from '@/shared/composables/useRecentSecrets';
   import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { receiptPageEnabled } from '@/shared/utils/receiptPage';
   import { ref, onMounted, computed, watch } from 'vue';
@@ -76,14 +76,46 @@
     () => initialLoadDone.value
   );
 
+  // A successful creation can precede its list entry. Keep the previous
+  // row's Copy and Open out of reach until the refresh has caught up.
+  const refreshingReceiptId = ref<string>();
+  const refreshAfterCreation = async (id: string) => {
+    refreshingReceiptId.value = id;
+    try {
+      await fetch();
+    } finally {
+      if (refreshingReceiptId.value === id) refreshingReceiptId.value = undefined;
+    }
+  };
+  const unlistedReceipt = computed(() => {
+    const id = props.createdReceiptId;
+    if (!isAuthenticated.value || !id) return;
+    if (refreshingReceiptId.value !== id && !listLoadFailed.value) return;
+    return records.value.some((record) => record.extid === id) ? undefined : id;
+  });
+  const receiptRoute = computed(() => receiptRouteFor({ extid: unlistedReceipt.value }));
+
+  // Hiding the entire table blurs an open memo editor and can save a
+  // partial draft. Omit only the share links from the displayed rows.
+  const displayRecords = computed(() =>
+    unlistedReceipt.value
+      ? records.value.map((record) => ({ ...record, secretExtid: undefined }))
+      : records.value
+  );
+
   const showLoading = computed(
     () => isAuthenticated.value && !initialLoadDone.value && !hasRecords.value
   );
-  const showRetry = computed(() =>
-    isAuthenticated.value
-      ? initialLoadDone.value && !hasRecords.value && listLoadFailed.value
-      : records.value.some((record) => record.statusUnknown)
-  );
+  const showRetry = computed(() => {
+    if (!isAuthenticated.value) return records.value.some((record) => record.statusUnknown);
+    if (unlistedReceipt.value) return listLoadFailed.value;
+    return initialLoadDone.value && !hasRecords.value && listLoadFailed.value;
+  });
+  const showTable = computed(() => {
+    if (hasRecords.value) return true;
+    if (!isAuthenticated.value) return !guestStorageFailed.value;
+    return !showLoading.value && !showRetry.value && !unlistedReceipt.value;
+  });
   const retryingList = ref(false);
   const retrying = computed(() =>
     isAuthenticated.value ? retryingList.value : guestStatusPending.value
@@ -188,6 +220,7 @@
   // Expose fetch for parent components to trigger refresh
   defineExpose({
     fetch,
+    refreshAfterCreation,
   });
 </script>
 
@@ -278,6 +311,20 @@
     </p>
 
     <div :id="tableId">
+      <div role="status" class="text-sm font-medium text-emerald-800 dark:text-emerald-300">
+        <p
+          v-if="unlistedReceipt"
+          data-testid="unlisted-receipt"
+          class="mb-3">
+          {{ t('web.receipt.created_success') }}
+          <RouterLink
+            v-if="receiptRoute"
+            :to="receiptRoute"
+            class="ms-1 underline">
+            {{ t('web.TITLES.receipt') }}
+          </RouterLink>
+        </p>
+      </div>
       <p
         v-if="showLoading"
         role="status"
@@ -350,13 +397,13 @@
           data-testid="receipt-list-retry"
           :aria-disabled="retrying"
           @click="retry">
-          {{ t('web.secrets.receipt_load_retry') }}
+          {{ unlistedReceipt ? t('web.secrets.guest_read_retry') : t('web.secrets.receipt_load_retry') }}
         </button>
       </div>
-      <!-- Keep guest rows mounted during an outage, including any open memo editor. -->
+      <!-- Keep existing rows mounted during an outage, including any open memo editor. -->
       <SecretLinksTable
-        v-if="isAuthenticated ? !showLoading && !showRetry : hasRecords || !guestStorageFailed"
-        :records="records"
+        v-if="showTable"
+        :records="displayRecords"
         :created-receipt-id="createdReceiptId"
         :aria-labelledby="'recent-secrets-heading'"
         @update:memo="handleUpdateMemo" />

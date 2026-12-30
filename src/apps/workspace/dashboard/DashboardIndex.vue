@@ -68,7 +68,7 @@
 
   const handleSecretCreated = (receipt: LocalReceipt) => {
     createdReceiptId.value = receipt.receiptExtid;
-    recentSecretsTableRef.value?.fetch();
+    void recentSecretsTableRef.value?.refreshAfterCreation(receipt.receiptExtid);
   };
 </script>
 
