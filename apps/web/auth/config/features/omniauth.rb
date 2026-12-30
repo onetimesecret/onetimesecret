@@ -367,11 +367,14 @@ module Auth::Config::Features
     #   Onetime::SsoProvider::Saml.tenant_issuer for why a bare EntityID is a
     #   cross-tenant takeover — so the same NameID at the "same" EntityID is a
     #   different identity on every domain, and never a platform one.
+    # @param saml_scope_generation [Integer, nil] that domain's
+    #   ownership_generation: a transfer ends the matches of the former
+    #   organization's identities.
     # @return [String] resolved issuer or the '' sentinel (never '' for SAML)
     # @raise [SamlIssuerUnresolved] SAML strategy with a blank saml_issuer
     def self.resolve_issuer(strategy_options:, provider:, oidc_route_name:, env_oidc_issuer:,
                             token_issuer: nil, saml_strategy: false, saml_issuer: nil,
-                            saml_scope_domain_id: nil)
+                            saml_scope_domain_id: nil, saml_scope_generation: nil)
       if saml_strategy
         # Blank-tested with strip, RETURNED unstripped: the value is one half
         # of the identity key and must stay byte-identical to what the
@@ -380,7 +383,9 @@ module Auth::Config::Features
 
         return saml_issuer.to_s if saml_scope_domain_id.to_s.strip.empty?
 
-        return Onetime::SsoProvider::Saml.tenant_issuer(saml_scope_domain_id.to_s, saml_issuer.to_s)
+        return Onetime::SsoProvider::Saml.tenant_issuer(
+          saml_scope_domain_id.to_s, saml_issuer.to_s, generation: saml_scope_generation
+        )
       end
 
       option_issuer = strategy_options && strategy_options[:issuer]
@@ -497,6 +502,7 @@ module Auth::Config::Features
             saml_strategy: saml,
             saml_issuer: saml ? omniauth_saml_issuer : nil,
             saml_scope_domain_id: saml ? omniauth_identity_scope_domain_id : nil,
+            saml_scope_generation: saml ? omniauth_identity_scope_generation : nil,
           )
         end
 
@@ -508,7 +514,9 @@ module Auth::Config::Features
         # A SAML identity is keyed ('<route>', <issuer>, <NameID or
         # uid_attribute>), where <issuer> is the IdP EntityID on the PLATFORM
         # surface and Onetime::SsoProvider::Saml.tenant_issuer(domain_id,
-        # EntityID) — "<domain_id>|<EntityID>" — on a TENANT surface. The
+        # EntityID) — "<domain_id>|<EntityID>", with the domain's ownership
+        # generation after the id once it has changed organization — on a
+        # TENANT surface. The
         # EntityID comes from exactly one place: extra['idp_entity_id'] as
         # built by OmniAuth::Strategies::RequestBoundSAML#extra
         # (lib/onetime/sso_provider/request_bound_saml.rb) — the CONFIGURED
@@ -592,6 +600,15 @@ module Auth::Config::Features
           scope = session[:validated_omniauth_domain_id]
           scope = @omniauth_identity_scope_domain_id if scope.to_s.empty?
           scope.to_s.empty? ? nil : scope.to_s
+        end
+
+        # The ownership generation of that domain, stamped by the tenant hook
+        # with the scope above, after it checked that the domain did not change
+        # organization during the callback.
+        #
+        # @return [Integer, nil]
+        def omniauth_identity_scope_generation
+          @omniauth_identity_scope_generation
         end
 
         # extra['idp_entity_id'] — see the SAML INVARIANT above. Anything that
