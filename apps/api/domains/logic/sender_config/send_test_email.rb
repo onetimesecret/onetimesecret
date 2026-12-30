@@ -58,6 +58,16 @@ module DomainsAPI
             raise_form_error('Sender configuration must have a from_address before sending a test email', field: :from_address, error_type: :missing)
           end
 
+          # The provider sends for a domain that anybody has set up with it, so
+          # it does not refuse a sender domain of a different organization.
+          unless @mailer_config.sender_domain_proven?
+            raise_form_error(
+              'Publish the TXT record that proves your sender domain and validate the DNS records before sending a test email',
+              field: :from_address,
+              error_type: :invalid,
+            )
+          end
+
           # Last, so only a send that will actually happen is charged.
           enforce_sender_test_email_rate_limit!(cust.extid)
         end
