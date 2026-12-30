@@ -151,21 +151,16 @@ RSpec.describe V1::Logic::Secrets::ShowSecret do
       end
 
       # A link sent to another address (before an operator changed the
-      # owner's) proves only that mailbox: the stamp is written as before,
-      # without the claim.
-      it 'builds the operation without the claim for a link sent to another address' do
+      # owner's) proves only that mailbox.
+      it 'refuses a link sent to another address, and does not consume it', :aggregate_failures do
         allow(secret).to receive(:delivered_to?).with('owner@example.com').and_return(false)
         allow(Auth::Operations::SetCustomerVerification).to receive(:auth_logger)
           .and_return(double('AuthLogger', info: nil))
 
-        subject.process
+        expect { subject.process }.to raise_error(Onetime::FormError, 'Unable to verify account')
 
-        expect(Auth::Operations::SetCustomerVerification).to have_received(:new).with(
-          customer: owner, verified: true, verified_by: 'email',
-          claim_pending_federation: false, claim_own_address_only: true
-        )
-        expect(verification_op).to have_received(:call)
-        expect(secret).to have_received(:revealed!)
+        expect(Auth::Operations::SetCustomerVerification).not_to have_received(:new)
+        expect(secret).not_to have_received(:revealed!)
       end
 
       it 'does not build the operation for a secret that is not mailbox proof' do

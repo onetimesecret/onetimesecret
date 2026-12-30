@@ -28,7 +28,10 @@ RSpec.describe 'Auth::Config::Email::Delivery recipient' do
     captured
   end
   let(:rodauth) do
-    Object.new.tap { |context| context.define_singleton_method(:once_transaction_is_over) { |&block| block.call } }
+    Object.new.tap do |context|
+      context.define_singleton_method(:once_transaction_is_over) { |&block| block.call }
+      context.define_singleton_method(:account) { nil }
+    end
   end
 
   before do

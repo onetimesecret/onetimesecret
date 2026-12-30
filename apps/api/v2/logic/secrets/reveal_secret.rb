@@ -200,6 +200,9 @@ module V2::Logic
                       action: 'verification',
                       result: :verified,
                     }
+                when :other_address
+                  # Sent to an address that the account no longer has.
+                  raise_form_error I18n.t('web.COMMON.verification_not_valid', locale: @locale, default: 'Verification not valid')
                 when nil
                   secret_logger.info 'Verification link redeemed in full auth mode; revealing without stamping',
                     {
