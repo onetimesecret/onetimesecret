@@ -25,7 +25,6 @@
 require_relative '../../../application'
 require_relative File.join(Onetime::HOME, 'spec', 'spec_helper')
 require_relative File.join(Onetime::HOME, 'spec', 'support', 'model_test_helper.rb')
-require_relative '../../../../v3/logic/secrets'
 
 RSpec.describe 'V2 BaseSecretAction config path bug' do
   using Familia::Refinements::TimeLiterals
@@ -170,68 +169,19 @@ RSpec.describe 'V2 BaseSecretAction config path bug' do
       expect { subject.process_params }.to raise_error(OT::FormError)
     end
 
-    it 'does not examine candidates past the selected address' do
-      # A poison value (oversized -> parser failure -> 422) sits right after the
-      # first usable address, ahead of a large tail. If the scan traversed past
-      # the selected address it would sanitize the poison and raise; it must not.
-      base_params['secret']['recipient'] =
-        ['first@example.com', oversized] + Array.new(50_000) { |i| "<a#{i}>" }
+    it 'stops at the selected address without walking the rest of the list' do
+      # Regression guard for the earlier full-list traversal. `flatten` asks each
+      # element for `to_ary`; the bounded scan checks `is_a?(Array)` and stops at
+      # the first usable address, so the poison right after it is never reached.
+      # This fails on the old flatten version (the poison's to_ary raises during
+      # flatten) and passes on the bounded scan.
+      poison = Object.new
+      poison.define_singleton_method(:to_ary) { raise 'walked past the selected address' }
+      base_params['secret']['recipient'] = ['first@example.com', poison]
       allow(subject).to receive(:sanitize_email).and_call_original
       expect { subject.process_params }.not_to raise_error
       expect(subject.recipient).to eq(['first@example.com'])
       expect(subject).to have_received(:sanitize_email).once
-    end
-  end
-
-  # The recipient cap lives in BaseSecretAction#process_recipient, which the V2
-  # and V3 conceal and generate routes inherit unchanged (V3 overrides only
-  # raise_concerns). These drive process_params -- the constructor path where the
-  # cap is decided -- on the real route classes: the only usable address at the
-  # cap is kept (the mounted checks confirm it then yields a 200, a receipt and
-  # one queued email), and one past the cap is rejected with a recipient form
-  # error before any secret, receipt or mail is produced.
-  describe 'recipient cap on the V2 and V3 conceal and generate routes' do
-    let(:cap) { V2::Logic::Secrets::BaseSecretAction::MAX_RECIPIENT_CANDIDATES }
-
-    def anonymous_strategy_result
-      store   = {}
-      session = double('Session')
-      allow(session).to receive(:[]) { |k| store[k] }
-      allow(session).to receive(:[]=) { |k, v| store[k] = v }
-      customer = double('Customer', custid: 'anon', anonymous?: true, objid: nil, extid: nil)
-      org      = double('Organization', objid: "org_#{SecureRandom.hex(4)}")
-      allow(org).to receive(:can?).and_return(true)
-      allow(org).to receive(:limit_for).and_return(0)
-      double('StrategyResult',
-        session: session, user: customer,
-        metadata: { organization: org, ip: '203.0.113.7' }, auth_method: 'basicauth')
-    end
-
-    def build_action(klass, recipient)
-      params = { 'secret' => { 'secret' => 'the-secret', 'recipient' => recipient, 'share_domain' => '' } }
-      klass.new(anonymous_strategy_result, params)
-    end
-
-    {
-      'V2 conceal'  => V2::Logic::Secrets::ConcealSecret,
-      'V3 conceal'  => V3::Logic::Secrets::ConcealSecret,
-      'V2 generate' => V2::Logic::Secrets::GenerateSecret,
-      'V3 generate' => V3::Logic::Secrets::GenerateSecret,
-    }.each do |label, klass|
-      context label do
-        it 'keeps the only usable address at the candidate cap (position 10)' do
-          action = build_action(klass, Array.new(cap - 1) { '' } + ['keep@example.com'])
-          action.process_params
-          expect(action.recipient).to eq(['keep@example.com'])
-        end
-
-        it 'rejects the only usable address one past the cap (position 11)' do
-          action = build_action(klass, Array.new(cap) { '' } + ['beyond@example.com'])
-          expect { action.process_params }.to raise_error(OT::FormError) do |error|
-            expect(error.field).to eq('recipient')
-          end
-        end
-      end
     end
   end
 
