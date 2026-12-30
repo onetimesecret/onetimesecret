@@ -67,9 +67,11 @@ module Onetime
 
         # Returns the DNS records the customer must configure for this provider.
         #
-        # Reads provisioned records from mailer_config.dns_records.value
+        # Reads provisioned records from mailer_config.sender_dns_records
         # (array of string-keyed hashes stored from the provider API) and
-        # maps them to the validation format with symbol keys. Purpose
+        # maps them to the validation format with symbol keys. The TXT record
+        # that proves the sender domain for the organization is among them when
+        # the sender needs it (CustomDomain::SenderDomainProof). Purpose
         # classification is delegated to the per-provider
         # #classify_record_purpose hook.
         #
@@ -90,9 +92,9 @@ module Onetime
         #   - :purpose [String] Human-readable description (e.g. "DKIM", "SPF")
         #
         def required_dns_records(mailer_config)
-          provisioned = mailer_config.dns_records&.value
+          provisioned = mailer_config.sender_dns_records
 
-          if provisioned.nil? || provisioned.empty?
+          if provisioned.empty?
             logger.error "[#{strategy_name}-validation] No provisioned DNS records for #{mailer_config.domain_id}; cannot validate"
             return []
           end
@@ -104,7 +106,7 @@ module Onetime
               type: record['type'].to_s.upcase,
               host: record['name'].to_s,
               value: record['value'].to_s,
-              purpose: classify_record_purpose(record),
+              purpose: proof_record?(record) ? 'Domain ownership' : classify_record_purpose(record),
             }
           end
         end
@@ -137,6 +139,10 @@ module Onetime
 
         def logger
           @logger ||= Onetime.get_logger('SenderStrategies')
+        end
+
+        def proof_record?(record)
+          Onetime::CustomDomain::SenderDomainProof.proof_record?(record)
         end
 
         # Per-provider hook for #required_dns_records: infer a
