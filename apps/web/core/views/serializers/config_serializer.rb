@@ -811,7 +811,7 @@ module Core
         def build_tenant_sso_response(config)
           provider = {
             'route_name' => config.platform_route_name,
-            'display_name' => config.display_name.to_s,
+            'display_name' => Onetime::CustomDomain::SsoConfig.public_display_name(config.display_name).to_s,
           }
 
           {

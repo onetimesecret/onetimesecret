@@ -23,6 +23,7 @@ module DomainsAPI
       #   configuration, a request that sends settings and omits enabled
       #   leaves it as stored.
       # - recipients: Array of {email, name} objects. Omit to keep the stored list.
+      #   A name is cut at IncomingConfig::MAX_NAME_LENGTH characters.
       # - passphrase_required: Require passphrase protection for Incoming submissions.
       # - memo_label, memo_prompt: Optional plain text. Blank restores the translated default.
       # - memo_required: Require a memo on submissions to this domain.
