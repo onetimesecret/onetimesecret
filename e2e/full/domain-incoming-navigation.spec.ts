@@ -95,7 +95,9 @@ async function openIncoming(page: Page, maxTtl: number | null = null) {
     if (route.request().method() === 'PUT') {
       const update = route.request().postDataJSON();
       writes.push(update.max_ttl);
-      Object.assign(record, update);
+      // The server gives each saved version its own revision. The first save
+      // sends null, and a reply never has that.
+      Object.assign(record, update, { revision: `saved-${writes.length}` });
     } else {
       expect(route.request().method()).toBe('GET');
     }
