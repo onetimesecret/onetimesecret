@@ -119,6 +119,36 @@ RSpec.describe 'AccountAPI::Logic::Account::RequestEmailChange', type: :integrat
     end
   end
 
+  # The link proves the mailbox that it is mailed to, and the account then
+  # stores the normalized address, so the two have to be the same characters.
+  describe 'an address that normalization changes' do
+    ["\u00DF", "\u1E9E", "\u017F", "\uFB01"].each do |character|
+      it "refuses U+#{format('%04X', character.ord)}, which case folding turns into other letters" do
+        logic = build_logic('new_email' => "#{run_id}-stra#{character}e@test.com")
+
+        expect { logic.raise_concerns }.to raise_error(Onetime::FormError) { |error|
+          expect(error.field).to eq('new_email')
+          expect(error.error_type).to eq('invalid')
+        }
+        expect(customer.pending_email_change.value).to be_nil
+        expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+      end
+    end
+
+    it 'mails the link to the characters that the account stores' do
+      logic = build_logic('new_email' => "#{run_id}-Jose\u0301@Test.com")
+      logic.raise_concerns
+      logic.process
+
+      expect(Onetime::Jobs::Publisher).to have_received(:enqueue_email).with(
+        :email_change_confirmation,
+        hash_including(new_email: "#{run_id}-jos\u00E9@test.com"),
+        fallback: :sync,
+      )
+      expect(logic.new_email).to eq(OT::Utils.normalize_email(logic.new_email))
+    end
+  end
+
   it 'keeps the pending confirmation when the encryption key mismatches' do
     first = build_logic
     first.raise_concerns

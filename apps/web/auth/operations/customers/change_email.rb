@@ -391,6 +391,8 @@ module Auth
 
           @customer                   = customer
           @new_email                  = OT::Utils.normalize_email(new_email)
+          # Case folding turned the address into a different one (ß -> ss).
+          @address_rewritten          = !OT::Utils.fold_stable_email?(OT::Utils.canonical_email(new_email))
           @actor                      = actor
           @dry_run                    = dry_run
           @require_verification       = require_verification
@@ -419,6 +421,7 @@ module Auth
           return failure(:not_found) unless usable_customer?
 
           old_email = @customer.email.to_s
+          return failure(:invalid_email) if @address_rewritten
           return failure(:invalid_email) unless acceptable_format?(old_email)
 
           # Gate order under `expected_auth_email:` (review items 1/2/4):
