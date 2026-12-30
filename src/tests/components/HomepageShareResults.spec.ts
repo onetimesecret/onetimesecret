@@ -89,7 +89,9 @@ async function returnHome() {
   const editor = () => wrapper.get<HTMLTextAreaElement>('textarea');
   await editor().setValue('first draft');
   await submit();
+  vi.stubGlobal('confirm', () => true);
   await router.push('/signin');
+  expect(router.currentRoute.value.path).toBe('/signin');
   await router.push('/');
   await editor().setValue('second draft');
   await submit();
