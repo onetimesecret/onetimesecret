@@ -35,10 +35,6 @@ module Onetime
       NotTransmitted = Data.define(:reason, :response)
 
       class Base
-        # A mailbox with a display name: Name <local@domain>, or with the name
-        # in quotation marks. Captures the address.
-        NAMED_MAILBOX = /\A(?:"(?>(?:[^"\\]|\\.)*)"\s*|[^"<>,;:@()\[\]\\]*)<([^<>]+)>\z/
-
         attr_reader :config
 
         # Network errors common across all providers
@@ -197,12 +193,7 @@ module Onetime
         def require_single_mailbox!(email)
           given     = email[:to].to_s
           recipient = given.scrub.strip
-          return if recipient.empty?
-
-          format  = Onetime::Utils::EmailFormat
-          mailbox = recipient[NAMED_MAILBOX, 1] || recipient
-          return if given.valid_encoding? && format.single_mailbox?(mailbox) &&
-                    !recipient.include?(format::ENCODED_WORD_START)
+          return if recipient.empty? || Onetime::Utils::EmailFormat.single_recipient?(given)
 
           error = Onetime::Mail::DeliveryError.new('Recipient is not a single email address')
           log_error(email.merge(to: recipient.gsub(/[[:cntrl:]]+/, ' ')), error)

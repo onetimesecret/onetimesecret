@@ -13,6 +13,7 @@
 # Useful for debugging email delivery issues and testing allowlist/denylist.
 
 require 'json'
+require 'onetime/utils/email_format'
 
 module Onetime
   module CLI
@@ -58,19 +59,19 @@ module Onetime
           mode = determine_mode(smtp, mx, regex)
 
           begin
-            result = Truemail.validate(email, with: mode)
+            result = validate(email, mode)
           rescue StandardError => ex
             warn "Error: Validation failed - #{ex.message}"
             exit 1
           end
 
           if json
-            output_json(result, mode)
+            output_json(result)
           else
-            output_text(result, mode)
+            output_text(result)
           end
 
-          exit(result.result.valid? ? 0 : 1)
+          exit(result[:valid] ? 0 : 1)
         end
 
         private
@@ -84,52 +85,67 @@ module Onetime
           :mx
         end
 
-        def output_json(validator, mode)
-          r                   = validator.result
-          output              = {
-            email: r.email,
-            valid: r.valid?,
+        def validate(email, mode)
+          # Reject locally before attempting an MX or SMTP probe.
+          unless Onetime::Utils::EmailFormat.single_mailbox?(email)
+            return {
+              email: email,
+              valid: false,
+              mode: mode.to_s,
+              domain: nil,
+              mail_servers: [],
+              errors: { mailbox: 'Email must be a single mailbox' },
+            }
+          end
+
+          result = Truemail.validate(email, with: mode).result
+          {
+            email: result.email,
+            valid: result.valid?,
             mode: mode.to_s,
-            domain: r.domain,
-            mail_servers: r.mail_servers,
-            errors: r.errors,
-            configuration: extract_list_config,
+            domain: result.domain,
+            mail_servers: result.mail_servers,
+            errors: result.errors,
+            smtp_debug: result.smtp_debug,
           }
-          output[:smtp_debug] = format_smtp_debug(r.smtp_debug) if r.smtp_debug
+        end
+
+        def output_json(result)
+          output              = result.except(:smtp_debug).merge(configuration: extract_list_config)
+          output[:smtp_debug] = format_smtp_debug(result[:smtp_debug]) if result[:smtp_debug]
           puts JSON.pretty_generate(output)
         end
 
-        def output_text(validator, mode)
-          r      = validator.result
-          status = r.valid? ? 'VALID' : 'INVALID'
+        def output_text(result)
+          status = result[:valid] ? 'VALID' : 'INVALID'
 
-          puts format('Email:     %s', r.email)
+          puts format('Email:     %s', result[:email])
           puts format('Status:    %s', status)
-          puts format('Mode:      %s', mode)
-          puts format('Domain:    %s', r.domain) if r.domain && !r.domain.empty?
+          puts format('Mode:      %s', result[:mode])
+          puts format('Domain:    %s', result[:domain]) unless result[:domain].to_s.empty?
 
-          if r.mail_servers&.any?
-            puts format('MX:        %s', r.mail_servers.join(', '))
+          if result[:mail_servers]&.any?
+            puts format('MX:        %s', result[:mail_servers].join(', '))
           end
 
-          if r.errors&.any?
+          if result[:errors]&.any?
             puts
             puts 'Errors:'
-            r.errors.each do |key, message|
+            result[:errors].each do |key, message|
               puts format('  %s: %s', key, message)
             end
           end
 
-          print_list_match(r)
-          print_smtp_debug(r.smtp_debug) if r.smtp_debug
+          print_list_match(result)
+          print_smtp_debug(result[:smtp_debug]) if result[:smtp_debug]
           print_config_summary
         end
 
         def print_list_match(result)
           # Check if email/domain matches configured lists
           config = Truemail.configuration
-          email  = result.email.to_s.downcase
-          domain = result.domain.to_s.downcase
+          email  = result[:email].to_s.downcase
+          domain = result[:domain].to_s.downcase
 
           matches = []
 

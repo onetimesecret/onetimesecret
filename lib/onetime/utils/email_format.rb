@@ -38,6 +38,10 @@ module Onetime
       # is required, and internationalized addresses pass.
       SINGLE_MAILBOX = /\A[^@,;:<>()\[\]\\"[:space:][:cntrl:]]+@[^@,;:<>()\[\]\\"[:space:][:cntrl:]]+\z/
 
+      # A mailbox with a display name: Name <local@domain>, or with the name
+      # in quotation marks. Captures the address.
+      NAMED_MAILBOX = /\A(?:"(?>(?:[^"\\]|\\.)*)"\s*|[^"<>,;:@()\[\]\\]*)<([^<>]+)>\z/
+
       # The start of an RFC 2047 encoded word. The mail gem decodes one inside
       # an address, so the decoded text can have separators and an "@" that
       # the text as submitted does not show.
@@ -69,6 +73,16 @@ module Onetime
           [ENCODED_WORD_START, GREEK_QUESTION_MARK].none? { |text| value.include?(text) }
         rescue EncodingError
           false
+        end
+
+        # Delivery and replay accept a display name around a single mailbox.
+        # Reject encoded words anywhere in the header, including the name.
+        def single_recipient?(value)
+          return false unless value.is_a?(String) && value.valid_encoding?
+
+          recipient = value.strip
+          mailbox   = recipient[NAMED_MAILBOX, 1] || recipient
+          single_mailbox?(mailbox) && !recipient.include?(ENCODED_WORD_START)
         end
 
         # Check basic email format (no DNS, no Truemail dependency)

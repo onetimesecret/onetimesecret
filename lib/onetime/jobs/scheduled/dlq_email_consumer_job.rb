@@ -6,6 +6,7 @@ require 'securerandom'
 
 require_relative '../scheduled_job'
 require_relative '../queues/config'
+require_relative '../../utils/email_format'
 
 module Onetime
   module Jobs
@@ -28,9 +29,8 @@ module Onetime
       # underlying token hasn't expired, because the user is actively
       # waiting for that email.
       #
-      # Raw emails (Rodauth's password reset, verify account, email auth)
-      # are always replayed since they are auth-critical by definition and
-      # their token lifecycle is managed by Rodauth internally.
+      # Rodauth manages its own token lifetime. Replay raw emails unless
+      # the recipient would be permanently rejected on delivery.
       #
       # A replay releases the EmailWorker's idempotency claim on the message
       # id right before it republishes the message, so the worker delivers
@@ -279,7 +279,8 @@ module Onetime
           # replay from as unroutable during the run (see #replay_message).
           def new_results
             counters = [
-              :replayed, :discarded_non_auth, :discarded_expired, :errors, :deferred, :held, :unroutable, :lease_refused
+              :replayed, :discarded_non_auth, :discarded_expired, :discarded_invalid_recipient,
+              :errors, :deferred, :held, :unroutable, :lease_refused
             ]
             counters.to_h { |name| [name, 0] }.merge(missing_queues: Set.new)
           end
@@ -296,11 +297,17 @@ module Onetime
             data = JSON.parse(payload, symbolize_names: false)
             raise JSON::ParserError, 'Expected an email object' unless data.is_a?(Hash)
 
-            # Raw Rodauth emails (password reset, verify account, email auth)
-            # are always auth-critical. They have no template field; Rodauth
-            # manages their token lifecycle internally.
             if data['raw'] == true
-              replay_message(channel, delivery_info, properties, payload, results)
+              # Match EmailWorker and Mailer: Rodauth may supply an array,
+              # in which case only the first address reaches delivery.
+              to = data['email']['to'] if data['email'].is_a?(Hash)
+              to = to.first if to.is_a?(Array)
+              if Onetime::Utils::EmailFormat.single_recipient?(to)
+                replay_message(channel, delivery_info, properties, payload, results)
+              else
+                discard_message(channel, delivery_info, properties.message_id)
+                results[:discarded_invalid_recipient] += 1
+              end
               return
             end
 
