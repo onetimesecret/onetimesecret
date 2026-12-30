@@ -7,6 +7,7 @@
 require 'onetime/models/colonel_audit_event'
 require 'auth/account_statuses'
 require 'auth/account_email_verification'
+require 'auth/operations/retire_mailed_keys'
 
 module Auth
   module Operations
@@ -34,12 +35,8 @@ module Auth
       #     nobody has proven the new address. A row is never opened here. An
       #     operator verifies it (`customers verify`), since the row of an
       #     account that was verified before has no key for a resend.
-      #   - Emailed links that are still pending went to the old mailbox. Those
-      #     for a password reset, a sign-in and an address change are deleted.
-      #     The keys for verification and for an unlock are replaced, because
-      #     the row that has the key means something of its own: a sign-up that
-      #     is not finished, and a lockout. A resend for such a row mails a new
-      #     link to the new address.
+      #   - Emailed links that are still pending went to the old mailbox and
+      #     stop working (RetireMailedKeys).
       #
       # Passwords, passkeys, SSO identities and sessions stay.
       #
@@ -64,19 +61,6 @@ module Auth
         # Seconds after a write to the row in which it is left alone. An email
         # change writes both stores within moments.
         SETTLE_PERIOD = 300
-
-        # Emailed links to the old address that nothing else depends on.
-        DELETED_KEY_TABLES = [
-          :account_password_reset_keys,
-          :account_email_auth_keys,
-          :account_login_change_keys,
-        ].freeze
-
-        # Emailed links whose row has a meaning without the link.
-        REPLACED_KEY_TABLES = [
-          :account_verification_keys,
-          :account_lockouts,
-        ].freeze
 
         # @!attribute status [r]
         #   @return [Symbol] :aligned, :planned (dry run), or one of those the
@@ -115,7 +99,7 @@ module Auth
             # The row as read, and still settled: no write since then is undone.
             next result(:changed_recently) if settled_row.update(new_values).zero?
 
-            retire_mailed_keys
+            RetireMailedKeys.call(db: @db, account_id: @account[:id])
             result(:aligned)
           end
         rescue Sequel::ConstraintViolation
@@ -171,14 +155,6 @@ module Auth
           values[:status_id] = AccountStatuses::UNVERIFIED unless @customer.account_verified?
           values.merge!(AccountEmailVerification::CLEARED) if AccountEmailVerification.columns?(@db)
           values
-        end
-
-        def retire_mailed_keys
-          DELETED_KEY_TABLES.each { |table| @db[table].where(id: @account[:id]).delete }
-          REPLACED_KEY_TABLES.each do |table|
-            # The form of Rodauth's random_key.
-            @db[table].where(id: @account[:id]).update(key: SecureRandom.urlsafe_base64(32))
-          end
         end
 
         def result(status, holder = nil)
