@@ -26,7 +26,7 @@ module DomainsAPI
       # - max_recipients: Maximum allowed recipients (20)
       # - created_at: Unix timestamp, null when nothing is configured
       # - updated_at: Unix timestamp, null when nothing is configured
-      # - revision: opaque saved version for DELETE, absent when unconfigured
+      # - revision: saved version for recipient edits and DELETE, absent when unconfigured
       #
       class GetIncomingConfig < Base
         include Serializers

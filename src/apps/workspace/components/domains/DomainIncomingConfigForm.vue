@@ -25,6 +25,7 @@ interface Props {
   isLoading?: boolean;
   isSaving?: boolean;
   isDeleting?: boolean;
+  needsReload?: boolean;
   hasUnsavedChanges?: boolean;
   maxRecipients?: number;
   error?: string;
@@ -103,7 +104,7 @@ const recipientCount = computed(() => props.formState.recipients.length);
 const recipientsDiffer = computed(() =>
   !!props.savedFormState && !recipientsEqual(props.formState.recipients, props.savedFormState.recipients)
 );
-const showRecipientWarning = computed(() => recipientsDiffer.value && !props.isSaving);
+const showRecipientWarning = computed(() => recipientsDiffer.value && !props.isSaving && !props.needsReload);
 
 const canAddMore = computed(() => recipientCount.value < props.maxRecipients);
 

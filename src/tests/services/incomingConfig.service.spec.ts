@@ -4,7 +4,23 @@ import { IncomingConfigService } from '@/services/incomingConfig.service';
 import { describe, expect, it, vi } from 'vitest';
 
 const remove = vi.hoisted(() => vi.fn());
-vi.mock('@/api', () => ({ createApi: () => ({ delete: remove }) }));
+const put = vi.hoisted(() => vi.fn());
+vi.mock('@/api', () => ({ createApi: () => ({ delete: remove, put }) }));
+
+describe('Incoming recipient changes', () => {
+  it('reports a stale list without retrying or suppressing validation errors', async () => {
+    const payload = { revision: 'previous', recipients: [], enabled: false };
+    const invalid = { isAxiosError: true, response: { status: 422, data: { error_type: 'invalid' } } };
+    put.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 422, data: { error_type: 'conflict' } },
+    }).mockRejectedValueOnce(invalid);
+
+    await expect(IncomingConfigService.putConfigForDomain('demo', payload)).resolves.toBe('changed');
+    expect(put).toHaveBeenCalledTimes(1);
+    await expect(IncomingConfigService.putConfigForDomain('demo', payload)).rejects.toBe(invalid);
+  });
+});
 
 describe('Incoming settings deletion', () => {
   it('sends the reviewed revision in the DELETE body and never retries a conflict', async () => {

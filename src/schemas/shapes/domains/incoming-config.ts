@@ -123,6 +123,8 @@ export type CustomDomainIncomingConfig = z.infer<typeof customDomainIncomingConf
  */
 export const putIncomingConfigPayloadSchema = z.object({
   ...incomingSettings,
+  // Null means the editor loaded an unconfigured domain.
+  revision: z.string().min(1).nullable().optional(),
   enabled: z.boolean().optional(),
   recipients: z.array(domainIncomingRecipientSchema).optional(),
 });

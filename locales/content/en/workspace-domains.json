@@ -1461,6 +1461,10 @@
     "text": "These settings may be out of date. Your request didn’t delete anything. Reload to review the current settings. This will discard your unsaved changes.",
     "content_hash": "67bd8ce4"
   },
+  "web.domains.incoming.recipient_conflict": {
+    "text": "Incoming settings changed in another window. Your list wasn’t saved. Reload to review the current recipients. New addresses you added will stay in the proposed list. Other unsaved changes will be discarded.",
+    "content_hash": "88718bfa"
+  },
   "web.domains.incoming.reload_settings": {
     "text": "Reload saved settings",
     "content_hash": "415db71a"

@@ -4,7 +4,7 @@
 
 require_relative File.join(Onetime::HOME, 'spec', 'integration', 'integration_spec_helper')
 
-RSpec.describe 'Deleting the Incoming configuration an owner reviewed', type: :integration do
+RSpec.describe 'Changing the Incoming configuration an owner reviewed', type: :integration do
   include Rack::Test::Methods
   include CsrfTestHelpers
   include ConcurrentConfigWriterHelpers
@@ -65,6 +65,39 @@ RSpec.describe 'Deleting the Incoming configuration an owner reviewed', type: :i
   def expect_conflict
     expect(last_response.status).to eq(422)
     expect(JSON.parse(last_response.body)['error_type']).to eq('conflict')
+  end
+
+  it 'rejects a stale recipient list and accepts the addition after review' do
+    alpha, beta, gamma = %w[alpha beta gamma].map { |name| { name: name, email: "#{name}@example.com" } }
+    csrf_put path, { enabled: false, recipients: [alpha] }
+    first  = read_config
+    second = read_config
+
+    csrf_put path, { enabled: false, recipients: [alpha, beta], revision: first.fetch('revision') }
+    expect(last_response.status).to eq(200)
+    csrf_put path, { enabled: false, recipients: [alpha, gamma], revision: second.fetch('revision') }
+    expect_conflict
+    current = read_config
+    expect(current.fetch('recipients').map { |r| r['name'] }).to eq(%w[alpha beta])
+
+    csrf_put path, { enabled: false, recipients: [alpha, beta, gamma], revision: current.fetch('revision') }
+    expect(last_response.status).to eq(200)
+    csrf_put path, { memo_label: 'Case' }
+    expect(last_response.status).to eq(200)
+    expect(read_config.fetch('recipients').map { |r| r['name'] }).to eq(%w[alpha beta gamma])
+  end
+
+  it 'distinguishes the first recipient save from replacing or recreating settings' do
+    original = read_config
+    model.delete_for_domain!(domain.identifier)
+    addition = { enabled: false, recipients: [{ name: 'Alpha', email: 'alpha@example.com' }] }
+    csrf_put path, addition.merge(revision: original.fetch('revision'))
+    expect_conflict
+    csrf_put path, addition.merge(revision: nil)
+    expect(last_response.status).to eq(200)
+    csrf_put path, { enabled: false, recipients: [], revision: nil }
+    expect_conflict
+    expect(read_config.fetch('recipients').first.fetch('name')).to eq('Alpha')
   end
 
   it 'leaves a replacement intact and accepts a fresh confirmation' do

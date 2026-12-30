@@ -492,6 +492,7 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
       expect(await config.saveConfig({ immediate: 'recipients' })).toBe(true);
       expect(mockPutConfig).toHaveBeenLastCalledWith('example', {
         enabled: true, recipients: mockSingleRecipientConfigResponse.record.recipients,
+        revision: mockSingleRecipientConfigResponse.record.revision,
       });
     });
 
@@ -541,7 +542,7 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
       const recipients = [...config.formState.value.recipients];
       mockPutConfig.mockResolvedValue({ record: { ...saved, recipients } });
       await config.saveConfig({ immediate: 'recipients' });
-      expect(mockPutConfig).toHaveBeenCalledWith('example', { enabled: true, recipients });
+      expect(mockPutConfig).toHaveBeenCalledWith('example', { enabled: true, recipients, revision: saved.revision });
       expect(config.formState.value).toMatchObject(draft);
 
       config.updateEnabled(false);
@@ -578,7 +579,73 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
       });
       expect(composable.hasUnsavedChanges.value).toBe(false);
     });
+  });
 
+  describe('recipient revisions', () => {
+    it('keeps a new recipient for review when another editor saved first', async () => {
+      const first = mockSingleRecipientConfigResponse.record;
+      const latest = mockMultipleRecipientsConfigResponse.record;
+      mockGetConfig.mockResolvedValueOnce({ record: first }).mockResolvedValue({ record: latest });
+      const editor = useIncomingConfig('example');
+      await editor.initialize();
+      editor.addRecipient('third@example.com', 'Third');
+      mockPutConfig.mockResolvedValueOnce('changed');
+      expect(await editor.saveConfig({ immediate: 'recipients' })).toBe(false);
+      expect(mockPutConfig).toHaveBeenCalledWith('example', expect.objectContaining({ revision: first.revision }));
+      expect(editor.needsReload.value).toBe(true);
+      expect(await editor.saveConfig()).toBe(false);
+      mockGetConfig.mockRejectedValueOnce(new Error('Offline'));
+      await editor.initialize();
+      expect(editor.needsReload.value).toBe(true);
+      await editor.initialize();
+      const recipients = [...latest.recipients, { email: 'third@example.com', name: 'Third' }];
+      expect(editor.savedFormState.value?.recipients).toEqual(latest.recipients);
+      expect(editor.formState.value.recipients).toEqual(recipients);
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      expect(mockPutConfig).toHaveBeenCalledTimes(1);
+      mockPutConfig.mockResolvedValueOnce({ record: { ...latest, recipients } });
+      expect(await editor.saveConfig()).toBe(true);
+      expect(mockPutConfig).toHaveBeenLastCalledWith('example', {
+        enabled: latest.enabled, revision: latest.revision, recipients,
+      });
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+    });
+
+    it('checks for first creation even when no revision was loaded', async () => {
+      mockGetConfig.mockResolvedValue(mockEmptyConfigResponse);
+      const editor = useIncomingConfig('example');
+      await editor.initialize();
+      editor.addRecipient('first@example.com', 'First');
+      mockPutConfig.mockResolvedValueOnce('changed');
+      expect(await editor.saveConfig({ immediate: 'recipients' })).toBe(false);
+      expect(mockPutConfig).toHaveBeenCalledWith('example', expect.objectContaining({ revision: null }));
+      expect(editor.needsReload.value).toBe(true);
+    });
+
+    it('does not retry an old proposal under a newer revision returned by a toggle', async () => {
+      mockGetConfig.mockResolvedValueOnce(mockSingleRecipientConfigResponse);
+      const editor = useIncomingConfig('example');
+      await editor.initialize();
+      editor.addRecipient('third@example.com', 'Third');
+      mockPutConfig.mockRejectedValueOnce(new Error('Offline'));
+      await editor.saveConfig({ immediate: 'recipients' });
+      editor.updateEnabled(false);
+      const latest = {
+        ...mockMultipleRecipientsConfigResponse.record, enabled: false,
+        recipients: [{ email: 'THIRD@example.com', name: 'Saved elsewhere' }],
+      };
+      mockPutConfig.mockResolvedValueOnce({ record: latest });
+      expect(await editor.saveConfig({ immediate: 'enabled' })).toBe(true);
+      expect(await editor.saveConfig()).toBe(false);
+      expect(mockPutConfig).toHaveBeenCalledTimes(2);
+      mockGetConfig.mockResolvedValueOnce({ record: latest });
+      await editor.initialize();
+      expect(editor.formState.value.recipients).toEqual(latest.recipients);
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+    });
+  });
+
+  describe('recipient saves', () => {
     it('PUTs the full intended state (enabled + recipients)', async () => {
       mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
       mockPutConfig.mockResolvedValue(mockMultipleRecipientsConfigResponse);
@@ -591,6 +658,7 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
 
       expect(mockPutConfig).toHaveBeenCalledWith('dom_test_123', {
         enabled: true,
+        revision: mockSingleRecipientConfigResponse.record.revision,
         recipients: [
           { email: 'security@acme.com', name: 'Security Team' },
           { email: 'support@acme.com', name: 'Support' },
