@@ -119,6 +119,22 @@ describe('useSsoLinkConfirm', () => {
       expect(errorCode.value).toBe('link_error');
     });
 
+    // The link still works in the browser that asked for it, so the text must not
+    // say that it expired.
+    it('names the other browser when the link was opened outside it (409)', async () => {
+      axiosMock
+        .onGet('/auth/sso-link-confirm/elsewhere')
+        .reply(409, { error: 'other browser', error_code: 'link_other_browser' });
+
+      const { fetchPendingLink, pendingLink, error, errorCode } = useSsoLinkConfirm();
+      const result = await fetchPendingLink('elsewhere');
+
+      expect(result).toBeNull();
+      expect(pendingLink.value).toBeNull();
+      expect(errorCode.value).toBe('link_other_browser');
+      expect(error.value).toBe('web.sso_link_confirm.errors.link_other_browser');
+    });
+
     // An explicit backend code still wins over the 5xx bias.
     it('honours an explicit error_code on a 5xx over the outage bias', async () => {
       axiosMock
@@ -212,6 +228,18 @@ describe('useSsoLinkConfirm', () => {
       expect(result).toBeNull();
       expect(errorCode.value).toBe('link_conflict');
       expect(error.value).toBe('web.sso_link_confirm.errors.link_conflict');
+    });
+
+    it('classifies a confirm from another browser (409 link_other_browser)', async () => {
+      axiosMock
+        .onPost('/auth/sso-link-confirm')
+        .reply(409, { error: 'other browser', error_code: 'link_other_browser' });
+
+      const { confirmLink, error, errorCode } = useSsoLinkConfirm();
+
+      expect(await confirmLink('tok123')).toBeNull();
+      expect(errorCode.value).toBe('link_other_browser');
+      expect(error.value).toBe('web.sso_link_confirm.errors.link_other_browser');
     });
 
     // A watermark-advancing credential change and a plain conflict are both 409;

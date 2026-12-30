@@ -39,8 +39,8 @@
 #   2. GET is non-consuming: GET twice, POST still succeeds.
 #   3. single-use: second POST -> 401 link_expired.
 #   4. TTL/expiry: gone token -> GET 404 / POST 401 link_expired.
-#   5. soft cross-device bind: POST from a DIFFERENT sid still SUCCEEDS and fires
-#      :sso_link_verification_cross_device (info) — never a hard reject.
+#   5. same browser session: GET and POST from any other session -> 409
+#      link_other_browser, nothing bound, nobody signed in, token kept.
 #   6. conflict: (provider,issuer,uid) owned by ANOTHER account -> 409 link_conflict,
 #      no rebind.
 #   7. watermark invalidation: a credential change after issuance -> 409
@@ -153,10 +153,8 @@ RSpec.describe 'SSO mailbox-proof link confirm (#3840 Phase 4)', type: :integrat
   # clear_body_headers/fetch_csrf_token (support/auth_request_helper.rb) are
   # shared.
   #
-  # On fetch_csrf_token: the verification lives in Redis, not the session, so
-  # establishing a fresh session there does not disturb it — and (for the
-  # cross-device example) it deliberately makes the POST's current_sid DIFFER
-  # from the token's snapshotted sid.
+  # The verification answers only in the session it was minted for, so
+  # mint_verification mints it for the current test browser.
 
   # Stub the templated publisher and CAPTURE every enqueue_email call. Returns the
   # capture buffer. Returning true means the message was QUEUED — the only outcome
@@ -249,8 +247,8 @@ RSpec.describe 'SSO mailbox-proof link confirm (#3840 Phase 4)', type: :integrat
         body = JSON.parse(ctx.body)
         expect(body['provider']).to eq('oidc')
         expect(body['email']).to eq(normalized)
-        # Never surface the account id, uid, issuer, sid, or watermark.
-        %w[account_id uid issuer sid password_watermark].each do |leak|
+        # Never surface the account id, uid, issuer, session digest, or watermark.
+        %w[account_id uid issuer sid session_digest password_watermark].each do |leak|
           expect(body).not_to have_key(leak)
         end
 
@@ -360,35 +358,78 @@ RSpec.describe 'SSO mailbox-proof link confirm (#3840 Phase 4)', type: :integrat
   end
 
   # ==========================================================================
-  # (5) SOFT CROSS-DEVICE BIND — a sid mismatch is logged, never rejected.
+  # (5) SAME BROWSER SESSION — any other session is refused.
   # ==========================================================================
   #
-  # Mailbox proof is inherently cross-device (the user may click on their phone), so
-  # a POST whose current_sid differs from the token's snapshotted sid must still
-  # SUCCEED. The op fires :sso_link_verification_cross_device (info) for observability.
-  # The token is minted with a KNOWN sid; the POST's current_sid is the harness
-  # session cookie (a fresh 64-hex from fetch_csrf_token) -> guaranteed different.
+  # The mail goes to the account's owner whoever made the SSO sign-in, so the
+  # mailbox does not prove the SSO identity. Only the browser that made the
+  # round-trip may finish the link. Each browser is a Rack::Test session with
+  # its own cookie jar (`with_session`).
 
-  describe 'soft cross-device binding' do
-    it 'binds successfully from a different sid and fires the cross-device info audit' do
-      email      = "mp-xd-#{SecureRandom.hex(6)}@company.example.com"
-      uid        = "sub-#{SecureRandom.hex(8)}"
+  describe 'binding to the browser session that made the SSO sign-in' do
+    let(:email) { "mp-bound-#{SecureRandom.hex(6)}@company.example.com" }
+    let(:uid) { "sub-#{SecureRandom.hex(8)}" }
+
+    def account_signed_in?
+      clear_body_headers
+      header 'Accept', 'application/json'
+      get '/api/account/'
+      last_response.status == 200
+    end
+
+    def expect_other_browser(result)
+      expect(result.status).to eq(409), "another session was answered: #{result.status} #{result.body}"
+      expect(JSON.parse(result.body)['error_code']).to eq('link_other_browser')
+      expect(result.body).not_to include(email)
+    end
+
+    it 'refuses the owner in another browser, and still serves the browser that signed in', :aggregate_failures do
       account_id = seed_passwordless_account(email)
-
+      captured   = capture_link_emails
       allow(Auth::Logging).to receive(:log_auth_event).and_call_original
 
-      verification = mint_verification(
-        email: email, uid: uid, account_id: account_id, sid: "device-a-#{SecureRandom.hex(8)}",
-      )
+      begin
+        response = sso_callback(email: email, uid: uid)
+        skip 'OmniAuth route not registered' if response.status == 404
+        token = token_from_confirm_url(captured.first[:data][:confirm_url])
 
-      result = post_confirm(token: verification.token)
+        with_session(:account_owner) do
+          expect_other_browser(get_confirm(token))
+          expect_other_browser(post_confirm(token: token))
+          expect(account_signed_in?).to be(false)
+        end
 
-      # Soft binding: SUCCEEDS despite the sid mismatch.
-      expect(result.status).to eq(200), "Cross-device confirm must succeed, got #{result.status}: #{result.body}"
-      expect(identities.where(provider: 'oidc', uid: uid).count).to eq(1)
+        expect(identities.where(uid: uid).count).to eq(0)
+        expect(identities.where(account_id: account_id).count).to eq(0)
+        expect(Auth::Logging).to have_received(:log_auth_event)
+          .with(:sso_link_verification_other_session, hash_including(level: :warn, account_id: account_id.to_s))
+          .twice
 
-      expect(Auth::Logging).to have_received(:log_auth_event)
-        .with(:sso_link_verification_cross_device, hash_including(provider: 'oidc'))
+        expect(get_confirm(token).status).to eq(200)
+        result = post_confirm(token: token)
+        expect(result.status).to eq(200), "the first browser was refused: #{result.status} #{result.body}"
+        expect(identities.where(provider: 'oidc', uid: uid).get(:account_id)).to eq(account_id)
+      ensure
+        teardown_mock_auth
+      end
+    end
+
+    it 'refuses a browser that has no session' do
+      token = mint_verification(email: email, uid: uid, account_id: seed_passwordless_account(email)).token
+
+      with_session(:no_cookie) { expect_other_browser(get_confirm(token)) }
+      expect(get_confirm(token).status).to eq(200)
+    end
+
+    it 'does not count attempts from another browser as guesses' do
+      token = mint_verification(email: email, uid: uid, account_id: seed_passwordless_account(email)).token
+
+      with_session(:other_browser) do
+        (Onetime::Security::LoginRateLimiter::GLOBAL_MAX_ATTEMPTS + 1).times do
+          expect_other_browser(post_confirm(token: token))
+        end
+      end
+      expect(post_confirm(token: token).status).to eq(200)
     end
   end
 

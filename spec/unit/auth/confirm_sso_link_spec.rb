@@ -181,25 +181,61 @@ RSpec.describe Auth::Operations::ConfirmSsoLink do
     end
   end
 
-  describe 'soft, cross-device session binding' do
-    it 'confirms with NO cross-device warning when the current sid matches the initiating sid' do
+  describe 'session binding' do
+    let(:other_sid) { 'f' * 64 }
+
+    it 'confirms in the session that made the SSO sign-in, without an audit of another session' do
       seed_account
       events = with_captured_events
-      token  = issue_token(sid: sid)
 
-      expect(confirm(token, current_sid: sid).status).to eq(:ok)
-      expect(events).not_to include(:sso_link_verification_cross_device)
+      expect(confirm(issue_token, current_sid: sid).status).to eq(:ok)
+      expect(events).not_to include(:sso_link_verification_other_session)
     end
 
-    it 'still confirms (soft path) but warns when the current sid differs from the initiating sid' do
+    it "takes the session's own id object" do
+      seed_account
+
+      expect(confirm(issue_token, current_sid: Rack::Session::SessionId.new(sid)).status).to eq(:ok)
+    end
+
+    it 'refuses any other session, binds nothing and keeps the token for the first one', :aggregate_failures do
       seed_account
       events = with_captured_events
-      token  = issue_token(sid: sid)
+      token  = issue_token
 
-      result = confirm(token, current_sid: 'f' * 64)
-      expect(result.status).to eq(:ok)
-      expect(result.bound).to be(true)
-      expect(events).to include(:sso_link_verification_cross_device)
+      result = confirm(token, current_sid: other_sid)
+
+      expect(result).to have_attributes(status: :link_other_browser, bound: false, second_factor_pending: false)
+      expect(identities.count).to eq(0)
+      expect(events).to eq([:sso_link_verification_other_session])
+      expect(confirm(token, current_sid: sid).status).to eq(:ok)
+    end
+
+    it 'refuses a request without a session id' do
+      seed_account
+      token = issue_token
+
+      [nil, ''].each { |none| expect(confirm(token, current_sid: none).status).to eq(:link_other_browser) }
+      expect(identities.count).to eq(0)
+    end
+
+    it 'refuses another session before the second-factor hand-off, which signs in' do
+      seed_account
+      db[:account_otp_keys].insert(id: account_id, key: 'otpsecret', num_failures: 0)
+
+      result = confirm(issue_token, current_sid: other_sid, mfa_feature_loaded: true)
+
+      expect(result).to have_attributes(status: :link_other_browser, second_factor_pending: false)
+    end
+
+    it 'refuses a token that names no session' do
+      seed_account
+      record                = Onetime::SsoLinkVerification.load(issue_token)
+      record.session_digest = nil
+      record.save
+
+      expect(confirm(record.token).status).to eq(:link_other_browser)
+      expect(identities.count).to eq(0)
     end
   end
 

@@ -96,9 +96,12 @@ module SsoLinkFlowHelper
   # round-trip. password_watermark: 0 is the "no password on file" case that the
   # passwordless subjects in these specs are in; a non-zero value models a
   # subject whose password changed after the link was issued, which must
-  # invalidate it.
+  # invalidate it. A verification answers only to the session whose callback
+  # minted it, so it is minted for the current test browser unless `sid` names
+  # another session.
   def mint_verification(email:, uid:, account_id:, provider: 'oidc',
-                        issuer: 'https://issuer.example.com', sid: nil, password_watermark: 0)
+                        issuer: 'https://issuer.example.com', sid: browser_session_id,
+                        password_watermark: 0)
     Onetime::SsoLinkVerification.issue(
       provider: provider,
       issuer: issuer,
