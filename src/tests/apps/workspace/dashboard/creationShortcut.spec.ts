@@ -71,7 +71,7 @@ async function mountDashboard() {
         // A list below the form with a link of its own, as the real table has.
         RecentSecretsTable: {
           template: '<div><a href="/receipt/earlier" data-testid="recent-link">earlier</a></div>',
-          methods: { fetch: () => undefined },
+          methods: { refreshAfterCreation: () => undefined },
         },
       },
     },
