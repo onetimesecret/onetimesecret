@@ -8,7 +8,7 @@
   import { useAccountStore } from '@/shared/stores/accountStore';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { storeToRefs } from 'pinia';
-  import { computed, onMounted } from 'vue';
+  import { computed, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
 
   const { t } = useI18n();
@@ -22,9 +22,23 @@
   // org extids and internal UUIDs silently fail to authenticate.
   const customerExtid = computed(() => account.value?.cust?.extid ?? '');
 
-  onMounted(async () => {
-    await accountStore.fetch();
-  });
+  const isLoading = ref(true);
+  const loadFailed = ref(false);
+
+  async function loadAccount() {
+    isLoading.value = true;
+    try {
+      await accountStore.fetch();
+      loadFailed.value = false;
+    } catch {
+      // The route boundary may already be displaying a different page.
+      loadFailed.value = true;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  onMounted(loadAccount);
 </script>
 
 <template>
@@ -41,6 +55,30 @@
         {{ t('web.settings.api.api_disabled_notice') }}
       </p>
     </div>
+
+    <div
+      v-else-if="loadFailed"
+      class="space-y-3">
+      <p
+        role="alert"
+        class="text-sm text-red-700 dark:text-red-300">
+        {{ t('web.dashboard.fetch_error_description') }}
+      </p>
+      <button
+        type="button"
+        class="btn-secondary"
+        :aria-disabled="isLoading"
+        :aria-busy="isLoading"
+        @click="!isLoading && loadAccount()">
+        {{ t('web.LABELS.reload') }}
+      </button>
+    </div>
+
+    <p
+      v-else-if="isLoading"
+      role="status">
+      {{ t('web.COMMON.loading') }}
+    </p>
 
     <div
       v-else
