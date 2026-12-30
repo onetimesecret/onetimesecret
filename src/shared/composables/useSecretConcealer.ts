@@ -10,6 +10,7 @@ import { type ConcealDataResponse } from '@/schemas/api/v3/responses';
 import { ConcealPayload, GeneratePayload } from '@/schemas/api/v3/requests/content';
 import { DEFAULT_SECRET_DISPLAY_TYPE, SecretDisplayType } from '@/schemas/contracts/secret';
 import { loggingService } from '@/services/logging.service';
+import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
@@ -18,9 +19,9 @@ import { openConfirmationPage } from '@/shared/utils/confirmationPage';
 import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import { refocus } from '@/shared/utils/refocus';
 import { storeToRefs } from 'pinia';
-import { getCurrentScope, ref, watch } from 'vue';
+import { getCurrentScope, hasInjectionContext, inject, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
+import { matchedRouteKey, useRouter } from 'vue-router';
 
 import { useGeneratedPassword } from './useGeneratedPassword';
 import { useSecretForm } from './useSecretForm';
@@ -113,6 +114,15 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
     options?.draftWorkspaceId
   );
   const generatedPassword = useGeneratedPassword();
+
+  // Only a form under RouterView can guard in-app navigation. Both forms
+  // clear the draft on success before navigating to the receipt.
+  if (hasInjectionContext() && inject(matchedRouteKey, null)?.value) {
+    useUnsavedRouteGuard(
+      () => form.secret.trim().length > 0,
+      'web.domains.unsaved_changes_confirmation'
+    );
+  }
 
   // A bootstrap refresh can turn Markdown off while a form holds it. The
   // control goes away with the flag, so put the field back to text here;
