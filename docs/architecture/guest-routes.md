@@ -32,7 +32,8 @@ string) and returns at most 25 receipts. It uses the `receipt` guest-route toggl
 The toggles in [Configuration](#configuration) apply to a guest: a request to
 which the route gives no account. A request with valid credentials that the
 route reads is not a guest, and the toggles do not apply to it. The V2 routes
-in this table read an API key (Basic authentication).
+in this table read an API key (Basic authentication), except the routes under
+`/api/v2/guest/`: those read a session only, as the V3 routes in this table do.
 
 | Toggle | V3 routes | V2 routes |
 | ------ | --------- | --------- |
@@ -46,12 +47,15 @@ in this table read an API key (Basic authentication).
 The deprecated `/api/v2/private/...` paths use the same toggles as the
 `/api/v2/receipt/...` paths.
 
-Two request forms need two toggles:
+Three request forms need two toggles:
 
 - `GET .../secret/:identifier` with `continue=true` reveals the secret. A guest
   needs `show` and `reveal` for it.
 - `POST .../secret/:identifier/reveal` without `continue` reveals nothing and
   answers with the secret view. A guest needs `reveal` and `show` for it.
+- `POST .../receipt/:identifier/burn` of a secret that is already gone burns
+  nothing and answers with the receipt. A guest needs `burn` and `receipt` for
+  it.
 
 A secret status answer is the secret view without the value, so the status
 routes use `show`. The V3 status routes read a session only: a request with an
@@ -63,6 +67,9 @@ A guest cannot update a receipt. With `receipt` off, `PATCH
 /api/v2/receipt/:identifier` gives a guest the `403` refusal below, for a
 receipt that exists and for one that does not. With `receipt` on, it gives
 `401`, or `404` when there is no such receipt.
+
+The incoming routes (`/api/incoming/...`) read no guest route toggle. The
+incoming feature has its own settings (`features.incoming`).
 
 ## Configuration
 

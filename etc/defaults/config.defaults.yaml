@@ -256,6 +256,8 @@ site:
       # needs the same toggles: docs/architecture/guest-routes.md has the list.
       # The secret status routes of /api/v3 need the show toggle from a request
       # with no session.
+      # The incoming routes (/api/incoming) read none of these toggles: see
+      # features.incoming.
       guest_routes:
         # Global toggle - disables all guest routes when false
         enabled: <%= ENV['API_GUEST_ROUTES_ENABLED'] != 'false' %>

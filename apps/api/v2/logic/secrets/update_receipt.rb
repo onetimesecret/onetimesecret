@@ -34,8 +34,10 @@ module V2::Logic
 
       def raise_concerns
         # A guest owns no receipt, so the owner check below refuses every
-        # guest. With the guest receipt route off the refusal comes first, and
-        # is the same for a receipt that exists and for one that does not.
+        # guest. With the guest receipt route off this refusal comes before
+        # the receipt checks, and is the same for a receipt that exists and
+        # for one that does not. process_params runs before it: a memo that
+        # is not valid gets its form error first, also with no receipt data.
         require_guest_route_enabled!(:receipt)
         require_entitlement!('api_access')
         raise OT::MissingSecret if receipt.nil?

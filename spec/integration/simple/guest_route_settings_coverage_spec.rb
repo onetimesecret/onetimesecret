@@ -6,11 +6,11 @@
 # V2 and V3 route that serves a guest, through the full Rack stack.
 #
 # A guest is a request to which the route gives no account. The V2 routes
-# here read an API key, and the V3 status routes read a session only: no API
-# key and no bearer token. With the global toggle off, or with the toggle of
-# its operation off, the guest gets 403 with the code of the toggle, before
-# the route reads or changes a record. A caller with an account is not a
-# guest and is not affected.
+# here outside /api/v2/guest/ read an API key, and the V3 status routes read
+# a session only: no API key and no bearer token. With the global toggle off,
+# or with the toggle of its operation off, the guest gets 403 with the code
+# of the toggle. The route changes no record and puts no record data in the
+# answer. A caller with an account is not a guest and is not affected.
 #
 # Operation of the routes in this file:
 #   GET  /secret/:identifier/status, POST /secret/status   show
@@ -57,7 +57,9 @@ RSpec.describe 'V2 and V3 guest routes follow the guest route settings', type: :
     OT.conf.get('site.interface.api.guest_routes').replace(all_on.merge(overrides))
   end
 
-  JSON_REQUEST = { 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }.freeze
+  def json_request_env
+    { 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
+  end
 
   def json_get(path, params = {})
     get path, params, { 'HTTP_ACCEPT' => 'application/json' }
@@ -65,11 +67,11 @@ RSpec.describe 'V2 and V3 guest routes follow the guest route settings', type: :
 
   # An /api/ request with no authenticated session needs no CSRF token.
   def json_post(path, payload = {})
-    post path, JSON.generate(payload), JSON_REQUEST
+    post path, JSON.generate(payload), json_request_env
   end
 
   def json_patch(path, payload = {})
-    patch path, JSON.generate(payload), JSON_REQUEST
+    patch path, JSON.generate(payload), json_request_env
   end
 
   # A live pair written through the model, so that the seed does not use the
@@ -345,6 +347,16 @@ RSpec.describe 'V2 and V3 guest routes follow the guest route settings', type: :
           expect_untouched(receipt, secret)
         end
 
+        it 'refuses with the reveal code while the two toggles are off' do
+          guest_routes('show' => false, 'reveal' => false)
+          receipt, secret = live_pair
+
+          json_post format(path, secret.identifier), {}
+
+          expect_refusal('GUEST_REVEAL_DISABLED')
+          expect_untouched(receipt, secret)
+        end
+
         it 'reveals to a guest with continue while the show toggle is off' do
           guest_routes('show' => false)
           _receipt, secret = live_pair('for a guest')
@@ -368,6 +380,53 @@ RSpec.describe 'V2 and V3 guest routes follow the guest route settings', type: :
           expect_untouched(receipt, secret)
         end
       end
+    end
+  end
+
+  # The second toggle of these two request forms applies to a guest only. A
+  # caller with an account gets the answers that it got before.
+  describe 'a caller with an account on the request forms that need two toggles' do
+    it 'reveals with continue=true for an API key while the reveal toggle is off' do
+      guest_routes('reveal' => false)
+      customer         = api_customer
+      _receipt, secret = live_pair('for an account')
+      basic_authorize customer.email, customer.apitoken
+
+      json_get "/api/v2/secret/#{secret.identifier}", { continue: 'true' }
+
+      expect(last_response.status).to eq(200), last_response.body
+      expect(json_response.dig('record', 'secret_value')).to eq('for an account')
+    end
+
+    it 'shows the secret view on the reveal route for an API key while the show toggle is off' do
+      guest_routes('show' => false)
+      customer        = api_customer
+      receipt, secret = live_pair('kept for later')
+      basic_authorize customer.email, customer.apitoken
+
+      json_post "/api/v2/secret/#{secret.identifier}/reveal", {}
+
+      expect(last_response.status).to eq(200), last_response.body
+      expect(json_response.dig('record', 'identifier')).to eq(secret.identifier)
+      expect(last_response.body).not_to include('kept for later')
+      expect_untouched(receipt, secret)
+    end
+
+    it 'answers a signed-in caller on the V3 routes while the two toggles are off' do
+      guest_routes('show' => false, 'reveal' => false)
+      customer        = api_customer
+      receipt, secret = live_pair('for a session')
+      post_json '/auth/login', { login: customer.email, password: password }
+      expect(last_response.status).to eq(200), last_response.body
+
+      post_json "/api/v3/secret/#{secret.identifier}/reveal", {}
+      expect(last_response.status).to eq(200), last_response.body
+      expect(last_response.body).not_to include('for a session')
+      expect_untouched(receipt, secret)
+
+      json_get "/api/v3/secret/#{secret.identifier}", { continue: 'true' }
+      expect(last_response.status).to eq(200), last_response.body
+      expect(json_response.dig('record', 'secret_value')).to eq('for a session')
     end
   end
 
