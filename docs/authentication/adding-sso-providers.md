@@ -155,8 +155,9 @@ tenant's own IdP EntityID.
 A new identity is refused with `sso_failed` when its uid is longer than 1024
 bytes or its resolved issuer is longer than 1280 bytes
 (`IDENTITY_UID_MAX_BYTES` and `IDENTITY_ISSUER_MAX_BYTES` in
-`apps/web/auth/config/features/omniauth.rb`).
-A strategy whose uid is a composite value has to stay below that.
+`apps/web/auth/config/features/omniauth.rb`). Connect in the account settings
+answers `identity_connect_conflict` instead. A strategy whose uid is a
+composite value has to stay below that.
 
 ## Known provider quirks
 
