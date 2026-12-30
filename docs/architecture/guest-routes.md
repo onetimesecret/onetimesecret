@@ -71,6 +71,10 @@ receipt that exists and for one that does not. With `receipt` on, it gives
 The incoming routes (`/api/incoming/...`) read no guest route toggle. The
 incoming feature has its own settings (`features.incoming`).
 
+API v1 (`/api/v1/...`) has no guest routes and reads no guest route toggle.
+[`apps/api/v1/COMPAT.md`](../../apps/api/v1/COMPAT.md) lists its endpoints that
+allow anonymous access.
+
 ## Configuration
 
 Toggle routes individually in `config.yaml`:

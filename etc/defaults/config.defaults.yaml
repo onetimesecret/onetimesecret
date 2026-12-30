@@ -258,6 +258,8 @@ site:
       # with no session.
       # The incoming routes (/api/incoming) read none of these toggles: see
       # features.incoming.
+      # API v1 (/api/v1) has no guest routes and reads none of these toggles:
+      # see apps/api/v1/COMPAT.md.
       guest_routes:
         # Global toggle - disables all guest routes when false
         enabled: <%= ENV['API_GUEST_ROUTES_ENABLED'] != 'false' %>
