@@ -103,6 +103,12 @@ module InviteAPI::Logic
 
         @invitation = load_invitation(@token)
 
+        # On a custom domain the invitation must be from the organization the
+        # domain belongs to (ADR-055). Before every other answer about the
+        # invitation, so that a token of another organization tells nothing
+        # about its state.
+        enforce_invitation_for_this_domain!
+
         # Email is derived from the invitation — not user-provided
         # This prevents email mismatch attacks where a user could try to claim
         # an account with a different email than the one they were invited with
@@ -112,10 +118,6 @@ module InviteAPI::Logic
         unless @invitation.organization
           raise_form_error('Organization no longer exists', field: :token)
         end
-
-        # On a custom domain the invitation must be from the organization the
-        # domain belongs to (ADR-055).
-        enforce_invitation_for_this_domain!
 
         # Check if invitation is still pending
         raise_already_processed(@invitation) unless @invitation.pending?
@@ -330,15 +332,7 @@ module InviteAPI::Logic
       # The answer is the "invitation not found" one, so a token of another
       # organization looks like no token at all on this host.
       def enforce_invitation_for_this_domain!
-        return unless custom_domain?
-
-        # A host with no domain record offers no sign-in, and
-        # enforce_signin_gate! has answered for it already.
-        domain = custom_domain_lookup&.record!
-        return unless domain
-
-        owner = domain.primary_organization
-        return if owner && owner.objid.to_s == @invitation.organization&.objid.to_s
+        return if invitation_for_request_domain?(@invitation)
 
         Auth::Logging.log_auth_event(
           :invite_signup_refused_other_organization,

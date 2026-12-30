@@ -98,7 +98,9 @@ Full mode calls it from `before_login`, which every sign-in method goes through
 calls it from `AuthenticateSession`. A sign-in on a canonical host is not read.
 
 - **Refusal:** an account that is not a member gets status 403 with the reason
-  `not_a_domain_member` in the body. Simple mode answers with its usual status
+  `not_a_domain_member` in the body. A sign-in that is not a JSON request, such
+  as an SSO callback, is sent to `/signin?auth_error=not_a_domain_member`.
+  Simple mode answers with its usual status
   for a refused sign-in, 401, and the error type `not_a_domain_member`. The
   answer comes after the credential check, so it
   tells nobody else anything about the account. The account can still sign in on
@@ -116,7 +118,8 @@ calls it from `AuthenticateSession`. A sign-in on a canonical host is not read.
   membership, and to accept needs the token from the invitation email.
 - **Invitation sign-up:** `POST /api/invite/:token/signup` makes a session
   without `before_login`. On a custom domain it answers 404 unless the
-  invitation is from the organization that owns the domain.
+  invitation is from the organization that owns the domain, and
+  `GET /api/invite/:token` reports `signin_allowed: false` for it there.
 - **Account verification:** the session that the verification link opens does
   not go through `before_login`. It reaches only the account routes under
   `/auth`, not the application, until the person signs in.
@@ -143,6 +146,13 @@ calls it from `AuthenticateSession`. A sign-in on a canonical host is not read.
   domain when the membership ends continues until it expires or is ended.
 
 ### Known gaps (2026-12-29)
+
+- An SSO sign-in is refused after rodauth-omniauth has saved the identity, and
+  for a new address the account. The account is not a member and gets no
+  session on the domain. It can sign in on the canonical host.
+- The join after the domain's own SSO sign-in does not stop the sign-in when it
+  fails. The account then has a session and no membership, as before this
+  change.
 
 - The join reads the organization that owns the domain at the sign-in. If a
   domain record moves to a different organization, an account that signed up

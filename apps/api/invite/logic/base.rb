@@ -66,6 +66,24 @@ module InviteAPI
       # @param token [String] the invitation token
       # @return [OrganizationMembership] the invitation
       # @raise [NotFoundError] if token is invalid or expired
+      # ADR-055: on a custom domain a session is for a member of the domain's
+      # organization, so an invitation counts there only when it is from the
+      # organization that owns the domain. True on every other host, and on a
+      # custom host with no domain record: that host offers no sign-in, and
+      # the sign-in gate answers for it.
+      #
+      # @param invitation [Onetime::OrganizationMembership]
+      # @return [Boolean]
+      def invitation_for_request_domain?(invitation)
+        return true unless custom_domain?
+
+        domain = Onetime::CustomDomain::Lookup.for(restrict_to_env).record!
+        return true unless domain
+
+        owner = domain.primary_organization
+        !owner.nil? && owner.objid.to_s == invitation.organization_objid.to_s
+      end
+
       def load_invitation(token)
         invitation = Onetime::OrganizationMembership.find_by_token(token)
         if invitation.nil?

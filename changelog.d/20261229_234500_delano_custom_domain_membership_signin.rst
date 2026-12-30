@@ -6,8 +6,10 @@ Security
   Before this change, an account with a valid credential got a session on each
   custom domain that had sign-in on. After the upgrade, an account that is not
   a member gets a 403 answer with the reason ``not_a_domain_member`` after the
-  credential check (401 in simple authentication mode), and the log has
-  ``login_blocked_not_a_domain_member``. The
+  credential check, and the log has ``login_blocked_not_a_domain_member``. An
+  SSO sign-in is sent back to the sign-in page with the same message. Simple
+  authentication mode answers 401 and logs ``Login rejected: not a member of
+  the domain organization``. The
   account can still sign in on the main site. To let it in, an administrator
   of the organization invites it. No role is exempt, so a colonel that is not a
   member is refused too. A sign-in through the domain's own SSO provider and an
@@ -23,9 +25,10 @@ Changed
 - An account that signed up on a custom domain becomes a member of the
   organization that owns the domain, with access to that domain alone. The
   membership is created at the first sign-in on the domain, if sign-up is
-  still on for the domain then. The account keeps its own workspace. Accounts that signed up on a custom domain before the
-  sign-up domain was recorded (full authentication mode before !5490) are not
-  joined. An administrator of the organization must invite them. (!5525)
+  still on for the domain then. The account keeps its own workspace. Accounts
+  that signed up on a custom domain before the sign-up domain was recorded
+  (full authentication mode before !5490) are not joined. An administrator of
+  the organization must invite them. (!5525)
 
 Fixed
 -----

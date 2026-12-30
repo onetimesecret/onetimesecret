@@ -157,7 +157,9 @@ export function useAuth() {
 
       // A sign-in on a custom domain by an account that is not a member of
       // its organization (ADR-055). The server's text is English only.
-      if (errorReason.value === 'not_a_domain_member') {
+      // Simple mode names it as the field error type and sends no reason.
+      const fieldErrorType = (err.details?.['field-error'] as [string, string] | undefined)?.[1];
+      if (errorReason.value === 'not_a_domain_member' || fieldErrorType === 'not_a_domain_member') {
         error.value = t('web.login.errors.not_a_domain_member');
       }
 
