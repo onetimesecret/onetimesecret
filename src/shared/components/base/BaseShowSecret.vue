@@ -21,7 +21,7 @@
   import { useSecret } from '@/shared/composables/useSecret';
   import { useSecretContext } from '@/shared/composables/useSecretContext';
   import { useUnrecoverableContent } from '@/shared/composables/useUnrecoverableContent';
-  import { computed, onMounted, ref, watch } from 'vue';
+  import { computed, nextTick, onMounted, ref } from 'vue';
   import { onBeforeRouteUpdate } from 'vue-router';
 
   const { t } = useI18n();
@@ -59,24 +59,26 @@
   // that preview, but must never hide a value already shown to the recipient.
   const previewGone = computed(() => isNotFound.value && !!record.value && !details.value?.show_secret);
   const content = ref<HTMLElement>();
-  watch(
-    previewGone,
-    (gone) => {
-      // The submit button disappeared. Respect focus moved elsewhere while waiting.
-      if (gone && document.activeElement === document.body) {
-        content.value?.querySelector<HTMLElement>('h1, h2')?.focus();
-      }
-    },
-    { flush: 'post' }
-  );
 
   // Actor-based UI configuration derived from auth state and ownership
   const { uiConfig, actorRole } = useSecretContext({
     isOwner: () => details.value?.is_owner ?? false,
   });
 
-  const handleUserConfirmed = (passphrase: string) => {
-    reveal(passphrase);
+  const handleUserConfirmed = async (passphrase: string) => {
+    // Disabling the submit button can drop keyboard focus before the reply.
+    const trigger = content.value?.querySelector<HTMLElement>(':focus-visible');
+    await reveal(passphrase);
+    await nextTick();
+
+    // Respect a reader who moved on, or a field focused by validation.
+    if (document.activeElement !== document.body) return;
+
+    if (previewGone.value || (trigger && details.value?.show_secret)) {
+      content.value?.querySelector<HTMLElement>('h1, h2')?.focus();
+    } else {
+      trigger?.focus();
+    }
   };
 
   onBeforeRouteUpdate((to, from, next) => {

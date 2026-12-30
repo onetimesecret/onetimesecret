@@ -20,35 +20,12 @@
   import FooterAttribution from '@/apps/secret/components/layout/SecretFooterAttribution.vue';
   import SecretConfirmationForm from '@/apps/secret/components/canonical/SecretConfirmationForm.vue';
   import SecretDisplayCase from '@/apps/secret/components/canonical/SecretDisplayCase.vue';
-  import {  nextTick } from 'vue';
 
   import UnknownSecret from '../UnknownSecret.vue';
 
   defineProps<Props>();
 
   const { t } = useI18n();
-
-  // Watch for transitions between confirmation and reveal states
-  // This assumes there's a showSecret or similar state variable in BaseShowSecret
-  // that we can access via props or emitted events
-
-  // Focus management for a11y when secret is revealed
-  const handleSecretRevealed = async () => {
-    await nextTick();
-    // Focus the first focusable element in the SecretDisplayCase
-    const displayCase = document.querySelector('.secret-display-case');
-    if (displayCase) {
-      const focusableElements = displayCase.querySelectorAll(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      );
-      if (focusableElements.length > 0) {
-        (focusableElements[0] as HTMLElement).focus();
-      }
-    }
-  };
-
-  // Call this method after secret is revealed
-  defineExpose({ handleSecretRevealed });
 
   const closeWarning = (event: Event) => {
     const element = event.target as HTMLElement;
