@@ -299,6 +299,47 @@ describe('BillingOverview', () => {
         .toBe('confirmed@example.com');
     });
 
+    it('reports each rejection in the same live region and describes the focused field', async () => {
+      wrapper = await mountComponent({ attachTo: document.body });
+      await wrapper.get(edit).trigger('click');
+      const input = wrapper.get<HTMLInputElement>('#billing-email');
+      const alert = wrapper.get(`${form} [role="alert"]`);
+      expect(alert.text()).toBe('');
+      expect(input.attributes('aria-describedby')).toBeUndefined();
+      await input.setValue('first@example.com');
+
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        let reject!: (reason: Error) => void;
+        mockUpdateOrganization.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+        await wrapper.get(form).trigger('submit');
+        expect(alert.text()).toBe('');
+        expect(input.attributes('aria-describedby')).toBeUndefined();
+        reject(new Error('Update failed'));
+        await flushPromises();
+        expect(wrapper.get(`${form} [role="alert"]`).element).toBe(alert.element);
+        expect(alert.text()).toContain('Update failed');
+        expect(document.getElementById(input.attributes('aria-describedby') ?? '')).toBe(alert.element);
+        expect(document.activeElement).toBe(input.element);
+        expect(mockUpdateOrganization).toHaveBeenCalledTimes(attempt);
+      }
+    });
+
+    it('clears the previous rejection when the owner corrects the draft', async () => {
+      wrapper = await mountComponent();
+      await wrapper.get(edit).trigger('click');
+      const input = wrapper.get('#billing-email');
+      await input.setValue('first@example.com');
+      mockUpdateOrganization.mockRejectedValueOnce(new Error('Update failed'));
+      await wrapper.get(form).trigger('submit');
+      await flushPromises();
+      expect(wrapper.text()).toContain('Update failed');
+
+      await input.setValue('corrected@example.com');
+      expect(wrapper.text()).not.toContain('Update failed');
+      expect(input.attributes('aria-describedby')).toBeUndefined();
+      expect(mockUpdateOrganization).toHaveBeenCalledOnce();
+    });
+
     it('lets the owner correct and retry a rejected save without leaving the field', async () => {
       mockUpdateOrganization.mockRejectedValueOnce(new Error('Update failed'));
       wrapper = await mountComponent({ attachTo: document.body });

@@ -573,20 +573,28 @@ onMounted(async () => {
               <!-- Edit Mode: Inline form -->
               <form
                 v-else
-                class="mt-2 space-y-2"
+                class="mt-2"
                 @submit.prevent="handleSaveBillingEmail">
-                <BasicFormAlerts v-if="billingEmailError" :error="billingEmailError" />
-                <div class="flex items-center gap-2">
+                <BasicFormAlerts
+                  id="billing-email-error"
+                  role="alert"
+                  :error="billingEmailError" />
+                <div class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                   <input
                     ref="billingEmailInput"
                     id="billing-email"
                     data-testid="billing-email-input"
                     v-model="billingEmailForm.email"
                     :readonly="isSavingBillingEmail"
+                    :aria-describedby="billingEmailError ? 'billing-email-error' : undefined"
                     type="email"
                     required
                     :placeholder="t('web.organizations.contact_email')"
-                    class="block w-full max-w-md rounded-md border-gray-300 shadow-sm read-only:cursor-wait focus:border-brand-500 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400 sm:text-sm"
+                    class="block w-full min-w-0 rounded-md border-gray-300 shadow-sm
+                           read-only:cursor-wait focus:border-brand-500 focus:ring-brand-500
+                           sm:max-w-md sm:text-sm dark:border-gray-600 dark:bg-gray-700
+                           dark:text-white dark:placeholder:text-gray-400"
+                    @input="billingEmailError = ''"
                     @keyup.escape="handleCancelBillingEmailEdit" />
                   <button
                     type="submit"
