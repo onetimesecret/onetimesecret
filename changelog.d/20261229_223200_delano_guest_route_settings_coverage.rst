@@ -11,7 +11,7 @@ Security
   /api/v2/receipt/:identifier`` gives a guest the same ``403`` while
   ``receipt`` is off; a guest could not update a receipt before, and cannot
   now. A request with credentials that the route reads does not change, and
-  nothing changes while the settings are on, which is the default.
+  nothing changes while the settings are on, which is the default. (!5574)
 
 - The secret status routes (``GET .../secret/:identifier/status`` and ``POST
   .../secret/status``, V2 and V3) answered a guest while ``show`` or all
@@ -21,10 +21,11 @@ Security
   or all guest routes off, a request with an API key or with a bearer token
   is refused there too. With a bearer token, read ``GET
   /api/v3/secret/:identifier``. With an API key, use the V2 status routes.
+  (!5574)
 
 Documentation
 -------------
 
 - The generated OpenAPI documents now list the ``429`` answer of the V2 and
   V3 burn routes. A burn with a passphrase counts wrong attempts, as a
-  reveal does, and answers ``429`` when the limit is reached.
+  reveal does, and answers ``429`` when the limit is reached. (!5574)
