@@ -586,26 +586,33 @@ module Auth::Config::Hooks
           # Capture plan intent for email verification flow (issue #3126).
           # Session-based billing redirect doesn't survive email verification, so we
           # persist the plan selection on the Customer record with a 24h TTL.
-          product  = request.params['product']
-          interval = request.params['interval']
+          #
+          # Optional, so a failure must not end the sign-up: the accounts row
+          # would roll back and the Customer above would stay, which keeps the
+          # address from signing up again. Read through `param_or_nil`, like
+          # the session copy (hooks/billing.rb): it answers a String of at most
+          # max_param_bytesize (1,024 bytes) or nil, for each type of value.
+          # The path is stored without its query string, which has no limit.
+          Onetime::ErrorHandler.safe_execute('capture_plan_intent', external_id: customer.extid) do
+            product  = param_or_nil('product').to_s
+            interval = param_or_nil('interval').to_s
 
-          if product.to_s.strip != '' && interval.to_s.strip != ''
-            intent = {
-              product: product,
-              interval: interval,
-              captured_at: Time.now.utc.iso8601,
-              source_url: request.fullpath,
-            }.to_json
+            if product.strip != '' && interval.strip != ''
+              customer.pending_plan_intent = {
+                product: product,
+                interval: interval,
+                captured_at: Time.now.utc.iso8601,
+                source_url: request.path,
+              }.to_json
 
-            customer.pending_plan_intent = intent
-
-            Auth::Logging.log_auth_event(
-              :plan_intent_captured,
-              level: :debug,
-              customer_extid: customer.extid,
-              product: product,
-              interval: interval,
-            )
+              Auth::Logging.log_auth_event(
+                :plan_intent_captured,
+                level: :debug,
+                customer_extid: customer.extid,
+                product: product,
+                interval: interval,
+              )
+            end
           end
 
           # Capture the post-auth return destination for the verification flow
@@ -625,34 +632,37 @@ module Auth::Config::Hooks
           # Array) is rejected by safe_internal_path? rather than coerced:
           # `.to_s` on an Array produces a plausible-looking string that no
           # user ever typed.
-          raw_redirect = request.params['redirect']
+          # Optional like the plan intent above, so rescued like it.
+          Onetime::ErrorHandler.safe_execute('capture_auth_redirect', external_id: customer.extid) do
+            raw_redirect = request.params['redirect']
 
-          if raw_redirect.is_a?(String) && !raw_redirect.strip.empty?
-            if OT::Utils.safe_internal_path?(raw_redirect)
-              customer.pending_auth_redirect = raw_redirect
+            if raw_redirect.is_a?(String) && !raw_redirect.strip.empty?
+              if OT::Utils.safe_internal_path?(raw_redirect)
+                customer.pending_auth_redirect = raw_redirect
 
-              # Log the leading path segment, NOT the value. An accepted
-              # redirect is routinely a live bearer credential here
-              # (`/invite/<token>`, `/secret/<key>`), so the accept branch
-              # needs the same discipline as the reject branch below.
-              Auth::Logging.log_auth_event(
-                :auth_redirect_captured,
-                level: :debug,
-                customer_extid: customer.extid,
-                redirect_prefix: OT::Utils.loggable_path(raw_redirect),
-                value_length: raw_redirect.length,
-              )
-            else
-              # Log the LENGTH, not the value: the rejected value is an
-              # attacker-supplied URL (that is why it was rejected) and
-              # echoing it into the log stream just moves the payload.
-              Auth::Logging.log_auth_event(
-                :auth_redirect_rejected,
-                level: :info,
-                customer_extid: customer.extid,
-                reason: 'not_a_safe_internal_path',
-                value_length: raw_redirect.length,
-              )
+                # Log the leading path segment, NOT the value. An accepted
+                # redirect is routinely a live bearer credential here
+                # (`/invite/<token>`, `/secret/<key>`), so the accept branch
+                # needs the same discipline as the reject branch below.
+                Auth::Logging.log_auth_event(
+                  :auth_redirect_captured,
+                  level: :debug,
+                  customer_extid: customer.extid,
+                  redirect_prefix: OT::Utils.loggable_path(raw_redirect),
+                  value_length: raw_redirect.length,
+                )
+              else
+                # Log the LENGTH, not the value: the rejected value is an
+                # attacker-supplied URL (that is why it was rejected) and
+                # echoing it into the log stream just moves the payload.
+                Auth::Logging.log_auth_event(
+                  :auth_redirect_rejected,
+                  level: :info,
+                  customer_extid: customer.extid,
+                  reason: 'not_a_safe_internal_path',
+                  value_length: raw_redirect.length,
+                )
+              end
             end
           end
         end
@@ -661,8 +671,14 @@ module Auth::Config::Hooks
         # Billing.configure defines add_billing_redirect_to_response via auth_class_eval,
         # so the method is only available when billing is enabled. Check respond_to?
         # to avoid NoMethodError when billing is disabled (self-hosted).
+        # Rescued for the same reason as the plan intent above: the plan lookup
+        # reads the catalog, and its failure must not undo the sign-up. The
+        # answer to a duplicate sign-up (overrides/account_enumeration.rb)
+        # rescues it too, so that both stay the same.
         if json_request? && respond_to?(:add_billing_redirect_to_response)
-          add_billing_redirect_to_response
+          Onetime::ErrorHandler.safe_execute('add_billing_redirect', account_id: account_id) do
+            add_billing_redirect_to_response
+          end
         end
       end
 
