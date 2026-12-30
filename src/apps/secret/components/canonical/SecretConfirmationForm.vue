@@ -22,7 +22,10 @@
   }
 
   const props = defineProps<Props>();
-  const emit = defineEmits(['user-confirmed']);
+  const emit = defineEmits<{
+    'user-confirmed': [passphrase: string];
+    'help-change': [open: boolean];
+  }>();
   const { t } = useI18n();
 
   const passphrase = ref('');
@@ -82,7 +85,10 @@
         link-text-label=""
         trigger-test-id="secret-help-modal-trigger">
         <template #content>
-          <SecretRecipientHelpContent />
+          <!-- The questions stay mounted through the dialog's exit transition. -->
+          <SecretRecipientHelpContent
+            @vue:mounted="emit('help-change', true)"
+            @vue:unmounted="emit('help-change', false)" />
         </template>
       </NeedHelpModal>
     </div>

@@ -101,7 +101,7 @@
     </template>
 
     <!-- Confirmation slot -->
-    <template #confirmation="{ record, details, error, errorCode, isLoading, onConfirm }">
+    <template #confirmation="{ record, details, error, errorCode, isLoading, onConfirm, onHelpChange }">
       <div class="mx-auto max-w-2xl space-y-48 ">
         <SecretConfirmationForm
           :secret-identifier="secretIdentifier"
@@ -110,6 +110,7 @@
           :error="error"
           :error-code="errorCode"
           :is-submitting="isLoading"
+          @help-change="onHelpChange"
           @user-confirmed="onConfirm" />
       </div>
     </template>
