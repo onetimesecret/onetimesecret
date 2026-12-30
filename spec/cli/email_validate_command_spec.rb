@@ -126,6 +126,25 @@ RSpec.describe 'Email Validate Command', type: :cli do
     end
   end
 
+  describe 'with an address that Truemail alone would accept' do
+    let(:address) { 'a,b@example.com' }
+
+    it 'reports a mailbox error and exits unsuccessfully in text mode' do
+      output = run_cli_command_quietly('email', 'validate', address, '--regex')
+      expect(output[:stdout]).to include('INVALID', 'single mailbox')
+      expect(last_exit_code).to eq(1)
+    end
+
+    it 'reports the refusal as JSON without performing an SMTP probe' do
+      expect(Truemail).not_to receive(:validate)
+      output = run_cli_command_quietly('email', 'validate', address, '--smtp', '--json')
+      result = JSON.parse(output[:stdout])
+      expect(result).to include('email' => address, 'valid' => false, 'mode' => 'smtp')
+      expect(result.fetch('errors').fetch('mailbox')).to include('single mailbox')
+      expect(last_exit_code).to eq(1)
+    end
+  end
+
   describe 'with invalid email format' do
     before do
       allow(Truemail).to receive(:validate)
@@ -448,41 +467,12 @@ RSpec.describe 'Email Validate Command', type: :cli do
     end
   end
 
-  describe 'JSON output format' do
-    let(:json_result) do
-      double('TruemailResult',
-        valid?: true,
-        email: 'user@example.com',
-        domain: 'example.com',
-        mail_servers: ['mx.example.com'],
-        validation_type: :mx,
-        errors: {},
-        smtp_debug: nil
-      )
-    end
-
-    before do
-      allow(Truemail).to receive(:validate)
-        .and_return(double('Validator',
-          result: json_result,
-          as_json: {
-            'email' => 'user@example.com',
-            'domain' => 'example.com',
-            'validation_type' => 'mx',
-            'success' => true,
-            'errors' => {}
-          }
-        ))
-    end
-
-    it 'outputs valid JSON with --format json flag' do
-      output = run_cli_command_quietly('email', 'validate', 'user@example.com', '--format', 'json')
-
-      # Attempt to parse as JSON
-      if output[:stdout].include?('{')
-        json_str = output[:stdout][output[:stdout].index('{')..]
-        expect { JSON.parse(json_str) }.not_to raise_error
-      end
-    end
+  it 'reports a successful MX check with --json' do
+    output = run_cli_command_quietly('email', 'validate', 'user@example.com', '--json')
+    expect(JSON.parse(output[:stdout])).to include(
+      'email' => 'user@example.com', 'valid' => true, 'mode' => 'mx',
+      'domain' => 'example.com', 'mail_servers' => ['mx.example.com'], 'errors' => {},
+    )
+    expect(last_exit_code).to eq(0)
   end
 end
