@@ -372,8 +372,31 @@ module Auth::Config::Hooks
         # Called from before_*_setup, inside the setup transaction and before
         # Rodauth decides whether to mark the session (the same
         # two_factor_authenticated? test, in the same request).
+        #
+        # The accounts row is locked until the commit, as a sign-in locks it
+        # (before_login, hooks/login.rb). A sign-in that came first has
+        # committed its session row by now, and Rodauth's active_sessions
+        # deletes it after the setup of a first factor. One that comes later
+        # waits, and then finds the new factor.
+        #
+        # Rodauth asks whether this is the first factor before the lock. When
+        # the last factor is removed at the same moment, it can still see that
+        # one and would leave the other sessions. So it is asked again here, of
+        # the database, for the factors that a sign-in asks for.
         def note_two_factor_state_before_setup
+          db[accounts_table].where(account_id_column => account_id).lock_style(:no_key_update).get(account_id_column)
+          factors                         = Auth::Operations::MfaStateChecker.new(db).check(account_id)
+          @two_factor_setup_is_first      = !(respond_to?(:otp_auth_route) && factors.has_otp_secret) &&
+                                            !(respond_to?(:webauthn_auth_route) && factors.has_webauthn)
           @two_factor_setup_marks_session = !two_factor_authenticated?
+        end
+
+        # Called in after_*_setup. Does nothing with active sessions off, where
+        # there is no row to delete.
+        def end_other_sessions_after_first_factor
+          return unless @two_factor_setup_is_first && respond_to?(:remove_all_active_sessions_except_current)
+
+          remove_all_active_sessions_except_current
         end
 
         # Called first in after_*_setup.

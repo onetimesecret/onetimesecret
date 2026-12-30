@@ -203,6 +203,7 @@ module Auth::Config::Hooks
       auth.after_otp_setup do
         # First, so a refused setup sends nothing (hooks/two_factor.rb, #4466).
         renew_session_id_after_factor_setup('totp')
+        end_other_sessions_after_first_factor
 
         recovery_codes_count = respond_to?(:recovery_codes) ? recovery_codes.length : 0
 
