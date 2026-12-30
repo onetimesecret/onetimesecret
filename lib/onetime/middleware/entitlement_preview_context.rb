@@ -41,7 +41,7 @@ module Onetime
       # are `entitlement_preview.set` and `entitlement_preview.clear`
       # (ColonelAPI::Logic::Colonel::SetEntitlementPreview). The three share
       # the `entitlement_preview` prefix that the audit reader filters on;
-      # this one is in the security trail (see #record_end).
+      # this one is in the operator trail (see #record_end).
       AUDIT_VERB_END = 'entitlement_preview.end'
 
       # Why the preview ended. Each value comes from the account that the
@@ -199,14 +199,15 @@ module Onetime
         options.respond_to?(:[]) && options[:skip] == true
       end
 
-      # Writes the event to the security trail of the colonel audit log
-      # (ColonelAuditEvent.record_security), under the verb prefix of the
-      # `entitlement_preview.set` event in the operator trail. The request
-      # that ends a preview comes from an account that is not an operator,
-      # and the operator trail takes operator activity only (the
-      # write-frequency invariant on Onetime::ColonelAuditEvent). In the
-      # security trail a repeat of this event cannot push an operator record
-      # out.
+      # Writes the event to the operator trail of the colonel audit log
+      # (ColonelAuditEvent.record), next to the `entitlement_preview.set` and
+      # `entitlement_preview.clear` events that share its verb prefix. The
+      # request that ends a preview comes from an account that is not an
+      # operator, which the operator trail otherwise does not take (the
+      # write-frequency invariant on Onetime::ColonelAuditEvent). The end
+      # claim below keeps it to one write per account and preview, so it
+      # cannot be minted on demand to push an operator record out, the same
+      # reason `customer.impersonate.stop` records there from a session's end.
       #
       # The account is actor and target, as in the set event. The detail is
       # the plan id and the reason: no session identifier, no key name of an
@@ -224,7 +225,7 @@ module Onetime
         return unless claim_end?(extid, preview)
 
         planid = preview[:entitlement_preview_planid]
-        Onetime::ColonelAuditEvent.record_security(
+        Onetime::ColonelAuditEvent.record(
           actor: extid,
           verb: AUDIT_VERB_END,
           target: extid,
