@@ -75,8 +75,11 @@ export const useBrandStore = defineStore('brand', () => {
           return null;
         });
         if (!current) return 'unavailable' as const;
+        const colorChanged = 'primary_color' in brand && brand.primary_color !== original.primary_color;
         // Use this editor's snapshot, never the shared domain cache.
         for (const key of Object.keys(brand) as (keyof BrandSettings)[]) {
+          // Contrast is derived from the color. A racing write must never split the pair.
+          if (key === 'button_text_light' && colorChanged) continue;
           if (brand[key] === original[key]) {
             delete brand[key];
           } else if (current[key] !== original[key] && current[key] !== brand[key]) {

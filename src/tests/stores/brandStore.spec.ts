@@ -49,6 +49,28 @@ describe('independent Brand editors', () => {
     await expect(store.fetchSettings('first')).resolves.toMatchObject({ ...delivery, ...font });
   });
 
+  it('saves the color and its text contrast together when another write follows the check', async () => {
+    const { store, mock } = await setupSave();
+    let record = { primary_color: '#111111', button_text_light: true };
+    mock.onGet(endpoint).reply(() => [200, { record }]);
+    mock.onPut(endpoint).reply((request) => {
+      // A second window saved white with dark text between our GET and PUT.
+      record = {
+        primary_color: '#ffffff',
+        button_text_light: false,
+        ...JSON.parse(request.data).brand,
+      };
+      return [200, { record }];
+    });
+    const original = await store.fetchSettings('first');
+    const black = { primary_color: '#000000', button_text_light: true };
+
+    await store.updateSettings('first', { ...original, ...black }, original);
+
+    expect(JSON.parse(mock.history.put[0].data).brand).toEqual(black);
+    await expect(store.fetchSettings('first')).resolves.toMatchObject(black);
+  });
+
   it('blocks the whole save if the same instruction changed, including a clear', async () => {
     const { store, mock } = await setupSave();
     mock.onGet(endpoint).replyOnce(200, { record: instructions });
