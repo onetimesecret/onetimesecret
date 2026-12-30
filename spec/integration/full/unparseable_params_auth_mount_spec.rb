@@ -31,10 +31,10 @@ RSpec.describe 'Unparseable parameters at the auth mount in full auth mode', :ag
   end
 
   # The query and the body go in as they are: Rack::Test would encode them.
-  def raw_response(path, query: '', method: 'GET', body: '')
+  def raw_response(path, query: '', method: 'GET', body: '', accept: 'application/json')
     env                 = Rack::MockRequest.env_for(path, method: method, input: body)
     env['QUERY_STRING'] = query
-    env['HTTP_ACCEPT']  = 'application/json'
+    env['HTTP_ACCEPT']  = accept
     env.delete('CONTENT_TYPE')
     status, headers, chunks = @app.call(env)
     text                    = +''
@@ -69,6 +69,20 @@ RSpec.describe 'Unparseable parameters at the auth mount in full auth mode', :ag
       expect(status).to eq(400)
       expect(headers['cache-control']).to eq('private, no-store')
       expect(JSON.parse(body)).to eq('message' => 'Invalid query parameters')
+    end
+
+    # A person who follows a damaged reset or verification link gets a page.
+    it "answers a browser with a page for an unparseable query at #{path}" do
+      status, headers, body = raw_response(
+        path, query: 'key=sensitive-query&utm_campaign=50%', accept: 'text/html,application/xhtml+xml,*/*;q=0.8'
+      )
+
+      expect(status).to eq(400)
+      expect(headers['content-type']).to eq('text/html; charset=utf-8')
+      expect(headers['cache-control']).to eq('private, no-store')
+      expect(headers['referrer-policy']).to eq('no-referrer')
+      expect(body).to include('<h1>Bad request</h1>')
+      expect(body).not_to include('sensitive-query', 'utm_campaign')
     end
 
     it "leaves the same query, percent-encoded, to Rodauth at #{path}" do

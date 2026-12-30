@@ -40,7 +40,10 @@ require_relative 'xss_header'
 module Onetime
   module Middleware
     module Registry
-      # The one Referrer-Policy value for every response and every document.
+      # The one Referrer-Policy value for every response and every document
+      # of the applications. Two answers that are made above the applications
+      # send no-referrer: the SAML callback transport and the bad-request page
+      # of ValidateAPIParams. Neither starts a native form POST.
       #
       # Four emitters use it. Three read it, and the meta tag in
       # apps/web/core/templates/partials/head-base.rue repeats it literally
