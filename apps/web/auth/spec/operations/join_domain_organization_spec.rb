@@ -35,7 +35,7 @@ RSpec.describe Auth::Operations::JoinDomainOrganization do
       objid: 'cust_sso',
       anonymous?: false,
       organization_instances: memberships,
-      save: true,
+      persist_fields!: true,
     ).tap do |c|
       allow(c).to receive(:default_org_id).and_return(default_org_id)
       allow(c).to receive(:default_org_id=)
@@ -81,7 +81,7 @@ RSpec.describe Auth::Operations::JoinDomainOrganization do
     expect(result[:adoption]).to include(adopted: true, previous_default_org_id: previous.objid)
     expect(result[:adoption]).not_to have_key(:archived_org_id)
     expect(customer).to have_received(:default_org_id=).with(domain_org.objid)
-    expect(customer).to have_received(:save)
+    expect(customer).to have_received(:persist_fields!)
   end
 
   # The provider that vouched for the person belongs to the organization that
@@ -102,7 +102,7 @@ RSpec.describe Auth::Operations::JoinDomainOrganization do
     it 'joins nobody to the new organization' do
       expect(result[:joined]).to be(false)
       expect(Onetime::OrganizationMembership).not_to have_received(:ensure_membership)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
     end
 
     context 'when it was validated after the change' do
@@ -145,7 +145,7 @@ RSpec.describe Auth::Operations::JoinDomainOrganization do
       it 'joins nobody', :aggregate_failures do
         expect(result[:joined]).to be(false)
         expect(Onetime::OrganizationMembership).not_to have_received(:ensure_membership)
-        expect(customer).not_to have_received(:save)
+        expect(customer).not_to have_received(:persist_fields!)
       end
     end
   end
@@ -161,7 +161,7 @@ RSpec.describe Auth::Operations::JoinDomainOrganization do
       it 'adopts nothing and writes nothing' do
         expect(result[:adoption]).to be_nil
         expect(customer).not_to have_received(:default_org_id=)
-        expect(customer).not_to have_received(:save)
+        expect(customer).not_to have_received(:persist_fields!)
         expect(foreign_default).not_to have_received(:archive!)
       end
     end
@@ -173,7 +173,7 @@ RSpec.describe Auth::Operations::JoinDomainOrganization do
     it 'leaves the preference alone instead of replacing it with the owned default' do
       expect(result[:adoption]).to be_nil
       expect(customer).not_to have_received(:default_org_id=)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
       expect(owned_default).not_to have_received(:archive!)
       expect(foreign_default).not_to have_received(:archive!)
     end
@@ -229,7 +229,7 @@ RSpec.describe Auth::Operations::JoinDomainOrganization do
         lookup_fixture_orgs.each { |org| expect(org).not_to have_received(:archive!) }
         expect(result).not_to have_key(:adoption)
         expect(customer).not_to have_received(:default_org_id=)
-        expect(customer).not_to have_received(:save)
+        expect(customer).not_to have_received(:persist_fields!)
       end
     end
 
@@ -278,7 +278,7 @@ RSpec.describe Auth::Operations::JoinDomainOrganization do
         expect(domain_org).not_to have_received(:archive!)
         expect(result).not_to have_key(:adoption)
         expect(customer).not_to have_received(:default_org_id=)
-        expect(customer).not_to have_received(:save)
+        expect(customer).not_to have_received(:persist_fields!)
       end
     end
   end

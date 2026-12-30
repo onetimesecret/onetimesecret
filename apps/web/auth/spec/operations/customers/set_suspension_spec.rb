@@ -26,7 +26,7 @@ RSpec.describe Auth::Operations::Customers::SetSuspension do
       extid: 'ur_test',
       email: 'alice@example.com',
       suspended?: false,
-      save: true,
+      persist_fields!: true,
       :suspended= => nil,
       :suspended_at= => nil,
       :suspended_by= => nil,
@@ -60,7 +60,7 @@ RSpec.describe Auth::Operations::Customers::SetSuspension do
       expect(customer).to have_received(:suspended_at=).with(kind_of(Integer))
       expect(customer).to have_received(:suspended_by=).with('ur_col')
       expect(customer).to have_received(:suspended_reason=).with('abuse report')
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
     end
 
     it 'leaves the grants unchecked flag unset in simple mode' do
@@ -162,7 +162,7 @@ RSpec.describe Auth::Operations::Customers::SetSuspension do
 
         expect(result.status).to eq(:no_change)
         expect(result.oauth_grants_revoked).to eq(1)
-        expect(customer).not_to have_received(:save)
+        expect(customer).not_to have_received(:persist_fields!)
         # A revocation is an applied effect: fail-closed, not a no_change row.
         expect(Onetime::ColonelAuditEvent).to have_received(:record).with(
           hash_including(
@@ -268,7 +268,7 @@ RSpec.describe Auth::Operations::Customers::SetSuspension do
       ).call
 
       expect(result.status).to eq(:no_change)
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
       expect(db).not_to have_received(:del)
       expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
         actor: 'ur_col',
@@ -314,7 +314,7 @@ RSpec.describe Auth::Operations::Customers::SetSuspension do
         ).call
       end.to raise_error(described_class::PrivilegedAccount)
 
-      expect(customer).not_to have_received(:save)
+      expect(customer).not_to have_received(:persist_fields!)
     end
 
     # The Onetime::AuditedFailure mechanism. The PrivilegedAccount guard raises
@@ -372,7 +372,7 @@ RSpec.describe Auth::Operations::Customers::SetSuspension do
       expect(customer).to have_received(:suspended_at=).with(nil)
       expect(customer).to have_received(:suspended_by=).with(nil)
       expect(customer).to have_received(:suspended_reason=).with(nil)
-      expect(customer).to have_received(:save)
+      expect(customer).to have_received(:persist_fields!)
       # Unsuspending never sweeps sessions (there is nothing to revoke).
       expect(db).not_to have_received(:del)
       expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
