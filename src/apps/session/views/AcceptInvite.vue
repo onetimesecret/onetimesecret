@@ -25,7 +25,7 @@
   import { formatDisplayDate } from '@/utils/format';
   import { hardNavigate } from '@/utils/navigation';
   import { isAxiosError } from 'axios';
-  import { onMounted, ref, computed, watch } from 'vue';
+  import { onMounted, nextTick, ref, computed, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
 
@@ -72,6 +72,13 @@
 
   const resultHeading = ref<HTMLElement | null>(null);
   watch(resultHeading, (heading) => heading?.focus());
+
+  // The signup and signin forms replace each other, which removes the control
+  // the user pressed. Focus goes to the notice, or to the named form on the way
+  // back, so a keyboard user keeps their place. It does not go to a password
+  // field, because that opens the on-screen keyboard on a phone.
+  const signupRefusedMessage = ref<HTMLElement | null>(null);
+  const authForm = ref<HTMLElement | null>(null);
 
   /**
    * Invite state machine
@@ -604,9 +611,11 @@
    * Handler for when the backend reports signup is unavailable for this
    * invitation. Updates invitation state to offer the signin flow instead.
    */
-  function onSigninRequired() {
+  async function onSigninRequired() {
     error.value = '';
     signinFallback.value = true;
+    await nextTick();
+    signupRefusedMessage.value?.focus();
   }
 
   /**
@@ -617,9 +626,11 @@
    * cannot tell if signin is the only path or if a second signup attempt can
    * pass. The way back is offered every time for that reason.
    */
-  function onRetrySignup() {
+  async function onRetrySignup() {
     error.value = '';
     signinFallback.value = false;
+    await nextTick();
+    authForm.value?.focus();
   }
 </script>
 
@@ -822,7 +833,12 @@
 
       <fieldset
         v-if="invitation"
+        ref="authForm"
+        tabindex="-1"
         class="min-w-0"
+        :aria-label="
+          inviteState === 'signup_required' ? t('web.TITLES.signup') : t('web.TITLES.signin')
+        "
         :disabled="isProcessing || declineUnconfirmed">
         <InviteSignUpForm
           v-if="inviteState === 'signup_required'"
@@ -848,6 +864,8 @@
                 aria-hidden="true" />
               <div class="ml-3">
                 <p
+                  ref="signupRefusedMessage"
+                  tabindex="-1"
                   role="alert"
                   data-testid="signup-refused-message"
                   class="text-sm text-blue-800 dark:text-blue-400">
