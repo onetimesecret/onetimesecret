@@ -126,6 +126,16 @@ AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run -v
   belong to somebody else (`Skipped (review)`); see
   [Before you link an existing row](#before-you-link-an-existing-row)
 - Sets verification status based on customer state
+- Gives an account that names its customer the customer's current address
+  (`Address updated`). An address that was changed in simple mode is changed in
+  Redis only, so an install that ran in full mode before has the old one in SQL.
+  Emailed links that were sent to the old address stop working. A row is left
+  as it is, printed and counted as `Address kept` when another open account has
+  the address, or when the row was written in the last five minutes. The
+  address in Redis always wins, so read the preview first. An account whose
+  customer is not verified becomes unverified, and an operator verifies it with
+  `bin/ots customers verify`. Each change is recorded in the audit trail as
+  `customer.align_auth_email`
 - Skips anonymous customers automatically
 - Skips customers whose account closure was interrupted (`Skipped (closing)`):
   their auth account was deleted on purpose and is never re-created. Finish
