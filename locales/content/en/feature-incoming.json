@@ -15,6 +15,11 @@
     "text": "Failed to load configuration",
     "content_hash": "6410ad42"
   },
+  "incoming.retry_settings": {
+    "text": "Reload settings",
+    "context": "Retry loading Incoming settings without sending or clearing the draft.",
+    "content_hash": "7b9e42ee"
+  },
   "incoming.feature_disabled_title": {
     "text": "Feature Not Available",
     "content_hash": "bfd624f7"

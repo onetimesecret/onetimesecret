@@ -46,6 +46,11 @@
   const clearSecretContent = () => secretContentRef.value?.clearTextarea();
   const formRef = ref<HTMLFormElement | null>(null);
   const draftRef = ref<HTMLTextAreaElement | null>(null);
+  const retryRef = ref<HTMLButtonElement | null>(null);
+  const confirmRef = ref<HTMLButtonElement | null>(null);
+  const invalidField = () =>
+    draftRef.value ?? retryRef.value ?? confirmRef.value ??
+    formRef.value?.querySelector('[aria-invalid="true"], input:required:invalid');
   const {
     form,
     errors,
@@ -53,6 +58,8 @@
     submissionNumber,
     justSubmitted,
     recoveringDraft,
+    settingsUnavailable,
+    reloadRejectedSettings,
     discardDraft,
     customDomain,
     memoLabel,
@@ -73,7 +80,7 @@
     resetForm,
   } = useIncomingSecret({
     onClear: clearSecretContent,
-    invalidField: () => draftRef.value ?? formRef.value?.querySelector('[aria-invalid="true"]'),
+    invalidField,
   });
 
   // The host page needs only this flag. The draft stays in the form.
@@ -98,8 +105,8 @@
 
   // The settings reply can remove this form. Wait for it before accepting
   // another draft, even though Clear Form empties the old one immediately.
-  const isResetting = ref(false);
-  const busy = computed(() => isSubmitting.value || isResetting.value);
+  const refreshing = ref<'clear' | 'retry'>();
+  const busy = computed(() => isSubmitting.value || !!refreshing.value);
   const canSubmit = computed(() => isFormValid.value && !busy.value);
 
   // Place required references first in both the visual and keyboard order.
@@ -142,19 +149,19 @@
     await submit();
   };
 
-  const handleReset = async () => {
+  const handleRefresh = async (action: 'clear' | 'retry') => {
     if (busy.value) return;
     const focused = document.activeElement;
-    const refresh = resetForm();
-    clearSecretContent();
+    const refresh = action === 'clear' ? resetForm() : reloadRejectedSettings();
+    if (action === 'clear') clearSecretContent();
     if (!refresh) return;
 
-    isResetting.value = true;
+    refreshing.value = action;
     try {
       await refresh;
     } finally {
-      isResetting.value = false;
-      await refocus(focused);
+      refreshing.value = undefined;
+      await refocus(focused, invalidField);
     }
   };
 </script>
@@ -222,6 +229,7 @@
         </dl>
         <button
           v-if="!form.recipientId"
+          ref="confirmRef"
           type="button"
           class="mt-2.5 text-brand-700 underline underline-offset-3 dark:text-brand-300"
           aria-describedby="incoming-recipient"
@@ -314,8 +322,20 @@
         @update:model-value="handleMemoUpdate"
         @blur="validateMemo" />
 
+      <div v-if="settingsUnavailable" role="alert">
+        {{ t('incoming.config_error_title') }}
+        <button
+          ref="retryRef"
+          type="button"
+          class="text-brand-700 underline underline-offset-3 dark:text-brand-300"
+          :disabled="busy"
+          data-testid="incoming-retry-settings"
+          @click="handleRefresh('retry')">
+          {{ refreshing === 'retry' ? t('incoming.loading_config') : t('incoming.retry_settings') }}
+        </button>
+      </div>
       <p
-        v-if="errors.submission"
+        v-else-if="errors.submission"
         role="alert"
         data-testid="incoming-submission-error"
         class="text-sm font-medium text-red-700 dark:text-red-300">
@@ -333,9 +353,9 @@
           :disabled="busy"
           aria-live="polite"
           class="order-2 rounded-xl border-2 border-gray-300 bg-white px-6 py-3.5 text-base font-semibold text-gray-700 shadow-sm transition-all duration-200 hover:border-gray-400 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-slate-800 dark:text-gray-300 dark:hover:border-gray-500 dark:hover:bg-slate-700 sm:order-1"
-          @click="handleReset"
+          @click="handleRefresh('clear')"
           data-testid="incoming-form-reset">
-          {{ isResetting ? t('incoming.loading_config') : t('incoming.reset_form') }}
+          {{ refreshing === 'clear' ? t('incoming.loading_config') : t('incoming.reset_form') }}
         </button>
 
         <button

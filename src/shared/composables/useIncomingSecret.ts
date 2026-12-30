@@ -42,6 +42,13 @@ interface ValidationErrors {
   submission?: string;
 }
 
+function isSettingsRejection(field: unknown, key: unknown) {
+  return (
+    (field === 'recipient' && key === 'api.incoming.errors.invalid_recipient') ||
+    (field === 'passphrase' && key === 'api.secrets.errors.passphrase_required')
+  );
+}
+
 /**
  * useIncomingSecret
  *
@@ -119,6 +126,8 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     () => (requiredByServer.value = false)
   );
   const rejectedMemo = ref<{ value: string; message: string }>();
+  const settingsRejected = ref(false);
+  const settingsUnavailable = ref(false);
   const memoRequired = computed(
     () => customDomain.value && (requiredByServer.value || !!incomingStore.config?.memo_required)
   );
@@ -155,7 +164,10 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       (!customDomain.value || recipients.value.length > 0)
   );
   const recoveringDraft = computed(
-    () => !isFeatureEnabled.value && !!rejectedMemo.value && !!form.value.secret
+    () =>
+      !isFeatureEnabled.value &&
+      (settingsRejected.value || !!rejectedMemo.value) &&
+      !!form.value.secret
   );
   const passphraseRequired = computed(
     () => incomingStore.config?.passphrase_input_required ?? false
@@ -174,6 +186,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   );
   const isFormValid = computed(() =>
     Boolean(
+      !settingsUnavailable.value &&
       form.value.secret.trim() &&
       !secretSize(form.value.secret, secretMaxLength.value).overLimit &&
       form.value.recipientId &&
@@ -203,7 +216,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     notify: (message, severity) => {
       const memoRefused = rejectedMemo.value?.value === form.value.memo;
       if (scope?.active === false) {
-        const earlier = memoRefused
+        const earlier = memoRefused || settingsRejected.value
           ? t('incoming.previous_submission_rejected', submission.value)
           : t('incoming.previous_submission_unconfirmed', submission.value);
         notifications.enqueue(earlier, severity, 'top');
@@ -271,6 +284,8 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const clearValidation = () => {
     errors.value = {};
     rejectedMemo.value = undefined;
+    settingsRejected.value = false;
+    settingsUnavailable.value = false;
   };
 
   /**
@@ -292,27 +307,45 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const refreshSettings = () =>
     incomingStore.loadConfig({ timeout: 10_000 }).catch(() => undefined);
 
-  // The server can reject text that looked valid to the browser. Keep its
-  // localized message next to that value until the sender corrects it.
-  const handleSubmissionError = async (error: unknown): Promise<never> => {
-    if (!customDomain.value || !axios.isAxiosError(error) || error.response?.status !== 422) {
-      throw error;
-    }
-    const data = error.response.data;
-    if (data?.field !== 'memo' || typeof data.error !== 'string') throw error;
+  // A failed read leaves the rejected settings in the store. Retry only the
+  // read until the sender can see the current choices and requirements.
+  const reloadRejectedSettings = async () => {
+    if (scope?.active === false) return;
+    settingsUnavailable.value = !(await refreshSettings());
+  };
+
+  // Keep the localized message next to the rejected memo until it is corrected.
+  const rejectMemo = async (message: string, key: unknown) => {
     // Mark the rejection before the store publishes any new settings. Both
     // pages decide whether to unmount this form as soon as the store changes.
-    rejectedMemo.value = { value: form.value.memo, message: data.error };
+    rejectedMemo.value = { value: form.value.memo, message };
     // A later visit shares the store. A read started by this old form would
     // supersede the new page's settings and could close it over a new draft.
-    if (scope?.active !== false && data.error_key === 'api.incoming.errors.memo_required') {
+    if (scope?.active !== false && key === 'api.incoming.errors.memo_required') {
       requiredByServer.value = true;
       // Read the settings again so the label, the prompt and the requirement
       // match what the server applies now. If the read fails, the rejection
       // alone keeps the memo required.
       await refreshSettings();
     }
-    if (scope?.active !== false) errors.value.memo = data.error;
+    if (scope?.active !== false) errors.value.memo = message;
+  };
+
+  const handleSubmissionError = async (error: unknown): Promise<never> => {
+    if (!customDomain.value || !axios.isAxiosError(error) || error.response?.status !== 422) {
+      throw error;
+    }
+    const data = error.response.data;
+    if (typeof data?.error !== 'string') throw error;
+    if (data.field === 'memo') {
+      await rejectMemo(data.error, data.error_key);
+    } else if (isSettingsRejection(data.field, data.error_key)) {
+      // Keep the draft mounted even if the new settings disable delivery.
+      settingsRejected.value = true;
+      await reloadRejectedSettings();
+    } else {
+      throw error;
+    }
     throw createError(data.error, 'human');
   };
 
@@ -360,6 +393,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
         throw createError(t('incoming.validation_form_errors'), 'human');
       }
 
+      settingsRejected.value = false;
       const payload = createPayload();
       // A later form can reload the recipient list before this reply arrives.
       const recipient = recipients.value.find((entry) => entry.digest === payload.recipient);
@@ -420,6 +454,8 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     submissionNumber: computed(() => submission.value.number),
     justSubmitted,
     recoveringDraft,
+    settingsUnavailable,
+    reloadRejectedSettings,
     discardDraft: clearForm,
 
     // Computed
