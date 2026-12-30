@@ -392,8 +392,9 @@ module Onetime
             --issuer here; it replaces the derived issuer and nothing else. The
             value is used as the complete issuer column value, byte for byte,
             with no derivation applied: for SAML the stored form is
-            "<domain_id>|<IdP EntityID>", not the EntityID alone. A run that
-            scans 0 rows is not evidence of a clean install until the issuer
+            "<domain_id>|<IdP EntityID>", not the EntityID alone, and
+            "<domain_id>~<n>|<IdP EntityID>" once the domain was transferred
+            (n is its ownership_generation). A run that scans 0 rows is not evidence of a clean install until the issuer
             matches what the rows were stamped with. Only oidc, entra_id and
             saml domains are audited; a pre-#3902 github or google record is
             refused, with or without --issuer.

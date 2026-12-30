@@ -25,6 +25,9 @@
 # ownership verification is reset and a new TXT value issued. The output
 # lists the per-domain state the record kept.
 #
+# Every transfer removes the domain's SSO configuration and ends the sessions
+# opened through it. The receiving organization configures SSO again.
+#
 # DRY RUN IS THE DEFAULT (WriteGate). The bare run prints the plan and writes
 # nothing. There is no confirmation prompt: --apply (-y/--yes/-f) is the only
 # way to transfer, and --dry-run only states the default. Exactly ONE op call
@@ -113,7 +116,15 @@ module Onetime
           puts "  From Organization:    #{plan.from_org_name || 'N/A'} (#{plan.from_org_id})"
         end
         puts "  To Organization:      #{plan.to_org_name || 'N/A'} (#{plan.to_org_id})"
+        puts "  SSO Configuration:    #{sso_plan(plan)}"
         puts
+      end
+
+      def sso_plan(plan)
+        return 'unchanged (the domain already has this organization)' if plan.from_org_id.to_s == plan.to_org_id.to_s
+        return 'none' unless Onetime::CustomDomain::SsoConfig.exists_for_domain?(plan.domain_id)
+
+        'REMOVED by the transfer (its SSO sessions end; the new owner configures SSO again)'
       end
 
       def output_text(result)
@@ -132,6 +143,9 @@ module Onetime
           puts "  Removed from #{result.from_org_name || result.from_org_id}" unless result.from_org_id.to_s.empty?
           puts "  Added to #{result.to_org_name || result.to_org_id}"
           puts '  Updated org_id field'
+          if result.adoption.nil? && result.from_org_id.to_s != result.to_org_id.to_s
+            puts '  Removed the SSO configuration, if there was one'
+          end
           result.adoption&.lines&.each { |line| puts "  #{line}" }
           puts
           puts 'Transfer complete'

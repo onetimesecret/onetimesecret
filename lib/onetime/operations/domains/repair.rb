@@ -188,7 +188,7 @@ module Onetime
               return [issues, repairs, result_for(:needs_org, [], [])]
             end
 
-            issues << 'Domain is orphaned (no org_id); adopting it resets its ownership verification'
+            issues << 'Domain is orphaned (no org_id); adopting it resets its ownership verification and removes its SSO configuration'
             org = @org
             repairs << -> do
               # The same adoption as create!(adopt_orphan: true): one claim
