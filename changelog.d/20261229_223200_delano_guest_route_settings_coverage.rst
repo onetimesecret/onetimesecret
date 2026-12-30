@@ -12,3 +12,11 @@ Security
   ``receipt`` is off; a guest could not update a receipt before, and cannot
   now. A request with credentials that the route reads does not change, and
   nothing changes while the settings are on, which is the default.
+
+- The secret status routes (``GET .../secret/:identifier/status`` and ``POST
+  .../secret/status``, V2 and V3) answered a guest while ``show`` or all
+  guest routes were off. A status answer is the secret view without the
+  value, so these routes now need ``show`` and give a guest the same ``403``
+  while it is off. The V3 status routes read a session and no API key: with
+  ``show`` or all guest routes off, a request with an API key is refused
+  there too. Use the V2 status routes with an API key.

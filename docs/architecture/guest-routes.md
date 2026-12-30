@@ -38,7 +38,7 @@ in this table read an API key (Basic authentication).
 | ------ | --------- | --------- |
 | `conceal` | `POST /api/v3/guest/secret/conceal` | `POST /api/v2/secret/conceal`, `POST /api/v2/guest/secret/conceal` |
 | `generate` | `POST /api/v3/guest/secret/generate` | `POST /api/v2/secret/generate`, `POST /api/v2/guest/secret/generate` |
-| `show` | `GET /api/v3/guest/secret/:identifier` | `GET /api/v2/secret/:identifier`, `GET /api/v2/guest/secret/:identifier` |
+| `show` | `GET /api/v3/guest/secret/:identifier`, `GET /api/v3/secret/:identifier/status`, `POST /api/v3/secret/status` | `GET /api/v2/secret/:identifier`, `GET /api/v2/guest/secret/:identifier`, `GET /api/v2/secret/:identifier/status`, `POST /api/v2/secret/status` |
 | `reveal` | `POST /api/v3/guest/secret/:identifier/reveal` | `POST /api/v2/secret/:identifier/reveal`, `POST /api/v2/guest/secret/:identifier/reveal` |
 | `receipt` | `GET /api/v3/guest/receipt/:identifier`, `POST /api/v3/guest/receipts` | `GET /api/v2/receipt/:identifier`, `GET /api/v2/guest/receipt/:identifier`, `PATCH /api/v2/receipt/:identifier` |
 | `burn` | `POST /api/v3/guest/receipt/:identifier/burn` | `POST /api/v2/receipt/:identifier/burn`, `POST /api/v2/guest/receipt/:identifier/burn` |
@@ -52,6 +52,11 @@ Two request forms need two toggles:
   needs `show` and `reveal` for it.
 - `POST .../secret/:identifier/reveal` without `continue` reveals nothing and
   answers with the secret view. A guest needs `reveal` and `show` for it.
+
+A secret status answer is the secret view without the value, so the status
+routes use `show`. The V3 status routes read a session and no API key: a
+request with an API key is a guest there. With `show` off, a script with an
+API key uses the V2 status routes.
 
 A guest cannot update a receipt. With `receipt` off, `PATCH
 /api/v2/receipt/:identifier` gives a guest the `403` refusal below, for a

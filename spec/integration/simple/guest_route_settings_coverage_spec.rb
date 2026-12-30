@@ -5,12 +5,15 @@
 # The guest route settings (site.interface.api.guest_routes) apply to every
 # V2 and V3 route that serves a guest, through the full Rack stack.
 #
-# A guest is a request to which the route gives no account. With the global
-# toggle off, or with the toggle of its operation off, the guest gets 403
-# with the code of the toggle, before the route reads or changes a record. A
-# caller with an account is not a guest and is not affected.
+# A guest is a request to which the route gives no account. The V2 routes
+# here read an API key, and the V3 status routes read a session and no API
+# key. With the global toggle off, or with the toggle of its operation off,
+# the guest gets 403 with the code of the toggle, before the route reads or
+# changes a record. A caller with an account is not a guest and is not
+# affected.
 #
 # Operation of the routes in this file:
+#   GET  /secret/:identifier/status, POST /secret/status   show
 #   PATCH /receipt/:identifier (and /private/:identifier)  receipt
 #   GET  /secret/:identifier with continue=true            show and reveal
 #   POST /secret/:identifier/reveal without continue       reveal and show
@@ -95,6 +98,104 @@ RSpec.describe 'V2 and V3 guest routes follow the guest route settings', type: :
   def expect_untouched(receipt, secret)
     expect(Onetime::Secret.load(secret.identifier)&.viewable?).to be true
     expect(Onetime::Receipt.load(receipt.identifier).state).to eq('new')
+  end
+
+  describe 'the secret status routes use the show toggle' do
+    status_routes = {
+      'GET /api/v2/secret/:identifier/status' => [:get, '/api/v2/secret/%s/status'],
+      'POST /api/v2/secret/status' => [:post, '/api/v2/secret/status'],
+      'GET /api/v3/secret/:identifier/status' => [:get, '/api/v3/secret/%s/status'],
+      'POST /api/v3/secret/status' => [:post, '/api/v3/secret/status'],
+    }
+
+    def read_status(verb, path, identifier)
+      if verb == :get
+        json_get format(path, identifier)
+      else
+        json_post path, { identifiers: identifier }
+      end
+    end
+
+    status_routes.each do |label, (verb, path)|
+      describe label do
+        it 'refuses a guest while guest routes are off' do
+          guest_routes('enabled' => false)
+          _receipt, secret = live_pair
+
+          read_status(verb, path, secret.identifier)
+
+          expect_refusal('GUEST_ROUTES_DISABLED')
+          expect(last_response.body).not_to include(secret.identifier)
+        end
+
+        it 'refuses a guest while the show toggle is off, for a live and for an unknown secret' do
+          guest_routes('show' => false)
+          _receipt, secret = live_pair
+
+          read_status(verb, path, secret.identifier)
+          expect_refusal('GUEST_SHOW_DISABLED')
+          expect(last_response.body).not_to include(secret.identifier)
+
+          read_status(verb, path, "unknown#{SecureRandom.hex(20)}")
+          expect_refusal('GUEST_SHOW_DISABLED')
+        end
+
+        it 'answers a guest while the show toggle is on' do
+          guest_routes('reveal' => false, 'receipt' => false)
+          _receipt, secret = live_pair
+
+          read_status(verb, path, secret.identifier)
+
+          expect(last_response.status).to eq(200), last_response.body
+          record = json_response['record'] || json_response.fetch('records').first
+          expect(record['identifier']).to eq(secret.identifier)
+          expect(record['state']).to eq('new')
+        end
+      end
+    end
+
+    it 'answers a caller with an API key on the V2 routes while guest routes are off' do
+      guest_routes('enabled' => false)
+      customer         = api_customer
+      _receipt, secret = live_pair
+      basic_authorize customer.email, customer.apitoken
+
+      json_get "/api/v2/secret/#{secret.identifier}/status"
+      expect(last_response.status).to eq(200), last_response.body
+      expect(json_response.dig('record', 'state')).to eq('new')
+
+      json_post '/api/v2/secret/status', { identifiers: secret.identifier }
+      expect(last_response.status).to eq(200), last_response.body
+      expect(json_response['count']).to eq(1)
+    end
+
+    it 'answers a signed-in caller on the V3 route while guest routes are off' do
+      guest_routes('enabled' => false)
+      customer         = api_customer
+      _receipt, secret = live_pair
+      post_json '/auth/login', { login: customer.email, password: password }
+      expect(last_response.status).to eq(200), last_response.body
+
+      json_get "/api/v3/secret/#{secret.identifier}/status"
+
+      expect(last_response.status).to eq(200), last_response.body
+      expect(json_response.dig('record', 'state')).to eq('new')
+    end
+
+    # The V3 status routes read a session and no API key, so a request with
+    # an API key is a guest there. The V2 status routes read the key.
+    it 'refuses an API key on the V3 routes while guest routes are off' do
+      guest_routes('enabled' => false)
+      customer         = api_customer
+      _receipt, secret = live_pair
+      basic_authorize customer.email, customer.apitoken
+
+      json_get "/api/v3/secret/#{secret.identifier}/status"
+      expect_refusal('GUEST_ROUTES_DISABLED')
+
+      json_post '/api/v3/secret/status', { identifiers: secret.identifier }
+      expect_refusal('GUEST_ROUTES_DISABLED')
+    end
   end
 
   # A guest is never the owner of a receipt, so the update is refused with

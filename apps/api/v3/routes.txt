@@ -36,7 +36,8 @@ POST   /secret/:identifier/reveal                 V3::Logic::Secrets::RevealSecr
 POST   /token                                     V3::Logic::Auth::GenerateToken response=json auth=sessionauth,basicauth
 
 # Meta/Public endpoints (static information, no auth required)
-GET    /secret/:identifier/status                 V3::Logic::Secrets::ShowSecretStatus response=json auth=noauth sensitive=true
+# The two status routes read the guest show toggle (GuestRouteGating).
+GET    /secret/:identifier/status                V3::Logic::Secrets::ShowSecretStatus response=json auth=noauth sensitive=true
 POST   /secret/status                             V3::Logic::Secrets::ListSecretStatus response=json auth=noauth
 
 # Inert method acknowledgments; no creation, quota use or CORS permission.
