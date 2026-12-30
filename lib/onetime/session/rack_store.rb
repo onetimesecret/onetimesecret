@@ -79,6 +79,10 @@ module Onetime
       }.freeze
     end
 
+    # Request env key: the id in the request's cookie when it was not loaded,
+    # because it was ended or has no blob.
+    NOT_LOADED = 'onetime.session.not_loaded'
+
     # The blob TTL for a write that found its session already past an
     # absolute deadline (see #absolute_remaining): the smallest Redis takes.
     LAPSED_TTL = 1 unless defined?(LAPSED_TTL)
@@ -199,6 +203,48 @@ module Onetime
 
     private
 
+    # The nonce for the marker when #delete_session moves a signed-in session
+    # to a new id; nil when it ends one.
+    #
+    # Onetime::Session::Rotation notes its nonce in the options before it calls
+    # SessionHash#destroy. Otherwise Rack calls this at commit, with :renew (or
+    # :drop, which it handles the same way). A logout and Rodauth's
+    # clear_session clear the hash first, so they carry nobody over. Nor does a
+    # session that was not loaded: Rack loads it after the delete.
+    #
+    # @return [String, nil]
+    def renewal_of(request, sid, options)
+      return nil unless options
+
+      noted = options[Onetime::Session::Rotation::RENEWED_FROM]
+      return noted[sid] if noted&.key?(sid)
+      return nil unless (options[:renew] || options[:drop]) && request.respond_to?(:get_header)
+
+      session = request.get_header(Rack::RACK_SESSION)
+      return nil if session.nil? || (session.respond_to?(:loaded?) && !session.loaded?)
+      return nil unless Onetime::Session::Rotation.signs_in?(session.to_hash)
+
+      nonce                                                = Onetime::Session::Ended.renewal_nonce
+      (options[Onetime::Session::Rotation::RENEWED_FROM] ||= {})[sid] = nonce
+      nonce
+    end
+
+    # A request that ends its session (a logout, a new sign-in) also ends the
+    # one its cookie named when #find_session did not load it: another request
+    # may have renewed that id a moment ago and not have written the new one.
+    # What this request renewed before no longer matters: nothing is carried
+    # over from it.
+    def end_presented_session(request, options)
+      options&.delete(Onetime::Session::Rotation::RENEWED_FROM)
+      presented = request.env[NOT_LOADED] if request.respond_to?(:env)
+      Onetime::Session::Ended.end_renewal(presented, dbclient: @dbclient) if presented
+    end
+
+    # The old ids this request renewed ({Onetime::Session::Rotation::RENEWED_FROM}).
+    def renewed_from(options)
+      (options && options[Onetime::Session::Rotation::RENEWED_FROM]) || {}
+    end
+
     # Create a StringKey instance for a session ID
     #
     # This creates a Familia::StringKey that maps to:
@@ -216,7 +262,7 @@ module Onetime
       )
     end
 
-    def delete_session(_request, sid, _options)
+    def delete_session(request, sid, options)
       # Extract string ID from SessionId object if needed
       sid_string = sid.respond_to?(:public_id) ? sid.public_id : sid
       handle     = log_handle(sid_string)
@@ -237,7 +283,17 @@ module Onetime
       # Deleting the blob without a live marker would leave an in-flight
       # writer's copy behind as a working session — a much worse outcome than
       # a transient logout failure the caller can retry.
-      marker_ok = Onetime::Session::Ended.mark(sid_string, dbclient: @dbclient)
+      #
+      # A renewal moves the data of this request to the id returned here. If
+      # the data signs somebody in, the marker gets a nonce, and the write of
+      # the new id checks that it is still there (#write_session). If a logout
+      # or a revocation was first, or if that is not known, no new id is
+      # returned: Rack then writes no session and sends no cookie
+      # (rack-session, #commit_session).
+      renewal   = renewal_of(request, sid_string, options)
+      marked    = Onetime::Session::Ended.mark(sid_string, dbclient: @dbclient, renewal: renewal)
+      marker_ok = marked ? true : false
+      end_presented_session(request, options) unless renewal
 
       if !marker_ok
         session_logger.error 'Session delete refused: ended-marker write failed',
@@ -327,6 +383,16 @@ module Onetime
             error_class: ex.class.name,
             operation: 'delete',
           }
+      end
+
+      if renewal && marked != true
+        session_logger.info 'Session renewal refused: the session was ended during this request',
+          {
+            session_handle: handle,
+            marker: marker_ok ? 'already_ended' : 'not_written',
+            operation: 'delete',
+          }
+        return nil
       end
 
       new_sid = generate_sid
@@ -523,10 +589,11 @@ module Onetime
     # 1. Extract session ID from cookie (plain text hex string)
     # 2. Validate ID format
     # 3. Load data from Redis: session:SESSION_ID
-    # 4. Verify HMAC signature
-    # 5. Decode Base64 to get encrypted binary data
-    # 6. Decrypt AES-256-GCM encrypted data
-    # 7. Parse JSON and return session data hash
+    # 4. Refuse an ID that was ended (Onetime::Session::Ended)
+    # 5. Verify HMAC signature
+    # 6. Decode Base64 to get encrypted binary data
+    # 7. Decrypt AES-256-GCM encrypted data
+    # 8. Parse JSON and return session data hash
     #
     # RODAUTH LOGIN FAILURE EXAMPLE:
     # ==============================
@@ -619,7 +686,8 @@ module Onetime
           # this browser has not applied yet) cannot be written under while
           # its Onetime::Session::Ended marker lives, so an empty session kept
           # under it would lose its CSRF token and the next sign-in with it.
-          new_sid = generate_sid
+          request.env[NOT_LOADED] = sid_string if request.respond_to?(:env)
+          new_sid                 = generate_sid
           session_logger.debug 'Session id without a blob replaced',
             {
               session_handle: handle,
@@ -627,6 +695,25 @@ module Onetime
               operation: 'read',
             }
           return [new_sid, {}]  # Empty session - Rodauth sees this as "not logged in"
+        end
+
+        # The session was ended, and this is the copy of a request that was
+        # still in flight. #write_session takes such a copy back out right
+        # after its SET, but a request that reads in between would be signed in.
+        # AFTER the GET, never before it: a copy that was written after the
+        # marker is then always found with it. The delete is for a copy whose
+        # writer did not get that far. An id is random and never issued twice,
+        # so nothing else can be under it.
+        if Onetime::Session::Ended.ended?(sid_string, dbclient: @dbclient)
+          session_logger.info 'Session read refused: the session was ended',
+            {
+              session_handle: handle,
+              operation: 'read',
+            }
+          request.env[NOT_LOADED] = sid_string if request.respond_to?(:env)
+          stringkey.del
+          Onetime::Session::Sidecar.purge(sid_string, dbclient: @dbclient)
+          return [generate_sid, {}]
         end
 
         # Split stored data into base64 data and HMAC signature
@@ -808,6 +895,13 @@ module Onetime
       sid_string = sid.respond_to?(:public_id) ? sid.public_id : sid
       handle     = log_handle(sid_string)
 
+      # No id to write under: #delete_session refused to move this session to a
+      # new one (Onetime::Session::Rotation), so there is nothing to save.
+      if sid_string.to_s.empty?
+        session_logger.info 'Session write skipped: the session has no id', { operation: 'write' }
+        return false
+      end
+
       # Tracks whether the blob SET at line ~783 actually completed. The outer
       # rescue below uses this to know if a compensating DEL is required: an
       # exception raised AFTER the SET (notably the Session::Ended.ended? check
@@ -975,7 +1069,12 @@ module Onetime
       # the blob and leaves the row, so the row does not cover every way a
       # session ends. The EXISTS costs this method nothing net: it takes the
       # place of the TTL read that used to feed the trace line at the end.
-      if Onetime::Session::Ended.ended?(sid_string, dbclient: @dbclient)
+      #
+      # The same goes for an id this request renewed: the logout or the
+      # revocation then named the old id, and its marker says so.
+      renewed = renewed_from(options)
+      if Onetime::Session::Ended.ended?(sid_string, dbclient: @dbclient) ||
+         !renewed.all? { |old, nonce| Onetime::Session::Ended.renewal_stands?(old, nonce, dbclient: @dbclient) }
         stringkey.del
         Onetime::Session::Sidecar.purge(sid_string, dbclient: @dbclient)
         session_logger.info 'Session write refused: the session was ended during this request',
@@ -1013,6 +1112,12 @@ module Onetime
               operation: 'write',
             }
         end
+      end
+
+      # Only now: until the new id is in the index, the old entry is how
+      # "revoke all" finds this session. Best-effort.
+      renewed.each_key do |old|
+        Onetime::Session::Rotation.forget_old_index_entry(session_data && session_data['external_id'], old)
       end
 
       # Calculate session data metrics for logging

@@ -160,11 +160,12 @@ obj.process
 @m2_options[:renew]
 #=> true
 
-## M-2: both old sids are dropped from the index — the revoked one by the
-## revoke op, the pre-rotation current one by the rotation tidy (the NEW sid
-## is re-tracked at session commit, which a unit test doesn't perform)
-@m2_cust.active_sessions.revrange(0, -1)
-#=> []
+## M-2: the revoke op drops the revoked sid from the index. The pre-rotation
+## current one stays until the session commit, which a unit test doesn't
+## perform, writes the new sid: a "revoke all" in between finds the session
+## through it
+@m2_cust.active_sessions.revrange(0, -1) == [@current_sid]
+#=> true
 
 ## M-2: with no resolvable current sid, ALL sessions are revoked AND the
 ## in-memory session is cleared (not re-stamped), so session commit cannot

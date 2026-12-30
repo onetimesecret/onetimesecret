@@ -134,9 +134,9 @@ module AccountAPI::Logic
           watermark.positive? ? [Familia.now.to_i, watermark + 1].max : Familia.now.to_i + 1
 
         # Tidy the pre-rotation sid's metadata (the tidy_sidecars pattern);
-        # the new sid is tracked at session commit.
+        # the new sid is tracked at session commit, which also removes the old
+        # index entry. Until then "revoke all" finds the session through it.
         Onetime::SessionMetadata.load(current_sid)&.destroy!
-        cust.active_sessions&.remove(current_sid)
       rescue StandardError => ex
         # Rotation failure must never fail the password change, but must never
         # be silent either: without rotation the pre-change sid stays live

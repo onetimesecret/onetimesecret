@@ -1477,10 +1477,9 @@ module Auth::Config::Hooks
             session['authenticated_at'] =
               watermark.positive? ? [Familia.now.to_i, watermark + 1].max : Familia.now.to_i + 1
 
-            unless current_sid.to_s.empty?
-              Onetime::SessionMetadata.load(current_sid)&.destroy!
-              rotation_customer&.active_sessions&.remove(current_sid)
-            end
+            # The index entry stays until the store writes the new id: "revoke
+            # all" finds the session through it (RackStore#write_session).
+            Onetime::SessionMetadata.load(current_sid)&.destroy! unless current_sid.to_s.empty?
           else
             # rack.session.options absent → Rack's renew lever is unavailable, so
             # the sid cannot be rotated. Do NOT re-stamp: leaving the pre-change
