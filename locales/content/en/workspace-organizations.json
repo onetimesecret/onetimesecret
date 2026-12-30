@@ -2038,6 +2038,10 @@
     "text": "Unsaved changes",
     "content_hash": "a710c2b9"
   },
+  "web.organizations.sharing_policy.waiting_for_save": {
+    "text": "Waiting for the previous save to finish.",
+    "content_hash": "43d9a3d4"
+  },
   "web.organizations.sharing_policy.invalid_notice": {
     "text": "The saved sharing controls could not be read. The strictest controls apply until you save new ones.",
     "content_hash": "132012de"

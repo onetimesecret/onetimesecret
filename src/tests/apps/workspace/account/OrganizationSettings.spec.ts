@@ -216,6 +216,7 @@ vi.mock('@/shared/stores/organizationStore', () => ({
     fetchOrganization: mockFetchOrganization,
     updateOrganization: mockUpdateOrganization,
     updateSharingPolicy: mockUpdateSharingPolicy,
+    hasQueuedSharingSave: () => false,
     deleteOrganization: mockDeleteOrganization,
     fetchInvitations: mockFetchInvitations,
     createInvitation: mockCreateInvitation,
