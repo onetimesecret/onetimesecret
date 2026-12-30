@@ -167,6 +167,8 @@ Statistics:
   Skipped (review):    0
   Linked:              0
   Created:             1232
+  Address updated:     0
+  Address kept:        0
 ```
 
 #### Before you link an existing row
@@ -293,8 +295,8 @@ process, stop the existing process, then run:
 RACK_ENV=development AUTHENTICATION_MODE=full PORT=3000 bundle exec puma -C etc/puma.rb
 ```
 
-Then run the sync once more. It adds the customers who signed up between
-step 3 and the restart:
+Then run the sync once more. It adds the customers who signed up, and updates
+the addresses that were changed, between step 3 and the restart:
 
 ```bash
 AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run
@@ -425,7 +427,7 @@ redis-cli KEYS "session:*" | xargs redis-cli DEL
 Safe to run sync command multiple times:
 
 ```bash
-# Adds any new customers created since last sync
+# Adds new customers and updates changed addresses since the last sync
 AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run
 ```
 
