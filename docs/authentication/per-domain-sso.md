@@ -913,6 +913,27 @@ before changing a legacy identity row, and
 `Auth::Operations::AuthorizeTenantConnect` (#4413) uses it as the pre-bind gate
 for a new tenant connection; the SSO join path does not.
 
+#### Linked identities of non-members
+
+An OIDC or Entra identity is stored with its provider and issuer, and not with
+the domain it was connected on. Domains of different organizations can use the
+same issuer. A match on a custom domain therefore does not show that the
+identity was connected there. `Onetime::DomainSigninMembership` accepts it only
+when one of these is true:
+
+- The account is an active member of the domain's organization with access to
+  the domain.
+- The account was created on the domain (`customer.signup_domain_id`). It joins
+  the organization again if it is not a member.
+
+Every other account is refused with `sso_account_not_a_member`, before anything
+on the account changes. An open invitation is not sufficient, because the join
+would use it without the person. The person accepts the invitation after another
+sign-in, on the domain or on the main site, and can then use SSO on the domain.
+The refusal is in the domain's SSO settings as the last sign-in.
+
+A SAML identity is stored with its domain, so this rule does not apply to it.
+
 #### Why issuer backfill has an additional provenance gate
 
 `Auth::Operations::BackfillTenantIssuer` also requires:

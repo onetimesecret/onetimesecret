@@ -390,6 +390,15 @@ describe('Login.vue auth_error handling', () => {
       expect(alert.text()).toContain('web.login.errors.org_join_failed');
     });
 
+    it('displays sso_account_not_a_member for a linked identity of a non-member', async () => {
+      wrapper = await createWrapper({ auth_error: 'sso_account_not_a_member' });
+      await flushPromises();
+
+      const alert = wrapper.find('[role="alert"]');
+      expect(alert.exists()).toBe(true);
+      expect(alert.text()).toContain('web.login.errors.sso_account_not_a_member');
+    });
+
     it('displays account_closing when an SSO sign-in meets an unfinished closure', async () => {
       wrapper = await createWrapper({ auth_error: 'account_closing' });
       await flushPromises();

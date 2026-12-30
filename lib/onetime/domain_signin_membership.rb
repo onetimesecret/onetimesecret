@@ -198,6 +198,11 @@ module Onetime
         Onetime::OrganizationMembership.find_by_org_customer(organization.objid, customer.objid)
       end
 
+      def created_on?(customer, domain)
+        signup_domain_id = customer.signup_domain_id.to_s
+        !signup_domain_id.empty? && signup_domain_id == domain.identifier.to_s
+      end
+
       # Sign-up on a custom domain is off by default, and the install's
       # switch can only narrow it (SignupConfig).
       def signup_open?(domain)
