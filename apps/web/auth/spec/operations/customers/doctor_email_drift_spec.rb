@@ -49,6 +49,8 @@ RSpec.describe Auth::Operations::Customers::Doctor do
   before do
     allow(OT).to receive(:info)
     allow(OT).to receive(:le)
+    # On a real schema in integration/full/address_change_ends_mailed_links_spec.rb.
+    allow(Auth::Operations::RetireMailedKeys).to receive(:call)
   end
 
   def doctor(repair: false)

@@ -47,6 +47,7 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
       obscure_email: 'ol***@e***.com',
       organization_instances: [],
       cancel_pending_email_change!: false,
+      revoke_reset_link!: nil,
       pending_email_change: pending_change,
       pending_email_delivery_status: pending_status,
     )
@@ -108,6 +109,9 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
   let(:proof_stamp) { instance_double(Auth::Operations::SetCustomerVerification) }
 
   before do
+    # The keys of links mailed to the old address, on a real schema in
+    # integration/full/address_change_ends_mailed_links_spec.rb.
+    allow(Auth::Operations::RetireMailedKeys).to receive(:call)
     allow(Onetime::ColonelAuditEvent).to receive(:record)
     # The OBSERVATION trail (#4335), which the dry-run preview writes to
     # (#4337). Stubbed alongside `record` so the two can be asserted apart —
