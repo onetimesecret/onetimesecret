@@ -349,6 +349,12 @@ module Onetime
         Onetime::MembershipSnapshot.forget(self) if changed
       end
 
+      def save_fields(*names, **)
+        super
+      ensure
+        Onetime::MembershipSnapshot.forget(self) if names.any? { |name| name.to_sym == :default_org_id }
+      end
+
       # The fast writer (UpdateDefaultOrganization uses it).
       def default_org_id!(...)
         super
@@ -387,6 +393,12 @@ module Onetime
     field :provisioning_failure_classification
     field :provisioning_failed_at
 
+    PROVISIONING_FAILURE_FIELDS = [
+      :provisioning_failure_code,
+      :provisioning_failure_classification,
+      :provisioning_failed_at,
+    ].freeze
+
     def provisioning_failed?
       !provisioning_failure_code.to_s.empty?
     end
@@ -395,7 +407,7 @@ module Onetime
       self.provisioning_failure_code           = code.to_s
       self.provisioning_failure_classification = classification.to_s
       self.provisioning_failed_at              = at
-      save
+      persist_fields!(*PROVISIONING_FAILURE_FIELDS)
     end
 
     def clear_provisioning_failure!
@@ -405,7 +417,7 @@ module Onetime
       self.provisioning_failure_code           = nil
       self.provisioning_failure_classification = nil
       self.provisioning_failed_at              = nil
-      save
+      persist_fields!(*PROVISIONING_FAILURE_FIELDS)
       true
     end
 
@@ -610,6 +622,41 @@ module Onetime
       raise Onetime::Problem, "Anonymous cannot be saved #{self.class} #{dbkey}" if anonymous?
 
       super
+    end
+
+    # Write the named fields, and the `updated` stamp, and nothing else.
+    #
+    # For every writer that changes a customer it loaded earlier. `save`
+    # writes back the whole hash this instance loaded, so a suspension, a new
+    # password, a role or an API key that another process wrote after the load
+    # would be reverted without a trace. Unique indexes on the named fields
+    # are still checked and maintained, and so is the role index.
+    #
+    # The lookups by objid and by extid are written too, as `save` does. They
+    # follow from the identity, which never changes, so they cannot undo
+    # anything, and a sign-up whose second write failed has no extid lookup
+    # until a later write of its record adds it.
+    #
+    # A record that was removed since the load is not written: the named
+    # fields alone would be stored as an account without an identity.
+    #
+    # @param field_names [Array<Symbol>] fields already set on this instance;
+    #   none writes the `updated` stamp alone
+    # @return [Boolean] true once the fields are written
+    # @raise [Onetime::Problem] for an anonymous customer
+    # @raise [Onetime::RecordNotFound] when the record no longer exists
+    # @raise [Familia::RecordExistsError] if another customer has the value of
+    #   a named unique-indexed field
+    # @see Onetime::Organization#persist_fields!
+    def persist_fields!(*field_names)
+      raise Onetime::Problem, "Anonymous cannot be saved #{self.class} #{dbkey}" if anonymous?
+      raise Onetime::RecordNotFound, 'Customer no longer exists' unless exists?
+
+      self.updated = Familia.now
+      save_fields(*field_names, :updated)
+      self.class.objid_lookup[objid] = identifier
+      self.class.extid_lookup[extid] = identifier
+      true
     end
 
     def apitoken?(value)
