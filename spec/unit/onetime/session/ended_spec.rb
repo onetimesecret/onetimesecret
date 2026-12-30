@@ -85,6 +85,60 @@ RSpec.describe Onetime::Session::Ended do
     end
   end
 
+  describe '.mark with renewal:' do
+    let(:key) { described_class.key_for(sid) }
+
+    it 'writes the nonce only when there is no marker, in one step' do
+      expect(db).to receive(:set).with(key, 'nonce', ex: described_class::TTL, nx: true).once.and_return(true)
+
+      expect(described_class.mark(sid, dbclient: db, renewal: 'nonce')).to be(true)
+    end
+
+    it 'says so when somebody else ended the id' do
+      allow(db).to receive_messages(set: false, get: described_class::ENDED)
+
+      expect(described_class.mark(sid, dbclient: db, renewal: 'nonce')).to eq(:already_ended)
+    end
+
+    # The client sends the SET again when its reply was lost.
+    it 'takes its own nonce as written' do
+      allow(db).to receive_messages(set: false, get: 'nonce')
+
+      expect(described_class.mark(sid, dbclient: db, renewal: 'nonce')).to be(true)
+    end
+
+    it 'is false when the marker could not be written' do
+      allow(db).to receive(:set).and_raise(Redis::CannotConnectError)
+      allow(OT).to receive(:lw)
+
+      expect(described_class.mark(sid, dbclient: db, renewal: 'nonce')).to be(false)
+    end
+  end
+
+  describe '.renewal_stands?' do
+    it 'is true only for the nonce in the marker', :aggregate_failures do
+      allow(db).to receive(:get).with(described_class.key_for(sid)).and_return('nonce', described_class::ENDED, nil)
+
+      expect(Array.new(3) { described_class.renewal_stands?(sid, 'nonce', dbclient: db) }).to eq([true, false, false])
+      expect(described_class.renewal_stands?(sid, nil, dbclient: db)).to be(false)
+    end
+
+    it 'raises on a datastore error: an unchecked renewal is not reported as saved' do
+      allow(db).to receive(:get).and_raise(Redis::CannotConnectError)
+
+      expect { described_class.renewal_stands?(sid, 'nonce', dbclient: db) }.to raise_error(Redis::CannotConnectError)
+    end
+  end
+
+  describe '.end_renewal' do
+    it 'writes only over a marker that is there, so a made-up cookie leaves no key' do
+      expect(db).to receive(:set)
+        .with(described_class.key_for(sid), described_class::ENDED, ex: described_class::TTL, xx: true).once
+
+      described_class.end_renewal(sid, dbclient: db)
+    end
+  end
+
   describe '.ended?' do
     it 'is one EXISTS' do
       expect(db).to receive(:exists).with(described_class.key_for(sid)).once.and_return(1)

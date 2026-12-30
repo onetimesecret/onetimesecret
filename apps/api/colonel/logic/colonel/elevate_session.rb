@@ -173,8 +173,9 @@ module ColonelAPI
         # touched (:marker_not_written), under the new one when the old id
         # survived the re-key (:blob_survived, :marker_not_confirmed). When
         # the old id was marked ended but not re-keyed (:not_rekeyed, or a
-        # raise after the marker was written), the request's commit refuses
-        # that id and the operator signs in again. Handles only, never session ids (#4461).
+        # raise after the marker was written), or another request ended it
+        # first (:already_ended), the request's commit refuses that id and the
+        # operator signs in again. Handles only, never session ids (#4461).
         def refuse_unrotated_session!(previous_handle, reason:, error: nil)
           OT.le '[ElevateSession] step-up refused: the previous session id could not be ended',
             user_id: cust.objid,
