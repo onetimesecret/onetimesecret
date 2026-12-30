@@ -182,9 +182,8 @@ module Billing
         # reusing a key with different parameters (e.g. the org switches plans
         # within the window) raises Stripe::IdempotencyError.
         #
-        # Deterministic keys remain correct for MUTATION calls where retries
-        # must dedupe to one applied change — see change_plan below, which
-        # keeps its 5-minute-window SHA256 key.
+        # change_plan below also uses a fresh key per attempt, because a
+        # repeated key gets the saved response there too.
         #
         # @see apps/web/billing/docs/adr-checkout-idempotency-keys.md
         idempotency_key = SecureRandom.uuid

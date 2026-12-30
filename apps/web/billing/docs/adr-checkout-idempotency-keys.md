@@ -95,3 +95,39 @@ duplicates would double-apply.**
 - Test-mode iteration no longer requires waiting out a one-minute bucket.
 - VCR-based specs are unaffected: the key travels in the `Idempotency-Key`
   request header and cassettes match on method + URI.
+
+## Amendment 2026-12-30: plan changes
+
+`BillingController#change_plan` now also sends a fresh `SecureRandom.uuid` per
+attempt.
+
+The key `SHA256("plan_change:<subscription_id>:<price_id>:<5-minute-window>")`
+could not tell a retry from a new change to the same price. After a change to a
+plan and back, a second change to that plan in the same window had the key of the
+first one. Stripe returned the saved response and changed nothing, and the
+organization record took the plan from that response. The record and the
+subscription then named different plans until the next webhook for the
+subscription.
+
+The reason given above for a deterministic key, that a duplicate would apply
+twice, does not fit this call:
+
+- `Stripe::Subscription.update` sets the price of an existing item. A second
+  request for the same price does not change the price, and a change of price is
+  what
+  [triggers a proration](https://docs.stripe.com/billing/subscriptions/prorations#what-triggers-prorations).
+- `change_plan` reads the subscription first and refuses the price it already
+  has.
+- If the stripe gem retries one call, it sends the same key again, so the change
+  is applied once. The gem does not retry after `Billing::StripeClient` has set
+  `Stripe.max_network_retries` to 0 in the process.
+
+One case remains. If a duplicate request reads the subscription before the first
+one is applied and reaches Stripe only after a later change by the owner, it sets
+the earlier choice again, and also clears a cancellation that the owner scheduled
+in between. The deterministic key prevented this only inside its window, and
+after a change to another plan the organization record still took the plan from
+the saved response.
+
+A deterministic key is suitable for a mutation only if it includes something
+that is different for each logical change.
