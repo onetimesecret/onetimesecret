@@ -173,8 +173,9 @@ calls it from `AuthenticateSession`. A sign-in on a canonical host is not read.
 
 ### What the code does (2026-12-29)
 
-- **SSO:** a sign-in through the domain's own provider adds an account that is
-  not yet a member of the organization. The membership covers that domain, or the
+- **SSO:** a sign-in through the domain's own provider adds an account that it
+  creates, or that was created on the domain before, to the organization. The
+  membership covers that domain, or the
   whole organization when the domain's SSO settings grant it. A pending
   invitation for the address is used, with its own role and scope, unless it has
   expired or there is reason to doubt the address. The account then joins as any
