@@ -450,7 +450,7 @@ function pendingPoolDomain(orgExtid: string | undefined): string {
 function createPermissionsFetcher(
   organizationStore: ReturnType<typeof useOrganizationStore>,
 ) {
-  return async (options: FetchPermissionsOptions = {}): Promise<boolean> => {
+  const fetchDomains = async (options: FetchPermissionsOptions = {}): Promise<boolean> => {
     const generation = ++fetchGeneration;
     const orgExtid = organizationStore.currentOrganization?.extid;
     if (domainsOrganization !== orgExtid) {
@@ -469,7 +469,7 @@ function createPermissionsFetcher(
 
     isLoadingDomains.value = true;
     try {
-      // Only a caller that says so (the verify page's status poll) is passive.
+      // Timer reads (status polling and verification retries) are passive.
       const result =
         options.passive === true
           ? await permissionsInstance!.fetchAllPermissions({ passive: true })
@@ -492,6 +492,32 @@ function createPermissionsFetcher(
     } finally {
       if (generation === fetchGeneration) isLoadingDomains.value = false;
     }
+  };
+
+  return async (
+    options: FetchPermissionsOptions & { retryOnce?: boolean } = {}
+  ): Promise<boolean> => {
+    if (!options.retryOnce) return fetchDomains(options);
+
+    const orgExtid = organizationStore.currentOrganization?.extid;
+    const customer = getBootstrapStore().custid;
+    const request = fetchDomains(options);
+    // The fetch increments this synchronously. A newer read takes precedence.
+    const generation = fetchGeneration;
+    const refreshed = await request;
+
+    // Verification can finish setup and stop the page's status poll. Retry the
+    // shared picker read once, even if the owner already left for Create Link.
+    if (!refreshed && orgExtid && generation === fetchGeneration) {
+      setTimeout(() => {
+        if (generation !== fetchGeneration) return;
+        if (organizationStore.currentOrganization?.extid !== orgExtid) return;
+        const bootstrap = getBootstrapStore();
+        if (bootstrap.custid !== customer || bootstrap.authStatus !== 'authenticated') return;
+        void fetchDomains({ passive: true });
+      }, 10_000);
+    }
+    return refreshed;
   };
 }
 

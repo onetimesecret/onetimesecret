@@ -116,7 +116,7 @@ export function useDomainsManager() {
       // only startup and organization switch refresh, so re-read it now and
       // let it settle the selection; see useDomainContext.refreshDomains.
       // Not gated on the outcome: a demotion is as real as a promotion.
-      await refreshDomainContext();
+      await refreshDomainContext({ retryOnce: true });
       return result;
     });
   };
