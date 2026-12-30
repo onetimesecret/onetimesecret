@@ -1,6 +1,7 @@
 // src/tests/composables/useReceipt.spec.ts
 
 import { watchNavigationAttempts } from '@/router/navigationAttempts';
+import { burnOutcomeResponseSchema } from '@/schemas/api/base';
 import { useReceipt } from '@/shared/composables/useReceipt';
 import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
 import { AxiosError } from 'axios';
@@ -193,10 +194,11 @@ describe('useReceipt', () => {
     // The server gives a guest no receipt while the guest receipt route is
     // off, and it refuses the receipt view too. The view stays where it is.
     it('stays on the view after a burn answer with no receipt', async () => {
-      vi.mocked(useReceiptStore().burn).mockResolvedValueOnce({
-        success: true,
-        details: guestBurnReceiptRouteOff.body.details,
-      });
+      // The store gives the parsed answer. The capture is the body that the
+      // server sent, so the schema reads it here as the store does.
+      vi.mocked(useReceiptStore().burn).mockResolvedValueOnce(
+        burnOutcomeResponseSchema.parse(guestBurnReceiptRouteOff.body)
+      );
 
       await useReceipt('test-key').burn();
 
@@ -220,7 +222,7 @@ describe('useReceipt', () => {
       vi.mocked(useRouter).mockReturnValueOnce(router);
       vi.mocked(useReceiptStore().burn).mockImplementationOnce(async () => {
         await router.push('/away');
-        return { shrimp: 'test', record: mockBurnedReceiptRecord };
+        return { shrimp: 'test', success: true, record: mockBurnedReceiptRecord };
       });
 
       await useReceipt('abc').burn();

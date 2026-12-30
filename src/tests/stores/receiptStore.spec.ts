@@ -8,6 +8,7 @@ import {
   useReceiptStore,
 } from '@/shared/stores/receiptStore';
 import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
+import type { Receipt } from '@/schemas/shapes/v3/receipt';
 import { flushPromises } from '@vue/test-utils';
 import { setupTestPinia } from '../setup';
 import type { AxiosInstance } from 'axios';
@@ -958,7 +959,7 @@ describe('receiptStore', () => {
 
       it('burn() rejects the answer when it reports no burn', async () => {
         const testKey = mockReceiptRecord.key;
-        const liveRecord = { ...mockReceiptRecord, burned: null, state: 'new' };
+        const liveRecord: Receipt = { ...mockReceiptRecord, burned: null, state: 'new' };
         store.setApiMode('public');
         store.record = liveRecord;
         const markReceiptBurned = vi.spyOn(useLocalReceiptStore(), 'markReceiptBurned');
