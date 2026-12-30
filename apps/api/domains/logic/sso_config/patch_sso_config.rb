@@ -202,6 +202,7 @@ module DomainsAPI
           effective_enforce  = @enforce_sso_only_provided ? @enforce_sso_only : @existing_config&.enforce_sso_only?
 
           unless @disable_only
+            validate_field_lengths!
             validate_client_credentials
             validate_provider_specific_fields
           end

@@ -103,6 +103,8 @@ module DomainsAPI
           # Never accepted, whatever the provider type (see SamlFields)
           reject_forbidden_saml_params!
 
+          validate_field_lengths!
+
           # Validate client_id (OAuth-family providers; SAML has none)
           validate_client_id
 

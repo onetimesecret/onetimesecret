@@ -34,6 +34,13 @@ class Onetime::CustomDomain::IncomingConfig < Familia::Horreum
 
   # Maximum number of recipients per domain
   MAX_RECIPIENTS = 20
+
+  # Longest display name of a recipient, in characters. The settings form has
+  # the same limit. Everybody who opens the incoming form gets all the names,
+  # so a longer one is cut: when it is saved, and for a record saved before
+  # the limit, when it is shown.
+  MAX_NAME_LENGTH = 100
+
   # The workspace reads JSON numbers as IEEE-754 doubles.
   MAX_SAFE_TTL   = (2**53) - 1
 
@@ -190,7 +197,7 @@ class Onetime::CustomDomain::IncomingConfig < Familia::Horreum
     recipients.map do |r|
       {
         'digest' => self.class.hash_email(r[:email], site_secret),
-        'display_name' => r[:name],
+        'display_name' => r[:name]&.to_s&.slice(0, MAX_NAME_LENGTH),
       }
     end
   end
@@ -232,7 +239,7 @@ class Onetime::CustomDomain::IncomingConfig < Familia::Horreum
     normalized_email = sanitize_email(email)
     raise Onetime::Problem, 'Recipient email already exists' if current.any? { it[:email] == normalized_email }
 
-    current << { email: normalized_email, name: sanitize_plain_text(name) }
+    current << { email: normalized_email, name: sanitize_plain_text(name, max_length: MAX_NAME_LENGTH) }
     self.recipients = current
   end
 
@@ -306,11 +313,13 @@ class Onetime::CustomDomain::IncomingConfig < Familia::Horreum
       next nil unless r.is_a?(Hash)
 
       email = sanitize_email(r[:email] || r['email'])
-      name  = sanitize_plain_text(r[:name] || r['name'])
+      name  = sanitize_plain_text(r[:name] || r['name'], max_length: MAX_NAME_LENGTH)
 
       next nil if email.empty?
 
-      { email: email, name: name.empty? ? email.split('@').first : name }
+      name = email.split('@').first.to_s.slice(0, MAX_NAME_LENGTH) if name.empty?
+
+      { email: email, name: name }
     end.compact
   end
 

@@ -160,6 +160,25 @@ module DomainsAPI
           )
         end
 
+        # Refuses a submitted value that is longer than its field allows
+        # (SsoConfig::FIELD_MAX_BYTES), for a test and for every save. Runs
+        # before the checks that resolve a host, parse a value or fill in a
+        # stored one. A field that the request did not send is blank here.
+        #
+        # @raise [Onetime::FormError] on the first field that is too long
+        def validate_field_lengths!
+          model    = Onetime::CustomDomain::SsoConfig
+          problems = [:display_name, *model::FIELD_MAX_BYTES.keys].lazy.map do |name|
+            [name, model.length_problem(name, instance_variable_get(:"@#{name}"))]
+          end
+          lists    = model::LIST_MAX_BYTES.keys.lazy.map do |name|
+            [name, model.list_length_problem(name, instance_variable_get(:"@#{name}"))]
+          end
+
+          field, problem = (problems + lists).find { |_name, found| found }
+          raise_form_error(problem, field: field, error_type: :invalid) if problem
+        end
+
         # Validate that enforce_sso_only is not enabled when SSO is disabled.
         #
         # @param enabled [Boolean] Whether SSO is enabled (effective value for PATCH, direct for PUT)
