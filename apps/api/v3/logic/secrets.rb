@@ -196,12 +196,15 @@ module V3
       #   Requires continue set to true to confirm the burn, and a passphrase
       #   if one was set during creation. Returns the receipt. success is true
       #   when this request burned the secret, and false when the secret was
-      #   already revealed, burned or expired.
+      #   already revealed, burned or expired. For a guest while the guest
+      #   receipt route is off, the answer to a burn has success and details
+      #   and no record, and a burn of a secret that was already revealed,
+      #   burned or expired is refused with 403.
       class BurnSecret < V2::Logic::Secrets::BurnSecret
         prepend ::V3::Logic::ReceiptShape
         include Onetime::Logic::GuestRouteGating
 
-        SCHEMAS = { response: 'receipt' }.freeze
+        SCHEMAS = { response: 'burnSecret' }.freeze
 
         def raise_concerns
           require_guest_route_enabled!(:burn)

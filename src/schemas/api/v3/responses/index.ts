@@ -43,7 +43,12 @@ export type {
   JurisdictionResponse,
 } from './domains';
 export type { SupportedLocalesResponse, SystemStatusResponse, SystemVersionResponse } from './meta';
-export type { ReceiptListResponse, ReceiptResponse, UpdateReceiptResponse } from './receipts';
+export type {
+  BurnSecretResponse,
+  ReceiptListResponse,
+  ReceiptResponse,
+  UpdateReceiptResponse,
+} from './receipts';
 export type { BearerToken, BearerTokenResponse } from './tokens';
 export type {
   ConcealDataResponse,

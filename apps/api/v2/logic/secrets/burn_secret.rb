@@ -15,7 +15,10 @@ module V2::Logic
     #   the receipt identifier, continue set to true to confirm the burn, and
     #   a passphrase if one was set. Returns the receipt record with related
     #   URLs. success is true when this request burned the secret, and false
-    #   when the secret was already revealed, burned or expired.
+    #   when the secret was already revealed, burned or expired. For a guest
+    #   while the guest receipt route is off, the answer to a burn has
+    #   success and details and no record, and a burn of a secret that was
+    #   already revealed, burned or expired is refused with 403.
     #
     # SECURITY NOTE: Ownership Not Required
     # =====================================
@@ -36,7 +39,7 @@ module V2::Logic
       include Onetime::Security::PassphraseRateLimiter
       include ActorAttribution
 
-      SCHEMAS = { response: 'receipt' }.freeze
+      SCHEMAS = { response: 'burnSecret' }.freeze
 
       attr_reader :identifier, :passphrase, :continue, :receipt, :secret, :correct_passphrase, :greenlighted
 
@@ -209,6 +212,11 @@ module V2::Logic
       end
 
       def success_data
+        # The record is a read of the receipt. A guest gets it only while the
+        # guest receipt route is on, as from the receipt view. Without the
+        # route the answer is the outcome of the burn and nothing else.
+        return outcome_data unless guest_route_enabled?(:receipt)
+
         # Get base receipt attributes
         attributes = receipt.safe_dump
 
@@ -256,26 +264,45 @@ module V2::Logic
         {
           success: greenlighted,
           record: attributes,
-          details: {
-            type: 'record',
-            title: greenlighted ? 'Secret burned' : 'Secret not burned',
-            display_lines: 0,
-            display_feedback: false,
-            no_cache: true,
-            view_count: 0,
-            has_passphrase: false,
-            can_decrypt: false,
-            show_secret: false,
-            show_secret_link: false,
-            show_receipt_link: false, # maintain public API
-            show_receipt: true, # maintain public API
-            show_recipients: !receipt.recipients.to_s.empty?,
-            is_orphaned: receipt.state?(:orphaned),
-          },
+          details: answer_details(with_receipt: true),
         }
       end
 
       private
+
+      # The answer for a guest while the guest receipt route is off: success
+      # and details, and no record key. The secret is burned when success is
+      # true, because the burn route decides that and the receipt route does
+      # not. A request that burns nothing does not get this answer: it is
+      # refused in raise_concerns and in answer_without_secret!.
+      def outcome_data
+        {
+          success: greenlighted,
+          details: answer_details(with_receipt: false),
+        }
+      end
+
+      # The details of the answer. Only the last three depend on the receipt.
+      # In an answer with no record they are false, so that the answer gives
+      # nothing of the receipt.
+      def answer_details(with_receipt:)
+        {
+          type: 'record',
+          title: greenlighted ? 'Secret burned' : 'Secret not burned',
+          display_lines: 0,
+          display_feedback: false,
+          no_cache: true,
+          view_count: 0,
+          has_passphrase: false,
+          can_decrypt: false,
+          show_secret: false,
+          show_secret_link: false,
+          show_receipt_link: false, # maintain public API
+          show_receipt: with_receipt, # true with a record: maintain public API
+          show_recipients: with_receipt && !receipt.recipients.to_s.empty?,
+          is_orphaned: with_receipt && receipt.state?(:orphaned),
+        }
+      end
 
       # The secret behind the receipt, loaded once and memoized: raise_concerns
       # needs it for the rate-limit gate and #process needs it again. nil when

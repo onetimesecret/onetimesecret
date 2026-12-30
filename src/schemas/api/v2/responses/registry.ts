@@ -32,7 +32,11 @@ import {
   systemVersionResponseSchema,
 } from './meta';
 // Organization schemas moved to internal registry (see @/schemas/api/internal/responses)
-import { receiptListResponseSchema, receiptResponseSchema } from './receipts';
+import {
+  burnSecretResponseSchema,
+  receiptListResponseSchema,
+  receiptResponseSchema,
+} from './receipts';
 import {
   concealDataResponseSchema,
   secretListResponseSchema,
@@ -61,6 +65,7 @@ export const responseSchemas = {
   // Receipts
   receipt: receiptResponseSchema,
   receiptList: receiptListResponseSchema,
+  burnSecret: burnSecretResponseSchema,
 
   // Incoming
   incomingConfig: incomingConfigResponseSchema,

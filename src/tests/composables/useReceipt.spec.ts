@@ -1,6 +1,7 @@
 // src/tests/composables/useReceipt.spec.ts
 
 import { watchNavigationAttempts } from '@/router/navigationAttempts';
+import { burnOutcomeResponseSchema } from '@/schemas/api/base';
 import { useReceipt } from '@/shared/composables/useReceipt';
 import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
 import { AxiosError } from 'axios';
@@ -18,6 +19,7 @@ import {
   mockReceiptDetails,
   mockReceiptRecord,
 } from '../fixtures/receipt.fixture';
+import guestBurnReceiptRouteOff from '../contracts/fixtures/api-v3-http/guest-burn-receipt-route-off.json';
 import { captureAppLogs } from '@/tests/utils/appLogs';
 
 // Mock vue-i18n for useAsyncHandler dependency. A message with parameters
@@ -189,6 +191,20 @@ describe('useReceipt', () => {
       });
     });
 
+    // The server gives a guest no receipt while the guest receipt route is
+    // off, and it refuses the receipt view too. The view stays where it is.
+    it('stays on the view after a burn answer with no receipt', async () => {
+      // The store gives the parsed answer. The capture is the body that the
+      // server sent, so the schema reads it here as the store does.
+      vi.mocked(useReceiptStore().burn).mockResolvedValueOnce(
+        burnOutcomeResponseSchema.parse(guestBurnReceiptRouteOff.body)
+      );
+
+      await useReceipt('test-key').burn();
+
+      expect(routerMock.push).not.toHaveBeenCalled();
+    });
+
     it('skips the burn redirect after a cancelled navigation attempt', async () => {
       const { createRouter, createMemoryHistory } =
         await vi.importActual<typeof import('vue-router')>('vue-router');
@@ -206,7 +222,7 @@ describe('useReceipt', () => {
       vi.mocked(useRouter).mockReturnValueOnce(router);
       vi.mocked(useReceiptStore().burn).mockImplementationOnce(async () => {
         await router.push('/away');
-        return { shrimp: 'test', record: mockBurnedReceiptRecord };
+        return { shrimp: 'test', success: true, record: mockBurnedReceiptRecord };
       });
 
       await useReceipt('abc').burn();
@@ -409,7 +425,7 @@ describe('useReceipt', () => {
   describe('burning secrets', () => {
     it('should handle successful burn operation', async () => {
       const store = {
-        burn: vi.fn().mockResolvedValue(mockBurnedReceiptRecord),
+        burn: vi.fn().mockResolvedValue({ record: mockBurnedReceiptRecord }),
         fetch: vi.fn().mockResolvedValue(mockBurnedReceiptRecord),
         canBurn: ref(true),
         record: ref(mockReceiptRecord),

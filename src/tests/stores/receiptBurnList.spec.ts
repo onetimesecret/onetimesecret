@@ -5,6 +5,7 @@ import { useReceiptListStore } from '@/shared/stores/receiptListStore';
 import { SupersededBurnError, useReceiptStore } from '@/shared/stores/receiptStore';
 import type AxiosMockAdapter from 'axios-mock-adapter';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import guestBurnReceiptRouteOff from '../contracts/fixtures/api-v3-http/guest-burn-receipt-route-off.json';
 import {
   mockBurnedReceiptDetailsRaw,
   mockBurnedReceiptRecordRaw,
@@ -34,6 +35,7 @@ const snapshot = {
   },
 };
 const burned = {
+  success: true,
   record: {
     ...mockBurnedReceiptRecordRaw,
     identifier: id,
@@ -75,13 +77,14 @@ describe('recent receipts after a burn', () => {
     return { request, finish: reply.finish };
   }
 
-  it('updates only the matching guest row after Back, even without a share link', async () => {
+  function guestList(withLinks = false) {
     const local = useLocalReceiptStore();
     local.clearReceipts();
     for (const key of [id, 'other']) {
       local.addReceipt({
         id: `row-${key}`,
         receiptExtid: key,
+        secretExtid: withLinks ? `secret-${key}` : undefined,
         receiptShortid: 'same',
         secretShortid: 'same',
         shareDomain: null,
@@ -90,6 +93,11 @@ describe('recent receipts after a burn', () => {
         createdAt: Date.now(),
       });
     }
+    return local;
+  }
+
+  it('updates only the matching guest row after Back, even without a share link', async () => {
+    const local = guestList();
     const { request, finish } = burnAndLeave(true);
     receipt.setApiMode('authenticated');
     api.onPost('/api/v3/guest/receipts').reply(200, snapshot);
@@ -99,6 +107,22 @@ describe('recent receipts after a burn', () => {
     finish([200, burned]);
     await expect(request).resolves.toBeUndefined();
     expect(local.localReceipts.map((row) => !!row.isBurned)).toEqual([false, true]);
+    expect(receipt.record).toBeNull();
+    local.clearReceipts();
+  });
+
+  it('clears only the burned guest link when the response has no receipt after Back', async () => {
+    const local = guestList(true);
+    const { request, finish } = burnAndLeave(true);
+    finish([200, guestBurnReceiptRouteOff.body]);
+
+    await expect(request).resolves.toBeUndefined();
+    const burnedRow = local.localReceipts.find((row) => row.receiptExtid === id);
+    const otherRow = local.localReceipts.find((row) => row.receiptExtid === 'other');
+    expect(burnedRow).toMatchObject({ receiptExtid: id, isBurned: true });
+    expect(burnedRow).not.toHaveProperty('secretExtid');
+    expect(otherRow).toMatchObject({ receiptExtid: 'other', secretExtid: 'secret-other' });
+    expect(otherRow?.isBurned).toBeFalsy();
     expect(receipt.record).toBeNull();
     local.clearReceipts();
   });

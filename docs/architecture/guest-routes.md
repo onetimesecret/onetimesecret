@@ -47,11 +47,17 @@ site:
 
 Disabled routes return `403 Forbidden` with code `GUEST_ROUTES_DISABLED` (or `GUEST_{OPERATION}_DISABLED`). Authenticated users bypass these checks.
 
+The answer to a burn has the receipt record, so the `receipt` toggle applies to
+it too. With `burn` on and `receipt` off, a burn of a live secret burns the
+secret and answers with `success` and `details` and no `record`. A burn request
+that burns nothing, because the secret is already gone, gets `403 Forbidden`
+with code `GUEST_RECEIPT_DISABLED`.
+
 The web UI uses these routes for visitors without an account, so `API_ENABLED=false` leaves them on. See [Turning API access off](./rest-api.md#turning-api-access-off).
 
 ## Implementation
 
-Entry point: `lib/onetime/logic/guest_route_gating.rb` - the `GuestRouteGating` module mixed into V3 logic classes.
+Entry point: `lib/onetime/logic/guest_route_gating.rb` - the `GuestRouteGating` module mixed into the V2 and V3 logic classes that apply these toggles (conceal, generate, reveal, show, receipt and burn).
 
 Routes defined in `apps/api/v3/routes.txt` with `auth=noauth` strategy.
 

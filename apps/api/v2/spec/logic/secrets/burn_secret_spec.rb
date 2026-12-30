@@ -45,7 +45,7 @@ RSpec.describe V2::Logic::Secrets::BurnSecret, type: :integration do
   # coverage (#3639). Positional (not a kwarg) so the existing bare-hash
   # `build_logic('identifier' => ...)` call sites keep working — a trailing
   # kwarg would otherwise swallow the bare params hash as keywords.
-  def build_logic(params, customer = nil, ip = '203.0.113.7')
+  def build_logic(params, customer = nil, ip = '203.0.113.7', auth_method = 'basicauth')
     customer ||= double('Customer', custid: 'anon', anonymous?: true, objid: nil, extid: nil)
     org        = double('Organization', objid: "org_#{SecureRandom.hex(4)}")
     allow(org).to receive(:can?).and_return(true)
@@ -54,7 +54,7 @@ RSpec.describe V2::Logic::Secrets::BurnSecret, type: :integration do
       session: mock_session,
       user: customer,
       metadata: { organization: org, ip: ip },
-      auth_method: 'basicauth')
+      auth_method: auth_method)
 
     # process derives cust from strategy_result.user and never calls org, so no
     # accessor stubbing is needed (we exercise process directly, not raise_concerns).
@@ -550,6 +550,131 @@ RSpec.describe V2::Logic::Secrets::BurnSecret, type: :integration do
         expect(error.error_type).to eq(:missing)
       }
       expect(logic.process).to include(success: false)
+    end
+  end
+
+  # The record in the answer is a read of the receipt. A guest (anonymous,
+  # auth method noauth) gets it only while the guest receipt route is on. The
+  # guest burn route stays on, so a live secret is still burned.
+  context 'for a guest and the guest receipt route' do
+    def stub_guest_receipt_route(enabled)
+      conf = OT.conf
+      allow(conf).to receive(:get).and_call_original
+      allow(conf).to receive(:get).with(%w[site interface api guest_routes receipt], nil).and_return(enabled)
+    end
+
+    def build_burn(auth_method)
+      logic = build_logic({ 'identifier' => receipt.identifier, 'continue' => 'true' }, nil, '203.0.113.7', auth_method)
+      logic.process_params
+      logic
+    end
+
+    # The controller's order after process_params.
+    def run_burn(logic)
+      logic.raise_concerns
+      logic.process
+    end
+
+    context 'when the route is off' do
+      before { stub_guest_receipt_route(false) }
+
+      it 'burns a live secret and answers with the outcome only' do
+        before_count = Onetime::Customer.secrets_burned.value
+        logic        = build_burn('noauth')
+
+        result = run_burn(logic)
+
+        expect(result.keys).to contain_exactly(:success, :details)
+        expect(result[:success]).to be true
+        expect(result[:details]).to include(title: 'Secret burned', show_receipt: false)
+        expect(logic.greenlighted).to be true
+        expect(Onetime::Secret.load(secret.identifier)).to be_nil
+        expect(Onetime::Receipt.load(receipt.identifier).state).to eq('burned')
+        expect(Onetime::Customer.secrets_burned.value).to eq(before_count + 1)
+      end
+
+      it 'gives no detail that comes from the receipt' do
+        receipt.recipients = 'recipient@example.com'
+        receipt.save
+
+        result = run_burn(build_burn('noauth'))
+
+        expect(result).not_to have_key(:record)
+        expect(result[:details]).to include(show_recipients: false, is_orphaned: false)
+      end
+
+      it 'refuses a burn that loses the race, with no answer' do
+        logic = build_burn('noauth')
+        pin_stale_secret_on(logic)
+        logic.raise_concerns
+        expect(Onetime::Secret.load(secret.identifier).revealed!).to be true
+
+        expect { logic.process }.to raise_error(Onetime::GuestRoutesDisabled) { |error|
+          expect(error.code).to eq('GUEST_RECEIPT_DISABLED')
+        }
+      end
+
+      it 'refuses a burn of a secret that is already gone' do
+        expect(Onetime::Secret.load(secret.identifier).revealed!).to be true
+
+        expect { run_burn(build_burn('noauth')) }.to raise_error(Onetime::GuestRoutesDisabled) { |error|
+          expect(error.code).to eq('GUEST_RECEIPT_DISABLED')
+        }
+      end
+
+      # process is safe on its own: also without the refusal in
+      # raise_concerns, the answer has no record.
+      it 'gives no record from process alone when the secret is already gone' do
+        expect(Onetime::Secret.load(secret.identifier).revealed!).to be true
+
+        result = build_burn('noauth').process
+
+        expect(result.keys).to contain_exactly(:success, :details)
+        expect(result[:success]).to be false
+        expect(result[:details]).to include(title: 'Secret not burned', show_receipt: false)
+      end
+
+      # The answer for a receipt that is gone has no part of the receipt.
+      # It is the same for this guest as for every caller.
+      it 'answers not found when the receipt disappears during the burn' do
+        logic = build_burn('noauth')
+        logic.raise_concerns
+        Familia.dbclient.del(receipt.dbkey)
+        before_count = Onetime::Customer.secrets_burned.value
+
+        expect { logic.process }.to raise_error(OT::MissingSecret)
+
+        expect(logic.greenlighted).to be true
+        expect(Onetime::Customer.secrets_burned.value).to eq(before_count + 1)
+        expect(Onetime::Secret.load(secret.identifier)).to be_nil
+        expect(Familia.dbclient.exists(receipt.dbkey)).to eq(0)
+      end
+
+      it 'gives the record to a caller who is not a guest' do
+        receipt.recipients = 'recipient@example.com'
+        receipt.save
+
+        result = run_burn(build_burn('basicauth'))
+
+        expect(result[:success]).to be true
+        expect(result[:record]).to include(identifier: receipt.identifier, state: 'burned')
+        expect(result[:details]).to include(show_receipt: true, show_recipients: true)
+      end
+    end
+
+    context 'when the route is on' do
+      before { stub_guest_receipt_route(true) }
+
+      it 'gives the record to a guest' do
+        receipt.recipients = 'recipient@example.com'
+        receipt.save
+
+        result = run_burn(build_burn('noauth'))
+
+        expect(result[:success]).to be true
+        expect(result[:record]).to include(identifier: receipt.identifier, state: 'burned')
+        expect(result[:details]).to include(show_receipt: true, show_recipients: true)
+      end
     end
   end
 

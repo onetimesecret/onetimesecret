@@ -119,6 +119,10 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) 
       // While a guard is pending, keep the terminal receipt for a cancelled
       // navigation without overriding the user's destination.
       if (result === undefined || attempt === null || attempt !== navigationAttempt(router)) return;
+      // An answer with no receipt comes from a server that refuses the
+      // receipt view to this guest. The view stays where it is, and shows
+      // the burned receipt from the store.
+      if (!('record' in result)) return;
 
       await router.push({
         name: 'Receipt link',

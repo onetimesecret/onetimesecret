@@ -113,7 +113,7 @@ RSpec.describe 'V3 mounted producer schema captures', type: :integration do
       # field and the secret stays. The false capture is a rejected example;
       # only the true capture is a receipt.
       observe("auth-burn-#{proceed}", :post, "/api/v3/receipt/#{generated_receipt}/burn", payload: { continue: proceed },
-        response_schema: 'receipt', request_schema: 'burnSecret', status: proceed ? 200 : 422, authenticated: true)
+        response_schema: 'burnSecret', request_schema: 'burnSecret', status: proceed ? 200 : 422, authenticated: true)
     end
     expect(Onetime::Secret.load(secret)).to be_nil
     expect(Onetime::Secret.load(generated_secret)).to be_nil
@@ -136,7 +136,25 @@ RSpec.describe 'V3 mounted producer schema captures', type: :integration do
         payload: { passphrase: 'schema audit pass', continue: proceed }, response_schema: 'secret', request_schema: 'revealSecret')
     end
     observe('guest-burn', :post, "/api/v3/guest/receipt/#{generated_receipt}/burn", payload: { continue: true },
-      response_schema: 'receipt', request_schema: 'burnSecret')
+      response_schema: 'burnSecret', request_schema: 'burnSecret')
+  end
+
+  it 'captures the answer to a guest burn while the guest receipt route is off' do
+    # The secret is made without a capture: guest-generate has that answer.
+    post '/api/v3/guest/secret/generate', { secret: { ttl: 3600 } }.to_json,
+      { 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
+    expect(last_response.status).to eq(200), last_response.body
+    record = JSON.parse(last_response.body).fetch('record')
+    receipt = record.fetch('receipt').fetch('identifier')
+    secret = record.fetch('secret').fetch('identifier')
+
+    allow(OT.conf).to receive(:get).and_call_original
+    allow(OT.conf).to receive(:get).with(%w[site interface api guest_routes receipt], nil).and_return(false)
+
+    body = observe('guest-burn-receipt-route-off', :post, "/api/v3/guest/receipt/#{receipt}/burn",
+      payload: { continue: true }, response_schema: 'burnSecret', request_schema: 'burnSecret')
+    expect(body.keys).to contain_exactly('success', 'details')
+    expect(Onetime::Secret.load(secret)).to be_nil
   end
 
   it 'captures public metadata and authenticated version without exporting login credentials' do
