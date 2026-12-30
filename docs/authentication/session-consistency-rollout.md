@@ -274,6 +274,7 @@ the path renews the id by its mechanism but no spec asserts it.
 | Invite signup autologin | Yes | `rack.session.options[:renew]` | `spec/integration/full/active_sessions_spec.rb:624` |
 | Second factor completed | Yes | `rotate!` (`apps/web/auth/config/hooks/two_factor.rb`) | `apps/web/auth/spec/integration/full_mfa/mfa_session_rotation_spec.rb:82` |
 | Password change, full mode | Yes | `:renew` (`after_change_password`) | `spec/integration/full/hooks/account_lifecycle_spec.rb:487` |
+| Passkey removal | Yes | `:renew` (`after_webauthn_remove`) | `apps/web/auth/spec/integration/full_mfa/passkey_removal_ends_sessions_spec.rb` |
 | Colonel step-up | Yes (changed) | `rotate!`; no window when it does not complete | `spec/integration/full/colonel_elevation_session_rotation_spec.rb:69`, `spec/integration/simple/colonel_elevation_session_rotation_spec.rb:67` |
 | Magic-link sign-in | Yes | Rodauth `login`, then `login_session` | `apps/web/auth/spec/integration/full_mfa/magic_link_session_rotation_spec.rb:82` |
 | Passkey sign-in | Yes | Rodauth `login`, then `login_session` | `apps/web/auth/spec/integration/full_mfa/passkey_login_session_rotation_spec.rb:76` |

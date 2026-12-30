@@ -5,6 +5,7 @@
 require 'onetime/session/surface'
 require 'onetime/utils/client_ip'
 require 'onetime/security/login_source_rate_limiter'
+require_relative 'credential_change'
 
 #
 # ==============================================================================
@@ -78,6 +79,8 @@ require 'onetime/security/login_source_rate_limiter'
 module Auth::Config::Hooks
       module WebAuthn
         def self.configure(auth)
+      CredentialChange.configure(auth)
+
       # CONFIGURATION NOTE:
       # Passwordless WebAuthn login is enabled by default - users can sign in
       # with ONLY their biometric/security key, no password required.
@@ -430,6 +433,7 @@ module Auth::Config::Hooks
       # - If last credential: Warning about losing passwordless access
       # - May need to use password or add new credential
       # - Cannot undo removal (must re-register if needed)
+      # - Every other session of the account ends
       #
       # COMMON SCENARIOS:
       # - Lost device (remove compromised credential)
@@ -463,8 +467,31 @@ module Auth::Config::Hooks
       # the proof is cleared here (#4420). Fires inside Rodauth's remove
       # transaction, after the row is deleted.
       #
+      # Then the other sessions end: see
+      # CredentialChange#end_other_sessions_after_passkey_removal.
+      #
       auth.after_webauthn_remove do
         Onetime::Session::RecentReauth.clear(session)
+        end_other_sessions_after_passkey_removal(hook: :after_webauthn_remove)
+      end
+
+      # ========================================================================
+      # HOOKS: Removal of every second factor at once
+      # ========================================================================
+      #
+      # POST /auth/multifactor-disable deletes the passkeys with the other
+      # factors and does not call after_webauthn_remove. An account without a
+      # passkey loses no way to sign in here, so its sessions go on.
+      #
+      auth.before_two_factor_disable do
+        @two_factor_disable_removes_passkeys = webauthn_setup?
+      end
+
+      auth.after_two_factor_disable do
+        next unless @two_factor_disable_removes_passkeys
+
+        Onetime::Session::RecentReauth.clear(session)
+        end_other_sessions_after_passkey_removal(hook: :after_two_factor_disable)
       end
         end
   end

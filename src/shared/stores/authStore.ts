@@ -152,6 +152,7 @@ export type RefreshReason =
   | 'elevation'
   | 'reauth'
   | 'mfa-setup'
+  | 'passkey-removal'
   | 'csrf'
   | 'check';
 

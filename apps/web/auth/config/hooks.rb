@@ -100,7 +100,8 @@
 #                       owns and which fires later in the submission)
 #   webauthn.rb         before_webauthn_setup, after_webauthn_setup, before_webauthn_auth,
 #                       after_webauthn_auth_failure, before_webauthn_remove,
-#                       after_webauthn_remove
+#                       after_webauthn_remove, before_two_factor_disable,
+#                       after_two_factor_disable
 #   omniauth_tenant.rb  before_omniauth_callback_route (sole owner — logs
 #                       callback start AND validates tenant context)
 #   omniauth.rb         before_omniauth_create_account, after_omniauth_create_account
@@ -111,6 +112,8 @@
 #   password.rb         intentionally EMPTY — password-lifecycle hooks live in
 #                       account.rb (M-2 consolidation; see its module comment)
 #   billing.rb          helper methods only (auth_class_eval), defines NO hooks
+#   credential_change.rb  helper methods only: the end of the other sessions,
+#                       for a password change and the removal of passkeys
 #   omniauth_connect.rb registers NO hook. It holds the one approved WRAPPER
 #                       (see WRAPPERS above) around before_omniauth_callback_route,
 #                       installed by omniauth.rb: auth_class_eval { prepend ... }.
