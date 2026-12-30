@@ -58,6 +58,9 @@ HTTP call against network-level retries inside `Billing::StripeClient`'s
 retry loop (`lib/stripe_client.rb` passes the same key to each retry of the
 same logical call).
 
+> **Amended 2026-12-30.** The rule for mutation calls no longer applies to
+> `change_plan`. See [Amendment](#amendment-2026-12-30-plan-changes).
+
 **Deterministic keys remain the correct choice for mutation calls**, where
 retries of the same logical operation must collapse to one applied change:
 
