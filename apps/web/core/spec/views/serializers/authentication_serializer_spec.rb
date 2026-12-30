@@ -485,6 +485,18 @@ RSpec.describe Core::Views::AuthenticationSerializer do
       end
     end
 
+    # The console loads for it, and is where the operator restores the session.
+    it 'is true where only the age of the sign-in keeps the role out of force' do
+      cust = cust_with(colonel: true, mailbox_verified: true)
+
+      Onetime::AdminReach.with_expired_session do
+        expect(serialize_for(cust)['colonel_authority']).to be(true)
+        Onetime::AdminReach.without_system_roles(:host_not_allowed) do
+          expect(serialize_for(cust)['colonel_authority']).to be(false)
+        end
+      end
+    end
+
     it 'is false for a customer who is not a colonel' do
       expect(serialize_for(cust_with(colonel: false, mailbox_verified: true))['colonel_authority']).to be(false)
     end

@@ -280,6 +280,25 @@ RSpec.describe 'API v3 PASETO bearer tokens', type: :integration do
       expect(last_response.status).to eq(403)
       expect(json_response.fetch('error')).to include('impersonating')
     end
+
+    # The account carries a system role, and the token would outlive the admin
+    # session that has ended.
+    it 'refuses a session whose admin session has ended, for a colonel only', :aggregate_failures do
+      original                             = OT.conf.get('site.admin.session')
+      OT.conf.get('site.admin')['session'] = { 'enabled' => true, 'absolute_timeout' => 1 }
+      csrf                                 = sign_in!
+      sleep 2.1
+
+      request(:post, '/api/v3/token', body: {}, csrf: csrf)
+      expect(last_response.status).to eq(200), last_response.body
+
+      customer.role! 'colonel'
+      request(:post, '/api/v3/token', body: {}, csrf: fetch_csrf_token)
+      expect(last_response.status).to eq(403)
+      expect(json_response.fetch('error')).to include('admin session')
+    ensure
+      OT.conf.get('site.admin')['session'] = original
+    end
   end
 
   describe 'a bearer token as the credential' do
