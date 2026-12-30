@@ -267,6 +267,14 @@ OT::Utils.normalize_email(nil)
 OT::Utils.normalize_email('')
 #=> ''
 
+## normalized_email? accepts an address that is stored as it is
+[OT::Utils.normalized_email?('alice@example.com'), OT::Utils.normalized_email?("\u00E9@example.com")]
+#=> [true, true]
+
+## normalized_email? refuses an address that normalization turns into another one
+["stra\u00DFe@example.com", "\uFB01x@example.com", "a\u1FEFb@example.com", 'Alice@example.com'].map { |address| OT::Utils.normalized_email?(address) }
+#=> [false, false, false, false]
+
 ## same_mailbox? ignores case and surrounding whitespace
 OT::Utils.same_mailbox?(' Alice@EXAMPLE.com', 'alice@example.com')
 #=> true

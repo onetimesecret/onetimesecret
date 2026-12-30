@@ -65,6 +65,14 @@ module AccountAPI::Logic
           raise_form_error 'Unable to determine new email address', error_type: 'system_error'
         end
 
+        # The link was mailed to this address. The operation stores the
+        # normalized form, which for a few addresses is a different mailbox
+        # (ß -> ss) that this link does not prove. RequestEmailChange refuses
+        # these; a request from before that check can still be open.
+        unless OT::Utils.normalized_email?(new_email)
+          raise_form_error 'This confirmation link is no longer valid', error_type: 'invalid'
+        end
+
         OT.info "[confirm-email-change] Confirming email change cid/#{@owner.objid} " \
                 "old/#{OT::Utils.obscure_email(@owner.email)} new/#{OT::Utils.obscure_email(new_email)}"
 

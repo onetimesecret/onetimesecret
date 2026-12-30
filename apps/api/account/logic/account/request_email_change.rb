@@ -71,7 +71,8 @@ module AccountAPI::Logic
 
       def process_params
         @password  = self.class.normalize_password(params['password'])
-        @new_email = sanitize_email(params['new_email'])
+        # The form that the account stores, so the link is mailed to it.
+        @new_email = OT::Utils.canonical_email(sanitize_email(params['new_email']))
       end
 
       def success_data
@@ -98,7 +99,7 @@ module AccountAPI::Logic
 
         incorrect_password! unless password_verified?
 
-        raise_form_error 'Please enter a valid email address', field: 'new_email', error_type: 'invalid' unless valid_email?(@new_email)
+        raise_form_error 'Please enter a valid email address', field: 'new_email', error_type: 'invalid' unless acceptable_new_email?
         raise_form_error 'New email must be different from current email', field: 'new_email', error_type: 'same_as_current' if @new_email == cust.email
 
         # Generic message to avoid revealing whether an email is in use
@@ -106,7 +107,14 @@ module AccountAPI::Logic
       end
 
       def valid_update?
-        password_verified? && valid_email?(@new_email) && @new_email != cust.email
+        password_verified? && acceptable_new_email? && @new_email != cust.email
+      end
+
+      # Case folding turns a few addresses into a different one (ß -> ss). The
+      # account would get the folded address, and the link would prove the
+      # mailbox of the other one.
+      def acceptable_new_email?
+        OT::Utils.normalized_email?(@new_email) && valid_email?(@new_email)
       end
 
       def perform_update
