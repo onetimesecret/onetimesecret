@@ -69,7 +69,7 @@ module Onetime
         # Asks for the proof itself. SenderDomainProof#sender_domain_proven?
         # is also true for a sender that was verified without one.
         def proven?(config, domain)
-          return true if config.own_verified_domain?(domain)
+          return true if config.own_proven_domain?(domain)
 
           expected = config.sender_domain_proof_record(domain)
           !expected.nil? && expected['value'] == config.sender_domain_proof

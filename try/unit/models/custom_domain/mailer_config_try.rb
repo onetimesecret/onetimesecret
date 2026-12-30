@@ -646,7 +646,8 @@ Onetime::Models::Features::WithPlanEntitlements::STANDALONE_ENTITLEMENTS.include
 
 ## provisioned? returns false when dns_records is nil
 @domain_prov = Onetime::CustomDomain.create!("mc-prov-#{@ts}.example.com", @org.objid)
-@domain_prov.ownership_verified = true # no proof of the sender domain needed
+@domain_prov.ownership_verified   = true
+@domain_prov.verified_by_override = true # no proof of the sender domain needed
 @domain_prov.save
 @cfg_prov = Onetime::CustomDomain::MailerConfig.create!(
   domain_id: @domain_prov.identifier, provider: 'ses', from_address: "a@mc-prov-#{@ts}.example.com")

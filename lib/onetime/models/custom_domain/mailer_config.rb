@@ -100,8 +100,9 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   field :provider_verified      # Provider API confirms domain is verified
 
   # The value of the organization's TXT record on the sender domain, as the
-  # last DNS check found it; SenderDomainProof::MISSING when it was not there.
-  # Blank when no check has asked for it.
+  # last DNS check found it; SenderDomainProof::MISSING when it was not there,
+  # SenderDomainProof::CUSTOM_DOMAIN when none was needed. Blank on a sender
+  # that is not verified yet, or was before the record existed.
   field :sender_domain_proof
 
   # Sending mode: 'platform' (OTS manages DNS via provider API) or
@@ -285,18 +286,6 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     verification_status if completed
   end
 
-  # The status a check result may put on this config: 'verified' only for a
-  # config that has it already or whose sender domain is proven, else
-  # 'failed'. Any other status is returned as it is.
-  #
-  # @param status [String]
-  # @return [String]
-  def permitted_verification_status(status)
-    return status if status != 'verified' || verified? || sender_domain_proven?
-
-    'failed'
-  end
-
   # Update verification_status from the stored outcome fields and persist
   # it (through record_job_result!, so from the record as stored now), under
   # the rule of derive_verification_status.
@@ -462,6 +451,7 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   #   - status: Overall verification status ('pending', 'verified', 'failed')
   #   - dns_exists: Whether the DNS record was found (from DnsRecordCheckWorker)
   #   - value_matches: Whether the DNS value matches provisioned value
+  #   - proves_ownership: true on the organization's proof of the sender domain
   #
   # @return [Array<Hash>] DNS records for user to configure
   def required_dns_records
@@ -509,7 +499,10 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
       end
 
       # The provider knows nothing of the organization's own record.
-      next result.compact if Onetime::CustomDomain::SenderDomainProof.proof_record?(record)
+      if Onetime::CustomDomain::SenderDomainProof.proof_record?(record)
+        result['proves_ownership'] = true
+        next result.compact
+      end
 
       apply_provider_verification(result, provider_records, domain_provider_status, provider_data['raw_provider_response'])
 

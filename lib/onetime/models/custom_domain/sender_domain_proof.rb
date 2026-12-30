@@ -32,10 +32,14 @@ module Onetime
     # No record is needed (#sender_domain_proof_required?):
     #
     # - when the sender domain is the custom domain itself and its ownership is
-    #   verified. The custom domain's own challenge has answered the question.
-    # - for a sender that is verified without a recorded proof. It was verified
-    #   before the record existed, and stays in use until a check gives a
-    #   definite no or its address changes. From then on it needs the record.
+    #   proven (ServingPolicy#ownership_proven?): a TXT check of the custom
+    #   domain passed, or an operator asserted the ownership. Registration under
+    #   the passthrough strategy is no proof.
+    # - for a sender that is verified with a blank proof. It was verified before
+    #   the record existed, and stays in use until a check gives a definite no,
+    #   its address changes or its custom domain changes hands. From then on it
+    #   needs the record. A sender verified since then never has a blank proof
+    #   (CUSTOM_DOMAIN).
     module SenderDomainProof
       HOST_LABEL   = '_onetime-sender'
       VALUE_PREFIX = 'onetime-sender-verification='
@@ -43,6 +47,11 @@ module Onetime
       # Stored in place of a proof when a check found that the record is not
       # there. Not blank: blank means that no check ever asked for it.
       MISSING = 'missing'
+
+      # Stored for a sender that became verified on the ownership of its custom
+      # domain, so that it does not read as one from before the record existed.
+      # The next check judges the ownership again.
+      CUSTOM_DOMAIN = 'custom_domain'
 
       # Lookup errors after which the record may well exist.
       UNANSWERED = %w[timeout network_error].freeze
@@ -106,9 +115,7 @@ module Onetime
 
       # @return [Boolean] whether the sender needs the TXT record
       def sender_domain_proof_required?(domain = custom_domain)
-        return false if verified? && sender_domain_proof.to_s.empty?
-
-        !own_verified_domain?(domain)
+        !own_proven_domain?(domain) && !verified_before_proof?(domain)
       end
 
       # Whether the organization may use the sender domain, as far as the last
@@ -146,16 +153,42 @@ module Onetime
         self.sender_domain_proof = finding if finding
       end
 
+      # The status a check result may put on this config: 'verified' only for a
+      # config that has it already or whose sender domain is proven, else
+      # 'failed'. Any other status is returned as it is.
+      #
+      # Assigns the proof when the sender becomes verified without a TXT record.
+      # Call it in the write that stores the status.
+      #
+      # @param status [String]
+      # @return [String]
+      def permitted_verification_status(status)
+        return status if status != 'verified' || verified?
+        return 'failed' unless sender_domain_proven?
+
+        self.sender_domain_proof = CUSTOM_DOMAIN if sender_domain_proof.to_s.empty?
+        status
+      end
+
       # Whether the sender domain is the custom domain itself, with its
-      # ownership accepted by the validation strategy or an operator.
+      # ownership proven.
       #
       # @return [Boolean]
-      def own_verified_domain?(domain)
-        return false unless domain&.ownership_verified == true && sender_domain
+      def own_proven_domain?(domain)
+        return false unless domain&.ownership_proven? && sender_domain
 
         Onetime::DomainValidation::AsciiHostname.call(domain.display_domain) == sender_domain
       rescue Onetime::DomainValidation::AsciiHostname::ConversionError
         false
+      end
+
+      private
+
+      # The organization that had the sender verified keeps it, not the next
+      # one. A change of organization raises the generation in the write that
+      # makes it (IdentityGuard#start_new_ownership).
+      def verified_before_proof?(domain)
+        verified? && sender_domain_proof.to_s.empty? && domain&.ownership_generation.to_i.zero?
       end
     end
   end

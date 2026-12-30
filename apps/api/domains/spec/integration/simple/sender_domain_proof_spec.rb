@@ -16,7 +16,8 @@ require 'onetime/operations/domains/shared_sender_scan'
 require 'onetime/operations/domains/transfer'
 require 'onetime/operations/validate_sender_domain'
 require 'onetime/jobs/publisher'
-require 'onetime/jobs/workers/job_lifecycle'
+require 'onetime/jobs/workers/dns_record_check_worker'
+require 'onetime/jobs/workers/domain_validation_worker'
 require 'onetime/mail/sender_strategies'
 
 RSpec.describe 'Proof of a sender domain', type: :integration do
@@ -87,8 +88,19 @@ RSpec.describe 'Proof of a sender domain', type: :integration do
 
   def publish(record) = (zone[[record['name'], 'TXT']] ||= []) << record['value']
 
-  # What "Verify" does (ValidateSenderConfig), with jobs disabled.
-  def check(domain)
+  def transfer(domain, organization)
+    Onetime::Operations::Domains::Transfer.new(
+      domain: Onetime::CustomDomain.find_by_identifier(domain.identifier), to_org: organization, actor: 'spec', dry_run: false
+    ).call
+  end
+
+  def run_worker(worker_class, domain)
+    delivery = double('delivery', delivery_tag: 1, routing_key: worker_class::QUEUE_NAME, redelivered?: false)
+    metadata = double('metadata', message_id: SecureRandom.uuid, headers: nil)
+    worker_class.new.work_with_params({ domain_id: domain.identifier, bypass_cache: true }.to_json, delivery, metadata)
+  end
+
+  def request_check(domain)
     model.update_for_domain!(domain.identifier) do |stored|
       stored.dns_check_status      = Onetime::Jobs::Workers::JobLifecycle::QUEUED
       stored.provider_check_status = Onetime::Jobs::Workers::JobLifecycle::QUEUED
@@ -96,6 +108,11 @@ RSpec.describe 'Proof of a sender domain', type: :integration do
       stored.provider_verified     = nil
       stored.verification_status   = 'pending' unless stored.verified?
     end
+  end
+
+  # What "Verify" does (ValidateSenderConfig), with jobs disabled.
+  def check(domain)
+    request_check(domain)
     Onetime::Jobs::Publisher.enqueue_dns_record_check(domain.identifier)
     Onetime::Jobs::Publisher.enqueue_domain_validation(domain.identifier, bypass_cache: true)
     config(domain).verification_status
@@ -147,7 +164,7 @@ RSpec.describe 'Proof of a sender domain', type: :integration do
     publish(record)
     check(other_domain)
     shown = config(other_domain).required_dns_records.find { |entry| entry['name'] == record['name'] }
-    expect(shown).to include('status' => 'verified', 'value_matches' => true)
+    expect(shown).to include('status' => 'verified', 'value_matches' => true, 'proves_ownership' => true)
     expect(shown).not_to have_key('provider_verified')
   end
 
@@ -168,12 +185,7 @@ RSpec.describe 'Proof of a sender domain', type: :integration do
   it 'asks for the proof of the new organization after a transfer', :aggregate_failures do
     publish(configure(owner_domain).sender_domain_proof_record)
     check(owner_domain)
-    Onetime::Operations::Domains::Transfer.new(
-      domain: Onetime::CustomDomain.find_by_identifier(owner_domain.identifier),
-      to_org: other_domain.primary_organization,
-      actor: 'spec',
-      dry_run: false,
-    ).call
+    transfer(owner_domain, other_domain.primary_organization)
 
     expect(config(owner_domain).sender_domain_proven?).to be(false)
     expect(check(owner_domain)).to eq('failed')
@@ -184,14 +196,35 @@ RSpec.describe 'Proof of a sender domain', type: :integration do
 
     before { configure(own) }
 
-    it 'needs no record once the ownership of the custom domain is verified' do
-      own.ownership_verified = true
-      own.save
+    def store(**fields)
+      domain = Onetime::CustomDomain.find_by_identifier(own.identifier)
+      fields.each { |name, value| domain.public_send(:"#{name}=", value) }
+      domain.save
+    end
+
+    it 'needs no record once the ownership of the custom domain is proven' do
+      store(ownership_verified: true, verified_by_override: true)
 
       expect(check(own)).to eq('verified')
     end
 
     it 'needs the record while the ownership is not verified' do
+      expect(check(own)).to eq('failed')
+    end
+
+    # The passthrough strategy verifies each name that is registered.
+    it 'needs the record while no check has proven the ownership' do
+      store(ownership_verified: true)
+
+      expect(check(own)).to eq('failed')
+    end
+
+    it 'needs the record once the ownership is withdrawn', :aggregate_failures do
+      store(ownership_verified: true, verified_by_override: true)
+      check(own)
+      store(ownership_verified: false, verified_by_override: false)
+
+      expect(config(own).sender_domain_proven?).to be(false)
       expect(check(own)).to eq('failed')
     end
   end
@@ -212,11 +245,32 @@ RSpec.describe 'Proof of a sender domain', type: :integration do
       expect(check(other_domain)).to eq('failed')
     end
 
+    it 'needs the record after its custom domain changes hands', :aggregate_failures do
+      transfer(other_domain, owner_domain.primary_organization)
+
+      expect(config(other_domain).verification_status).to eq('verified')
+      expect(check(other_domain)).to eq('failed')
+    end
+
     it 'needs the record after a change of the address' do
       config(other_domain).update_from_address("hello@#{sender_domain}")
 
       expect(check(other_domain)).to eq('failed')
     end
+  end
+
+  it 'verifies through the workers only with the record', :aggregate_failures do
+    workers = [Onetime::Jobs::Workers::DnsRecordCheckWorker, Onetime::Jobs::Workers::DomainValidationWorker]
+    configure(other_domain)
+
+    request_check(other_domain)
+    expect(workers.map { |worker| run_worker(worker, other_domain) }).to eq([:ack, :ack])
+    expect(config(other_domain).verification_status).to eq('failed')
+
+    publish(config(other_domain).sender_domain_proof_record)
+    request_check(other_domain)
+    workers.each { |worker| run_worker(worker, other_domain) }
+    expect(config(other_domain).verification_status).to eq('verified')
   end
 
   # A check reads which records are needed when it starts.
