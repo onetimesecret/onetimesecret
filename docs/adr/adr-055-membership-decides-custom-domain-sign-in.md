@@ -163,9 +163,9 @@ The code does not fully match the decision yet. These known gaps are tracked in
 - `apps/web/core/controllers/authentication.rb`, `registration.rb`
 - `apps/web/auth/signin_gate.rb`
 - `apps/web/auth/config/hooks/omniauth_tenant.rb`, `login.rb`
+- `lib/onetime/session/organization_scope.rb`
+- `apps/web/auth/account_wide_routes.rb`
 - `apps/web/auth/operations/join_domain_organization.rb`
 - `lib/onetime/models/organization_membership.rb`
 - `lib/onetime/application/auth_strategies/basic_auth_strategy.rb`
-- `lib/onetime/session/organization_scope.rb`
-- `apps/web/auth/account_wide_routes.rb`
 - [Domain permissions for secret creation](../specs/domain-permissions/domain-permissions.md)

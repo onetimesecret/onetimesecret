@@ -202,9 +202,13 @@ RSpec.describe 'Session reach on a custom domain', type: :integration do
     end
   end
 
-  context 'on a domain of an organization that the account does not belong to' do
+  # The invitation lets the account sign in there (Onetime::DomainSigninMembership).
+  context 'on a domain of an organization that has only invited the account' do
     it 'reaches no organization and creates none', :aggregate_failures do
       stranger = Onetime::Organization.create!("Stranger #{run_id}", tenant_owner)
+      Onetime::OrganizationMembership.create_invitation!(
+        organization: stranger, email: customer.email, inviter: tenant_owner, role: 'member',
+      )
       sign_in_on(serve_domain(stranger).display_domain)
 
       expect(get_json('/api/organizations/').status).to eq(200), last_response.body
