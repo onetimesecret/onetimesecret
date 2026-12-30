@@ -39,12 +39,21 @@ module Onetime
     # this exists to prevent (#3971).
     VALID_EMAIL_PATTERN = /\A[^,;@ \r\n]+@[^,@; \r\n]+\.[^,@; \r\n]+\z/
 
-    # Stricter than the CHECK in one respect: the address must also be one
-    # mailbox to a mail parser (EmailFormat.single_mailbox?).
+    # Longest address an account can have, in bytes. The same limit as
+    # Rodauth's login_maximum_bytes, which applies to a password sign-up but
+    # not to an account that an SSO sign-in creates.
+    MAX_EMAIL_BYTES = 255
+
+    # Stricter than the CHECK in two respects: the address is at most
+    # MAX_EMAIL_BYTES long, and it is one mailbox to a mail parser
+    # (EmailFormat.single_mailbox?). The length comes first, so the patterns
+    # never run on a longer value.
     #
     # @param email [String] Email address to validate
     # @return [Boolean] true if the email matches the accounts.valid_email shape
     def structurally_valid_email?(email)
+      return false if email.to_s.bytesize > MAX_EMAIL_BYTES
+
       email.to_s.match?(VALID_EMAIL_PATTERN) && Onetime::Utils::EmailFormat.single_mailbox?(email)
     end
 

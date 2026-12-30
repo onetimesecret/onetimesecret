@@ -163,6 +163,19 @@ Onetime::SignupValidation.structurally_valid_email?('@contoso.com')
 Onetime::SignupValidation.structurally_valid_email?("ok@example.com\nbad")
 #=> false
 
+## The longest address an account can have is valid (255 bytes)
+@longest_email = "#{'a' * 243}@contoso.com"
+[@longest_email.bytesize, Onetime::SignupValidation.structurally_valid_email?(@longest_email)]
+#=> [255, true]
+
+## One byte more is rejected
+Onetime::SignupValidation.structurally_valid_email?("a#{@longest_email}")
+#=> false
+
+## The limit counts bytes, not characters
+Onetime::SignupValidation.structurally_valid_email?("#{'é' * 122}@contoso.com")
+#=> false
+
 # --- Cleanup ---
 
 OT.conf.get('site.authentication')['allowed_signup_domains'] = @original_allowed

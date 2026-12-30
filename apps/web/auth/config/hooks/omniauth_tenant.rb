@@ -404,7 +404,7 @@ module Auth::Config::Hooks
           :omniauth_callback_start,
           level: :info,
           provider: omniauth_provider,
-          uid: omniauth_uid,
+          uid: Auth::Config::Features::OmniAuth.loggable_uid(omniauth_uid),
           email: OT::Utils.obscure_email(omniauth_email.to_s),
           ip: Onetime::Utils::ClientIp.from_request(request),
         )
