@@ -200,6 +200,12 @@ module AccountAPI::Logic
 
       private
 
+      # Whether the request names an invitation. The value is not validated
+      # here, so a String that is not valid UTF-8 must not raise.
+      def invite_token_given?
+        params['invite_token'].to_s.scrub('').strip != ''
+      end
+
       def form_fields
         { email: email }
       end

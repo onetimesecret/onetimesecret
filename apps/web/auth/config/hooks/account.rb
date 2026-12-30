@@ -586,26 +586,33 @@ module Auth::Config::Hooks
           # Capture plan intent for email verification flow (issue #3126).
           # Session-based billing redirect doesn't survive email verification, so we
           # persist the plan selection on the Customer record with a 24h TTL.
-          product  = request.params['product']
-          interval = request.params['interval']
+          #
+          # Optional, so a failure must not end the sign-up: the accounts row
+          # would roll back and the Customer above would stay, which keeps the
+          # address from signing up again. Read through `param_or_nil`, like
+          # the session copy (hooks/billing.rb): it answers a String of at most
+          # max_param_bytesize (1,024 bytes) or nil, for each type of value.
+          # The path is stored without its query string, which has no limit.
+          Onetime::ErrorHandler.safe_execute('capture_plan_intent', external_id: customer.extid) do
+            product  = param_or_nil('product').to_s
+            interval = param_or_nil('interval').to_s
 
-          if product.to_s.strip != '' && interval.to_s.strip != ''
-            intent = {
-              product: product,
-              interval: interval,
-              captured_at: Time.now.utc.iso8601,
-              source_url: request.fullpath,
-            }.to_json
+            if product.strip != '' && interval.strip != ''
+              customer.pending_plan_intent = {
+                product: product,
+                interval: interval,
+                captured_at: Time.now.utc.iso8601,
+                source_url: request.path,
+              }.to_json
 
-            customer.pending_plan_intent = intent
-
-            Auth::Logging.log_auth_event(
-              :plan_intent_captured,
-              level: :debug,
-              customer_extid: customer.extid,
-              product: product,
-              interval: interval,
-            )
+              Auth::Logging.log_auth_event(
+                :plan_intent_captured,
+                level: :debug,
+                customer_extid: customer.extid,
+                product: product,
+                interval: interval,
+              )
+            end
           end
 
           # Capture the post-auth return destination for the verification flow

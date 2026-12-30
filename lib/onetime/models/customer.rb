@@ -254,7 +254,7 @@ module Onetime
 
     # Persists plan selection through email verification flow.
     # JSON structure: {"product": "identity_plus_v1", "interval": "yearly",
-    #                  "captured_at": "2026-05-14T10:30:00Z", "source_url": "/billing/plans/..."}
+    #                  "captured_at": "2026-05-14T10:30:00Z", "source_url": "/auth/create-account"}
     # Single-use, but consumed LATE (issue #4306): login/verify hooks only
     # PEEK at it when they surface billing_redirect; it is deleted once the
     # authenticated client actually enters the billing plans flow — see
