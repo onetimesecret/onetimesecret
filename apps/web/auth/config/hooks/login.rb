@@ -97,10 +97,11 @@ module Auth::Config::Hooks
     # A sign-in through the domain's own SSO provider is let through for an
     # account that was created on the domain and for an identity that names
     # the domain (SAML): the join that follows makes the account a member.
-    # That is read from the record omniauth_setup put in the env for this
-    # host's provider, which before_omniauth_callback_route validated. A
-    # platform provider on a tenant host never sets it, and neither does any
-    # other sign-in method, so those are checked.
+    # That is read from the domain id that before_omniauth_callback_route
+    # validated, and not from the domain's SSO config, which can be turned off
+    # while the person is at the provider. A platform provider on a tenant
+    # host never sets the id, and neither does any other sign-in method, so
+    # those are checked.
     #
     # Asked twice for a tenant SSO identity that is linked already: as soon as
     # its account is located (account_from_omniauth_identity in
@@ -111,15 +112,15 @@ module Auth::Config::Hooks
     # @return [void]
     # @see Onetime::DomainSigninMembership
     def self.refuse_non_member_on_custom_domain!(rodauth)
-      env        = rodauth.request.env
-      account    = rodauth.account
-      via_sso    = rodauth.respond_to?(:omniauth_provider) && !rodauth.omniauth_provider.to_s.empty?
-      tenant_sso = via_sso ? env['onetime.tenant_sso_config'] : nil
-      customer   = Onetime::Customer.find_by_extid(account[:external_id]) ||
-                   Onetime::Customer.find_by_email(account[:email])
+      env              = rodauth.request.env
+      account          = rodauth.account
+      via_sso          = rodauth.respond_to?(:omniauth_provider) && !rodauth.omniauth_provider.to_s.empty?
+      tenant_domain_id = via_sso ? rodauth.omniauth_identity_scope_domain_id : nil
+      customer         = Onetime::Customer.find_by_extid(account[:external_id]) ||
+                         Onetime::Customer.find_by_email(account[:email])
 
-      decision = if tenant_sso
-                   decide_tenant_sso(rodauth, customer, tenant_sso.domain_id)
+      decision = if tenant_domain_id
+                   decide_tenant_sso(rodauth, customer, tenant_domain_id)
                  else
                    Onetime::DomainSigninMembership.decide(customer: customer, env: env)
                  end
@@ -153,7 +154,10 @@ module Auth::Config::Hooks
       code            = linked_identity ? 'sso_account_not_a_member' : 'not_a_domain_member'
 
       # For the domain's settings page. Nothing is recorded for other methods.
-      rodauth.record_tenant_sso_failure('account', code) if tenant_sso
+      if tenant_domain_id
+        rodauth.record_tenant_sso_failure('account', code)
+        rodauth.session.delete(:validated_omniauth_domain_id)
+      end
 
       rodauth.send(:redirect, "/signin?auth_error=#{code}") unless rodauth.use_json?
 

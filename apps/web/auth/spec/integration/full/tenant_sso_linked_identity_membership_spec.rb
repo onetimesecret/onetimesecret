@@ -145,6 +145,17 @@ RSpec.describe 'Linked identity of an account on a custom domain', :oauth_flow, 
     expect_refused
   end
 
+  it 'refuses a member whose access is limited to a sibling domain', :aggregate_failures do
+    Onetime::OrganizationMembership.ensure_membership(
+      org, customer, role: 'member', domain_scope_id: 'sibling-domain'
+    )
+
+    tenant_sign_in
+
+    expect(last_response.location.to_s).to end_with('/signin?auth_error=not_a_domain_member')
+    expect(signed_in_account_id).to be_nil
+  end
+
   it 'signs in a member of the organization' do
     Onetime::OrganizationMembership.ensure_membership(org, customer, role: 'member')
 

@@ -89,6 +89,13 @@ the robust fix and lives in this ADR going forward.
 These notes describe the code on the date given. They are not part of the
 decision.
 
+### Linked SSO identities (2026-12-30)
+
+[ADR-057](adr-057-linked-sso-identity-needs-membership.md) replaces a part of
+[Accounts on a custom domain](#accounts-on-a-custom-domain): for a linked OIDC or
+Entra identity of an account that was not created on the domain, SSO no longer
+creates the membership, and an open invitation does not let the sign-in through.
+
 ### Sign-in check and sign-up join (2026-12-29)
 
 The two gaps that #4138 tracked are closed. `Onetime::DomainSigninMembership`

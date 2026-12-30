@@ -866,7 +866,8 @@ allowed to access the exact domain whose SSO issuer returned the identity
 ```
 
 `Auth::Operations::JoinDomainOrganization` produces this scope model for SSO
-joins but does not enforce it. A first tenant SSO login creates a membership
+joins but does not enforce it. The first tenant SSO login of an account that it
+creates, or that was created on the domain, creates a membership
 scoped to that domain, unless the domain's `grant_org_scope` setting is on, in
 which case the membership is organization-scoped. Its existing-member
 short-circuit is `organization.member?(customer)`, the check the Acme example
