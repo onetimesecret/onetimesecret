@@ -13,13 +13,15 @@ Security
 
 - **Check custom domains that accept only sign-in links before upgrading.** On
   such a domain, a member whose account was not created there can no longer sign
-  in, and neither can an owner who signed up on the main site. Turn on one more
-  sign-in method for the domain. The same applies where the whole install accepts
-  only sign-in links. (!5534)
+  in, and neither can an owner who signed up on the main site. Remove the
+  restriction to sign-in links in the domain's sign-in settings, or choose a
+  different method. If the restriction is for the whole install, change it there:
+  a domain cannot override it. (!5534)
 
 - A member whose only second factor is a passkey registered on the custom domain
   cannot complete a sign-in with an emailed link that opens on the main site.
-  They sign in on the custom domain with the passkey. (!5534)
+  They sign in on the custom domain with the passkey, or with their password and
+  the passkey. (!5534)
 
 - When custom domains are off (``DOMAINS_ENABLED=false``), these emails always
   link to the main site. Before, a domain that was registered earlier could
