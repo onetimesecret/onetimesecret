@@ -53,17 +53,6 @@ module Auth::Config::Hooks
     # prove that the invitee controls the mailbox.
     OIDC_EMAIL_VERIFIED_BY = %w[email colonel_admin cli_provision].freeze
 
-    module BeforeAuthorize
-      private
-
-      def before_authorize
-        Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(
-          db: db, account_id: session_value, env: request.env,
-        )
-        super
-      end
-    end
-
     def self.configure(auth)
       # ========================================================================
       # JSON Mode Override for OAuth/OIDC Endpoints — now centralized
@@ -195,10 +184,13 @@ module Auth::Config::Hooks
       # ========================================================================
       #
       # Runs in the transaction that writes the grant (oauth_authorize_base.rb).
-      # rodauth-oauth registers no DSL setter for it, hence the prepend. Also the
-      # place for per-tenant authorization gating (e.g. issue #28 SSO domain
-      # restriction parity), which is not done.
-      auth.auth_class_eval { prepend Auth::Config::Hooks::OAuth::BeforeAuthorize }
+      # Also the place for per-tenant authorization gating (e.g. issue #28 SSO
+      # domain restriction parity), which is not done.
+      auth.before_authorize do
+        Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(
+          db: db, account_id: session_value, env: request.env,
+        )
+      end
     end
   end
 end

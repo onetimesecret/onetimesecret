@@ -53,7 +53,8 @@
 #
 #   account.rb          before_create_account, after_create_account,
 #                       after_verify_account, after_reset_password_request,
-#                       after_reset_password, after_change_password,
+#                       after_reset_password, before_change_password,
+#                       after_change_password,
 #                       after_close_account
 #   login.rb            before_login_attempt, after_login, after_login_failure
 #   logout.rb           before_logout, after_logout
@@ -103,14 +104,13 @@
 #   omniauth_tenant.rb  before_omniauth_callback_route (sole owner — logs
 #                       callback start AND validates tenant context)
 #   omniauth.rb         before_omniauth_create_account, after_omniauth_create_account
+#   oauth.rb            before_authorize; its only_json? exemption is owned by
+#                       config/json_mode.rb (#3104)
 #
 # Non-owners in this directory:
 #   password.rb         intentionally EMPTY — password-lifecycle hooks live in
 #                       account.rb (M-2 consolidation; see its module comment)
 #   billing.rb          helper methods only (auth_class_eval), defines NO hooks
-#   oauth.rb            registers get_oidc_param (a keyed value method, not a
-#                       before/after hook); its only_json? exemption is owned
-#                       by config/json_mode.rb (#3104)
 #   omniauth_connect.rb registers NO hook. It holds the one approved WRAPPER
 #                       (see WRAPPERS above) around before_omniauth_callback_route,
 #                       installed by omniauth.rb: auth_class_eval { prepend ... }.
