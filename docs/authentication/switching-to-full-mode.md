@@ -126,6 +126,16 @@ AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run -v
   belong to somebody else (`Skipped (review)`); see
   [Before you link an existing row](#before-you-link-an-existing-row)
 - Sets verification status based on customer state
+- Gives an account that names its customer the customer's current address
+  (`Address updated`). An address that was changed in simple mode is changed in
+  Redis only, so an install that ran in full mode before has the old one in SQL.
+  Emailed links that were sent to the old address stop working. A row is left
+  as it is, printed and counted as `Address kept` when another open account has
+  the address, or when the row was written in the last five minutes. The
+  address in Redis always wins, so read the preview first. An account whose
+  customer is not verified becomes unverified, and an operator verifies it with
+  `bin/ots customers verify`. Each change is recorded in the audit trail as
+  `customer.align_auth_email`
 - Skips anonymous customers automatically
 - Skips customers whose account closure was interrupted (`Skipped (closing)`):
   their auth account was deleted on purpose and is never re-created. Finish
@@ -157,6 +167,8 @@ Statistics:
   Skipped (review):    0
   Linked:              0
   Created:             1232
+  Address updated:     0
+  Address kept:        0
 ```
 
 #### Before you link an existing row
@@ -283,8 +295,8 @@ process, stop the existing process, then run:
 RACK_ENV=development AUTHENTICATION_MODE=full PORT=3000 bundle exec puma -C etc/puma.rb
 ```
 
-Then run the sync once more. It adds the customers who signed up between
-step 3 and the restart:
+Then run the sync once more. It adds the customers who signed up, and updates
+the addresses that were changed, between step 3 and the restart:
 
 ```bash
 AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run
@@ -415,7 +427,7 @@ redis-cli KEYS "session:*" | xargs redis-cli DEL
 Safe to run sync command multiple times:
 
 ```bash
-# Adds any new customers created since last sync
+# Adds new customers and updates changed addresses since the last sync
 AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run
 ```
 
