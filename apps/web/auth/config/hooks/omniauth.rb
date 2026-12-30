@@ -568,8 +568,8 @@ module Auth::Config::Hooks
       # '["user@contoso.com"]' — which satisfies both the structural guard below
       # AND the valid_email CHECK, so it would be INSERTED as the account's
       # login: a junk, unreachable account created silently on a 302. Only a
-      # String is an email claim; anything else is returned unchanged (and
-      # does not trigger the mail fallback), so the claim.is_a?(String) check
+      # String is an email claim; anything else gives a placeholder that is no
+      # String (and does not trigger the mail fallback), so the claim.is_a?(String) check
       # in before_omniauth_create_account refuses it as invalid_email rather
       # than the missing_email an absent claim gets.
       #
