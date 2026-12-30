@@ -50,6 +50,9 @@ module V2::Logic
 
       def raise_concerns
         require_guest_route_enabled!(:show)
+        # continue=true reveals and consumes the secret, as the reveal route
+        # does, so a guest needs the reveal toggle for it too.
+        require_guest_route_enabled!(:reveal) if continue
         require_entitlement!('api_access')
         raise OT::MissingSecret if secret.nil? || !secret.viewable?
 

@@ -12,6 +12,8 @@ module V2::Logic
     #   in the organization the receipt is filed in. Returns the updated
     #   receipt record.
     class UpdateReceipt < V2::Logic::Base
+      include Onetime::Logic::GuestRouteGating
+
       SCHEMAS = { response: 'receipt' }.freeze
 
       # Maximum length for memo field
@@ -31,6 +33,10 @@ module V2::Logic
       end
 
       def raise_concerns
+        # A guest owns no receipt, so the owner check below refuses every
+        # guest. With the guest receipt route off the refusal comes first, and
+        # is the same for a receipt that exists and for one that does not.
+        require_guest_route_enabled!(:receipt)
         require_entitlement!('api_access')
         raise OT::MissingSecret if receipt.nil?
         raise OT::Unauthorized, 'Not authorized to update this receipt' unless receipt.owner?(cust)

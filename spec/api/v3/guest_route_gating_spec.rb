@@ -534,12 +534,27 @@ RSpec.describe 'API V3 Guest Route Gating', type: :integration do
         _meta, secret = Onetime::Receipt.spawn_pair(nil, 3600, 'test value')
 
         logic = create_logic(V3::Logic::Secrets::RevealSecret,
-          params: { 'identifier' => secret.identifier },
+          params: { 'identifier' => secret.identifier, 'continue' => 'true' },
         )
         logic.process_params
 
         error = raises_guest_routes_disabled?(logic)
         expect(error).to be_nil
+      end
+
+      # Without continue the request reveals nothing and answers with the
+      # secret view, which is the show operation.
+      it 'blocks a guest reveal request without continue (show is disabled)' do
+        _meta, secret = Onetime::Receipt.spawn_pair(nil, 3600, 'test value')
+
+        logic = create_logic(V3::Logic::Secrets::RevealSecret,
+          params: { 'identifier' => secret.identifier },
+        )
+        logic.process_params
+
+        error = raises_guest_routes_disabled?(logic)
+        expect(error).not_to be_nil
+        expect(error.code).to eq('GUEST_SHOW_DISABLED')
       end
 
       it 'allows guest burn (still enabled)' do
