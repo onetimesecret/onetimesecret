@@ -424,6 +424,28 @@ module Auth::Config::Features
       !platform_path && resolved_issuer.to_s == ISSUER_SENTINEL
     end
 
+    # Whether an identity with this provider and issuer also signs in on the
+    # main site: the install has its own credentials for the provider on the same
+    # route, and accepts the same issuer. An OIDC or Entra identity is stored
+    # without the domain it was connected on, so one row then serves both.
+    # SAML is not asked: a tenant SAML issuer names its domain.
+    #
+    # @param provider [String, Symbol] the route name stored with the identity
+    # @param issuer [String] resolve_issuer output for the callback
+    # @return [Boolean]
+    def self.platform_accepts_issuer?(provider:, issuer:)
+      Onetime::SsoProvider::Registry::DEFINITIONS.any? do |defn|
+        next false unless [:oidc, :entra].include?(defn[:key])
+        next false unless ENV.fetch(defn[:route_var], defn[:route_default]).to_s == provider.to_s
+        next false if missing_env_vars(defn[:required_vars]).any?
+        next ENV.fetch('OIDC_ISSUER') == issuer.to_s if defn[:key] == :oidc
+
+        # 'common' and 'organizations' accept every directory.
+        directory = ENV.fetch('ENTRA_TENANT_ID')
+        !Onetime::SsoProvider::Entra.tenant_id?(directory) || issuer.to_s.downcase.include?(directory.downcase)
+      end
+    end
+
     # Issuer-scoped identity lookup (Approach A). Returns the identity row hash
     # or nil. SECURITY-CRITICAL: the legacy '' fallback + lazy upgrade is gated
     # on platform_path — it must NEVER run on a tenant callback — and on the

@@ -4,6 +4,7 @@
 
 require 'onetime/helpers/session_helpers'
 require 'onetime/controllers/organization_context'
+require 'onetime/session/organization_scope'
 
 require_relative '../lib/subscription_guard'
 
@@ -104,6 +105,16 @@ module Billing
         req.env['otto.strategy_result']
       end
 
+      # What the caller's session reaches on this host: on a custom domain,
+      # only the organization that owns the domain.
+      #
+      # @return [Onetime::Session::OrganizationScope]
+      def session_scope
+        @session_scope ||= Onetime::Session::OrganizationScope.from_context(
+          strategy_result&.metadata&.dig(:organization_context),
+        )
+      end
+
       def load_current_customer
         user = req.user
         return user if user.is_a?(Onetime::Customer)
@@ -174,6 +185,9 @@ module Billing
         billing_logger.debug '[ensure_customer_has_workspace] Checking customer workspace'
         return if cust.nil? || cust.anonymous?
 
+        # A session on a custom domain does not reach a workspace of its own.
+        return if session_scope.restricted?
+
         # Use Familia v2 auto-generated reverse collection method for O(1) lookup
         return if cust.organization_instances.any?
 
@@ -224,7 +238,7 @@ module Billing
       #   OttoHooks#configure_otto_request_hook renders the ADR-013 wire shape.
       def load_organization(extid, require_owner: false)
         org = Onetime::Organization.find_by_extid(extid)
-        raise Onetime::Forbidden, 'Organization not found' unless org
+        raise Onetime::Forbidden, 'Organization not found' unless org && session_scope.admits?(org)
 
         is_member = org.member?(cust)
         is_owner  = org.owner?(cust)

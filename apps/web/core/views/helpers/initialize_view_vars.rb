@@ -214,10 +214,14 @@ module Core
 
         # Extract organization from strategy result metadata
         # This is populated by OrganizationLoader in the auth strategy
-        organization = nil
+        # session_scope: what the session reaches on this host. The domain
+        # list is filtered by it (DomainSerializer).
+        organization  = nil
+        session_scope = nil
         if authenticated && strategy_result&.metadata
-          org_context  = strategy_result.metadata[:organization_context]
-          organization = org_context[:organization] if org_context
+          org_context   = strategy_result.metadata[:organization_context]
+          organization  = org_context[:organization] if org_context
+          session_scope = Onetime::Session::OrganizationScope.from_context(org_context)
         end
 
         # HTML Tag vars. These are meant for the view templates themselves
@@ -380,6 +384,7 @@ module Core
           'no_cache' => no_cache,
           'nonce' => nonce,
           'organization' => organization,
+          'session_scope' => session_scope,
           'page_title' => page_title,
           'script_element_id' => script_element_id,
           'sess' => sess,

@@ -30,8 +30,9 @@ module Auth::Config::Overrides
         end
         begin
           super(&blk)
-        rescue Onetime::LimitExceeded
-          # Expected control flow, not an unhandled exception: rate limiters
+        rescue Onetime::LimitExceeded, Onetime::Forbidden
+          # Expected control flow, not an unhandled exception: a refusal
+          # (hooks/restrict_to.rb, Auth::AccountWideRoutes), or rate limiters
           # on auth routes raise this to reject a throttled request (today
           # the reset-request limiter — hooks/reset_password_request.rb,
           # #3872 — and any future limiter wired the same way). Re-raise
