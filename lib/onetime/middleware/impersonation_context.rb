@@ -8,6 +8,7 @@ require 'rack/request'
 require_relative '../application/path_forms'
 require_relative '../session/customer_session_evaluator'
 require_relative '../session/impersonation'
+require_relative 'error_response_format'
 
 module Onetime
   module Middleware
@@ -278,14 +279,13 @@ module Onetime
         end
       end
 
-      # A page navigation (browser Accept) that is not an API path gets HTML;
-      # everything else gets the JSON contract.
+      # Use the normalized path to decide whether the denial can be a page.
       def html_request?(env, path)
         # nil path => denied for a reason we cannot describe; answer JSON, the
         # machine-readable form, rather than raising inside the denial itself.
         return false if path.nil? || path.start_with?('/api/')
 
-        env['HTTP_ACCEPT'].to_s.include?('text/html')
+        ErrorResponseFormat.prefers_html?(env['HTTP_ACCEPT'])
       end
 
       def json_body

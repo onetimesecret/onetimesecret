@@ -4,6 +4,7 @@ require 'json'
 require 'rack'
 
 require_relative '../json_request_body'
+require_relative 'error_response_format'
 
 module Onetime
   module Middleware
@@ -75,22 +76,7 @@ module Onetime
       def self.html_request?(env)
         return false if "#{env['SCRIPT_NAME']}#{env['PATH_INFO']}".match?(ANY_API_PATH)
 
-        accept_quality(env, 'text/html') > accept_quality(env, 'application/json')
-      end
-
-      # The quality that the Accept header gives to a media type that it
-      # names: 0.0 when it does not name the type, or refuses it with q=0. A
-      # wildcard range does not name a type. The header is read as bytes, so
-      # a value that is not valid text cannot raise here.
-      def self.accept_quality(env, type)
-        qualities = env['HTTP_ACCEPT'].to_s.b.split(',').filter_map do |range|
-          name, *params = range.split(';').map(&:strip)
-          next unless name&.casecmp?(type)
-
-          quality = params.find { |param| param.match?(/\Aq\s*=/i) }
-          quality ? quality.split('=', 2).last.to_f : 1.0
-        end
-        qualities.max || 0.0
+        ErrorResponseFormat.prefers_html?(env['HTTP_ACCEPT'])
       end
 
       def self.html_body(message)
