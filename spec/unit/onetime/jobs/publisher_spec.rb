@@ -267,6 +267,16 @@ RSpec.describe Onetime::Jobs::Publisher do
         end
       end
 
+      # A skipped message is an expected outcome here, not a failure to report:
+      # an install can run with delivery turned off.
+      it 'does not report a message that the mailer skipped' do
+        allow(Onetime::Mail).to receive(:deliver).and_return(nil)
+        allow(publisher).to receive(:report_delivery_failure)
+
+        expect(publisher.enqueue_email(:welcome, { email: 'test@example.com' }, fallback: :sync)).to be false
+        expect(publisher).not_to have_received(:report_delivery_failure)
+      end
+
       # Narrowed rescue (PR #3545 review): only Onetime::Mail::DeliveryError is
       # swallowed. A non-delivery error (e.g. a template bug) is a programming
       # fault and must propagate so it surfaces in dev/test/CI instead of the
@@ -282,12 +292,31 @@ RSpec.describe Onetime::Jobs::Publisher do
 
     context 'with fallback: :sync_raise' do
       it 'returns true when synchronous delivery succeeds' do
-        allow(Onetime::Mail).to receive(:deliver)
+        allow(Onetime::Mail).to receive(:deliver).and_return('250 OK')
 
         result = publisher.enqueue_email(:welcome, { email: 'test@example.com' }, fallback: :sync_raise)
 
         expect(result).to be true
         expect(Onetime::Mail).to have_received(:deliver)
+      end
+
+      # The logger backend answers with NotTransmitted: the link is in the log.
+      it 'returns true when a backend that does not transmit handled the message' do
+        handled = Onetime::Mail::Delivery::NotTransmitted.new(reason: 'log_only', response: nil)
+        allow(Onetime::Mail).to receive(:deliver).and_return(handled)
+
+        expect(publisher.enqueue_email(:welcome, { email: 'test@example.com' }, fallback: :sync_raise)).to be true
+      end
+
+      # nil is how the mailer reports a suppressed recipient or delivery that
+      # is turned off. It read as sent (!5188, MR5188-R3).
+      it 'returns false when the mailer skipped the message', :aggregate_failures do
+        allow(Onetime::Mail).to receive_messages(deliver: nil, deliver_raw: nil)
+
+        expect(publisher.enqueue_email(:welcome, { email: 'test@example.com' }, fallback: :sync_raise)).to be false
+        expect(
+          publisher.enqueue_email_raw({ to: 'test@example.com', subject: 's', body: 'b' }, fallback: :sync_raise),
+        ).to be false
       end
 
       it 'raises a delivery error when synchronous delivery fails' do

@@ -24,6 +24,7 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
     allow(Onetime::OrganizationMembership).to receive(:load).with('inv-123').and_return(invitation)
     allow(invitation).to receive_messages(rotate_token!: true, token: 'new-token')
     allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_return(true)
+    allow(Onetime::EmailSuppression).to receive(:suppressed?).and_return(false)
   end
 
   it 'previews without changing a token or mailing a new link' do
@@ -63,6 +64,32 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
     expect(subject).to have_received(:puts).with('Rotated and queued/delivered: 0. Failed: 1.')
     expect(subject).to have_received(:warn).with(/Invitation inv-123.*SMTP unreachable/)
     expect(subject).to have_received(:warn).with(/old links may already be invalid/)
+  end
+
+  # With delivery off, each link was replaced, nothing was mailed and the run
+  # reported success (MR5188-R3).
+  %w[disabled none].each do |transport|
+    it "changes nothing when the mail transport is #{transport}", :aggregate_failures do
+      require 'onetime/mail'
+      allow(Onetime::Mail::Mailer).to receive(:backend_provider).and_return(transport)
+      allow(subject).to receive(:puts)
+
+      expect { subject.call(run: true) }
+        .to raise_error(Onetime::Problem, /Email delivery is turned off.*Nothing was changed/)
+      expect(invitation).not_to have_received(:rotate_token!)
+      expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+    end
+  end
+
+  it 'keeps the link of a suppressed address and reports it as failed', :aggregate_failures do
+    allow(Onetime::EmailSuppression).to receive(:suppressed?).with('recipient@example.com').and_return(true)
+    allow(subject).to receive(:puts)
+    allow(subject).to receive(:warn)
+
+    expect { subject.call(run: true) }.to raise_error(Onetime::Problem, 'Invitation rotation incomplete')
+    expect(invitation).not_to have_received(:rotate_token!)
+    expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+    expect(subject).to have_received(:warn).with(/Invitation inv-123.*suppression list.*not replaced/)
   end
 
   # A rerun of everything would replace the links that were just delivered
