@@ -755,6 +755,7 @@ describe('useWebAuthn', () => {
     });
 
     it('returns false and sets error on a 200 error-body response', async () => {
+      const authRefresh = vi.spyOn(useAuthStore(), 'refresh').mockResolvedValue('applied');
       axiosMock.onPost('/auth/webauthn-remove').reply(200, {
         error: 'invalid password',
       });
@@ -763,6 +764,7 @@ describe('useWebAuthn', () => {
       const result = await removeWebAuthn('credential-id-123', 'wrong');
 
       expect(result).toBe(false);
+      expect(authRefresh).not.toHaveBeenCalled();
       expect(error.value).toBe('invalid password');
     });
 
