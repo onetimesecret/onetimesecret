@@ -182,9 +182,8 @@ module Billing
         # reusing a key with different parameters (e.g. the org switches plans
         # within the window) raises Stripe::IdempotencyError.
         #
-        # Deterministic keys remain correct for MUTATION calls where retries
-        # must dedupe to one applied change — see change_plan below, which
-        # keeps its 5-minute-window SHA256 key.
+        # change_plan below also uses a fresh key per attempt, because a
+        # repeated key gets the saved response there too.
         #
         # @see apps/web/billing/docs/adr-checkout-idempotency-keys.md
         idempotency_key = SecureRandom.uuid
@@ -666,12 +665,19 @@ module Billing
         valid, error_response = validate_target_plan(new_price_id)
         return error_response unless valid
 
-        # Generate idempotency key to prevent duplicate plan changes from
-        # network retries. Uses 5-minute windows (300 seconds) so repeated
-        # identical requests within the same window are deduplicated by Stripe.
-        idempotency_key = Digest::SHA256.hexdigest(
-          "plan_change:#{org.stripe_subscription_id}:#{new_price_id}:#{Time.now.to_i / 300}",
-        )
+        # A fresh key per attempt. If the stripe gem retries this one call, it
+        # sends the same key again, so the change is applied once. The key must
+        # not be derived from the subscription and price: Stripe answers a
+        # repeated key with the saved response and changes nothing, so a change
+        # to a plan, back, and to it again would record the plan here while the
+        # subscription stays on the other price.
+        #
+        # Two requests that arrive together do not change the price twice: the
+        # update sets the price to a value, and the guard above refuses the
+        # current price.
+        #
+        # @see apps/web/billing/docs/adr-checkout-idempotency-keys.md
+        idempotency_key = SecureRandom.uuid
 
         # ==========================================================================
         # PLAN CHANGE DATA FLOW
