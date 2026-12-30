@@ -4,6 +4,11 @@
     "context": "Returned when require_domain_entitlement! cannot resolve the owning organization for a custom domain (lib/onetime/incoming/recipient_resolver.rb)",
     "content_hash": "b30d65d2"
   },
+  "api.incoming.errors.invalid_recipient": {
+    "text": "That recipient is no longer available. Choose a recipient to continue.",
+    "context": "A submitted Incoming recipient no longer matches a configured recipient.",
+    "content_hash": "7ae67af0"
+  },
   "api.incoming.errors.memo_invalid": {
     "text": "Enter the memo as text",
     "context": "The sender supplied a value other than text in the memo field.",

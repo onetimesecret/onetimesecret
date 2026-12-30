@@ -155,7 +155,152 @@ describe.each([
   { name: 'direct form', page: IncomingForm },
   { name: 'branded homepage', page: BrandedHomepage },
 ])('rejected draft on the $name', ({ page }) => {
+  const removed = {
+    field: 'recipient', error_key: 'api.incoming.errors.invalid_recipient', error: 'Choose again.',
+  };
+  const billing = { digest: 'def', display_name: 'Billing' };
+
+  const changes = [
+    { rejection: removed, recipient: billing },
+    {
+      rejection: {
+        field: 'passphrase', error_key: 'api.secrets.errors.passphrase_required', error: 'Required.',
+      },
+      recipient: { digest: 'abc', display_name: 'Support' },
+    },
+  ];
+
+  it.each(changes)('keeps the draft and requires correction after a $rejection.field rejection', async ({ rejection, recipient }) => {
+    const { wrapper, memo, submit, api } = await openForm(page, {});
+    await memo.setValue('CASE-246');
+    const needsPassphrase = rejection.field === 'passphrase';
+    api.onPost('/api/incoming/secret').replyOnce(422, rejection);
+    api.onGet('/api/incoming/config').reply(200, {
+      config: { enabled: true, recipients: [recipient], passphrase_input_required: needsPassphrase },
+    });
+    const form = wrapper.get('form');
+    submit.element.focus();
+    await form.trigger('submit');
+    dropFocus();
+    await flushPromises();
+    expect(api.history.get).toHaveLength(2);
+    expect(wrapper.get('textarea').element.value).toBe('example');
+    expect(memo.element.value).toBe('CASE-246');
+    expect(wrapper.get('#incoming-recipient').text()).toBe(recipient.display_name);
+    expect(submit.element.disabled).toBe(true);
+    const correction = needsPassphrase ? 'incoming-passphrase-input' : 'confirm-recipient';
+    expect(document.activeElement).toBe(wrapper.get(`[data-testid="${correction}"]`).element);
+    const alert = '[data-testid="incoming-submission-error"]';
+    expect(wrapper.get(alert).text()).toBe(rejection.error);
+    submit.element.click();
+    await flushPromises();
+    expect(api.history.post).toHaveLength(1);
+
+    const phrase = crypto.randomUUID() + 'aA1!';
+    if (needsPassphrase) {
+      await wrapper.get('[data-testid="incoming-passphrase-input"]').setValue(phrase);
+    } else {
+      await wrapper.get('[data-testid="confirm-recipient"]').trigger('click');
+    }
+    expect(submit.element.disabled).toBe(false);
+    expect(wrapper.find(alert).exists()).toBe(false);
+    api.onPost('/api/incoming/secret').reply(200, {
+      success: true, message: 'Submitted',
+      record: {
+        receipt: { identifier: 'receipt', key: 'receipt' },
+        secret: { identifier: 'example', key: 'example' },
+      },
+    });
+    await form.trigger('submit');
+    await flushPromises();
+    expect(api.history.post).toHaveLength(2);
+    const sent = JSON.parse(api.history.post[1].data).secret;
+    expect(sent).toMatchObject({ recipient: recipient.digest, memo: 'CASE-246', secret: 'example' });
+    expect(sent.passphrase === (needsPassphrase ? phrase : undefined)).toBe(true);
+  });
+
+  it.each(changes)('keeps the reload option after Clear Form fails to refresh a rejected $rejection.field', async ({ rejection, recipient }) => {
+    const { wrapper, memo, submit, api } = await openForm(page, {});
+    await memo.setValue('CASE-246');
+    api.onPost('/api/incoming/secret').replyOnce(422, rejection);
+    api.onGet('/api/incoming/config').networkError();
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    await wrapper.get('[data-testid="incoming-form-reset"]').trigger('click');
+    await flushPromises();
+
+    expect(api.history.get).toHaveLength(3);
+    const content = wrapper.get('textarea');
+    expect(content.element.value).toBe('');
+    expect(memo.element.value).toBe('');
+    await content.setValue('new draft');
+    await memo.setValue('CASE-247');
+    expect(submit.element.disabled).toBe(true);
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(api.history.post).toHaveLength(1);
+
+    const needsPassphrase = rejection.field === 'passphrase';
+    api.onGet('/api/incoming/config').reply(200, {
+      config: { enabled: true, recipients: [recipient], passphrase_input_required: needsPassphrase },
+    });
+    await wrapper.get('[data-testid="incoming-retry-settings"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="incoming-retry-settings"]').exists()).toBe(false);
+    expect(content.element.value).toBe('new draft');
+    expect(memo.element.value).toBe('CASE-247');
+    expect(submit.element.disabled).toBe(true);
+    if (needsPassphrase) {
+      await wrapper.get('[data-testid="incoming-passphrase-input"]').setValue(crypto.randomUUID() + 'aA1!');
+    } else {
+      await wrapper.get('[data-testid="confirm-recipient"]').trigger('click');
+    }
+    expect(submit.element.disabled).toBe(false);
+    expect(api.history.post).toHaveLength(1);
+  });
+
+  it.each(changes)('lets the sender send again when the reloaded settings accept a rejected $rejection.field', async ({ rejection }) => {
+    const { wrapper, submit, api } = await openForm(page, {});
+    api.onPost('/api/incoming/secret').replyOnce(422, rejection);
+    api.onGet('/api/incoming/config').networkError();
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(submit.element.disabled).toBe(true);
+
+    api.onGet('/api/incoming/config').reply(200, {
+      config: { enabled: true, recipients: [{ digest: 'abc', display_name: 'Support' }] },
+    });
+    const retry = wrapper.get<HTMLButtonElement>('[data-testid="incoming-retry-settings"]');
+    retry.element.focus();
+    await retry.trigger('click');
+    dropFocus();
+    await flushPromises();
+    expect(wrapper.find('[data-testid="incoming-submission-error"]').exists()).toBe(false);
+    expect(submit.element.disabled).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get('textarea').element);
+    expect(api.history.post).toHaveLength(1);
+  });
+
+  it('retries a failed settings read without resending the rejected draft', async () => {
+    const { wrapper, memo, submit, api } = await openForm(page, {});
+    await memo.setValue('CASE-246');
+    api.onPost('/api/incoming/secret').replyOnce(422, removed);
+    api.onGet('/api/incoming/config').networkError();
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(submit.element.disabled).toBe(true);
+    api.onGet('/api/incoming/config').reply(200, { config: { enabled: true, recipients: [billing] } });
+    await wrapper.get('[data-testid="incoming-retry-settings"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('#incoming-recipient').text()).toBe('Billing');
+    expect(wrapper.get('textarea').element.value).toBe('example');
+    expect(memo.element.value).toBe('CASE-246');
+    expect(submit.element.disabled).toBe(true);
+    expect(api.history.post).toHaveLength(1);
+  });
+
   it.each([
+    { reason: 'no replacement', status: 200, data: { config: { enabled: true, recipients: [] } }, rejection: removed },
     { reason: 'disabled', status: 200, data: { config: { enabled: false, recipients: [] } } },
     { reason: 'no recipients', status: 200, data: { config: { enabled: true, recipients: [] } } },
     {
@@ -163,9 +308,10 @@ describe.each([
       status: 403,
       data: { entitlement: 'incoming_secrets', error: 'Unavailable' },
     },
-  ])('lets the sender copy or discard the draft when delivery is $reason', async ({ status, data }) => {
-    const { wrapper, api, submit } = await openForm(page, {});
-    api.onPost('/api/incoming/secret').replyOnce(422, {
+  ])('lets the sender copy or discard the draft when delivery is $reason', async ({ status, data, rejection }) => {
+    const { wrapper, api, submit, memo } = await openForm(page, {});
+    if (rejection) await memo.setValue('CASE-246');
+    api.onPost('/api/incoming/secret').replyOnce(422, rejection ?? {
       field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.',
     });
     api.onGet('/api/incoming/config').reply(status, data);
@@ -178,6 +324,12 @@ describe.each([
     expect(draft.exists()).toBe(true);
     expect(draft.element.value).toBe('example');
     expect(document.activeElement).toBe(draft.element);
+    const reference = wrapper.find<HTMLInputElement>('input[readonly]');
+    expect(reference.exists()).toBe(!!rejection);
+    if (rejection) {
+      expect(reference.element.value).toBe('CASE-246');
+      expect(reference.element.labels?.[0].textContent).toContain('incoming.memo_label');
+    }
     expect(wrapper.text()).toContain('incoming.unsent_draft');
     expect(wrapper.find('[data-testid="incoming-form"], #incoming-recipient, #incoming-memo').exists()).toBe(false);
     expect(wrapper.find('input[type="password"]').exists()).toBe(false);
@@ -185,20 +337,22 @@ describe.each([
 
     await wrapper.get('[data-testid="incoming-discard-draft"]').trigger('click');
     await flushPromises();
-    expect(wrapper.find('textarea, [data-testid="incoming-form"]').exists()).toBe(false);
+    expect(wrapper.find('textarea, input[readonly], [data-testid="incoming-form"]').exists()).toBe(false);
     expect(api.history.get).toHaveLength(2);
     expect(api.history.post).toHaveLength(1);
   });
 });
 
-it('ignores a late reference requirement from a previous form while drafting on another page', async () => {
+it.each([
+  { field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.' },
+  { field: 'recipient', error_key: 'api.incoming.errors.invalid_recipient', error: 'Choose again.' },
+  { field: 'passphrase', error_key: 'api.secrets.errors.passphrase_required', error: 'Required.' },
+])('ignores a late $field rejection while drafting on another page', async (rejection) => {
   const { wrapper, api, pinia, client } = await openForm(BrandedHomepage, {});
   const notices = useNotificationsStore();
-  let rejectMemo!: () => void;
+  let rejectPrevious!: () => void;
   api.onPost('/api/incoming/secret').replyOnce(() => new Promise((resolve) => {
-    rejectMemo = () => resolve([422, {
-      field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.',
-    }]);
+    rejectPrevious = () => resolve([422, rejection]);
   }));
   await wrapper.get('form').trigger('submit');
   await vi.waitFor(() => expect(api.history.post).toHaveLength(1));
@@ -211,7 +365,7 @@ it('ignores a late reference requirement from a previous form while drafting on 
   await flushPromises();
   await current.get('textarea').setValue('second draft');
   api.onGet('/api/incoming/config').reply(200, { config: { enabled: true, recipients: [] } });
-  rejectMemo();
+  rejectPrevious();
   await flushPromises();
 
   expect(api.history.get).toHaveLength(2);

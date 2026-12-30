@@ -15,6 +15,11 @@
     "text": "Failed to load configuration",
     "content_hash": "6410ad42"
   },
+  "incoming.retry_settings": {
+    "text": "Reload settings",
+    "context": "Retry loading Incoming settings without sending or clearing the draft.",
+    "content_hash": "7b9e42ee"
+  },
   "incoming.feature_disabled_title": {
     "text": "Feature Not Available",
     "content_hash": "bfd624f7"
@@ -40,7 +45,7 @@
   },
   "incoming.previous_submission_rejected": {
     "text": "Secret #{number} for {recipient} was not sent.",
-    "context": "The server rejected the reference after the sender left the Incoming form. The number and recipient identify that send.",
+    "context": "The server rejected the reference, recipient or passphrase after the sender left the Incoming form. The number and recipient identify that send.",
     "content_hash": "89470d44"
   },
   "incoming.discard_draft": {

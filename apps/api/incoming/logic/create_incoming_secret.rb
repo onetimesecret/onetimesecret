@@ -198,7 +198,7 @@ module Incoming
         return unless @recipient_email.nil?
 
         secret_logger.warn '[IncomingSecret] Invalid recipient hash attempted', recipient_hash: logged_hash
-        raise_form_error 'Invalid recipient'
+        raise_form_error 'Invalid recipient', field: :recipient, error_key: 'api.incoming.errors.invalid_recipient'
       end
 
       # Resolve the memo and passphrase requirements independently.
