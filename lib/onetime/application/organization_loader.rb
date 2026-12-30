@@ -5,6 +5,7 @@
 require_relative '../utils/canonical_hosts'
 require_relative '../middleware/domain_strategy'
 require_relative '../membership_snapshot'
+require_relative '../session/organization_scope'
 
 #
 # Organization context loading for authenticated requests.
@@ -32,6 +33,10 @@ require_relative '../membership_snapshot'
 # Every selection above (header, session, domain, fallbacks) is subject to
 # the membership's domain scope when the request has a custom domain. See
 # #scope_permits? for where the request's domains come from.
+# A session is limited further: on a custom domain only the organization that
+# owns the domain can be selected (Onetime::Session::OrganizationScope),
+# whatever other organizations the account belongs to. A request made with an
+# API key or a bearer token is not, and passes session_auth: false.
 # On an unregistered host, a display domain that was read and has no
 # record, every organization is withheld (#4225), and so is the default
 # workspace auth_org would otherwise create for a customer who has none.
@@ -97,23 +102,28 @@ module Onetime
       # @param customer [Onetime::Customer] Authenticated customer
       # @param session [Hash] Rack session
       # @param env [Hash] Rack environment
+      # @param session_auth [Boolean] false when the request was authenticated
+      #   with an API key or a bearer token, which are not limited to the
+      #   organization that owns the request's custom domain
       # @return [Hash] Context hash with organization data. :scope_domains is
-      #   the request's custom domains (see #request_scope_domains), kept so a
+      #   the request's custom domains (see #request_scope_domains) and
+      #   :session_scope what the session reaches on them, kept so a
       #   selection made later in the request is checked against the same scope.
-      def load_organization_context(customer, session, env)
+      def load_organization_context(customer, session, env, session_auth: true)
         return {} if customer.nil? || customer&.anonymous?
 
         # Resolve the request's scope before any selection.
         # Canonical hosts need no lookup; a failed custom-domain read raises here.
         domains = request_scope_domains(env)
+        scope   = session_auth ? Onetime::Session::OrganizationScope.new(domains) : Onetime::Session::OrganizationScope::UNRESTRICTED
 
         # The header decides first (SPA XHRs), then the session selection and
         # the fallbacks (read-only - no writes during auth phase).
-        org = resolve_header_org(customer, env, domains)
+        org = resolve_header_org(customer, env, domains, scope)
         if org
           OT.ld "[OrganizationLoader] Using header override: #{org.objid}"
         else
-          org = determine_organization(customer, session, env, domains)
+          org = determine_organization(customer, session, env, domains, scope)
         end
 
         OT.ld "[OrganizationLoader] Loaded context for #{customer.objid}: org=#{org&.objid}"
@@ -122,15 +132,25 @@ module Onetime
           organization: org,
           organization_id: org&.objid,
           scope_domains: domains,
+          session_scope: scope,
         }
 
         # No organization because the domain scope withheld one is a refusal,
         # not the "no workspace yet" case. Logic::OrganizationContext#auth_org
         # reads this and returns nil instead of falling back to the customer's
         # first organization.
-        context[:domain_scope_refused] = true if org.nil? && scope_withheld_any?(customer, domains)
+        context[:domain_scope_refused] = true if org.nil? && scope_withheld_any?(customer, domains, scope)
 
         context
+      end
+
+      # What a session reaches on this request's host, for a caller that has
+      # the Rack env and no organization context (the auth app).
+      #
+      # @param env [Hash] Rack environment
+      # @return [Onetime::Session::OrganizationScope]
+      def session_scope(env)
+        Onetime::Session::OrganizationScope.new(request_scope_domains(env))
       end
 
       # The organization `org_id` names, when the customer may select it on
@@ -147,7 +167,7 @@ module Onetime
         domains = context[:scope_domains] if context.is_a?(Hash)
         return unless customer && !customer.anonymous? && domains.is_a?(Array)
 
-        permitted_organization(customer, org_id, domains)
+        permitted_organization(customer, org_id, domains, Onetime::Session::OrganizationScope.from_context(context))
       end
 
       # Record an explicit organization selection in the session, after the
@@ -288,8 +308,10 @@ module Onetime
       # @param env [Hash] Rack environment
       # @param domains [Array<Onetime::CustomDomain>] the request's custom
       #   domains, from #request_scope_domains
+      # @param scope [Onetime::Session::OrganizationScope]
       # @return [Onetime::Organization, nil] Selected organization
-      def determine_organization(customer, session, env, domains = request_scope_domains(env))
+      def determine_organization(customer, session, env, domains = request_scope_domains(env),
+                                 scope = Onetime::Session::OrganizationScope.new(domains))
         # NOTE: Header override (O-Organization-ID) is handled in load_organization_context
         # first. If we reach here, no valid header was present.
 
@@ -297,7 +319,7 @@ module Onetime
         if session && session['organization_id']
           org = Onetime::Organization.load(session['organization_id'])
           if org && org.member?(customer) && !org.archived?
-            if scope_permits?(org, customer, domains)
+            if scope_permits?(org, customer, domains, scope)
               OT.ld "[OrganizationLoader] Using explicit selection: #{org.objid}"
               return org
             end
@@ -326,7 +348,7 @@ module Onetime
           if domain
             org = domain.primary_organization
             if org && org.member?(customer) && !org.archived?
-              if scope_permits?(org, customer, domains)
+              if scope_permits?(org, customer, domains, scope)
                 OT.ld "[OrganizationLoader] Using domain-based selection: #{org.objid} (#{host})"
                 return org
               end
@@ -351,7 +373,7 @@ module Onetime
         # from the same list but never stands in for that default.
         snapshot = Onetime::MembershipSnapshot.for(customer)
         orgs     = snapshot.organizations
-        orgs     = orgs.select { |o| scope_permits?(o, customer, domains) } unless domains.empty?
+        orgs     = orgs.select { |o| scope_permits?(o, customer, domains, scope) } unless domains.empty?
 
         default_org    = domains.empty? ? user_default(customer, snapshot) : choose_default(customer, snapshot, orgs)
         default_org_id = customer.default_org_id.to_s
@@ -395,11 +417,11 @@ module Onetime
       # Resolve org from O-Organization-ID header, verifying membership,
       # archived state and domain scope. Returns nil if header absent,
       # invalid, or denied.
-      def resolve_header_org(customer, env, domains)
+      def resolve_header_org(customer, env, domains, scope)
         org_id_header = env&.dig('HTTP_O_ORGANIZATION_ID')
         return unless org_id_header.is_a?(String) && !org_id_header.empty?
 
-        org = permitted_organization(customer, org_id_header, domains)
+        org = permitted_organization(customer, org_id_header, domains, scope)
         OT.ld "[OrganizationLoader] Header org invalid or unauthorized: #{org_id_header}" unless org
         org
       end
@@ -408,12 +430,12 @@ module Onetime
       # is not archived, and the domain scope permits it. A header or an
       # explicit selection chooses among accessible organizations; it does not
       # bypass scoping.
-      def permitted_organization(customer, org_id, domains)
+      def permitted_organization(customer, org_id, domains, scope)
         return unless org_id.is_a?(String) && !org_id.empty?
 
         org = Onetime::Organization.load(org_id)
         return unless org && org.member?(customer) && !org.archived?
-        return unless scope_permits?(org, customer, domains)
+        return unless scope_permits?(org, customer, domains, scope)
 
         org
       end
@@ -428,9 +450,12 @@ module Onetime
       # @param org [Onetime::Organization]
       # @param customer [Onetime::Customer]
       # @param domains [Array<Onetime::CustomDomain>] from #request_scope_domains
+      # @param scope [Onetime::Session::OrganizationScope] a session on a
+      #   custom domain reaches only the organization that owns the domain
       # @return [Boolean]
-      def scope_permits?(org, customer, domains)
+      def scope_permits?(org, customer, domains, scope)
         return true if domains.empty?
+        return false unless scope.admits?(org)
 
         membership = Onetime::MembershipSnapshot.for(customer).membership(org)
         return false unless membership
@@ -440,20 +465,22 @@ module Onetime
 
       # Whether the domain scope withheld at least one of the customer's
       # organizations on this request. Always false with no custom domain.
-      # Always true on an unregistered host (UNREGISTERED_HOST), whether or
-      # not the customer has an organization yet: the refusal has to reach
+      # Always true on an unregistered host (UNREGISTERED_HOST), and for a
+      # session on any custom domain, whether or not the customer has an
+      # organization yet: the refusal has to reach
       # Logic::OrganizationContext#auth_org for a customer with none too,
-      # or it would create their default workspace on a host the install
-      # does not serve.
+      # or it would create their default workspace, and use it, on a host the
+      # install does not serve or that another organization owns.
       #
       # @param customer [Onetime::Customer]
       # @param domains [Array<Onetime::CustomDomain>] from #request_scope_domains
+      # @param scope [Onetime::Session::OrganizationScope]
       # @return [Boolean]
-      def scope_withheld_any?(customer, domains)
+      def scope_withheld_any?(customer, domains, scope)
         return false if domains.empty?
-        return true if domains.equal?(UNREGISTERED_HOST)
+        return true if domains.equal?(UNREGISTERED_HOST) || scope.restricted?
 
-        Onetime::MembershipSnapshot.for(customer).organizations.any? { |o| !scope_permits?(o, customer, domains) }
+        Onetime::MembershipSnapshot.for(customer).organizations.any? { |o| !scope_permits?(o, customer, domains, scope) }
       end
 
       # The custom domains this request is for, from both places one can be

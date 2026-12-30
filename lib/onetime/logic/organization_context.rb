@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require_relative '../../../apps/web/auth/operations/ensure_default_workspace'
+require_relative '../session/organization_scope'
 
 #
 # Organization Context for Logic Classes
@@ -59,6 +60,33 @@ module Onetime
 
       # Make organization readable
       attr_reader :organization
+
+      # What the caller's session reaches on the request's host. On a custom
+      # domain that is only the organization that owns the domain. A request
+      # made with an API key or a bearer token, and an anonymous one, is not
+      # limited here.
+      #
+      # @return [Onetime::Session::OrganizationScope]
+      def session_scope
+        @session_scope ||= Onetime::Session::OrganizationScope.from_context(
+          @strategy_result&.metadata&.dig(:organization_context),
+        )
+      end
+
+      # Refuse an operation that acts on the whole account (API key, password,
+      # email address, account deletion, default organization) on a custom
+      # domain, unless the account was created on that domain.
+      #
+      # @raise [Onetime::Forbidden]
+      # @return [true]
+      def require_account_wide_session!
+        return true if session_scope.account_wide?(cust)
+
+        raise Onetime::Forbidden.new(
+          'Sign in on the main site to change this account',
+          error_key: 'api.errors.account_wide_action_on_custom_domain',
+        )
+      end
 
       # Immutable accessor: returns the organization from the authentication
       # strategy result metadata with lazy creation for authenticated users.
