@@ -29,6 +29,7 @@ module Onetime
         :new_login_alert,
         :mfa_enabled,
         :mfa_disabled,
+        :sign_in_methods_removed,
         :password_changed,
         :role_changed,
         :member_removed,

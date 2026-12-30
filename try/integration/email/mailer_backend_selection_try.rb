@@ -107,6 +107,10 @@ Onetime::Mail::Mailer.send(:template_class_for, :mfa_enabled)
 Onetime::Mail::Mailer.send(:template_class_for, :mfa_disabled)
 #=> Onetime::Mail::Templates::MfaDisabled
 
+## template_class_for :sign_in_methods_removed returns SignInMethodsRemoved
+Onetime::Mail::Mailer.send(:template_class_for, :sign_in_methods_removed)
+#=> Onetime::Mail::Templates::SignInMethodsRemoved
+
 ## template_class_for :password_changed returns PasswordChanged
 Onetime::Mail::Mailer.send(:template_class_for, :password_changed)
 #=> Onetime::Mail::Templates::PasswordChanged

@@ -674,6 +674,71 @@
     "renderer": "erb",
     "content_hash": "dc75bf9f"
   },
+  "email.sign_in_methods_removed.subject": {
+    "text": "Sign-in methods removed from your account (%{display_domain})",
+    "renderer": "erb",
+    "content_hash": "d6802114"
+  },
+  "email.sign_in_methods_removed.title": {
+    "text": "Sign-in methods removed",
+    "renderer": "erb",
+    "content_hash": "4e181593"
+  },
+  "email.sign_in_methods_removed.body": {
+    "text": "On %{date}, somebody used a link that we sent to %{email_address}. Your %{product_name} account was first opened through a sign-in provider that had not verified this address, so we could not tell who set up the sign-in methods on it.",
+    "renderer": "erb",
+    "content_hash": "60c90a34"
+  },
+  "email.sign_in_methods_removed.removed_intro": {
+    "text": "We removed these from the account and ended its other sessions:",
+    "renderer": "erb",
+    "content_hash": "f666fd6d"
+  },
+  "email.sign_in_methods_removed.item_sso": {
+    "text": "SSO sign-in connections",
+    "renderer": "erb",
+    "content_hash": "90683f91"
+  },
+  "email.sign_in_methods_removed.item_passkeys": {
+    "text": "Passkeys",
+    "renderer": "erb",
+    "content_hash": "c87ccdb4"
+  },
+  "email.sign_in_methods_removed.item_two_factor": {
+    "text": "Two-factor authentication and recovery codes",
+    "renderer": "erb",
+    "content_hash": "4f4dee93"
+  },
+  "email.sign_in_methods_removed.item_password": {
+    "text": "The password",
+    "renderer": "erb",
+    "content_hash": "3f4e5252"
+  },
+  "email.sign_in_methods_removed.item_api_key": {
+    "text": "The API key",
+    "renderer": "erb",
+    "content_hash": "9d9c9fa2"
+  },
+  "email.sign_in_methods_removed.item_connected_apps": {
+    "text": "Access of connected applications",
+    "renderer": "erb",
+    "content_hash": "b544517a"
+  },
+  "email.sign_in_methods_removed.next_steps": {
+    "text": "If you set these up yourself, you can add them again in your security settings. If you have no password now, reset your password to choose one.",
+    "renderer": "erb",
+    "content_hash": "b69c5bbc"
+  },
+  "email.sign_in_methods_removed.warning_notice": {
+    "text": "If you did not use a link from us, reset your password now.",
+    "renderer": "erb",
+    "content_hash": "edfec5fe"
+  },
+  "email.sign_in_methods_removed.signature": {
+    "text": "Support Team",
+    "renderer": "erb",
+    "content_hash": "dc75bf9f"
+  },
   "email.new_login_alert.subject": {
     "text": "New sign-in to your account (%{display_domain})",
     "renderer": "erb",

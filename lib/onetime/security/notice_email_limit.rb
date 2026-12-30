@@ -63,6 +63,7 @@ module Onetime
         new_login_alert: [:email_address, 'max_account_notices', MAX_ACCOUNT_NOTICES],
         mfa_enabled: [:email_address, 'max_account_notices', MAX_ACCOUNT_NOTICES],
         mfa_disabled: [:email_address, 'max_account_notices', MAX_ACCOUNT_NOTICES],
+        sign_in_methods_removed: [:email_address, 'max_account_notices', MAX_ACCOUNT_NOTICES],
         role_changed: [:email_address, 'max_account_notices', MAX_ACCOUNT_NOTICES],
         member_removed: [:email_address, 'max_account_notices', MAX_ACCOUNT_NOTICES],
         secret_revealed: [:recipient, 'max_reveal_notices', MAX_REVEAL_NOTICES],

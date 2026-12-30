@@ -18,9 +18,9 @@ require 'onetime/cli'
 
 # TRYOUTS
 
-## AVAILABLE_TEMPLATES contains exactly 19 templates (feedback_email removed)
+## AVAILABLE_TEMPLATES contains exactly 20 templates (feedback_email removed)
 Onetime::CLI::Email::AVAILABLE_TEMPLATES.size
-#=> 19
+#=> 20
 
 ## AVAILABLE_TEMPLATES includes secret_link
 Onetime::CLI::Email::AVAILABLE_TEMPLATES.include?(:secret_link)
