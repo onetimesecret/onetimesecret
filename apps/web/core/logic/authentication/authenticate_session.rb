@@ -90,7 +90,16 @@ module Core::Logic
       def migrate_password_hash_if_needed(customer, password)
         return if customer.argon2_hash?(customer.passphrase)
 
-        customer.update_passphrase!(password)
+        unless customer.upgrade_passphrase_hash!(password)
+          auth_logger.info 'Password hash not migrated: the stored password changed',
+            {
+              user_id: customer.objid,
+              email: customer.obscure_email,
+              action: 'password_hash_migration_skipped',
+            }
+          return
+        end
+
         auth_logger.info 'Password hash migrated to argon2',
           {
             user_id: customer.objid,
@@ -243,6 +252,13 @@ module Core::Logic
 
         @greenlighted = true
 
+        # Record the activity on the account, and nothing else. This copy was
+        # loaded before the password check, which takes time: a full save would
+        # undo a suspension or a new password stored since then. It comes before
+        # the identity goes into the session, so an account that was removed in
+        # the meantime gets none.
+        cust.persist_fields!
+
         # Set session authentication data (the session was emptied and
         # re-keyed by start_new_session! above)
         sess['external_id']      = cust.extid
@@ -252,7 +268,6 @@ module Core::Logic
         # Role is stored on the customer record and managed via CLI:
         # bin/ots customers role promote user@example.com --role colonel
         sess['role'] = cust.role
-        cust.save
 
         auth_logger.info 'Login successful',
           {
