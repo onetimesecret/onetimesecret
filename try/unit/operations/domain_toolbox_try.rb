@@ -340,8 +340,8 @@ Onetime::CustomDomain.owners.remove(@ad_seed.to_s)
 ## the plan and the applied repairs say so, and list what the record kept
 [@ad_r.issues,
  @ad_r.repairs_applied[1] == "Ownership verification reset; new TXT value #{@ad_stored.validation_record} = #{@ad_stored.txt_validation_value}",
- @ad_r.repairs_applied[2]]
-#=> [['Domain is orphaned (no org_id); adopting it resets its ownership verification'], true, 'Kept from the earlier owner: configs: homepage, api; brand (1 field)']
+ @ad_r.repairs_applied[3]]
+#=> [['Domain is orphaned (no org_id); adopting it resets its ownership verification and removes its SSO configuration'], true, 'Kept from the earlier owner: configs: homepage, api; brand (1 field)']
 
 ## the repair's audit event records the adoption
 @ad_ev = AE.recent(1).first
