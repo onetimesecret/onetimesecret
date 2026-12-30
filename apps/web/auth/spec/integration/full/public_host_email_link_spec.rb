@@ -2,9 +2,10 @@
 #
 # frozen_string_literal: true
 
-# Delivered credential email integration: verified domain ownership plus
-# active target-account membership retains tenant reset links and redemption.
-# An unrelated recipient receives canonical links and canonical branding.
+# Delivered credential email integration: a verified domain, an active
+# membership of the target account and an account that was created on that
+# domain retain tenant reset links and redemption. Every other recipient
+# receives canonical links and canonical branding.
 # Run: tests/lanes/run full-pg-agnostic --only apps/web/auth/spec/integration/full/public_host_email_link_spec.rb
 
 require_relative '../../spec_helper'
