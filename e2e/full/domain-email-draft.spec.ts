@@ -87,7 +87,7 @@ test('a sender can check DNS, save and keep editing before the reply arrives', a
     await expect(reply).toHaveValue('updated@example.com');
     await expect(update).toBeDisabled();
     expect(writes).toEqual([
-      expect.objectContaining({ from_name: 'Help desk', reply_to: 'updated@example.com' }),
+      { from_name: 'Help desk', expected: { from_name: 'Support', created_at: config.created_at } },
     ]);
   } finally {
     finishSave();

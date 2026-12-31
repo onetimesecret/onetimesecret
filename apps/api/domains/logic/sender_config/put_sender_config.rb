@@ -57,6 +57,9 @@ module DomainsAPI
 
           # Check if config already exists
           @existing_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(@custom_domain.identifier)
+          # The editor only uses PUT for initial setup. A concurrent creation
+          # after this read is rejected by the guarded create below.
+          sender_changed! if @existing_config && parse_boolean(params['create_only'])
 
           # Enforce domain restriction BEFORE validating. A blank from_address is
           # normalized to noreply@<domain> for the (non-flexible) custom-mail-sender
