@@ -204,10 +204,19 @@ module Onetime
       # `entitlement_preview.clear` events that share its verb prefix. The
       # request that ends a preview comes from an account that is not an
       # operator, which the operator trail otherwise does not take (the
-      # write-frequency invariant on Onetime::ColonelAuditEvent). The end
-      # claim below keeps it to one write per account and preview, so it
-      # cannot be minted on demand to push an operator record out, the same
-      # reason `customer.impersonate.stop` records there from a session's end.
+      # write-frequency invariant on Onetime::ColonelAuditEvent). Three
+      # things limit how frequently an account can cause the event:
+      #
+      # - Only a colonel can start a preview
+      #   (ColonelAPI::Logic::Colonel::SetEntitlementPreview), so the event
+      #   needs a session whose account was a colonel at that time.
+      # - The end removes the preview keys, so the next request of the
+      #   session does not come here.
+      # - After one write, the end claim below stops a second write for the
+      #   same account and the same preview values for END_CLAIM_TTL seconds.
+      #
+      # This is a limit on the rate. It is not one write for each preview:
+      # #end_preview lists the cases with more than one event.
       #
       # The account is actor and target, as in the set event. The detail is
       # the plan id and the reason: no session identifier, no key name of an

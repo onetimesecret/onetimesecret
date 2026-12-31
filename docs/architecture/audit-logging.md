@@ -705,9 +705,17 @@ it shows that a preview ended, and it is not an exact record of each end.
 
 The request that ends a preview comes from an account that is not an
 operator, but the event is in the operator trail, next to the set and clear
-events. It cannot be minted on demand to evict an operator record: the end
-claim below keeps it to one write per account and preview. The
-`entitlement_preview` filter of the console returns the three verbs together.
+events. Three things limit how frequently an account can cause the event:
+
+- Only a colonel can start a preview, so the event needs a session whose
+  account was a colonel at that time.
+- The end removes the preview keys from the session.
+- After one write, the end claim below stops a second write for the same
+  account and the same preview values for 60 seconds.
+
+This is a limit on the rate. It is not one write for each preview: see
+"Cases with more than one event" below. The `entitlement_preview` filter of
+the console returns the three verbs together.
 
 - **Actor and target are the account's extid**, as in the set event. `detail`
   carries the `planid` of the preview and `ended_by`: `role_removed`,
