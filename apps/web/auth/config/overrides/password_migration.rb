@@ -86,7 +86,8 @@ module Auth::Config::Overrides
       # account_password_hashes. It cannot see a password that is still in
       # Redis, although password_match? above accepts it. Those users CAN
       # satisfy the gate, so they MUST be asked: exempting them would let a
-      # hijacked session replace the password with no re-authentication, and
+      # hijacked session close the account, or add or remove a passkey or second
+      # factor, with no re-authentication, and
       # someone who signs in by emailed link, SSO or passkey may never do the
       # password sign-in that writes the Rodauth hash.
       #

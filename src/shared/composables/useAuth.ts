@@ -625,9 +625,8 @@ export function useAuth() {
       // Success - show notification
       notificationsStore.show(validated.success, 'success', 'top');
 
-      // Refresh bootstrap state so has_password and other auth-related
-      // fields reflect the current server state. This matters when an
-      // SSO-only user sets a password for the first time.
+      // Refresh bootstrap state so auth-related fields reflect the current
+      // server state.
       await authStore.refresh({ kind: 'auth-mutation', reason: 'password-change' });
 
       return true;
