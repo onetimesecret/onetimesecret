@@ -405,9 +405,11 @@ export const useReceiptListStore = defineStore('receiptList', () => {
       if (saved === undefined) throw error;
       if (pendingLists !== pendingListUpdates) return;
 
-      // Another tab wrote without an intervening list refresh. Show its
-      // text for review, but never advance a queued draft's confirmation.
-      if (cachedMemo(id) === current) {
+      // A refresh matching the draft cannot confirm a rejected write.
+      // Show the conflict without advancing a queued draft's confirmation
+      // or replacing a different edit already visible in the list.
+      const refreshed = cachedMemo(id);
+      if (refreshed === current || refreshed === memo) {
         applyMemo(id, { identifier: id, key: id, memo: saved });
       }
       if (cachedMemo(id) !== memo) edit.dismissReview = dismissReview;

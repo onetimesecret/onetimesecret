@@ -904,6 +904,20 @@ describe('receiptListStore', () => {
       }
     );
 
+    it('keeps a rejected clear when a refresh matched the draft before another edit', async () => {
+      await refreshMemo('original');
+      const { settle } = holdFirstSave();
+      const clearing = store.updateMemo(receiptId, '');
+      await refreshMemo('');
+      settle([422, { field: 'memo', error_type: 'conflict', details: { memo: 'other tab' } }]);
+      await clearing;
+
+      expect(store.records?.[0].memo).toBe('other tab');
+      expect(store.details?.pending_receipts?.[0].memo).toBe('other tab');
+      expect(store.failedMemoFor(receiptId)).toBe('');
+      expect(store.memoSaveFor(receiptId)?.dismissReview).toBeTypeOf('function');
+    });
+
     it('stops queued drafts when the server reports another edit', async () => {
       await refreshMemo('original');
       const { dispatched, settle } = holdFirstSave();

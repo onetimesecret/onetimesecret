@@ -59,6 +59,21 @@ RSpec.describe 'V2/V3 receipt persistence regressions', type: :integration do
         expect(Onetime::Receipt.load(receipt.identifier).memo).to eq('updated memo')
       end
 
+      it 'does not acknowledge a different memo as the basis of a queued edit' do
+        receipt, = Onetime::Receipt.spawn_pair('receipt_owner', 3600, 'memo fixture')
+        first = memo_logic(version, receipt, memo: 'first edit', expected_memo: '')
+        allow(first.receipt).to receive(:update_memo!).and_wrap_original do |write, *args, **options|
+          result = write.call(*args, **options)
+          Onetime::Receipt.load(receipt.identifier).update_memo!('other tab', expected: 'first edit')
+          result
+        end
+
+        expect { first.process }.to raise_error(OT::FormError) do |error|
+          expect(error.error_type).to eq(:conflict)
+          expect(error.details[:memo]).to eq('other tab')
+        end
+      end
+
       it 'does not reopen a concurrently consumed creator display slot' do
         receipt, = Onetime::Receipt.spawn_pair('receipt_owner', 3600, 'generated fixture', kind: 'generate')
         updater = memo_logic(version, receipt)

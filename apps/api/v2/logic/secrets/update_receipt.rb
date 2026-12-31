@@ -61,11 +61,24 @@ module V2::Logic
           # atomic model operation already protected lifecycle fields and TTL.
           @receipt = Onetime::Receipt.load(identifier)
           raise OT::MissingSecret if receipt.nil?
+
+          # A queued edit will use the response as its next comparison.
+          # Never acknowledge a different writer's text as our own.
+          memo_conflict!(receipt) if params.key?('expected_memo') && receipt.memo.to_s != memo
         end
 
         success_data
       rescue Onetime::Receipt::MemoConflict
-        current = Onetime::Receipt.load(identifier)
+        memo_conflict!(Onetime::Receipt.load(identifier))
+      end
+
+      def success_data
+        { record: receipt.safe_dump }
+      end
+
+      private
+
+      def memo_conflict!(current)
         raise OT::MissingSecret if current.nil?
 
         raise_form_error(
@@ -75,12 +88,6 @@ module V2::Logic
           details: { memo: current.memo.to_s },
         )
       end
-
-      def success_data
-        { record: receipt.safe_dump }
-      end
-
-      private
 
       # A receipt is filed in the organization its creator acted in
       # (Receipt#org_id), and a request can name any organization the creator
