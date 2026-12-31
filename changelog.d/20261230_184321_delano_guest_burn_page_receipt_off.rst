@@ -7,4 +7,4 @@ Fixed
   the burn form with no details of the secret. The form has a passphrase field,
   which stays empty for a secret that has no passphrase. After the burn the page
   shows the result and gives no link to the receipt page, which the site refuses
-  to this visitor.
+  to this visitor. (!5586)

@@ -109,8 +109,13 @@ its burn page (`/receipt/:identifier/burn`) does not read the receipt for a
 visitor without an account. It shows the burn form with no data of the secret.
 The form has a passphrase field, which the visitor leaves empty for a secret
 that has no passphrase. After the burn the page shows the result and gives no
-link to the receipt page. The page does the same after the server answers a
-read of the receipt with `GUEST_RECEIPT_DISABLED`.
+link to the receipt page. When the server refuses the burn with
+`GUEST_RECEIPT_DISABLED`, or does not find the receipt, the page says that the
+information is no longer available. The page does the same after the server
+answers a read of the receipt with `GUEST_RECEIPT_DISABLED`.
+
+The burn page does not read the `burn` toggle. With `burn` off it shows its
+form, and the server refuses the burn with `GUEST_BURN_DISABLED`.
 
 ## Implementation
 
