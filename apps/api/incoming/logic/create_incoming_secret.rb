@@ -2,11 +2,11 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/incoming/recipient_email'
 require 'onetime/jobs/publisher'
 require 'onetime/logic/passphrase_validation'
 require 'onetime/security/no_client_ip'
 require 'onetime/security/incoming_rate_limiter'
-require 'onetime/utils/email_format'
 
 require_relative 'base'
 
@@ -117,10 +117,9 @@ module Incoming
 
         resolve_config
 
-        # A stale lookup can still contain a value Truemail accepts but
-        # delivery refuses. Check both locally before creating the secret.
-        unless Onetime::Utils::EmailFormat.single_mailbox?(recipient_email) &&
-               Truemail.validate(recipient_email.to_s, with: :regex).result.valid?
+        # A stale lookup can still contain an address that delivery refuses.
+        # Check it locally before creating the secret.
+        unless Onetime::Incoming.valid_recipient_email?(recipient_email)
           secret_logger.error '[IncomingSecret] Lookup returned invalid email for hash', recipient_hash: @recipient_hash
           raise_form_error 'Invalid recipient configuration'
         end

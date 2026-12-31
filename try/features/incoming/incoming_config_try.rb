@@ -117,7 +117,7 @@ ensure
 end
 #=> 'alice@example.com'
 
-## Recipient with blank email is silently skipped
+## Recipient with blank email is skipped
 @_saved_conf_blank_email = YAML.load(YAML.dump(OT.conf))
 begin
   conf_copy = YAML.load(YAML.dump(@_saved_conf_blank_email))

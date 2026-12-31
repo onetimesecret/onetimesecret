@@ -4,6 +4,8 @@
 
 require 'digest/sha2'
 
+require 'onetime/incoming/recipient_email'
+
 module Onetime
   module Initializers
     # SetupIncomingRecipients initializer
@@ -16,13 +18,17 @@ module Onetime
     # This prevents email addresses from being exposed in API responses
     # while still allowing the backend to send notifications.
     #
+    # An entry that cannot receive a secret is skipped with a warning that gives
+    # its position in the list and not its address.
+    #
     # Runtime state set:
     # - Onetime.incoming_recipient_lookup
     # - Onetime.incoming_public_recipients
     #
     class SetupIncomingRecipients < Onetime::Boot::Initializer
-      @provides = [:incoming_recipients]
-      @optional = true
+      @depends_on = [:logging, :email_validation]
+      @provides   = [:incoming_recipients]
+      @optional   = true
 
       def should_skip?
         !OT.conf.get('features.incoming.enabled')
@@ -44,28 +50,18 @@ module Onetime
         end
 
         raw_recipients.each_with_index do |recipient, index|
-          # Skip nil entries (from unset env vars)
-          next if recipient.nil?
+          next if unset?(recipient)
 
-          # Handle both formats:
-          # - Array: ["email", "name"] or ["email"] (from env vars)
-          # - Hash: { 'email' => "...", 'name' => "..." } (from YAML)
-          if recipient.is_a?(Array)
-            next if recipient.empty? || recipient[0].to_s.strip.empty?
+          email, name = parse(recipient)
 
-            email = recipient[0].to_s.strip
-            name  = recipient[1]&.strip || email.split('@').first
-          else
-            email = recipient['email'].to_s.strip
-            name  = recipient['name']&.strip || email.split('@').first
-          end
-
-          next if email.empty?
-
-          unless Onetime::Utils::EmailFormat.single_mailbox?(email)
-            OT.lw "[IncomingSecrets] Skipping recipient #{index + 1}: expected a single mailbox"
+          # The position is the N of INCOMING_RECIPIENT_N. Leave the address
+          # out of the log.
+          if (problem = problem_with(recipient, email))
+            OT.lw "[IncomingSecrets] Skipping recipient #{index + 1}: #{problem}"
             next
           end
+
+          name = email.split('@').first if name.empty?
 
           # Generate a hash for this email
           # Use site secret as salt for consistency within process lifetime
@@ -88,6 +84,42 @@ module Onetime
         Onetime.instance_variable_set(:@incoming_public_recipients, public_recipients.freeze)
 
         OT.info "[IncomingSecrets] Initialized #{recipient_lookup.size} recipients"
+      end
+
+      private
+
+      # An INCOMING_RECIPIENT_N variable that is not set reaches this list as
+      # nil, and one that is set to nothing as an empty array. Both are normal.
+      def unset?(recipient)
+        case recipient
+        when nil, String then recipient.to_s.strip.empty?
+        when Array then recipient.all? { |value| value.to_s.strip.empty? }
+        else false
+        end
+      end
+
+      # Two formats have an email address:
+      # - Array: ["email", "name"] or ["email"] (from env vars)
+      # - Hash: { 'email' => "...", 'name' => "..." } (from YAML)
+      #
+      # @return [Array(String, String)] The email address and the display name,
+      #   each empty when the entry has none
+      def parse(recipient)
+        email, name = case recipient
+                      when Array then recipient
+                      when Hash then recipient.values_at('email', 'name')
+                      end
+        [email.to_s.strip, name.to_s.strip]
+      end
+
+      # @return [String, nil] Why the entry cannot be used, or nil when it can
+      def problem_with(recipient, email)
+        unless recipient.is_a?(Array) || recipient.is_a?(Hash)
+          return 'expected a list ([email, name]) or a mapping with an email key'
+        end
+        return 'no email address' if email.empty?
+
+        'expected a single valid email address' unless Onetime::Incoming.valid_recipient_email?(email)
       end
     end
   end
