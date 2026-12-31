@@ -244,7 +244,7 @@ jobs:
             --health-timeout 3s \
             --health-retries 10 \
             -p 6379:6379 \
-            ghcr.io/valkey-io/valkey:8.1.3-bookworm@sha256:fea8b3e67b15729d4bb70589eb03367bab9ad1ee89c876f54327fc7c6e618571
+            ghcr.io/valkey-io/valkey:8.1.13-trixie@sha256:77155c89fcd7fd7a2c129f308630ca0807dc152b913897c7b03e5cfc29197dc0
 
           # Wait for Redis to be healthy
           echo "⏳ Waiting for Redis to be ready..."

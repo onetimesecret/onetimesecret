@@ -30,7 +30,8 @@
 # a test service and a test run can never reach dev data. If a URL in the
 # test tree doesn't point at an approved test port, that's a bug.
 #
-# This file is where test-service images are pinned. The one remaining
+# This file is where test-service images are pinned. The valkey pin is the
+# default line of docker/valkey-versions.conf (bin/lint version-pins). The one remaining
 # copy of a pin lives in ci.yml's container-validation job (its valkey
 # must publish beyond loopback, so it can't use this file); update that
 # together with this file.
@@ -39,7 +40,9 @@ name: ots-test
 
 services:
   valkey:
-    image: ghcr.io/valkey-io/valkey:8.1.3-bookworm@sha256:fea8b3e67b15729d4bb70589eb03367bab9ad1ee89c876f54327fc7c6e618571
+    image: ${OTS_TEST_VALKEY_IMAGE:-ghcr.io/valkey-io/valkey:8.1.13-trixie@sha256:77155c89fcd7fd7a2c129f308630ca0807dc152b913897c7b03e5cfc29197dc0}
+    # OTS_TEST_VALKEY_IMAGE runs the services on another version. bin/ci
+    # valkey-image prints the images of docker/valkey-versions.conf.
     # No persistence: test data is disposable by design.
     # --databases 65536: tests/lanes/run assigns each worktree its own DB
     # index (hashed from the repo root path, range 1..65535) so concurrent

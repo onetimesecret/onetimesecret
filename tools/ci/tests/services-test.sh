@@ -42,6 +42,8 @@ cat > "${STUBS}/docker" << 'STUB'
 #!/usr/bin/env bash
 [ "${1:-}" = info ] && exit 0
 printf 'docker %s\n' "$*" >> "$STUB_CALLS"
+[ -z "${OTS_TEST_VALKEY_IMAGE:-}" ] || printf 'image given: %s\n' "$OTS_TEST_VALKEY_IMAGE" >> "$STUB_CALLS"
+case " $* " in *" valkey-cli "*) printf 'redis_version:7.2.4\r\nvalkey_version:%s\r\n' "${STUB_VALKEY:-}" ;; esac
 case " $* " in *" up "*) exit "${STUB_UP_STATUS:-0}" ;; esac
 exit 0
 STUB
@@ -94,6 +96,24 @@ protects "a name that only looks like a compose.e2e.yml service does not add the
 run -- services up mailpit-ui
 assert_contains "mailpit-ui is not mailpit" \
   "docker compose -f ${TEST_FILE} up --wait -d mailpit-ui" "$CALLED"
+
+protects "VALKEY_LINE starts that line of docker/valkey-versions.conf, and only a server that reports its version passes"
+image="$(bash "$BIN_CI" valkey-image 9.2)"
+assert_matches "bin/ci valkey-image prints a Debian image by digest" \
+  '^ghcr\.io/valkey-io/valkey:9\.2\.[0-9]+-trixie@sha256:[0-9a-f]{64}$' "$image"
+version="${image#*:}"
+version="${version%%-*}"
+run VALKEY_LINE=9.2 STUB_VALKEY="$version" -- services up valkey
+assert_eq "the listed version passes" 0 "$RC"
+assert_contains "compose gets the image of the line" "image given: ${image}" "$CALLED"
+assert_eq "the version and the image are kept" "valkey_version=${version}
+image=${image}" "$(cat "${WORK}/out/valkey-version.txt")"
+run VALKEY_LINE=9.2 STUB_VALKEY=8.1.3 -- services up valkey
+assert_eq "another version exits 1" 1 "$RC"
+assert_contains "the failure names both versions" "Valkey 8.1.3 runs, and VALKEY_LINE=9.2 names ${version}" "$OUT"
+run VALKEY_LINE=7.7 -- services up valkey
+assert_eq "a line that is not in the list exits 1" 1 "$RC"
+assert_eq "and starts nothing" "" "$CALLED"
 
 protects "a failed bring-up reports the services of the same files"
 run STUB_UP_STATUS=1 -- services up valkey mailpit

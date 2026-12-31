@@ -355,7 +355,8 @@ module Onetime
             db: parsed[:db],
             pool_size: pool.size,
             models: Familia.members.size,
-            version: info['redis_version'],
+            # redis_version is 7.2.4 on every Valkey, for old clients.
+            version: info['valkey_version'] || info['redis_version'],
           }
         end
       rescue StandardError => ex

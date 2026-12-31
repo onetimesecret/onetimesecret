@@ -355,7 +355,8 @@ assert_eq "visual starts valkey" "valkey" "$(job_value visual 4 E2E_SERVICES)"
 github_valkey="$(github_job "$VISUAL_WORKFLOW" visual | sed -nE 's/^        image: (.+)$/\1/p')"
 assert_matches "visual.yml pins its Valkey by digest" '^[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$' "$github_valkey"
 assert_eq "compose.test.yml's Valkey is the image visual.yml pins" "$github_valkey" \
-  "$(awk '$0 == "  valkey:" { on = 1; next } on && /^    image: / { print $2; exit }' "$COMPOSE_TEST")"
+  "$(awk '$0 == "  valkey:" { on = 1; next } on && /^    image: / { print $2; exit }' "$COMPOSE_TEST" |
+    sed -E 's/^\$\{OTS_TEST_VALKEY_IMAGE:-(.*)\}$/\1/')"
 
 protects "every profile a job names is one bin/ci e2e has, and every profile has a job"
 command_profiles="$(sed -nE 's/^  ([a-z-]+( \| [a-z-]+)+)\) ;;$/\1/p' "$E2E_COMMAND" | tr -d '|' | tr -s ' ' '\n' | LC_ALL=C sort | tr '\n' ' ')"

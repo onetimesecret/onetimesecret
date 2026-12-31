@@ -27,6 +27,7 @@
 #     moving tag like `latest`) also fails the guard — the shipped quick-start
 #     must name an immutable release (a runtime OTS_IMAGE_TAG override is the
 #     caller's choice and out of scope).
+#   - every Valkey image pin == the default line of docker/valkey-versions.conf
 #
 set -euo pipefail
 
@@ -174,6 +175,38 @@ for cf in docker/compose/*.yml; do
              | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')
 
   [[ "$pinned" -eq "$refs" ]] || fail "$cf has $refs app-image reference(s) but only $pinned parseable vX.Y.Z default(s) — a non-vX.Y.Z default (e.g. 'latest') escapes the pin guard"
+done
+
+# --- Valkey images are the default line of docker/valkey-versions.conf ---
+valkey_list="docker/valkey-versions.conf"
+[[ -f "$valkey_list" ]] || fail "$valkey_list not found"
+valkey_bad="$(awk '
+  /^#/ || NF == 0 { next }
+  NF != 4 || $2 !~ /^(default|nightly|upgrade)$/ || $3 !~ /^[0-9]+\.[0-9]+\.[0-9]+-trixie$/ || index($3, $1 ".") != 1 ||
+    $4 !~ /^sha256:[0-9a-f]+$/ || length($4) != 71 || seen[$1]++ { print "line " NR; next }
+  { roles[$2]++ }
+  END { if (roles["default"] != 1 || roles["upgrade"] != 1) print "it needs one default and one upgrade" }
+' "$valkey_list")"
+[[ -z "$valkey_bad" ]] || fail "$valkey_list is not valid: $valkey_bad"
+valkey_pin="$(awk '!/^#/ && $2 == "default" { print $3 "@" $4 }' "$valkey_list")"
+valkey_files=(
+  compose.test.yml
+  docker/compose/docker-compose.full.yml
+  docker/compose/docker-compose.simple.yml
+  .devcontainer/compose.yaml
+  tools/oci/lib.sh
+  tools/host-seam/release-sweep.sh
+  .github/workflows/ci.yml
+  .github/workflows/debug-oci.yml
+  .github/workflows/e2e.yml
+  .github/workflows/visual.yml
+  .github/workflows/visual-archive.yml
+)
+for vf in "${valkey_files[@]}"; do
+  valkey_refs="$(grep -oE 'valkey(-io)?/valkey:[A-Za-z0-9._@:-]+' "$vf" | sed -E 's|^valkey(-io)?/valkey:||' | sort -u || true)"
+  [[ "$valkey_refs" == "$valkey_pin" ]] ||
+    fail "$vf names Valkey ${valkey_refs:-(none)}, and the default line of $valkey_list is $valkey_pin"
+  echo "PASS: $vf Valkey image is the default line of $valkey_list"
 done
 
 echo "PASS: all version pins are in sync"
