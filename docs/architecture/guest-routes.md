@@ -104,6 +104,14 @@ with code `GUEST_RECEIPT_DISABLED`.
 
 The web UI uses these routes for visitors without an account, so `API_ENABLED=false` leaves them on. See [Turning API access off](./rest-api.md#turning-api-access-off).
 
+The web UI gets these toggles when it loads. With `receipt` off and `burn` on,
+its burn page (`/receipt/:identifier/burn`) does not read the receipt for a
+visitor without an account. It shows the burn form with no data of the secret.
+The form has a passphrase field, which the visitor leaves empty for a secret
+that has no passphrase. After the burn the page shows the result and gives no
+link to the receipt page. The page does the same after the server answers a
+read of the receipt with `GUEST_RECEIPT_DISABLED`.
+
 ## Implementation
 
 Entry point: `lib/onetime/logic/guest_route_gating.rb` - the `GuestRouteGating` module mixed into the V2 and V3 logic classes that apply these toggles (conceal, generate, reveal, show, receipt and burn).
