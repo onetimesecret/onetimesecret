@@ -28,8 +28,11 @@ $ bin/oci smoke onetime-test
 $ bin/oci e2e simple onetime-test
 ```
 
-`lite` takes a lite image, and after it the lanes to run (all twelve without
-any). It needs no port on the host:
+`lite` takes a lite image followed by zero or more distinct lane names.
+It runs all twelve by default and rejects duplicates before starting Docker.
+Each run uses its own Docker network, containers and log directory. It
+removes its temporary build tag on exit and leaves a supplied image alone.
+It needs no port on the host.
 
 ```console
 $ docker buildx bake -f docker/bake.hcl lite --load --set lite.tags=lite-test \
@@ -115,19 +118,22 @@ combination, such as `full-jobs-external`:
 | jobs | `nojobs`; `jobs`, which is `JOBS_ENABLED=true` with RabbitMQ |
 | datastore | `bundled`, the Valkey in the image; `external`, another Valkey through `REDIS_URL` |
 
-Each lane creates and reads a secret, compares the running services with the
-table in `docker/s6/README.md`, signs up and looks for the account in
-`/app/data/auth.db` (or for no such file), sends mail, requires that no
-service was started again by itself, and stops the container. With jobs on,
-the mail must wait in RabbitMQ while the worker is stopped: the application
-sends mail itself when it cannot publish a job, so a mail that arrives does
-not show that the queue works.
+Each lane checks the running app's authentication settings at `/bootstrap/me`,
+creates and reads a secret, and checks the services in `docker/s6/README.md`.
+It signs up and sends mail when accounts are enabled. Only full mode should
+create `/app/data/auth.db` and store the account there.
+
+With jobs enabled, a message must wait in RabbitMQ while the worker is
+stopped and disappear when it restarts. This catches direct mail delivery
+when the app cannot publish a job. With accounts off, the test uses a queue
+ping instead of mail. The lane checks for unexpected service restarts before
+stopping the container.
 
 Secrets for the containers are generated per run, passed to `docker run` by
-name and never printed. The logs of both containers are written before the
-containers are removed: to `tmp/ci/container-validation/` by `smoke`, to
-`tmp/ci/container-lite/` by `lite` and to `tmp/e2e-container-logs/` by `e2e`. A GitLab job's daemon is gone by
-`after_script`, so the commands collect them.
+name and never printed. Each command collects logs before removing its
+containers because the job's daemon is gone by `after_script`. Look in
+`tmp/ci/container-validation/` for `smoke`, `tmp/ci/container-lite/run-*/`
+for `lite` and `tmp/e2e-container-logs/` for `e2e`.
 
 When `PLAYWRIGHT_JUNIT_OUTPUT_FILE` names a file, `e2e` also converts
 Playwright's blob report to JUnit there with `playwright merge-reports`.

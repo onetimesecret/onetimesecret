@@ -19,9 +19,10 @@
 #   1. waits for /health and creates, reads and burns a secret
 #      (bin/testsuite-installer proof-of-life)
 #   2. compares the processes that run with the table in docker/s6/README.md
-#   3. signs up, except with accounts off, and looks for the SQLite authdb,
+#   3. checks the web app's auth mode, signs up when enabled, and checks the SQLite authdb,
 #      which must exist in full mode only and have the new account in it
-#   4. sends mail. With jobs off it must arrive. With jobs on it must wait in
+#   4. sends mail (a queue ping with accounts off and jobs on). With jobs
+#      off, mail must arrive directly. With jobs on the message must wait in
 #      RabbitMQ while the worker is stopped, and arrive when the worker is
 #      back. The application sends mail itself when it cannot publish a job,
 #      so a mail that arrives says nothing about the queue.
@@ -35,7 +36,7 @@
 #
 # Without <lite image> the image is built from $OCI_IMAGE_REF (bin/oci pull):
 # the bake target `lite` on top of the pipeline's own application image. It
-# stays in the job's daemon. With lanes, only those run.
+# is removed on exit. With lanes, only those run.
 #
 # Every request is made inside the container, so no host port is needed. The
 # logs of each lane are written to tmp/ci/container-lite/.
@@ -60,21 +61,26 @@ if [ "$#" -gt 0 ]; then
   shift
 fi
 [ -n "${image}${OCI_IMAGE_REF:-}" ] || oci_usage_error "$usage"
+selected=" "
 for lane in "$@"; do
-  case " ${LANES[*]} " in
-    *" ${lane} "*) ;;
-    *) oci_usage_error "not a lane: ${lane}. ${usage}" ;;
+  [[ "$lane" != *" "* && " ${LANES[*]} " = *" ${lane} "* ]] ||
+    oci_usage_error "not a lane: ${lane}. ${usage}"
+  case "$selected" in
+    *" ${lane} "*) oci_usage_error "duplicate lane: ${lane}. ${usage}" ;;
   esac
+  selected+="${lane} "
 done
 [ "$#" -eq 0 ] || LANES=("$@")
 
-NETWORK=oci-lite
-VALKEY=oci-lite-valkey
-RABBITMQ=oci-lite-rabbitmq
-MAILPIT=oci-lite-mailpit
-APP=oci-lite-app
+# Docker assigns container names. Keep only IDs returned by this run, even
+# when setup stops halfway through or another checkout uses the same daemon.
+NETWORK=
+VALKEY=
+RABBITMQ=
+MAILPIT=
+APP=
+built_image=
 BASE_URL=http://127.0.0.1:3000
-LOG_DIR="${OCI_OUT_DIR}/container-lite"
 QUEUE=email.message.send
 DEAD_LETTERS=dlq.email.message
 SERVICES=(valkey web scheduler worker)
@@ -82,9 +88,27 @@ MIN_UPTIME=15
 
 oci_require_docker
 cd "$OCI_REPO_ROOT" || exit 1
+mkdir -p "${OCI_OUT_DIR}/container-lite" || exit 1
+LOG_DIR="$(mktemp -d "${OCI_OUT_DIR}/container-lite/run-XXXXXXXXXXXX")" || exit 1
+run_id="${LOG_DIR##*/}"
+printf 'bin/oci lite: logs in %s\n' "$LOG_DIR"
+
+finish() {
+  local rc=$? id
+  if [ -n "$RABBITMQ" ]; then
+    docker logs "$RABBITMQ" > "${LOG_DIR}/rabbitmq.log" 2>&1 || true
+  fi
+  for id in "$APP" "$VALKEY" "$RABBITMQ" "$MAILPIT"; do
+    [ -z "$id" ] || docker rm -f "$id" > /dev/null || true
+  done
+  [ -z "$NETWORK" ] || docker network rm "$NETWORK" > /dev/null || true
+  [ -z "$built_image" ] || docker image rm "$built_image" > /dev/null || true
+  exit "$rc"
+}
+trap finish EXIT
 
 if [ -z "$image" ]; then
-  image=oci-lite:test
+  image="oci-lite:${run_id}"
   docker image inspect "$OCI_IMAGE_REF" > /dev/null 2>&1 ||
     oci_die "the image ${OCI_IMAGE_REF} is not in the Docker image store: run bin/oci pull first"
   if [ "${GITLAB_CI:-}" = true ]; then
@@ -98,18 +122,11 @@ if [ -z "$image" ]; then
     --set "lite.args.VERSION=ci-test" \
     --set "*.platform=${OCI_PLATFORM:-linux/amd64}" \
     --load lite || oci_die "the build of the lite image failed"
+  built_image="$image"
   oci_section_end oci_lite_build
 fi
 docker image inspect "$image" > /dev/null 2>&1 ||
   oci_die "the image ${image} is not in the Docker image store: pull it or build it first"
-
-finish() {
-  local rc=$?
-  mkdir -p "$LOG_DIR"
-  docker logs "$RABBITMQ" > "${LOG_DIR}/rabbitmq.log" 2>&1 || true
-  oci_remove "$NETWORK" "$APP" "$VALKEY" "$RABBITMQ" "$MAILPIT"
-  exit "$rc"
-}
 
 fail() {
   printf '  FAIL %s\n' "$*"
@@ -132,6 +149,20 @@ wait_for() { # <attempts> <command>...
 in_app() { docker exec -i "$APP" "$@"; }
 
 healthy() { in_app curl -sf --max-time 5 "${BASE_URL}/health"; }
+
+# Read the web process's effective settings. Both off and simple have no authdb.
+check_auth_mode() {
+  local actual
+  actual="$(in_app ruby -rjson -ropen-uri -e '
+    body = URI.open(ARGV.fetch(0), open_timeout: 5, read_timeout: 5, &:read)
+    auth = JSON.parse(body).fetch("authentication")
+    case auth.fetch("enabled")
+    when false then puts "off"
+    when true then puts auth.fetch("mode")
+    end' "${BASE_URL}/bootstrap/me")" || fail "cannot read authentication from /bootstrap/me" || return
+  [ "$actual" = "$accounts" ] || fail "authentication: expected ${accounts}, got ${actual:-unknown}" || return
+  ok "authentication is ${actual}"
+}
 
 # "<pid> <seconds up> <command line>" of a service's process.
 process_of() { # <service>
@@ -228,29 +259,34 @@ send_mail() { # <address>
   if [ "$accounts" = full ]; then sign_up "$1"; else ask_for_reset "$1"; fi
 }
 
-# With accounts off nothing in the container sends mail by itself, so the
-# queue is tested with the application's own ping. Its answer needs a worker.
-check_worker() { # <address>
+# An empty queue alone cannot distinguish a consumed ping from one that
+# was never published. Observe the message before allowing consumption.
+enqueue_message() { # <address> <original worker pid>
   wait_for 60 queue_is "$QUEUE" '0 1' ||
     fail "no worker reads ${QUEUE} (messages, consumers: $(messages_in "$QUEUE"))" || return
+  [ "$(process_of worker | cut -d' ' -f1)" = "$2" ] || fail "worker was started again before the queue test" || return
+  in_app /command/s6-svc -wD -T 20000 -d /run/service/worker || fail "the worker does not stop" || return
+  wait_for 20 queue_is "$QUEUE" '0 0' || fail "${QUEUE} still has a consumer" || return
   if [ "$accounts" = off ]; then
     in_app /command/with-contenv bin/ots queue ping --queue email > "${lane_dir}/ping.log" 2>&1 ||
       fail "bin/ots queue ping fails (ping.log)" || return
-    wait_for 20 queue_is "$QUEUE" '0 1' || fail "the worker did not take the ping" || return
-    ok "the worker takes a ping from RabbitMQ"
+    grep -Fxq 'Published: 1/1' "${lane_dir}/ping.log" || fail "ping publication failed (ping.log)" || return
+    wait_for 10 queue_is "$QUEUE" '1 0' || fail "the ping is not in ${QUEUE}" || return
   else
-    in_app /command/s6-svc -wD -T 20000 -d /run/service/worker || fail "the worker does not stop" || return
-    wait_for 20 queue_is "$QUEUE" '0 0' || fail "${QUEUE} still has a consumer" || return
     send_mail "$1" || return
     wait_for 10 queue_is "$QUEUE" '1 0' ||
       fail "the mail is not in ${QUEUE} (messages, consumers: $(messages_in "$QUEUE"))" || return
     mailbox_has "$1" 0 || fail "the mail was sent without the worker" || return
-    in_app /command/s6-svc -u /run/service/worker || fail "the worker does not start again" || return
-    wait_for 60 mailbox_has "$1" 1 || fail "the worker did not send the mail" || return
-    wait_for 10 queue_is "$QUEUE" '0 1' || fail "the mail is still in ${QUEUE}" || return
-    ok "the mail waits in RabbitMQ without the worker, which then sends it"
   fi
+}
+
+check_delivery() { # <address>
+  if [ "$accounts" != off ]; then
+    wait_for 60 mailbox_has "$1" 1 || fail "the worker did not send the mail" || return
+  fi
+  wait_for 60 queue_is "$QUEUE" '0 1' || fail "the worker did not drain ${QUEUE}" || return
   queue_is "$DEAD_LETTERS" '0 0' || fail "${DEAD_LETTERS} is not empty" || return
+  ok "the message waits in RabbitMQ and the worker consumes it"
 }
 
 check_direct_mail() { # <address>
@@ -262,7 +298,7 @@ check_direct_mail() { # <address>
 
 run_lane() {
   local -a env
-  local service address="${lane}@example.com" first=() i state
+  local service address="${lane}@example.com" first=() i state worker_index
 
   env=(-e HOST=localhost:3000 -e SSL=false -e SESSION_COOKIE_SECURE=false
     -e EMAILER_MODE=smtp -e SMTP_HOST=mailpit -e SMTP_PORT=1025 -e SMTP_TLS=false
@@ -286,29 +322,37 @@ run_lane() {
   esac
   [ "$jobs" = nojobs ] || env+=(-e JOBS_ENABLED=true -e RABBITMQ_URL)
 
-  docker run -d --name "$APP" --network "$NETWORK" "${env[@]}" "$image" > /dev/null ||
+  APP="$(docker run -d --network "$NETWORK" "${env[@]}" "$image")" ||
     fail "cannot start the container" || return
   wait_for 90 healthy || fail "/health does not answer within 90 seconds" || return
+  check_auth_mode || return
   bash "${OCI_TOOL_DIR}/../../bin/testsuite-installer" proof-of-life --print-script |
     in_app bash -s -- "$BASE_URL" > "${lane_dir}/proof-of-life.log" 2>&1 ||
     fail "$(tail -n 1 "${lane_dir}/proof-of-life.log")" || return
   ok "a secret is created, read once and gone"
 
-  for service in "${SERVICES[@]}"; do
+  for i in "${!SERVICES[@]}"; do
+    service="${SERVICES[$i]}"
+    [ "$service" != worker ] || worker_index="$i"
     wait_for 30 runs_expected "$service" ||
       fail "${service} should run $(expected_command "$service" | grep . || echo nothing), but it is: $(process_of "$service")" || return
-    first+=("$(runs_expected "$service" | cut -d' ' -f1)")
+    first[i]="$(runs_expected "$service" | cut -d' ' -f1)" || fail "lost ${service} during startup" || return
   done
   ok "the services that run are the ones for this lane"
 
   [ "$accounts" != simple ] || sign_up "$address" || return
-  if [ "$jobs" = jobs ]; then check_worker "$address"; else check_direct_mail "$address"; fi || return
+  if [ "$jobs" = jobs ]; then
+    enqueue_message "$address" "${first[worker_index]}" || return
+    # Record the deliberate replacement as soon as s6 reports it up, before
+    # waiting for delivery. Every other service keeps its original PID.
+    in_app /command/s6-svc -wu -T 20000 -u /run/service/worker || fail "the worker does not start again" || return
+    first[worker_index]="$(process_of worker | cut -d' ' -f1)" || fail "cannot read the new worker PID" || return
+    check_delivery "$address" || return
+  else
+    check_direct_mail "$address" || return
+  fi
   check_authdb "$address" || return
 
-  # The queue test stops the worker and starts it again.
-  for i in "${!SERVICES[@]}"; do
-    [ "${SERVICES[$i]}" != worker ] || first[i]="$(process_of worker | cut -d' ' -f1)"
-  done
   for i in "${!SERVICES[@]}"; do
     service="${SERVICES[$i]}"
     wait_for "$((MIN_UPTIME + 5))" steady "$service" "${first[$i]}" ||
@@ -322,25 +366,23 @@ run_lane() {
   ok "the container stops with status 0"
 }
 
-oci_remove "$NETWORK" "$APP" "$VALKEY" "$RABBITMQ" "$MAILPIT"
-rm -rf "$LOG_DIR"
-mkdir -p "$LOG_DIR"
-trap finish EXIT
-
 oci_section_start oci_lite_startup "Datastore selection and debug logging (tools/oci/tests/lite-startup.sh)"
 bash "${OCI_TOOL_DIR}/tests/lite-startup.sh" "$image" || oci_die "lite-startup.sh failed"
 oci_section_end oci_lite_startup
 
 oci_section_start oci_lite_services "Start Valkey, RabbitMQ and Mailpit"
-oci_valkey_up "$NETWORK" "$VALKEY"
+NETWORK="$(docker network create "oci-lite-${run_id}")" || oci_die "could not create the lite network"
+VALKEY="$(docker run -d --network "$NETWORK" --network-alias redis "$OCI_VALKEY_IMAGE")" ||
+  oci_die "could not start Valkey (${OCI_VALKEY_IMAGE})"
+oci_wait_for_valkey "$VALKEY"
 oci_export_secrets RABBITMQ_DEFAULT_PASS ACCOUNT_PASSWORD
 ACCOUNT_PASSWORD="Aa1!${ACCOUNT_PASSWORD}"
 export RABBITMQ_DEFAULT_USER=lite
 export RABBITMQ_URL="amqp://lite:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672"
-docker run -d --name "$RABBITMQ" --network "$NETWORK" --network-alias rabbitmq \
-  -e RABBITMQ_DEFAULT_USER -e RABBITMQ_DEFAULT_PASS "$OCI_RABBITMQ_IMAGE" > /dev/null ||
+RABBITMQ="$(docker run -d --network "$NETWORK" --network-alias rabbitmq \
+  -e RABBITMQ_DEFAULT_USER -e RABBITMQ_DEFAULT_PASS "$OCI_RABBITMQ_IMAGE")" ||
   oci_die "could not start RabbitMQ (${OCI_RABBITMQ_IMAGE})"
-docker run -d --name "$MAILPIT" --network "$NETWORK" --network-alias mailpit "$OCI_MAILPIT_IMAGE" > /dev/null ||
+MAILPIT="$(docker run -d --network "$NETWORK" --network-alias mailpit "$OCI_MAILPIT_IMAGE")" ||
   oci_die "could not start Mailpit (${OCI_MAILPIT_IMAGE})"
 # Not with rabbitmq-diagnostics: run as root before the server has made its
 # Erlang cookie, it makes one that the server then cannot read.
@@ -361,14 +403,19 @@ for lane in "${LANES[@]}"; do
     result=FAILED
     failed+=("$lane")
   fi
-  docker logs "$APP" > "${lane_dir}/app.log" 2>&1 || true
-  if [ "$result" = FAILED ]; then
+  if [ -n "$APP" ]; then
+    docker logs "$APP" > "${lane_dir}/app.log" 2>&1 || true
+  fi
+  if [ "$result" = FAILED ] && [ -n "$APP" ]; then
     printf '  Container state: %s\n' "$(docker inspect --format '{{json .State}}' "$APP" 2>&1 || true)"
-    oci_section_start "oci_lite_log_${lane//-/_}" "Container log of ${lane} (last 60 lines; all of it in tmp/ci/container-lite/${lane}/app.log)"
+    oci_section_start "oci_lite_log_${lane//-/_}" "Container log of ${lane} (last 60 lines; all of it in ${lane_dir}/app.log)"
     tail -n 60 "${lane_dir}/app.log"
     oci_section_end "oci_lite_log_${lane//-/_}"
   fi
-  docker rm -f "$APP" > /dev/null 2>&1 || true
+  if [ -n "$APP" ]; then
+    docker rm -f "$APP" > /dev/null || oci_die "could not remove the ${lane} container"
+    APP=
+  fi
   printf '  %s in %ss\n' "$result" "$((SECONDS - started))"
 done
 

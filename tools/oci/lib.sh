@@ -95,12 +95,17 @@ oci_export_secrets() { # <NAME>...
 # Valkey on <network>, reachable there as `redis`, ready when it answers
 # PING. Up to 60 seconds, as in the GitHub container e2e job.
 oci_valkey_up() { # <network> <container>
-  local network="$1" name="$2" attempt
+  local network="$1" name="$2"
   docker network inspect "$network" > /dev/null 2>&1 ||
     docker network create "$network" > /dev/null ||
     oci_die "could not create the Docker network ${network}"
   docker run -d --name "$name" --network "$network" --network-alias redis "$OCI_VALKEY_IMAGE" > /dev/null ||
     oci_die "could not start Valkey (${OCI_VALKEY_IMAGE})"
+  oci_wait_for_valkey "$name"
+}
+
+oci_wait_for_valkey() { # <container>
+  local name="$1" attempt
   for attempt in $(seq 1 30); do
     if docker exec "$name" redis-cli ping > /dev/null 2>&1; then
       printf 'bin/oci: Valkey answers PING (attempt %s)\n' "$attempt"
