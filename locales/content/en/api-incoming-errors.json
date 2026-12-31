@@ -9,6 +9,11 @@
     "context": "A submitted Incoming recipient no longer matches a configured recipient.",
     "content_hash": "7ae67af0"
   },
+  "api.incoming.errors.lifetime_changed": {
+    "text": "The expiry changed. Review the new expiry and submit again to confirm.",
+    "context": "An Incoming sender must review the updated lifetime before sending the same draft.",
+    "content_hash": "13d45513"
+  },
   "api.incoming.errors.memo_invalid": {
     "text": "Enter the memo as text",
     "context": "The sender supplied a value other than text in the memo field.",

@@ -160,6 +160,69 @@ describe.each([
   };
   const billing = { digest: 'def', display_name: 'Billing' };
 
+  const changedLifetime = {
+    field: 'expected_ttl',
+    error_key: 'api.incoming.errors.lifetime_changed',
+    error: 'The expiry changed. Submit again to confirm.',
+  };
+
+  it.each([[300, 86400], [86400, 300]])(
+    'keeps the draft until the sender confirms a change from %i to %i seconds',
+    async (shown, current) => {
+      const { wrapper, api, memo, submit } = await openForm(page, { default_ttl: shown });
+      await memo.setValue('CASE-246');
+      api.onPost('/api/incoming/secret').replyOnce(422, changedLifetime);
+      api.onGet('/api/incoming/config').reply(200, {
+        config: { enabled: true, default_ttl: current, recipients: [{ digest: 'abc', display_name: 'Support' }] },
+      });
+
+      await submit.trigger('click');
+      await flushPromises();
+      expect(JSON.parse(api.history.post[0].data).secret.expected_ttl).toBe(shown);
+      expect(api.history.post).toHaveLength(1);
+      expect(wrapper.get('[data-testid="incoming-submission-error"]').text()).toBe(changedLifetime.error);
+      expect(wrapper.get('textarea').element.value).toBe('example');
+      expect(memo.element.value).toBe('CASE-246');
+      expect(submit.element.disabled).toBe(false);
+
+      api.onPost('/api/incoming/secret').reply(200, {
+        success: true,
+        message: 'Submitted',
+        record: {
+          receipt: { identifier: 'receipt', key: 'receipt' },
+          secret: { identifier: 'example', key: 'example' },
+        },
+      });
+      await submit.trigger('click');
+      await flushPromises();
+      expect(api.history.post).toHaveLength(2);
+      expect(JSON.parse(api.history.post[1].data).secret).toMatchObject({
+        recipient: 'abc', memo: 'CASE-246', secret: 'example', expected_ttl: current,
+      });
+    }
+  );
+
+  it('requires a visible lifetime after a failed refresh and never resends on retry', async () => {
+    const { wrapper, api, submit } = await openForm(page, { default_ttl: 300 });
+    api.onPost('/api/incoming/secret').replyOnce(422, changedLifetime);
+    api.onGet('/api/incoming/config').networkError();
+    await submit.trigger('click');
+    await flushPromises();
+    expect(submit.element.disabled).toBe(true);
+    const retry = '[data-testid="incoming-retry-settings"]';
+    const settings = { enabled: true, recipients: [{ digest: 'abc', display_name: 'Support' }] };
+    api.onGet('/api/incoming/config').reply(200, { config: settings });
+    await wrapper.get(retry).trigger('click');
+    await flushPromises();
+    expect(submit.element.disabled).toBe(true);
+    api.onGet('/api/incoming/config').reply(200, { config: { ...settings, default_ttl: 86400 } });
+    await wrapper.get(retry).trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="incoming-submission-error"]').text()).toBe(changedLifetime.error);
+    expect(submit.element.disabled).toBe(false);
+    expect(api.history.post).toHaveLength(1);
+  });
+
   const changes = [
     { rejection: removed, recipient: billing },
     {

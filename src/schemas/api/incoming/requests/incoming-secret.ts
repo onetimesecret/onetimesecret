@@ -14,6 +14,8 @@ export const incomingSecretPayloadSchema = z.object({
   memo: z.string().optional().default(''),
   secret: z.string().min(1),
   passphrase: z.string().optional(),
+  // Compare the displayed lifetime in seconds. The server still selects it.
+  expected_ttl: z.number().int().positive().optional(),
   recipient: z.string().min(1), // Now expects hash instead of email
 });
 
