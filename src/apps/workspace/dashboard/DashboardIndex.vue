@@ -9,7 +9,7 @@
   import MarkdownModeToggle from '@/shared/components/ui/MarkdownModeToggle.vue';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useProductIdentity } from '@/shared/stores/identityStore';
-  import type { LocalReceipt } from '@/types/ui/local-receipt';
+  import { useReceiptListStore } from '@/shared/stores/receiptListStore';
   import { storeToRefs } from 'pinia';
   import { computed, ref, watch } from 'vue';
 
@@ -66,10 +66,20 @@
     if (submitting) createdReceiptId.value = undefined;
   });
 
-  const handleSecretCreated = (receipt: LocalReceipt) => {
-    createdReceiptId.value = receipt.receiptExtid;
-    void recentSecretsTableRef.value?.refreshAfterCreation(receipt.receiptExtid);
+  const handleSecretCreated = (id: string) => {
+    createdReceiptId.value = id;
+    void recentSecretsTableRef.value?.refreshAfterCreation(id);
   };
+  const receiptList = useReceiptListStore();
+  const reportLateCreation = receiptList.trackLateCreation();
+  receiptList.onLateCreation((id) => {
+    // A later submission on this dashboard owns its confirmation.
+    if (isSubmitting.value || createdReceiptId.value) {
+      void recentSecretsTableRef.value?.fetch({ silent: true });
+      return;
+    }
+    handleSecretCreated(id);
+  });
 </script>
 
 <template>
@@ -109,7 +119,8 @@
         ref="secretFormRef"
         class="mb-10"
         :primary-color="primaryColor"
-        @created="handleSecretCreated" />
+        :report-late-creation="reportLateCreation"
+        @created="handleSecretCreated($event.receiptExtid)" />
     </div>
 
     <RecentSecretsTable

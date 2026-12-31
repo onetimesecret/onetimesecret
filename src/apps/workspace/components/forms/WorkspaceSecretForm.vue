@@ -47,7 +47,7 @@
   } from '@/schemas/contracts/secret';
   import { type LocalReceipt } from '@/types/ui/local-receipt';
   import { nanoid } from 'nanoid';
-  import { computed, nextTick, ref, useId, watch } from 'vue';
+  import { computed, getCurrentScope, nextTick, ref, useId, watch } from 'vue';
   import { useMediaQuery } from '@vueuse/core';
   import SecretSizeCounter from '@/shared/components/forms/SecretSizeCounter.vue';
   import { secretSize } from '@/shared/utils/secretSize';
@@ -57,6 +57,8 @@
   const { t } = useI18n();
 
   export interface Props {
+    /** Reaches a remounted dashboard when Vue can no longer deliver created. */
+    reportLateCreation?: (id: string) => void;
     /** Corner styling class */
     cornerClass?: string;
     /** Primary brand color */
@@ -65,8 +67,7 @@
     buttonTextLight?: boolean;
   }
 
-  // Props not destructured - accessed via template bindings or unprefixed in script
-  withDefaults(defineProps<Props>(), {
+  const props = withDefaults(defineProps<Props>(), {
     cornerClass: DEFAULT_CORNER_CLASS,
     primaryColor: NEUTRAL_BRAND_DEFAULTS.primary_color,
     buttonTextLight: DEFAULT_BUTTON_TEXT_LIGHT,
@@ -78,6 +79,7 @@
   }>();
 
   const localReceiptStore = useLocalReceiptStore();
+  const formScope = getCurrentScope();
   const organizations = useOrganizationStore();
 
   // Get global defaults
@@ -126,6 +128,11 @@
         });
 
         if (!response) throw new Error('Response is missing');
+        if (formScope?.active === false) {
+          props.reportLateCreation?.(response.record.receipt.identifier);
+          return;
+        }
+
         const newMessage: LocalReceipt = {
           id: nanoid(),
           receiptExtid: response.record.receipt.identifier,

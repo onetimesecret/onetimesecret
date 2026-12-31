@@ -1,5 +1,6 @@
 // src/tests/apps/workspace/dashboard/createdReceipt.spec.ts
 import DashboardIndex from '@/apps/workspace/dashboard/DashboardIndex.vue';
+import { useReceiptListStore } from '@/shared/stores/receiptListStore';
 import { mockReceiptRecent } from '@/tests/fixtures/receipt.fixture';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
@@ -7,7 +8,7 @@ import { captureAppLogs, captureConsole } from '@tests/utils/appLogs';
 import { useRealRouter } from '@tests/utils/routerSetup';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createMemoryHistory, createRouter } from 'vue-router';
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 
 useRealRouter();
 enableAutoUnmount(afterEach);
@@ -29,7 +30,11 @@ function receipt(id: string, created: number) {
 async function dashboard(records: ReturnType<typeof receipt>[] = [], receiptPage = true) {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/dashboard', component: { render: () => null } }],
+    routes: [
+      { path: '/dashboard', component: DashboardIndex },
+      { path: '/receipt/:id', component: { render: () => null } },
+      { path: '/account', component: { render: () => null } },
+    ],
   });
   await router.push('/dashboard');
   vi.stubGlobal('IntersectionObserver', class {
@@ -62,7 +67,7 @@ async function dashboard(records: ReturnType<typeof receipt>[] = [], receiptPage
       localReceipt: { workspaceMode: true },
     },
   });
-  const wrapper = mount(DashboardIndex, {
+  const wrapper = mount(RouterView, {
     attachTo: document.body,
     global: {
       plugins: [createTestI18n(), pinia, router],
@@ -77,7 +82,6 @@ async function dashboard(records: ReturnType<typeof receipt>[] = [], receiptPage
   await flushPromises();
 
   async function create(row: ReturnType<typeof receipt>, beforeReply?: () => Promise<void>) {
-    const reads = get.mock.calls.length;
     const response = {
       data: {
         record: {
@@ -87,23 +91,85 @@ async function dashboard(records: ReturnType<typeof receipt>[] = [], receiptPage
         },
       },
     };
-    post.mockImplementationOnce(async () => {
-      await beforeReply?.();
-      return response;
-    });
+    let release!: () => void;
+    post.mockReturnValueOnce(new Promise((resolve) => {
+      release = () => resolve(response);
+    }));
     await wrapper.get('textarea').setValue('synthetic draft');
     await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    await beforeReply?.();
+    const reads = get.mock.calls.length;
+    release();
     await flushPromises();
     expect(get).toHaveBeenCalledTimes(reads + 1);
   }
 
-  return { wrapper, records, create, writeText, post, get, list };
+  async function leaveAndReturn(path: string) {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    try {
+      await router.push(path);
+      expect(wrapper.find('textarea').exists()).toBe(false);
+      await router.push('/dashboard');
+      await flushPromises();
+    } finally {
+      confirm.mockRestore();
+    }
+  }
+
+  return { wrapper, pinia, leaveAndReturn, records, create, writeText, post, get, list };
 }
 
 describe('Stay on page confirmation', () => {
   const copy = 'button[title="web.LABELS.copy_to_clipboard"]';
   const retry = '[data-testid="receipt-list-retry"]';
   const confirmation = '[data-testid="unlisted-receipt"]';
+
+  it.each([true, false])('refreshes the returned dashboard after a late creation (prior row: %s)', async (withPrior) => {
+    const now = Math.floor(Date.now() / 1000);
+    const { wrapper, leaveAndReturn, records, create, post } = await dashboard(
+      withPrior ? [receipt('prior', now - 10)] : []
+    );
+    const own = receipt('own', now);
+    await create(own, async () => {
+      await leaveAndReturn(withPrior ? '/receipt/receipt-prior' : '/account');
+      await wrapper.get('textarea').setValue('next synthetic draft');
+      records.unshift(own);
+    });
+    expect(post).toHaveBeenCalledOnce();
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('next synthetic draft');
+    await vi.waitFor(() => expect(wrapper.findAll('section li')).toHaveLength(records.length));
+    const cue = wrapper.get('[data-testid="created-receipt"]');
+    const first = wrapper.get('section li');
+    expect(first.get('a').attributes('to')).toBe('/receipt/receipt-own');
+    expect(first.get(copy).attributes('aria-describedby')).toBe(cue.attributes('id'));
+  });
+
+  it('refreshes without replacing a newer confirmation on the returned dashboard', async () => {
+    const { wrapper, leaveAndReturn, records, create } = await dashboard();
+    const now = Math.floor(Date.now() / 1000);
+    const earlier = receipt('earlier', now + 1);
+    const newer = receipt('newer', now);
+    await create(earlier, async () => {
+      await leaveAndReturn('/account');
+      records.push(newer);
+      await create(newer);
+      records.unshift(earlier);
+    });
+    await vi.waitFor(() => expect(wrapper.findAll('section li')).toHaveLength(2));
+    expect(wrapper.get('section li a').attributes('to')).toBe('/receipt/receipt-newer');
+  });
+
+  it('drops a late creation after account state is reset', async () => {
+    const { pinia, get } = await dashboard();
+    const store = useReceiptListStore(pinia);
+    const report = store.trackLateCreation();
+    store.$reset();
+    const reads = get.mock.calls.length;
+    report('previous-receipt');
+    await flushPromises();
+    expect(get).toHaveBeenCalledTimes(reads);
+  });
 
   it.each(['503', 'html', 'empty'])('keeps the new receipt reachable after %s', async (failure) => {
     const now = Math.floor(Date.now() / 1000);
