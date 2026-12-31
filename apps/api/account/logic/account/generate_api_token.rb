@@ -12,7 +12,8 @@ module AccountAPI::Logic
     #   rotation is refused from then on (Customer#regenerate_apitoken
     #   stamps the watermark PasetoAuthStrategy checks); the session that
     #   made the request is unaffected. Refused with 403 API_DISABLED while
-    #   the operator has the API off.
+    #   the operator has the API off, and with 403 for a colonel whose
+    #   admin session has ended.
     class GenerateAPIToken < AccountAPI::Logic::Base
       SCHEMAS = { response: 'apiToken' }.freeze
 
@@ -33,6 +34,7 @@ module AccountAPI::Logic
 
         verify_authenticated!
         require_account_wide_session!
+        require_current_admin_session!
 
         # A key that opens nothing is not worth issuing, and the rotation would
         # replace the one that works again once the API is back on.

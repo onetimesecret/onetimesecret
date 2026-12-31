@@ -5,8 +5,9 @@
 module Onetime
   module Application
     module AuthStrategies
-      # Shorter idle + absolute session bounds for the ADMIN API SURFACE only
-      # (#4331).
+      # Shorter idle + absolute session bounds for the ADMIN API SURFACE
+      # (#4331). Outside it, Middleware::AdminSessionReach applies the absolute
+      # bound to the authority of the system roles, and not to the session.
       #
       # SCOPE IS THE SURFACE, NOT THE SESSION. One onetime.session cookie serves
       # the colonel API, the tenant app and the Rodauth app (Onetime::Session::RackStore is
@@ -123,6 +124,22 @@ module Onetime
           nil
         end
 
+        # Whether the sign-in of this session is older than an admin session may
+        # be. Asks nothing about the route or the account.
+        #
+        # @param session [Hash, Rack::Session::Abstract::SessionHash, nil]
+        # @return [Boolean]
+        def admin_session_past_absolute_bound?(session)
+          return false unless session.respond_to?(:[])
+          return false unless admin_session_lifetime_enabled?
+
+          absolute = admin_absolute_timeout
+          return false unless absolute.positive?
+
+          stamped = session['authenticated_at'].to_i
+          stamped.positive? && (Familia.now.to_i - stamped) > absolute
+        end
+
         private
 
         # Which bound, if any, this request's session is past. Ignores
@@ -133,21 +150,14 @@ module Onetime
           return nil unless admin_api_request?(env)
           return nil unless cust.role.to_s == 'colonel'
           return nil unless admin_session_lifetime_enabled?
-
-          now = Familia.now.to_i
-
-          absolute = admin_absolute_timeout
-          if absolute.positive?
-            stamped = session['authenticated_at'].to_i
-            return :absolute if stamped.positive? && (now - stamped) > absolute
-          end
+          return :absolute if admin_session_past_absolute_bound?(session)
 
           idle = admin_idle_timeout
           return nil unless idle.positive?
 
           last = admin_last_activity_at(session)
           return nil if last.nil? # best-effort sidecar missing -> skip, never fail
-          return :idle if (now - last) > idle
+          return :idle if (Familia.now.to_i - last) > idle
 
           nil
         end

@@ -56,7 +56,8 @@ module Onetime
     ENDED_BY_TARGET_MISSING    = 'target_missing'
     ENDED_BY_TARGET_SUSPENDED  = 'target_suspended'
     ENDED_BY_TARGET_PRIVILEGED = 'target_privileged'
-    # The session was used from a host or network that the admin pages refuse.
+    # The session was used where the system roles are not in force: from a host
+    # or network that the admin pages refuse, or past the admin session.
     ENDED_BY_ADMIN_REFUSED     = 'admin_refused'
 
     # Begin an impersonation on this session.
@@ -119,8 +120,8 @@ module Onetime
       marker
     end
 
-    # Whether {.active} would end a running impersonation because the request
-    # comes from a host or network that the admin pages refuse. Changes
+    # Whether {.active} would end a running impersonation because the system
+    # roles are not in force for the request (Onetime::AdminReach). Changes
     # nothing; ask it before {.active}.
     #
     # @param session [#[], nil] Rack session

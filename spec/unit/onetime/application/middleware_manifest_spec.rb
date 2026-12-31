@@ -131,6 +131,9 @@ RSpec.describe 'Middleware manifest (characterization)' do
       'Onetime::Middleware::CookieTossing',
       'Onetime::Session::RackStore',
       'Onetime::Middleware::SessionSkip',
+      # AdminSessionReach reads the session, and must stay above every reader
+      # of Onetime::AdminReach.
+      'Onetime::Middleware::AdminSessionReach',
       'Onetime::Middleware::IdentityResolution',
       'Onetime::Middleware::EntitlementPreviewContext',
       'Onetime::Middleware::ImpersonationContext',
