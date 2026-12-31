@@ -16,7 +16,7 @@ module Onetime
     #
     # @example Canonical domain
     #   resolver = RecipientResolver.new(domain_strategy: :canonical)
-    #   resolver.enabled?           # => true (if YAML config enabled)
+    #   resolver.enabled?           # => true (if enabled with boot-time recipients)
     #   resolver.public_recipients  # => global boot-time list
     #
     # @example Custom domain
@@ -33,6 +33,9 @@ module Onetime
 
       # Check if incoming secrets are enabled for this domain context
       #
+      # Canonical domains require the feature flag and at least one recipient
+      # retained by SetupIncomingRecipients after mailbox validation.
+      #
       # For custom domains:
       # - Uses IncomingConfig.ready? (enabled toggle AND at least one
       #   recipient). Absence of an IncomingConfig record means not enabled.
@@ -45,7 +48,7 @@ module Onetime
       def enabled?
         case @domain_strategy
         when :canonical, nil
-          OT.conf.get('features.incoming.enabled', false)
+          OT.conf.get('features.incoming.enabled', false) && OT.incoming_public_recipients.any?
         when :custom
           is_enabled = incoming_config&.ready? || false
 
