@@ -102,17 +102,37 @@ RSpec.describe 'Incoming recipient mailboxes', type: :integration do
     end
   end
 
-  it 'rejects a stale lookup before creating a secret even when Truemail accepts it' do
-    expect(Truemail.validate(invalid, with: :regex).result.valid?).to be(true)
-    digest = 'a' * 64
-    allow(OT).to receive(:lookup_incoming_recipient).with(digest).and_return(invalid)
+  # Startup and secret creation must agree: each recipient on the form can be
+  # sent a secret, and an address that creation refuses is not on the form.
+  context 'when an address passes only the mailbox check' do
+    let(:recipients) { [['ops@localhost', 'No TLD'], ['ops@example.com.', 'Dot'], ['ops@example.com', 'Support']] }
 
-    logic    = Incoming::Logic::CreateIncomingSecret.new(
-      strategy,
-      { 'secret' => { 'recipient' => digest, 'secret' => 'fixture' } },
-    )
-    allow(logic).to receive(:enforce_incoming_rate_limit!)
+    it 'offers only the recipient that creation accepts', :aggregate_failures do
+      offered = public_config[:recipients]
+      expect(offered.map { |r| r['display_name'] }).to eq(['Support'])
 
-    expect { logic.raise_concerns }.to raise_error(Onetime::FormError, 'Invalid recipient configuration')
+      logic = Incoming::Logic::CreateIncomingSecret.new(
+        strategy,
+        { 'secret' => { 'recipient' => offered.first['digest'], 'secret' => 'fixture' } },
+      )
+      allow(logic).to receive(:enforce_incoming_rate_limit!)
+      expect { logic.raise_concerns }.not_to raise_error
+    end
+  end
+
+  # Truemail accepts the first address and the mailbox check accepts the second.
+  ['a,b@example.com', 'ops@localhost'].each do |stale|
+    it "rejects a stale lookup of #{stale} before creating a secret" do
+      digest = 'a' * 64
+      allow(OT).to receive(:lookup_incoming_recipient).with(digest).and_return(stale)
+
+      logic    = Incoming::Logic::CreateIncomingSecret.new(
+        strategy,
+        { 'secret' => { 'recipient' => digest, 'secret' => 'fixture' } },
+      )
+      allow(logic).to receive(:enforce_incoming_rate_limit!)
+
+      expect { logic.raise_concerns }.to raise_error(Onetime::FormError, 'Invalid recipient configuration')
+    end
   end
 end
