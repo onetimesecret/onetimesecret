@@ -434,6 +434,23 @@ describe('useEmailConfig', () => {
       expect(editor.hasUnsavedChanges.value).toBe(false);
     });
 
+    it('confirms a name-only PATCH after a lost reply alongside unrelated edits', async () => {
+      const saved = { ...mockDisabledConfig, from_name: 'Help desk', reply_to: 'team@example.com' };
+      mockGetEmailConfig.mockResolvedValueOnce(mockEmailConfigData).mockResolvedValueOnce(saved);
+      mockPatchEmailConfig.mockRejectedValueOnce(new Error('Network error'));
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.from_name = ' Help  desk ';
+      await editor.saveConfig();
+
+      expect(editor.error.value).toBeNull();
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+      expect(editor.formState.value).toMatchObject({
+        from_name: 'Help desk', reply_to: 'team@example.com', enabled: false,
+      });
+      expect(mockPatchEmailConfig).toHaveBeenCalledOnce();
+    });
+
     it('takes a newer Reply-To when an uncertain save was not stored', async () => {
       const elsewhere = { ...mockEmailConfigData, reply_to: 'updated@example.com' };
       mockGetEmailConfig
@@ -452,7 +469,7 @@ describe('useEmailConfig', () => {
       await editor.saveConfig();
       expect(mockPatchEmailConfig).toHaveBeenLastCalledWith(
         'dm-ext-123',
-        expect.objectContaining({ from_name: 'Support', reply_to: 'updated@example.com' })
+        { from_name: 'Support', expected: { created_at: 1735689600, from_name: 'Acme Corp' } }
       );
     });
 
@@ -491,7 +508,7 @@ describe('useEmailConfig', () => {
       expect(editor.hasUnsavedChanges.value).toBe(true);
       mockPutEmailConfig.mockResolvedValueOnce({ ...mockEmailConfigData, from_name: 'Support' });
       await editor.saveConfig();
-      expect(mockPutEmailConfig).toHaveBeenCalledExactlyOnceWith('dm-ext-123', draft);
+      expect(mockPutEmailConfig).toHaveBeenCalledExactlyOnceWith('dm-ext-123', { ...draft, create_only: true });
     });
 
     it('keeps the draft pending if confirmation fails and retries just the read', async () => {
@@ -581,6 +598,62 @@ describe('useEmailConfig', () => {
   });
 
   describe('saveConfig', () => {
+    it('keeps the newer Reply-To and disabled state after an older window renames the sender', async () => {
+      let stored = { ...mockEmailConfigData, reply_to: 'welcome@example.com' };
+      mockGetEmailConfig.mockImplementation(async () => ({ ...stored }));
+      mockPatchEmailConfig.mockImplementation(async (_, { expected: _expected, ...changes }) => {
+        stored = { ...stored, ...changes };
+        return { ...stored };
+      });
+      const first = useEmailConfig('dm-ext-123');
+      const older = useEmailConfig('dm-ext-123');
+      await first.initialize();
+      await older.initialize();
+      first.formState.value.reply_to = 'team@example.com';
+      first.formState.value.enabled = false;
+      await first.saveConfig();
+      older.formState.value.from_name = 'Help desk';
+      await older.saveConfig();
+
+      const reopened = useEmailConfig('dm-ext-123');
+      await reopened.initialize();
+      expect(reopened.formState.value).toMatchObject({
+        from_name: 'Help desk', reply_to: 'team@example.com', enabled: false,
+      });
+      expect(older.formState.value).toEqual(reopened.formState.value);
+      expect(older.hasUnsavedChanges.value).toBe(false);
+    });
+
+    it('guards the edited fields, including a cleared Reply-To, and keeps the draft on conflict', async () => {
+      mockGetEmailConfig.mockResolvedValue(mockEmailConfigData);
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.reply_to = '';
+      editor.formState.value.enabled = false;
+      mockPatchEmailConfig.mockRejectedValueOnce({ response: { status: 422 } });
+      await editor.saveConfig();
+      expect(mockPatchEmailConfig).toHaveBeenCalledExactlyOnceWith('dm-ext-123', {
+        reply_to: '', enabled: false,
+        expected: { created_at: 1735689600, reply_to: 'support@example.com', enabled: true },
+      });
+      expect(editor.formState.value).toMatchObject({ reply_to: '', enabled: false });
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      expect(mockPutEmailConfig).not.toHaveBeenCalled();
+    });
+
+    it('asks for creation only when the editor opened without a sender', async () => {
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize({ fromName: 'Help', fromAddress: 'mail@example.com' });
+      editor.formState.value.enabled = true;
+      mockPutEmailConfig.mockRejectedValueOnce({ response: { status: 422 } });
+      await editor.saveConfig();
+      expect(mockPutEmailConfig).toHaveBeenCalledExactlyOnceWith('dm-ext-123', {
+        ...editor.formState.value, create_only: true,
+      });
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      expect(mockPatchEmailConfig).not.toHaveBeenCalled();
+    });
+
     it.each(['saveConfig', 'deleteConfig'] as const)(
       'ignores repeated and competing writes while %s is pending',
       async (first) => {
@@ -696,7 +769,7 @@ describe('useEmailConfig', () => {
       expect(putCall[1].reply_to).toBe('');
     });
 
-    it('always includes reply_to in PATCH payload', async () => {
+    it('omits unchanged fields and checks the previous name on PATCH', async () => {
       mockGetEmailConfig.mockResolvedValue(mockEmailConfigData);
       const composable = useEmailConfig('dm-ext-123');
       await composable.initialize();
@@ -710,7 +783,9 @@ describe('useEmailConfig', () => {
       await composable.saveConfig();
 
       const patchCall = mockPatchEmailConfig.mock.calls[0];
-      expect(patchCall[1]).toHaveProperty('reply_to');
+      expect(patchCall[1]).toEqual({
+        from_name: 'Updated Corp', expected: { created_at: 1735689600, from_name: 'Acme Corp' },
+      });
     });
 
     it('updates emailConfig and formState after successful save', async () => {
@@ -1201,7 +1276,7 @@ describe('useEmailConfig', () => {
         await sender.saveConfig();
         expect(mockPatchEmailConfig).toHaveBeenLastCalledWith(
           'dm-ext-123',
-          expect.objectContaining({ from_name: 'New name', reply_to: reply })
+          { from_name: 'New name', expected: { created_at: 1735689600, from_name: 'Acme Corp' } }
         );
       });
 
@@ -1255,7 +1330,7 @@ describe('useEmailConfig', () => {
       await editor.saveConfig();
       expect(mockPatchEmailConfig).toHaveBeenCalledExactlyOnceWith(
         'dm-ext-123',
-        expect.objectContaining({ from_name: 'Support', reply_to: 'updated@example.com' })
+        { from_name: 'Support', expected: { created_at: 1735689600, from_name: 'Acme Corp' } }
       );
     });
 

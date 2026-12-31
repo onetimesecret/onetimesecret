@@ -23,7 +23,9 @@ vi.mock('@/shared/stores/brandStore', () => ({
 vi.mock('@/shared/stores/domainsStore', () => ({
   useDomainsStore: () => ({
     domains: [{ extid: 'dm-test' }],
-    getEmailConfig: async () => ({ from_name: 'Sender', from_address: 'sender@example.com' }),
+    getEmailConfig: async () => ({
+      from_name: 'Sender', from_address: 'sender@example.com', enabled: true, created_at: new Date(0),
+    }),
     patchEmailConfig,
   }),
 }));

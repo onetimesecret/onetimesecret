@@ -118,6 +118,35 @@ function senderPayload(draft: EmailConfigFormState): EmailConfigFormState {
   };
 }
 
+const senderFields = ['from_name', 'from_address', 'reply_to', 'enabled'] as const;
+
+function senderPatch(draft: EmailConfigFormState, saved: EmailConfigFormState, created: Date) {
+  const payload = senderPayload(draft);
+  const edited = senderFields.filter((field) => draft[field] !== saved[field]);
+  return {
+    ...Object.fromEntries(edited.map((field) => [field, payload[field]])),
+    expected: {
+      created_at: created.getTime() / 1000,
+      ...Object.fromEntries(edited.map((field) => [field, saved[field]])),
+    },
+  };
+}
+
+function matchesSubmission(
+  submitted: EmailConfigFormState,
+  previous: EmailConfigFormState | null,
+  config: CustomDomainEmailConfig
+) {
+  // Both endpoints collapse ASCII whitespace in the display name. Compare
+  // just the fields written by this request, leaving the draft untouched.
+  const expected = senderPayload(submitted);
+  expected.from_name = expected.from_name.replace(/[ \t\n\r\f\v]+/g, ' ');
+  const current = configToFormState(config);
+  return senderFields.every((field) =>
+    (previous && submitted[field] === previous[field]) || current[field] === expected[field]
+  );
+}
+
 function sameSender(a: EmailConfigFormState, b: EmailConfigFormState): boolean {
   return (
     a.from_name === b.from_name &&
@@ -325,13 +354,10 @@ export function useEmailConfig(domainExtId: string) {
     }
 
     const previous = savedFormState.value;
+    const confirmed = config !== null &&
+      matchesSubmission(submitted, isConfigured.value ? previous : null, config);
     recordSender(config);
     unconfirmedDraft.value = undefined;
-    // Both sender endpoints collapse ASCII whitespace in the display name.
-    // Only normalize the comparison with the server, never the current draft.
-    const expected = senderPayload(submitted);
-    expected.from_name = expected.from_name.replace(/[ \t\n\r\f\v]+/g, ' ');
-    const confirmed = config !== null && sameSender(configToFormState(config), expected);
     // The submitted text is still a draft. Only refresh the fields that were
     // not changed before the save or after it, so a field that was changed back
     // stays an edit. Keep the full draft if the sender was removed elsewhere.
@@ -354,12 +380,18 @@ export function useEmailConfig(domainExtId: string) {
   };
 
   const writeSender = async (submitted: EmailConfigFormState) => {
-    const payload = senderPayload(submitted);
+    const config = emailConfig.value;
+    const saved = savedFormState.value;
+    if (!saved) return false;
     try {
-      const config = isConfigured.value
-        ? await domainsStore.patchEmailConfig(domainExtId, payload)
-        : await domainsStore.putEmailConfig(domainExtId, payload);
-      recordSender(config);
+      const result = config
+        ? await domainsStore.patchEmailConfig(
+            domainExtId, senderPatch(submitted, saved, config.created_at)
+          )
+        : await domainsStore.putEmailConfig(domainExtId, {
+            ...senderPayload(submitted), create_only: true,
+          });
+      recordSender(result);
     } catch (err) {
       if (isSaveRejected(err)) throw err;
 
