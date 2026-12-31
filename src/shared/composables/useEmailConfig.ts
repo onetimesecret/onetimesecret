@@ -120,14 +120,24 @@ function senderPayload(draft: EmailConfigFormState): EmailConfigFormState {
 
 const senderFields = ['from_name', 'from_address', 'reply_to', 'enabled'] as const;
 
-function senderPatch(draft: EmailConfigFormState, saved: EmailConfigFormState, created: Date) {
+type SenderSnapshot = EmailConfigFormState & { created_at: number };
+
+function snapshot(config: CustomDomainEmailConfig): SenderSnapshot {
+  return { ...configToFormState(config), created_at: config.created_at.getTime() / 1000 };
+}
+
+function senderPatch(
+  draft: EmailConfigFormState,
+  saved: EmailConfigFormState,
+  original: SenderSnapshot
+) {
   const payload = senderPayload(draft);
   const edited = senderFields.filter((field) => draft[field] !== saved[field]);
   return {
     ...Object.fromEntries(edited.map((field) => [field, payload[field]])),
     expected: {
-      created_at: created.getTime() / 1000,
-      ...Object.fromEntries(edited.map((field) => [field, saved[field]])),
+      created_at: original.created_at,
+      ...Object.fromEntries(edited.map((field) => [field, original[field]])),
     },
   };
 }
@@ -229,6 +239,10 @@ export function useEmailConfig(domainExtId: string) {
   /** Snapshot of form state at last save/load. Used for unsaved-changes detection. */
   const savedFormState = ref<EmailConfigFormState | null>(null);
 
+  // Discard uses the latest saved values. A field hidden by a draft still
+  // needs to be checked against the last value the editor actually saw.
+  let original: SenderSnapshot | null = null;
+
   /** Sender defaults for an unconfigured domain (captured on initialize, reused
    *  after delete so the form returns to the `no-reply@<domain>` starting point). */
   const senderDefaults = ref<EmailConfigDefaults>({});
@@ -314,6 +328,7 @@ export function useEmailConfig(domainExtId: string) {
       senderDefaults.value = defaults;
       const config = await domainsStore.getEmailConfig(domainExtId);
       emailConfig.value = config;
+      original = config && snapshot(config);
 
       if (config) {
         formState.value = configToFormState(config);
@@ -324,8 +339,26 @@ export function useEmailConfig(domainExtId: string) {
       isInitialized.value = true;
     });
 
-  // Update the comparison and Discard target independently of the editable draft.
-  const recordSender = (config: CustomDomainEmailConfig | null) => {
+  // Refresh untouched fields and acknowledge our own writes. A poll or a
+  // different field's save must not accept a competing edit on our behalf.
+  const refreshSnapshot = (config: CustomDomainEmailConfig, applied?: EmailConfigFormState) => {
+    const next = snapshot(config);
+    const saved = savedFormState.value;
+    const prior = original;
+    if (prior && saved) {
+      for (const field of senderFields) {
+        const draft = formState.value[field];
+        if (draft === saved[field] || draft === next[field]) continue;
+        if (applied && applied[field] !== saved[field]) continue;
+        Object.assign(next, { [field]: prior[field], created_at: prior.created_at });
+      }
+    }
+    original = next;
+  };
+
+  const recordSender = (config: CustomDomainEmailConfig | null, applied?: EmailConfigFormState) => {
+    if (config) refreshSnapshot(config, applied);
+    else original = null;
     if (config?.from_address !== emailConfig.value?.from_address) {
       activeValidation.value = undefined;
     }
@@ -353,11 +386,19 @@ export function useEmailConfig(domainExtId: string) {
       return undefined;
     }
 
+    unconfirmedDraft.value = undefined;
+    // A different sender can have the same display name. Keep the draft
+    // and its original precondition even if the conflict response was lost.
+    if (config && original && config.created_at.getTime() / 1000 !== original.created_at) {
+      notifications.show(t('api.domains.errors.sender_changed'), 'error', 'top');
+      // Already reported. Do not replace this message with the transport error.
+      return undefined;
+    }
+
     const previous = savedFormState.value;
     const confirmed = config !== null &&
-      matchesSubmission(submitted, isConfigured.value ? previous : null, config);
-    recordSender(config);
-    unconfirmedDraft.value = undefined;
+      matchesSubmission(submitted, original ? previous : null, config);
+    recordSender(config, confirmed ? submitted : undefined);
     // The submitted text is still a draft. Only refresh the fields that were
     // not changed before the save or after it, so a field that was changed back
     // stays an edit. Keep the full draft if the sender was removed elsewhere.
@@ -380,18 +421,15 @@ export function useEmailConfig(domainExtId: string) {
   };
 
   const writeSender = async (submitted: EmailConfigFormState) => {
-    const config = emailConfig.value;
     const saved = savedFormState.value;
     if (!saved) return false;
     try {
-      const result = config
-        ? await domainsStore.patchEmailConfig(
-            domainExtId, senderPatch(submitted, saved, config.created_at)
-          )
+      const result = original
+        ? await domainsStore.patchEmailConfig(domainExtId, senderPatch(submitted, saved, original))
         : await domainsStore.putEmailConfig(domainExtId, {
             ...senderPayload(submitted), create_only: true,
           });
-      recordSender(result);
+      recordSender(result, submitted);
     } catch (err) {
       if (isSaveRejected(err)) throw err;
 
@@ -429,6 +467,7 @@ export function useEmailConfig(domainExtId: string) {
         await domainsStore.deleteEmailConfig(domainExtId);
         activeValidation.value = undefined;
         emailConfig.value = null;
+        original = null;
         formState.value = createDefaultFormState(senderDefaults.value);
         savedFormState.value = { ...formState.value };
         notifications.show(t('web.domains.email.delete_success'), 'success', 'top');
@@ -449,6 +488,7 @@ export function useEmailConfig(domainExtId: string) {
   const applyValidation = (config: CustomDomainEmailConfig) => {
     emailConfig.value = config;
     if (needsSaveCheck.value || !savedFormState.value) return;
+    refreshSnapshot(config);
     const saved = configToFormState(config);
     formState.value = mergeSender(formState.value, savedFormState.value, saved);
     savedFormState.value = saved;
@@ -580,6 +620,7 @@ export function useEmailConfig(domainExtId: string) {
   const discardChanges = () => {
     if (!isSaving.value && !needsSaveCheck.value && savedFormState.value) {
       formState.value = { ...savedFormState.value };
+      original = emailConfig.value && snapshot(emailConfig.value);
     }
   };
 

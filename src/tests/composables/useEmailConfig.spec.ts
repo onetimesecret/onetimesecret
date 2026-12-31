@@ -434,6 +434,31 @@ describe('useEmailConfig', () => {
       expect(editor.hasUnsavedChanges.value).toBe(false);
     });
 
+    it.each([false, true])('does not confirm a replacement sender after a lost reply (retry %s)', async (retry) => {
+      const replacement = {
+        ...mockEmailConfigData, from_name: 'Help', from_address: 'other@example.com',
+        created_at: new Date('2025-01-02T00:00:00Z'),
+      };
+      mockGetEmailConfig.mockResolvedValueOnce(mockEmailConfigData);
+      if (retry) mockGetEmailConfig.mockRejectedValueOnce(new Error('Offline'));
+      mockGetEmailConfig.mockResolvedValueOnce(replacement);
+      mockPatchEmailConfig.mockRejectedValueOnce(new Error('Network error'));
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.from_name = 'Help';
+      await editor.saveConfig();
+      if (retry) await editor.retrySaveCheck();
+
+      expect(editor.needsSaveCheck.value).toBe(false);
+      expect(mockNotificationsShow).toHaveBeenCalledExactlyOnceWith(
+        'api.domains.errors.sender_changed', 'error', 'top'
+      );
+      expect(mockNotificationsShow).not.toHaveBeenCalledWith(expect.anything(), 'success', 'top');
+      expect(editor.formState.value.from_name).toBe('Help');
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+      expect(mockPatchEmailConfig).toHaveBeenCalledOnce();
+    });
+
     it('confirms a name-only PATCH after a lost reply alongside unrelated edits', async () => {
       const saved = { ...mockDisabledConfig, from_name: 'Help desk', reply_to: 'team@example.com' };
       mockGetEmailConfig.mockResolvedValueOnce(mockEmailConfigData).mockResolvedValueOnce(saved);
@@ -1305,6 +1330,47 @@ describe('useEmailConfig', () => {
         expect(sender.hasUnsavedChanges.value).toBe(true);
         sender.discardChanges();
         expect(sender.formState.value.reply_to).toBe(mockEmailConfigData.reply_to);
+      });
+    });
+
+    it('does not accept a competing name hidden behind the draft during validation', async () => {
+      const newer = { ...mockEmailConfigData, from_name: 'Other window' };
+      mockGetEmailConfig.mockResolvedValueOnce(mockEmailConfigData).mockResolvedValue(newer);
+      mockValidateEmailConfig.mockResolvedValueOnce({ record: mockPendingConfig });
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.from_name = 'Draft';
+      const check = editor.validateDomain();
+      await vi.advanceTimersByTimeAsync(3000);
+      await check;
+      mockPatchEmailConfig.mockRejectedValueOnce({ response: { status: 422 } });
+      await editor.saveConfig();
+      expect(mockPatchEmailConfig).toHaveBeenLastCalledWith('dm-ext-123', {
+        from_name: 'Draft', expected: { created_at: 1735689600, from_name: 'Acme Corp' },
+      });
+      expect(editor.formState.value.from_name).toBe('Draft');
+      editor.discardChanges();
+      expect(editor.formState.value.from_name).toBe('Other window');
+      editor.formState.value.from_name = 'Reviewed';
+      await editor.saveConfig();
+      expect(mockPatchEmailConfig).toHaveBeenLastCalledWith('dm-ext-123', {
+        from_name: 'Reviewed', expected: { created_at: 1735689600, from_name: 'Other window' },
+      });
+    });
+
+    it('checks a field edited during a different save against its visible value', async () => {
+      mockGetEmailConfig.mockResolvedValueOnce(mockEmailConfigData);
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.enabled = false;
+      const finish = deferredSave({ ...mockDisabledConfig, from_name: 'Other window' });
+      const pending = editor.saveConfig();
+      editor.formState.value.from_name = 'Draft';
+      finish();
+      await pending;
+      await editor.saveConfig();
+      expect(mockPatchEmailConfig).toHaveBeenLastCalledWith('dm-ext-123', {
+        from_name: 'Draft', expected: { created_at: 1735689600, from_name: 'Acme Corp' },
       });
     });
 
