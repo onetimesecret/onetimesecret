@@ -19,7 +19,7 @@
  * recipient) — selecting it would otherwise create a homepage with
  * nowhere to deliver. The backend enforces the same rule on write.
  */
-import { computed, nextTick, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { RouteLocationRaw } from 'vue-router';
 import OIcon from '@/shared/components/icons/OIcon.vue';
@@ -35,6 +35,8 @@ interface Option {
 
 interface Props {
   modelValue: HomepageChoice;
+  /** A save returned no record. Offer a read before another choice. */
+  unconfirmed?: boolean;
   /** Disable the whole group (save in flight, insufficient role). */
   disabled?: boolean;
   /** Whether the incoming option is offered at all (deployment flag + entitlement). */
@@ -53,6 +55,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: HomepageChoice): void;
+  (e: 'reload'): void;
 }>();
 
 const { t } = useI18n();
@@ -116,6 +119,12 @@ const focusOption = async (key: HomepageChoice) => {
 // restored after the save-induced disable clears; cleared on pointer
 // interaction so a click never yanks focus back into the group.
 let restoreFocusAfterSave = false;
+const reloadButton = ref<HTMLButtonElement | null>(null);
+
+const onReload = (event: MouseEvent) => {
+  restoreFocusAfterSave = event.detail === 0;
+  emit('reload');
+};
 
 const onOptionClick = (key: HomepageChoice) => {
   restoreFocusAfterSave = false;
@@ -139,18 +148,18 @@ const tabStopKey = computed<HomepageChoice | null>(() => {
 
 const optionTabindex = (key: HomepageChoice) => (key === tabStopKey.value ? 0 : -1);
 
-// Selecting via keyboard kicks off a save that disables (and blurs) the
-// group; when it re-enables, return focus to the tab stop so the keyboard
-// user is not dropped onto <body> and forced to Tab back in.
+// A keyboard save or reload can replace the focused control. Wait for the
+// new tab stop and leave focus alone if the user has moved elsewhere.
 watch(
   () => props.disabled,
   (isDisabled, wasDisabled) => {
-    if (wasDisabled && !isDisabled && restoreFocusAfterSave) {
-      restoreFocusAfterSave = false;
-      const key = tabStopKey.value;
-      if (key) focusOption(key);
-    }
-  }
+    if (!wasDisabled || isDisabled || !restoreFocusAfterSave) return;
+    restoreFocusAfterSave = false;
+    if (document.activeElement !== document.body) return;
+    if (props.unconfirmed) reloadButton.value?.focus();
+    else if (tabStopKey.value) optionEls.get(tabStopKey.value)?.focus();
+  },
+  { flush: 'post' }
 );
 
 const onKeydown = (event: KeyboardEvent) => {
@@ -186,6 +195,22 @@ const onKeydown = (event: KeyboardEvent) => {
 
 <template>
   <div
+    v-if="unconfirmed"
+    role="alert"
+    class="flex items-center justify-between gap-4 text-sm text-amber-800 dark:text-amber-200">
+    {{ t('web.domains.homepage.status_unconfirmed') }}
+    <button
+      ref="reloadButton"
+      type="button"
+      class="shrink-0 rounded-md px-3 py-1.5 font-medium text-brand-700 underline disabled:opacity-50 dark:text-brand-300"
+      data-testid="homepage-reload"
+      :disabled="disabled"
+      @click="onReload">
+      {{ t('web.LABELS.reload') }}
+    </button>
+  </div>
+  <div
+    v-else
     role="radiogroup"
     :aria-label="t('web.domains.homepage.title')"
     class="space-y-2"

@@ -93,6 +93,7 @@ const removing = ref(false);
 
 const homepageExpanded = ref(false);
 const homepageSaving = ref(false);
+const homepageUnconfirmed = ref(false);
 
 const homepageChoice = computed<HomepageChoice>(() => {
   const config = customDomainRecord.value?.homepage_config;
@@ -116,6 +117,7 @@ const homepageIncomingReady = computed(
 // at that point (HomepageConfig#effectively_enabled?). Reflect that here so
 // the status line never claims the homepage is interactive when it isn't.
 const homepageStatusKey = computed(() => {
+  if (homepageUnconfirmed.value) return 'web.domains.homepage.status_unconfirmed';
   switch (homepageChoice.value) {
     case 'create':
       return 'web.domains.homepage.status_create';
@@ -151,17 +153,32 @@ const handleHomepageSelect = async (choice: HomepageChoice) => {
       update,
       organization.value?.current_user_role,
     );
-    if (result) {
-      // Gate the success toast on the refetch actually landing. The selector
-      // reads its value from the refreshed domain record, so if the refetch
-      // fails (initializeDomain surfaces its own error) a "saved" toast would
-      // both contradict that error and sit above a selector still showing the
-      // pre-change value.
-      const refreshed = await initializeDomain();
-      if (refreshed) {
-        notifications.show(t('web.domains.homepage.update_success'), 'success', 'top');
-      }
+    if (!result?.record) {
+      // A lost response and a rejected edit both reach us without a record.
+      homepageUnconfirmed.value = true;
+      return;
     }
+
+    // This page has its own domain snapshot. Keep the stored choice even if
+    // the follow-up read fails. effective_enabled describes this visitor only.
+    const { enabled, secrets_mode } = result.record;
+    customDomainRecord.value = {
+      ...domain,
+      homepage_config: { ...domain.homepage_config, enabled, secrets_mode },
+    };
+    if (await initializeDomain()) {
+      notifications.show(t('web.domains.homepage.update_success'), 'success', 'top');
+    }
+  } finally {
+    homepageSaving.value = false;
+  }
+};
+
+const reloadHomepage = async () => {
+  // Keep the selector disabled until it knows which control to focus.
+  homepageSaving.value = true;
+  try {
+    if (await initializeDomain()) homepageUnconfirmed.value = false;
   } finally {
     homepageSaving.value = false;
   }
@@ -211,6 +228,8 @@ useUnsavedInputGuard(homepageNetworkDirty);
 const handleHomepageNetworkSave = async (rules: HomepageNetworkRules) => {
   const domain = customDomainRecord.value;
   if (!domain || removing.value || homepageNetworkSaving.value || homepageSaving.value) return;
+  // The rules PUT also sends enabled. Wait until we know which value to send.
+  if (homepageUnconfirmed.value) return;
 
   homepageNetworkSaving.value = true;
   try {
@@ -445,6 +464,7 @@ onMounted(() => {
               <div class="flex shrink-0 items-center gap-3">
                 <!-- Live status of the current homepage experience -->
                 <span
+                  v-if="!homepageUnconfirmed || !homepageExpanded"
                   class="hidden text-xs text-gray-500 dark:text-gray-400 sm:inline"
                   data-testid="homepage-status">
                   {{ t(homepageStatusKey) }}
@@ -478,11 +498,13 @@ onMounted(() => {
               v-show="homepageExpanded"
               class="border-t border-gray-100 px-5 py-4 dark:border-gray-700/50">
               <DomainHomepageSelector
+                :unconfirmed="homepageUnconfirmed"
                 :model-value="homepageChoice"
                 :disabled="domainLoading || removing || homepageSaving || homepageNetworkSaving || !canAdmin"
                 :incoming-available="homepageIncomingAvailable"
                 :incoming-ready="homepageIncomingReady"
                 :incoming-config-route="canManageIncoming ? incomingConfigRoute : undefined"
+                @reload="reloadHomepage"
                 @update:model-value="handleHomepageSelect" />
 
               <!-- Network rules apply to whichever interactive experience is selected -->
@@ -491,7 +513,7 @@ onMounted(() => {
                 class="mt-5 border-t border-gray-100 pt-4 dark:border-gray-700/50"
                 :allowed-cidrs="homepageAllowedCidrs"
                 :denied-cidrs="homepageDeniedCidrs"
-                :disabled="domainLoading || removing || homepageSaving || !canAdmin"
+                :disabled="domainLoading || removing || homepageSaving || homepageUnconfirmed || !canAdmin"
                 :saving="homepageNetworkSaving"
                 :lock-reason="homepageNetworkLockReason"
                 :incoming-mode="homepageChoice === 'incoming'"
