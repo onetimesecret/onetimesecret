@@ -138,6 +138,9 @@ describe('useMemoEditor', () => {
     expect(editor.displayedMemo.value).toBe('accepted memo');
 
     editor.saveMemo();
+    expect(save).toHaveBeenCalledOnce();
+    expect(editor.isEditingMemo.value).toBe(true);
+    await editor.resolveMemo('save');
     expect(save.mock.calls).toEqual([
       ['rec-1', 'typed memo'],
       ['rec-1', 'typed memo'],
@@ -172,6 +175,8 @@ describe('useMemoEditor', () => {
     expect(editor.memoInputValue.value).toBe('typed memo');
 
     editor.saveMemo();
+    expect(save).not.toHaveBeenCalled();
+    await editor.handleMemoKeydown(key('Enter'));
 
     expect(editor.isEditingMemo.value).toBe(false);
     expect(save.mock.calls).toEqual([['rec-1', 'typed memo']]);
@@ -498,7 +503,9 @@ describe('useMemoEditor with overlapping edits', () => {
     record.pendingMemo = undefined;
     record.failedMemo = draft;
     await nextTick();
-    expect(editor.memoConflict.value).toBeUndefined();
+    expect(editor.memoConflict.value).toEqual({ kind: 'failed' });
+    editor.saveMemo();
+    expect(save).toHaveBeenCalledTimes(2);
     expect(editor.memoInputValue.value).toBe(draft);
     await editor.handleMemoKeydown(key('Enter'));
     expect(save.mock.calls).toEqual([

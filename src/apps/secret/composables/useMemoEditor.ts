@@ -100,7 +100,11 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
     if (retryMatchesList.value) return { kind: 'failed' };
     const memo = conflictingMemo.value;
     if (memo !== undefined) return { kind: 'changed', memo };
-    return refresh === 'failed' ? { kind: refresh } : undefined;
+
+    // A failed save reopens the draft before the list necessarily sees
+    // another tab's edit. Leaving the field must not retry that write.
+    const retrying = memoAtOpen.value === undefined && record().failedMemo !== undefined;
+    return refresh === 'failed' || retrying ? { kind: 'failed' } : undefined;
   });
 
   const startDraft = () => {
