@@ -1,13 +1,13 @@
 #
 # ONETIME SECRET - LITE IMAGE
 #
-# The Onetime Secret application and a Redis server in one container,
+# The Onetime Secret application and a Valkey server in one container,
 # supervised by s6-overlay.
 #
-# With the bundled Redis it is ephemeral by design: all data is lost when the
+# With the bundled Valkey it is ephemeral by design: all data is lost when the
 # container stops. This is a security feature, not a bug.
 #
-# With your own REDIS_URL or VALKEY_URL the bundled Redis stays off, and the
+# With your own REDIS_URL or VALKEY_URL the bundled Valkey stays off, and the
 # web server and the scheduler use your datastore. With JOBS_ENABLED=true the
 # container also runs the job worker.
 #
@@ -32,7 +32,7 @@ ARG VERSION=0.0.0
 
 LABEL Name=onetimesecret-lite Version=$VERSION
 LABEL maintainer="Onetime Secret <docker-maint@onetimesecret.com>"
-LABEL org.opencontainers.image.description="Onetime Secret (Lite) is a web application for sharing sensitive information via one-time use links. This image contains both the Onetime Secret application and Redis, making it a self-contained solution for quick deployment and testing. Data in the bundled Redis is lost when the container stops."
+LABEL org.opencontainers.image.description="Onetime Secret (Lite) is a web application for sharing sensitive information via one-time use links. This image contains both the Onetime Secret application and Valkey, making it a self-contained solution for quick deployment and testing. Data in the bundled Valkey is lost when the container stops."
 
 # The main image sets USER appuser — switch to root for package installation
 USER root
@@ -54,7 +54,7 @@ RUN set -eux && \
         *) echo "Unsupported architecture for s6-overlay: ${ARCH}" >&2; exit 1 ;; \
     esac && \
     apt-get update && \
-    apt-get install -y --no-install-recommends redis-server redis-tools xz-utils && \
+    apt-get install -y --no-install-recommends valkey-server valkey-tools xz-utils && \
     cd /tmp && \
     S6_BASE_URL="https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}" && \
     curl -fsSL --retry 5 --retry-all-errors "${S6_BASE_URL}/s6-overlay-noarch.tar.xz" -o s6-noarch.tar.xz && \
@@ -79,9 +79,9 @@ ENV HOST=127.0.0.1:3000 \
     STDOUT_SYNC=true \
     SSL=false \
     RACK_ENV=production
-# The bundled Redis. Any other value here or in VALKEY_URL turns it off.
+# The bundled Valkey. Any other value here or in VALKEY_URL turns it off.
 ENV REDIS_URL=redis://localhost:6379/0
-# With the bundled Redis, docker/s6/scripts/init replaces this with a new
+# With the bundled Valkey, docker/s6/scripts/init replaces this with a new
 # SECRET at every start. This placeholder ensures the variable exists if that script is
 # bypassed, but it must never be used as an actual secret. The value
 # "CHANGEME" is specifically handled by OT::Config.raise_concerns to trigger

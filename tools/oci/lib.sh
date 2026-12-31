@@ -18,6 +18,13 @@ OCI_OUT_DIR="${OCI_REPO_ROOT}/tmp/ci"
 # reaches Valkey over a Docker network. Change both together;
 # tools/testsuite/gitlab-image-jobs-test.sh fails when they differ.
 OCI_VALKEY_IMAGE='ghcr.io/valkey-io/valkey:8.1.13-trixie@sha256:77155c89fcd7fd7a2c129f308630ca0807dc152b913897c7b03e5cfc29197dc0'
+# The other two images the container jobs start: the rabbitmq service of
+# compose.test.yml and the mailpit service of compose.e2e.yml. The same test
+# compares them.
+# shellcheck disable=SC2034
+OCI_RABBITMQ_IMAGE='rabbitmq:4.2@sha256:0ea64c69ef2ced52e7188c6db826152d42f78e448433ed8b4e570170c427a437'
+# shellcheck disable=SC2034
+OCI_MAILPIT_IMAGE='axllent/mailpit:v1.31.6@sha256:23fe39e81bde596a918000b3135c0f85dc8bb4c9ea6be274b051143f3e300387'
 
 oci_die() {
   printf 'bin/oci: %s\n' "$*" >&2
@@ -88,12 +95,17 @@ oci_export_secrets() { # <NAME>...
 # Valkey on <network>, reachable there as `redis`, ready when it answers
 # PING. Up to 60 seconds, as in the GitHub container e2e job.
 oci_valkey_up() { # <network> <container>
-  local network="$1" name="$2" attempt
+  local network="$1" name="$2"
   docker network inspect "$network" > /dev/null 2>&1 ||
     docker network create "$network" > /dev/null ||
     oci_die "could not create the Docker network ${network}"
   docker run -d --name "$name" --network "$network" --network-alias redis "$OCI_VALKEY_IMAGE" > /dev/null ||
     oci_die "could not start Valkey (${OCI_VALKEY_IMAGE})"
+  oci_wait_for_valkey "$name"
+}
+
+oci_wait_for_valkey() { # <container>
+  local name="$1" attempt
   for attempt in $(seq 1 30); do
     if docker exec "$name" redis-cli ping > /dev/null 2>&1; then
       printf 'bin/oci: Valkey answers PING (attempt %s)\n' "$attempt"

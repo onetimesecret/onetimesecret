@@ -7,8 +7,11 @@
 #   bin/oci pull                   pull the image the build job pushed ($OCI_IMAGE_REF, name@sha256:...)
 #   bin/oci smoke [<image>]        container validation: boot the image next to Valkey and request /
 #   bin/oci e2e <lane> [<image>]   container e2e: boot the image for a lane (simple, full, i18n) and run its Playwright suite
+#   bin/oci lite [<lite image> [<lane>...]]
+#                                  test the lite image in every auth mode, with jobs off and on, on both datastores
 #
-# <image> defaults to $OCI_IMAGE_REF. See tools/oci/README.md.
+# <image> defaults to $OCI_IMAGE_REF. bin/oci lite builds the lite image from
+# $OCI_IMAGE_REF when it is given none. See tools/oci/README.md.
 #
 set -uo pipefail
 
@@ -26,6 +29,7 @@ case "$command" in
   pull) exec "${BASH:-bash}" "${HERE}/pull.sh" "$@" ;;
   smoke) exec "${BASH:-bash}" "${HERE}/smoke.sh" "$@" ;;
   e2e) exec "${BASH:-bash}" "${HERE}/e2e.sh" "$@" ;;
+  lite) exec "${BASH:-bash}" "${HERE}/lite.sh" "$@" ;;
   -h | --help | help) usage ;;
   "")
     usage >&2

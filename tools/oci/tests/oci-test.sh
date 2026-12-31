@@ -60,6 +60,58 @@ command -v jq > /dev/null 2>&1 || {
 cat > "${STUBS}/docker" << 'STUB'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_CALLS"
+# One bundled lane. Keep broker state across calls, including a ping that
+# reports success to the shell without putting anything on the queue.
+if [ -n "${STUB_LITE:-}" ]; then
+  cd "$BIN_OCI_ROOT" || exit 1
+  case "$*" in
+    "run --rm "*)
+      case "$*" in
+        *"ONETIME_DEBUG=true"*"/scripts/init"*) echo "Cannot resolve redis.uri"; exit 1 ;;
+        *" -ec "*) echo "Set SECRET or site.secret"; exit 1 ;;
+        *"/app/bin/entrypoint.sh"*) echo "REDIS_URL=<set> VALKEY_URL=<set>" ;;
+        *) cat > /dev/null ;;
+      esac ;;
+    "network create "*) echo network-id ;;
+    "run -d "*)
+      case "$*" in
+        *"--network-alias redis "*) echo valkey-id ;;
+        *"--network-alias rabbitmq "*) [ "$STUB_LITE" != partial ] || exit 1; echo rabbit-id ;;
+        *"--network-alias mailpit "*) echo mailpit-id ;;
+        *) echo app-id ;;
+      esac ;;
+    "exec "*"/bootstrap/me") echo "${STUB_AUTH:-off}" ;;
+    "exec "*"s6-svstat "*)
+      case "${!#}" in
+        web) echo '10 30 puma' ;;
+        valkey) echo '11 30 valkey-server' ;;
+        scheduler) echo '12 30 s6-pause' ;;
+        worker)
+          pid=13
+          [ ! -f restarted ] || pid=14
+          [ ! -f crashed ] || pid=15
+          if [ "$STUB_LITE" = idle-restart ]; then echo "$pid 30 s6-pause"; else echo "$pid 30 bin/ots worker"; fi
+          ;;
+      esac ;;
+    "exec "*"rabbitmqctl "*)
+      [ "$STUB_LITE" != early-restart ] || touch crashed
+      echo 'dlq.email.message 0 0'
+      if [ -f stopped ]; then
+        if [ -f queued ]; then echo 'email.message.send 1 0'; else echo 'email.message.send 0 0'; fi
+      else
+        echo 'email.message.send 0 1'
+      fi ;;
+    "exec "*"s6-svc "*" -d "*) touch stopped ;;
+    "exec "*"s6-svc "*" -u "*) rm -f stopped queued; touch restarted ;;
+    "exec "*"queue ping "*)
+      if [ "$STUB_LITE" = unpublished ]; then echo 'Published: 0/1'; else echo 'Published: 1/1'; fi
+      if [ "$STUB_LITE" != unpublished ] && [ "$STUB_LITE" != lost ]; then touch queued; fi ;;
+    "exec "*"/app/data/auth.db"*) case "$STUB_LITE" in restart|idle-restart) touch crashed ;; esac ;;
+    "exec "*"bash -s "*) cat > /dev/null ;;
+    "inspect "*) echo 0 ;;
+  esac
+  exit 0
+fi
 mode() { ls -ld "$1" 2> /dev/null | awk '{ print substr($1, 1, 10) }'; }
 case "${1:-} ${2:-}" in
   "info "*)
@@ -211,7 +263,7 @@ dotenv() { cat "$DOTENV" 2> /dev/null || printf '<no file>'; }
 protects "bin/oci dispatch: help, and usage errors exit 64"
 run -- --help
 assert_eq "--help exits 0" 0 "$RC"
-for command in stage pull 'smoke [<image>]' 'e2e <lane> [<image>]'; do
+for command in stage pull 'smoke [<image>]' 'e2e <lane> [<image>]' 'lite [<lite image> [<lane>...]]'; do
   assert_contains "--help lists ${command}" "bin/oci ${command}" "$OUT"
 done
 run --
@@ -235,6 +287,19 @@ assert_contains "the unknown lane is named" "not a lane: billing" "$OUT"
 run -- e2e simple
 assert_eq "e2e with no image and no OCI_IMAGE_REF exits 64" 64 "$RC"
 assert_eq "a usage error reaches no docker, curl or pnpm" "" "$CALLED"
+run -- lite
+assert_eq "lite with no image and no OCI_IMAGE_REF exits 64" 64 "$RC"
+run -- lite lite-test full-jobs-sqlite
+assert_eq "lite with an unknown lane exits 64" 64 "$RC"
+assert_contains "the unknown lane is named" "not a lane: full-jobs-sqlite" "$OUT"
+assert_eq "a usage error of lite reaches no docker" "" "$CALLED"
+for accounts in off simple full; do
+  for jobs in nojobs jobs; do
+    for datastore in bundled external; do
+      assert_contains "lite has the lane ${accounts}-${jobs}-${datastore}" " ${accounts}-${jobs}-${datastore}" "${OUT/)/ }"
+    done
+  done
+done
 
 protects "stage: one image per pipeline, under the pipeline's own tag, built as the GitHub test jobs build it"
 run "${JOB[@]}" STUB_DIGEST="$DIGEST" -- stage
@@ -528,5 +593,65 @@ run OCI_IMAGE_REF="$REF" STUB_REPORT="$CLEAN_REPORT" STUB_PLAYWRIGHT_STATUS=1 \
   PLAYWRIGHT_JUNIT_OUTPUT_FILE=e2e/test-results/junit.xml -- e2e simple
 assert_eq "a red lane stays red" 1 "$RC"
 assert_contains "a red lane is converted too" "pnpm exec playwright merge-reports" "$CALLED"
+
+protects "lite: the image under test is built from this pipeline's application image, and nothing starts without it"
+# The stand-ins answer for no container, so lite-startup.sh fails here and no
+# lane starts. The lanes themselves run in the container-lite job.
+SEED=seed_loose_checkout run OCI_IMAGE_REF="$REF" GITLAB_CI=true -- lite
+tag="$(printf '%s\n' "$CALLED" | sed -n 's/.*lite.tags=\([^ ]*\) .*/\1/p')"
+assert_matches "the build tag belongs to this run" '^oci-lite:run-[[:alnum:]]+$' "$tag"
+assert_contains "the build is the bake target lite on the pulled image, loaded and not pushed" \
+  "docker buildx bake -f docker/bake.hcl --set lite.contexts.main=docker-image://${REF} --set lite.tags=${tag} --set lite.args.VERSION=ci-test --set *.platform=linux/amd64 --load lite" "$CALLED"
+assert_contains "cleanup removes the temporary tag" "docker image rm $tag" "$CALLED"
+assert_contains "group and other write access is gone when the build starts" "context drwxr-xr-x -rw-r--r--" "$CALLED"
+assert_eq "a failed lite-startup.sh exits 1" 1 "$RC"
+assert_contains "it is named" "lite-startup.sh failed" "$OUT"
+assert_eq "no lane starts after it" 0 "$(calls_of 'docker run -d')"
+run OCI_IMAGE_REF="$REF" STUB_BAKE_STATUS=1 -- lite
+assert_eq "a failed build exits 1" 1 "$RC"
+assert_eq "a failed build starts no container" 0 "$(calls_of 'docker run')"
+run OCI_IMAGE_REF="$REF" STUB_IMAGE_STATUS=1 -- lite
+assert_eq "an application image that is not in the store exits 1" 1 "$RC"
+assert_eq "nothing is built without it" 0 "$(calls_of 'docker buildx')"
+run OCI_IMAGE_REF="$REF" -- lite lite-test off-nojobs-bundled
+assert_eq "a given image is not built" 0 "$(calls_of 'docker buildx')"
+assert_contains "it is the one that is tested" " lite-test " "$CALLED"
+
+protects "lite: each run owns its resources and every lane has a fresh mailbox"
+run -- lite lite-test simple-jobs-bundled off-nojobs-external simple-jobs-bundled
+assert_eq "a repeated lane exits 64" 64 "$RC"
+assert_eq "duplicates are rejected before Docker starts" "" "$CALLED"
+assert_contains "the repeated lane is named" "duplicate lane: simple-jobs-bundled" "$OUT"
+run STUB_LITE=partial -- lite lite-test off-jobs-bundled
+assert_eq "a failed RabbitMQ start stops the run" 1 "$RC"
+assert_eq "only the created Valkey is removed" "docker rm -f valkey-id" "$(printf '%s\n' "$CALLED" | awk '/^docker rm /')"
+assert_contains "only the created network is removed" "docker network rm network-id" "$CALLED"
+assert_not_contains "no logs from an unowned broker" "docker logs " "$CALLED"
+
+protects "lite: the running app and the broker must demonstrate the selected mode and worker delivery"
+run STUB_LITE=ok -- lite lite-test off-jobs-bundled
+assert_eq "the deliberate worker restart is allowed" 0 "$RC"
+assert_contains "the lane cleans up its own app" "docker rm -f app-id" "$CALLED"
+assert_not_contains "a caller-supplied image is left alone" "docker image rm" "$CALLED"
+run STUB_LITE=ok STUB_AUTH=simple -- lite lite-test off-jobs-bundled
+assert_eq "simple auth in an off lane fails" 1 "$RC"
+assert_contains "the auth mismatch is named" "expected off, got simple" "$OUT"
+run STUB_LITE=unpublished -- lite lite-test off-jobs-bundled
+assert_eq "a zero-exit failed publication fails the lane" 1 "$RC"
+assert_contains "the CLI summary is checked" "ping publication failed" "$OUT"
+run STUB_LITE=lost -- lite lite-test off-jobs-bundled
+assert_eq "a published ping missing from RabbitMQ fails the lane" 1 "$RC"
+assert_contains "the missing ping is named" "ping is not in email.message.send" "$OUT"
+
+protects "lite: the worker PID may change only at the requested restart"
+run STUB_LITE=early-restart -- lite lite-test off-jobs-bundled
+assert_eq "a crash before the planned restart fails" 1 "$RC"
+assert_contains "the premature restart is named" "worker was started again before the queue test" "$OUT"
+run STUB_LITE=restart -- lite lite-test off-jobs-bundled
+assert_eq "a worker crash after delivery fails" 1 "$RC"
+assert_contains "the worker restart is named" "worker was started again" "$OUT"
+run STUB_LITE=idle-restart -- lite lite-test off-nojobs-bundled
+assert_eq "an idle worker restart fails with jobs disabled" 1 "$RC"
+assert_contains "the idle worker restart is named" "worker was started again" "$OUT"
 
 finish

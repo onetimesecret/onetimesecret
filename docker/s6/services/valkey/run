@@ -8,8 +8,8 @@ fi
 
 # Memory only, on loopback only. With no snapshot and no append-only file,
 # stopping the container is what deletes the data. s6 starts the services that
-# need Redis once the check succeeds.
-exec s6-notifyoncheck -d -c 'redis-cli -h 127.0.0.1 ping' redis-server \
+# need Valkey once the check succeeds.
+exec s6-notifyoncheck -d -c 'valkey-cli -h 127.0.0.1 ping' valkey-server \
   --bind 127.0.0.1 -::1 \
   --port 6379 \
   --save '' \

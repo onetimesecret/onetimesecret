@@ -1195,6 +1195,7 @@ smoke-lane"
 full_jobs="\
 .auth-suite
 acme-pebble
+container-lite
 container-validation
 ruby-auth-browser
 ruby-auth-lanes
