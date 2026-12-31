@@ -53,6 +53,7 @@
 require_relative '../../spec_helper'
 require_relative '../integration_spec_helper'
 require 'colonel/application'
+require 'onetime/security/login_rate_limiter'
 
 RSpec.describe 'Colonel API rate limiting (#4329)', type: :integration do
   include Rack::Test::Methods
@@ -307,6 +308,57 @@ RSpec.describe 'Colonel API rate limiting (#4329)', type: :integration do
       # Back as the freed colonel: the bucket is clear, so the operator can act.
       signed_in_as(colonel)
       expect(revoke_all.status).to eq(200), "the operator should be able to act again: #{last_response.body}"
+    end
+  end
+
+  # The 'login' limiter bounds guesses of the account password, which is what the
+  # step-up asks for. It has two tiers (per address, and per address and client
+  # IP) and the reset deletes both, so both are checked for what survives.
+  describe 'the login limiter of the colonel account' do
+    include Onetime::Security::LoginRateLimiter
+
+    let(:client_ip) { '203.0.113.0' }
+
+    def lock_sign_in(email)
+      Onetime::Security::LoginRateLimiter::MAX_ATTEMPTS.times { record_failed_login_attempt!(email, client_ip) }
+      expect { check_login_rate_limit!(email, client_ip) }.to raise_error(Onetime::LimitExceeded)
+    end
+
+    def reset_login(subject)
+      colonel_post('/api/colonel/ratelimit/reset', { kind: 'login', subject: subject }, confirm: "login:#{subject}")
+    end
+
+    after { [colonel, target].each { |cust| clear_login_rate_limit!(cust.email, client_ip) } }
+
+    it 'refuses a colonel clearing the limiter of their OWN account, and the lockout stays' do
+      lock_sign_in(colonel.email)
+      signed_in_as(colonel)
+
+      [colonel.email, colonel.email.upcase, "#{colonel.email}:#{client_ip}"].each do |subject|
+        reset = reset_login(subject)
+        expect(reset.status).to eq(422), "reset of #{subject} must be refused: #{reset.body}"
+        expect(error_body['error']).to match(/sign-in rate limiter of your own account/)
+      end
+
+      expect { check_login_rate_limit!(colonel.email, client_ip) }.to raise_error(Onetime::LimitExceeded)
+    end
+
+    it 'lets a PEER colonel clear it' do
+      lock_sign_in(colonel.email)
+      signed_in_as(create_customer(role: 'colonel'))
+
+      reset = reset_login(colonel.email)
+      expect(reset.status).to eq(200), "a peer reset should be reachable: #{reset.body}"
+      expect { check_login_rate_limit!(colonel.email, client_ip) }.not_to raise_error
+    end
+
+    it 'lets a colonel clear the limiter of a customer account' do
+      lock_sign_in(target.email)
+      signed_in_as(colonel)
+
+      reset = reset_login(target.email)
+      expect(reset.status).to eq(200), "a customer reset should be reachable: #{reset.body}"
+      expect { check_login_rate_limit!(target.email, client_ip) }.not_to raise_error
     end
   end
 
