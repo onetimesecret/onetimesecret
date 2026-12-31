@@ -114,6 +114,18 @@
   const errorId = (field: keyof typeof form) => `${field}-error-${uniqueId.value}`;
   const advancedOptionsId = computed(() => `advanced-options-${uniqueId.value}`);
 
+  function receiptTiming(created: number | Date, ttl: number) {
+    // Create replies carry epoch seconds on the wire and Dates after schema parsing.
+    const createdAt = created instanceof Date ? created.getTime() : Math.trunc(created * 1000);
+    if (!Number.isFinite(createdAt) || createdAt <= 0) return { createdAt: Date.now(), ttl };
+
+    // Keep milliseconds for ordering, but match Receipt#secret_expiration, which
+    // adds the lifetime to whole seconds. The guest list and cache both use
+    // createdAt + ttl * 1000 as their deadline.
+    const expiresAt = (Math.floor(createdAt / 1000) + ttl) * 1000;
+    return { createdAt, ttl: (expiresAt - createdAt) / 1000 };
+  }
+
   const requestError = ref<{ id: string; action: string; message: string }>();
   const {
     form,
@@ -143,8 +155,7 @@
         secretShortid: response.record.secret.shortid,
         shareDomain: response.record.share_domain,
         hasPassphrase,
-        ttl: response.record.secret.secret_ttl,
-        createdAt: Date.now(),
+        ...receiptTiming(response.record.receipt.created, response.record.secret.secret_ttl),
       };
       // Add the message to the store
       localReceiptStore.addReceipt(newMessage);

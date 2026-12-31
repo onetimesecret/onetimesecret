@@ -18,11 +18,11 @@ afterEach(() => {
   localStorage.removeItem('onetimeWorkspaceMode');
 });
 
-function result(id: string) {
+function result(id: string, created: number | Date = Date.now() / 1000) {
   return {
     data: {
       record: {
-        receipt: { identifier: `receipt-${id}`, shortid: 'same' },
+        receipt: { identifier: `receipt-${id}`, shortid: 'same', created },
         secret: { identifier: `secret-${id}`, shortid: 'same', secret_ttl: 300 },
         share_domain: 'fixture.invalid',
       },
@@ -131,6 +131,42 @@ async function returnHome() {
 }
 
 describe('Guest returns to Stay on page with the first request still pending', () => {
+  it('saves server creation times for sorting after reload, even when replies arrive out of order', async () => {
+    const { first, second, checkCurrent } = await returnHome();
+    const start = Math.floor(Date.now() / 1000) - 9;
+    second.resolve(result('second', new Date(start * 1000 + 750)));
+    await flushPromises();
+    first.resolve(result('first', start + 0.25));
+    await flushPromises();
+    await checkCurrent();
+
+    // A reload sorts by the saved times, even for two receipts in the same second.
+    const saved = JSON.parse(sessionStorage.getItem('onetimeReceiptCache')!);
+    expect(saved).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ receiptExtid: 'receipt-first', createdAt: start * 1000 + 250 }),
+        expect.objectContaining({ receiptExtid: 'receipt-second', createdAt: start * 1000 + 750 }),
+      ])
+    );
+  });
+
+  it('does not offer a link or save it when the reply arrives after server expiry', async () => {
+    const { first, second, copies, confirmation } = await returnHome();
+    const now = Math.floor(Date.now() / 1000);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now * 1000);
+    try {
+      // The server expires the link on a whole second even for a fractional creation time.
+      first.resolve(result('first', now - 310));
+      second.resolve(result('second', now - 300 + 0.75));
+      await flushPromises();
+      expect(copies()).toHaveLength(0);
+      expect(confirmation()).toBe(false);
+      expect(sessionStorage.getItem('onetimeReceiptCache')).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it.each([true, false])(
     'keeps the second error through retry (first answers last: %s)',
     async (late) => {
