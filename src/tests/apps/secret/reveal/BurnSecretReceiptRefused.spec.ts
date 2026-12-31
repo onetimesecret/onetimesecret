@@ -7,6 +7,7 @@
 // real ones; only the responses are mocked.
 
 import BurnSecret from '@/apps/secret/reveal/BurnSecret.vue';
+import { watchNavigationAttempts } from '@/router/navigationAttempts';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
@@ -14,10 +15,12 @@ import { useReceiptStore } from '@/shared/stores/receiptStore';
 import guestBurnReceiptRouteOff from '@/tests/contracts/fixtures/api-v3-http/guest-burn-receipt-route-off.json';
 import {
   mockBurnedReceiptDetailsRaw,
+  mockBurnedReceiptRecord,
   mockBurnedReceiptRecordRaw,
   mockReceiptDetailsRaw,
   mockReceiptRecordRaw,
 } from '@/tests/fixtures/receipt.fixture';
+import { dropRouterMockProvides } from '@/tests/utils/routerSetup';
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import {
   AxiosError,
@@ -29,6 +32,8 @@ import type AxiosMockAdapter from 'axios-mock-adapter';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { h } from 'vue';
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import { getRouter } from 'vue-router-mock';
 
 import { createRealI18n, setupTestPinia } from '../../../setup';
@@ -185,6 +190,21 @@ describe('BurnSecret: the server refuses the receipt to a guest', () => {
       expect(document.activeElement).toBe(wrapper.get('[role="alert"]').element);
     });
 
+    // The store can have the receipt of a different secret from an earlier
+    // page. A burn with no receipt is not about that receipt.
+    it('does not show a receipt that the store had before the burn', async () => {
+      useReceiptStore().record = { ...mockBurnedReceiptRecord, is_destroyed: true };
+      axiosMock.onPost(`${ENDPOINT}/burn`).replyOnce(200, guestBurnReceiptRouteOff.body);
+      const wrapper = await open();
+
+      await confirm(wrapper);
+
+      expect(wrapper.get('[role="alert"]').text()).toContain(
+        english.web.secrets.permanently_deleted
+      );
+      expect(links(wrapper)).toEqual(['/']);
+    });
+
     it('keeps the form and the passphrase after a wrong passphrase', async () => {
       axiosMock
         .onPost(`${ENDPOINT}/burn`)
@@ -336,6 +356,56 @@ describe('BurnSecret: the server refuses the receipt to a guest', () => {
     expect(getRouter().push).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Receipt link', params: { receiptIdentifier: ID } })
     );
+  });
+
+  // A navigation that a guard cancelled during the burn stops that redirect.
+  // The visitor is still on the burn page, and the secret is burned.
+  it('shows the burned secret when the page stays after such an answer', async () => {
+    dropRouterMockProvides();
+    useBootstrapStore().$patch({ api: { guest_routes: { receipt: false } } });
+    const blank = { render: () => null };
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: blank },
+        { path: '/receipt/:receiptIdentifier/burn', component: BurnSecret, props: true },
+        { path: '/receipt/:receiptIdentifier', name: 'Receipt link', component: blank },
+      ],
+    });
+    watchNavigationAttempts(router);
+    await router.push(`/receipt/${ID}/burn`);
+    router.beforeEach((to) => to.path !== '/');
+    const push = vi.spyOn(router, 'push');
+    // The visitor tries to leave while the server works on the burn.
+    axiosMock.onPost(`${ENDPOINT}/burn`).replyOnce(async () => {
+      await router.push('/');
+      const record = { ...mockBurnedReceiptRecordRaw, key: ID, identifier: ID, is_destroyed: true };
+      return [200, { success: true, record, details: mockBurnedReceiptDetailsRaw }];
+    });
+    const wrapper = mount(
+      { render: () => h(RouterView) },
+      {
+        attachTo: document.body,
+        global: {
+          plugins: [pinia, createRealI18n({ en: english }), router],
+          provide: { api },
+          stubs: { OIcon: true, RouterView: false, RouterLink: false },
+        },
+      }
+    );
+    await flushPromises();
+
+    await confirm(wrapper);
+
+    expect(push).toHaveBeenCalledExactlyOnceWith('/');
+    expect(router.currentRoute.value.path).toBe(`/receipt/${ID}/burn`);
+    expect(wrapper.find('form').exists()).toBe(false);
+    expect(wrapper.get('[role="alert"]').text()).toContain('Deleted on');
+    // The server gave the receipt, so it does not refuse the receipt page.
+    expect(wrapper.findAll('a').map((link) => link.attributes('href'))).toEqual([
+      `/receipt/${ID}`,
+      '/',
+    ]);
   });
 });
 

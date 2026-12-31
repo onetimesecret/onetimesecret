@@ -85,11 +85,17 @@
   const focusAfterBurn = useRestoreFocus(() => passField.value ?? result.value);
   const confirmBurn = async () => {
     const unseen = isRefusedLoad.value;
+    const before = record.value;
     await (unseen ? burnUnseen() : burn());
     // The server refuses the receipt for a burn that burns nothing. For a
     // page with no receipt, it also does not find a deleted receipt. The
     // page has no more to offer for either.
     if (isRefused.value || (unseen && isUnavailable.value)) loadState.value = 'unavailable';
+    // The server can have newer settings than this page, and answer a burn
+    // with the receipt. Only that answer changes the receipt during a burn
+    // with no receipt, so the page has the receipt of this secret now. It
+    // shows it if it stays: a cancelled navigation stops the redirect.
+    else if (unseen && record.value !== before && record.value?.is_destroyed) loadState.value = 'ready';
     await focusAfterBurn();
   };
 
