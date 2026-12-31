@@ -32,6 +32,7 @@ import {
   updateOrganizationPayloadSchema,
 } from '@/types/organization';
 import { gracefulParse } from '@/utils/schemaValidation';
+import { createEventHook } from '@vueuse/core';
 import { CanceledError, isAxiosError, isCancel } from 'axios';
 import { defineStore } from 'pinia';
 import { computed, ref, shallowReactive, shallowRef, watch } from 'vue';
@@ -112,6 +113,8 @@ function defaultChangeRefused(error: unknown): boolean {
   return status !== undefined && status >= 400 && status < 500 && status !== 408;
 }
 
+export type InvitationChange = { action: 'send' } | { action: 'resend' | 'revoke'; id: string };
+
 /* eslint-disable max-lines-per-function */
 export const useOrganizationStore = defineStore('organization', () => {
   const $api = useApi();
@@ -127,6 +130,14 @@ export const useOrganizationStore = defineStore('organization', () => {
   const defaultUnconfirmed = ref(false);
   const currentOrganizationId = computed(() => currentOrganization.value?.objid);
   const invitations = ref<OrganizationInvitation[]>([]);
+  // A write can outlive the Members page. Share only its lock and outcome,
+  // never the old page's permissions, addresses or draft.
+  const pendingInvitationActions = shallowReactive(new Map<string, symbol>());
+  const invitationFinished = createEventHook<{
+    target: string;
+    change: InvitationChange;
+    outcome: 'success' | 'error' | 'forbidden';
+  }>();
   const _initialized = ref(false);
   // Only a validated full list advances this, never a local change to the default.
   const listRevision = ref(0);
@@ -1264,6 +1275,7 @@ export const useOrganizationStore = defineStore('organization', () => {
    */
   function $reset() {
     pendingUpdates.clear();
+    pendingInvitationActions.clear();
     pendingDetails.clear();
     lastSettingsSave.value = null;
     abort();
@@ -1353,6 +1365,8 @@ export const useOrganizationStore = defineStore('organization', () => {
     currentOrganization,
     lastSettingsSave,
     invitations,
+    pendingInvitationActions,
+    invitationFinished,
     loading,
     _initialized,
 
