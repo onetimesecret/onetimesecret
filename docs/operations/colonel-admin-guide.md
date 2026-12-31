@@ -302,6 +302,9 @@ DELETE /api/colonel/elevation   → ends the window early
   mode** the password probe is not reachable from the API layer, so every account
   there counts as password-holding and `recent_auth` is unavailable —
   a full-mode SSO-only fleet uses `COLONEL_ELEVATION_ENABLED=false`.
+  Where password sign-in is offered, such a colonel can instead set a password
+  with the emailed link (**Settings → Security → Set password**). A signed-in
+  session alone cannot set one.
   `GET /api/colonel/elevation` reports `password_available` and `factors` for the
   calling account, so the console can say which of these applies.
 - **The console does not poll this endpoint**, and must not be made to. Every
@@ -467,8 +470,8 @@ The app logs `[system_role] role not in force` with the reason
 `admin_session_expired`. Password re-authentication in the console, or a new
 sign-in, brings the role back. Existing API keys have no sign-in time and are not
 affected, but the account cannot make a new API key or bearer token until then:
-both answer 403. An account with no password cannot add a password or a passkey
-until it has signed in again. The idle bound does none of this, because each
+both answer 403. An account with no password cannot add a passkey until it has
+signed in again. The idle bound does none of this, because each
 request to those routes moves its clock.
 
 **Recovery: re-enter your password, or sign in again.** Either restarts both
