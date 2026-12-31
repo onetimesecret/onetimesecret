@@ -3,7 +3,9 @@
 import RecentSecretsTable from '@/apps/secret/components/RecentSecretsTable.vue';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
+import { SupersededBurnError, useReceiptStore } from '@/shared/stores/receiptStore';
 import { captureAppLogs } from '@/tests/utils/appLogs';
+import { mockReceiptRecord } from '@tests/fixtures/receipt.fixture';
 import { createRealI18n, setupTestPinia } from '@tests/setup';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { readFileSync } from 'node:fs';
@@ -389,6 +391,110 @@ describe('guest receipt storage', () => {
 });
 
 describe('guest receipt status checks', () => {
+  async function leaveBeforeBurnReply() {
+    useBootstrapStore().site_host = 'localhost';
+    const store = useReceiptStore();
+    store.setApiMode('public');
+    store.record = { ...mockReceiptRecord, identifier: 'receipt-a', key: 'receipt-a' };
+    let loseReply!: () => void;
+    const response = new Promise<[number, object]>((_, reject) => {
+      loseReply = () => reject(new Error('Network Error'));
+    });
+    mock.onPost('/api/v3/guest/receipt/receipt-a/burn').replyOnce(() => response);
+    const request = store.burn('receipt-a');
+    store.$reset();
+    store.setApiMode('authenticated');
+    const table = await showTable();
+    expect(table.get('li').text()).toContain('NEW');
+    expect(table.get('li').text()).toContain('COPY');
+    return { table, loseReply, request };
+  }
+
+  const active = { identifier: 'receipt-a', shortid: 'a', secret_shortid: 'a', is_burned: false };
+
+  it('ignores an active status read started before the burn reply was lost', async () => {
+    let finish!: () => void;
+    const early = new Promise<[number, object]>((resolve) => {
+      finish = () => resolve([200, { records: [active], count: 1 }]);
+    });
+    mock.onPost(endpoint).replyOnce(() => early);
+    const { table, loseReply, request } = await leaveBeforeBurnReply();
+    mock.onPost(endpoint).replyOnce(503);
+    loseReply();
+    await expect(request).rejects.toBeInstanceOf(SupersededBurnError);
+    await flushPromises();
+    finish();
+    await flushPromises();
+    expect(table.get('li').text()).toContain('UNKNOWN');
+    expect(table.get('li').text()).not.toMatch(/COPY|OPEN/);
+    expect(table.get(retry).attributes('aria-disabled')).not.toBe('true');
+  });
+
+  it('does not check or recreate a dismissed receipt after losing the burn reply', async () => {
+    mock.onPost(endpoint).replyOnce(200, { records: [active], count: 1 });
+    const { table, loseReply, request } = await leaveBeforeBurnReply();
+    useLocalReceiptStore().clearReceipts();
+    loseReply();
+    await expect(request).rejects.toBeInstanceOf(SupersededBurnError);
+    await flushPromises();
+    expect(mock.history.post).toHaveLength(2);
+    expect(table.find('li').exists()).toBe(false);
+  });
+
+  it('checks again after Back loses a burn reply and retires the burned link', async () => {
+    mock.onPost(endpoint).replyOnce(200, { records: [active], count: 1 });
+    mock.onPost(endpoint).replyOnce(200, { records: [{ ...active, is_burned: true }], count: 1 });
+    const { table, loseReply, request } = await leaveBeforeBurnReply();
+    loseReply();
+    await expect(request).rejects.toBeInstanceOf(SupersededBurnError);
+    await flushPromises();
+    expect(table.get('li').text()).toContain('BURNED');
+    expect(table.get('li').text()).not.toMatch(/COPY|OPEN/);
+    expect(mock.history.post.map((r) => r.url)).toEqual([
+      '/api/v3/guest/receipt/receipt-a/burn',
+      endpoint,
+      endpoint,
+    ]);
+    expect(useReceiptStore().record).toBeNull();
+    expect(useLocalReceiptStore().localReceipts[0].isBurned).toBe(true);
+  });
+
+  it('withholds only the uncertain link until retry confirms it is still active', async () => {
+    mock.onPost(endpoint).replyOnce(200, { records: [active], count: 1 });
+    const { table, loseReply, request } = await leaveBeforeBurnReply();
+    const fail = delayFailedCheck();
+    addReceipt('b');
+    loseReply();
+    await expect(request).rejects.toBeInstanceOf(SupersededBurnError);
+    await flushPromises();
+    const uncertain = () => table.findAll('li')[1].text();
+    expect(uncertain()).toContain('UNKNOWN');
+    expect(uncertain()).not.toMatch(/COPY|OPEN/);
+    expect(JSON.parse(mock.history.post[2].data).identifiers).toEqual(['receipt-a']);
+    fail();
+    await flushPromises();
+    expect(uncertain()).not.toMatch(/COPY|OPEN/);
+    expect(table.findAll('li')[0].text()).toContain('COPY');
+    expect(table.findAll('li')[0].text()).toContain('NEW');
+    mock.onPost(endpoint).replyOnce(200, { records: [], count: 0 });
+    await table.get(retry).trigger('click');
+    await flushPromises();
+    expect(uncertain()).not.toMatch(/COPY|OPEN/);
+    const other = { ...active, identifier: 'receipt-b' };
+    const incomplete = { ...active, is_burned: undefined };
+    mock.onPost(endpoint).replyOnce(200, { records: [other, incomplete], count: 2 });
+    await table.get(retry).trigger('click');
+    await flushPromises();
+    expect(uncertain()).not.toMatch(/COPY|OPEN/);
+    mock.onPost(endpoint).replyOnce(200, { records: [other, active], count: 2 });
+    await table.get(retry).trigger('click');
+    await flushPromises();
+    expect(uncertain()).toContain('NEW');
+    expect(uncertain()).toContain('COPY');
+    expect(uncertain()).toContain('OPEN');
+    expect(table.find(retry).exists()).toBe(false);
+  });
+
   it('flags an outdated row on return and retries without losing it or changing a new link', async () => {
     mock.onPost(endpoint).replyOnce(200, {
       records: [{ identifier: 'receipt-a', shortid: 'a', secret_shortid: 'a' }],

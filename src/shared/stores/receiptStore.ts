@@ -334,15 +334,20 @@ export const useReceiptStore = defineStore('receipt', () => {
     }
   }
 
-  function trackListBurn(key: string): (row?: Receipt) => void {
+  function trackListBurn(key: string) {
     if (apiMode.value === 'public') {
       const local = useLocalReceiptStore();
-      return () => local.markReceiptBurned(key);
+      return {
+        updateList: () => local.markReceiptBurned(key),
+        recheck: () => local.recheckBurn(key),
+      };
     }
     // The account's list takes its values from the receipt of the burn.
     const track = useReceiptListStore().trackBurn(key);
-    return (row) => {
-      if (row) track(row);
+    return {
+      updateList(row?: Receipt) {
+        if (row) track(row);
+      },
     };
   }
 
@@ -400,7 +405,7 @@ export const useReceiptStore = defineStore('receipt', () => {
     // secret may still be active, so it is reported as a SupersededBurnError
     // without changing the state the newer view reads.
     const version = fetchVersion;
-    const updateList = trackListBurn(key);
+    const { updateList, recheck } = trackListBurn(key);
     const request = $api.post(getEndpoint(`/receipt/${key}/burn`), {
       passphrase,
       continue: true,
@@ -412,7 +417,11 @@ export const useReceiptStore = defineStore('receipt', () => {
     try {
       answer = readBurnAnswer((await request).data);
     } catch (error) {
-      if (version !== fetchVersion) throw new SupersededBurnError(error);
+      if (version !== fetchVersion) {
+        // Back may have refreshed the list before the server handled the POST.
+        recheck?.();
+        throw new SupersededBurnError(error);
+      }
       throw error;
     } finally {
       pending.delete(request);

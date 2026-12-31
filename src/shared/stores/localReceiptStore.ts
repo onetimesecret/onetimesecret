@@ -6,6 +6,7 @@ import {
 } from '@/schemas/contracts/secret';
 import {
   guestReceiptsResponseSchema,
+  type GuestReceiptsResponse,
   storedLocalReceiptSchema,
   storedLocalReceiptsArraySchema,
   type LocalReceipt,
@@ -25,6 +26,7 @@ export type LocalReceiptStore = {
   _initialized: boolean;
   localReceipts: LocalReceipt[];
   uncheckedIds: Set<string>;
+  uncertainBurnIds: Set<string>;
   statusCheckPending: boolean;
   saveFailed: boolean;
   dismissFailed: boolean;
@@ -45,6 +47,7 @@ export type LocalReceiptStore = {
   markAsPreviewed: (secretExtid: string) => void;
   markAsRevealed: (secretExtid: string) => void;
   markReceiptBurned: (receiptExtid: string) => void;
+  recheckBurn: (receiptExtid: string) => void;
   refreshReceiptStatuses: () => Promise<boolean>;
   clearReceipts: (options?: { dismiss?: boolean }) => void;
   setWorkspaceMode: (enabled: boolean) => void;
@@ -278,6 +281,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
   const localReceipts = ref<LocalReceipt[]>(initialReceipts ?? []);
   // Transient status checks use local row IDs and stay out of sessionStorage.
   const uncheckedIds = shallowRef(new Set<string>());
+  const uncertainBurnIds = ref(new Set<string>());
   const statusCheckPending = ref(false);
   let latestCheck = 0;
   const workspaceMode = ref(loadWorkspaceModePreference());
@@ -387,10 +391,10 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
    *
    * @param options Optional store options
    * @returns Object containing initialization status
+
    */
   function init() {
     if (_initialized.value) return { isInitialized };
-
 
     _initialized.value = true;
     return { isInitialized };
@@ -474,6 +478,26 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
     delete receipt.secretExtid;
   }
 
+  // Recheck only this row. If we supersede a pending list read, include its
+  // rows too so their warnings and busy state still get a current answer.
+  function recheckBurn(receiptExtid: string) {
+    const row = localReceipts.value.find((r) => r.receiptExtid === receiptExtid);
+    if (!row || row.isBurned || row.isRevealed) return;
+    uncertainBurnIds.value.add(row.id);
+    if (statusCheckPending.value) void refreshReceiptStatuses();
+    else void checkStatuses([row], new Set(uncheckedIds.value));
+  }
+
+  function confirmsStatus(id: string, row: GuestReceiptsResponse['records'][number]) {
+    if (!uncertainBurnIds.value.has(id)) return true;
+    // An omitted flag cannot establish that sharing is safe again.
+    return (
+      row.is_burned ||
+      row.is_revealed ||
+      (row.is_burned === false && !row.is_destroyed && !row.is_expired)
+    );
+  }
+
   /**
    * Refreshes the status of all stored receipts from the server.
    * Calls POST /api/v3/guest/receipts with receipt identifiers to get current status.
@@ -481,14 +505,37 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
    *
    * @returns true if refresh succeeded, false if it failed (stale data shown)
    */
-  async function refreshReceiptStatuses(): Promise<boolean> {
-    if (localReceipts.value.length === 0) return true;
+  function refreshReceiptStatuses(): Promise<boolean> {
+    return checkStatuses(localReceipts.value, new Set());
+  }
+
+  function applyStatus(local: LocalReceipt, row: GuestReceiptsResponse['records'][number]) {
+    let changed = false;
+    if (row.is_previewed && !local.isPreviewed) {
+      local.isPreviewed = true;
+      changed = true;
+    }
+    if (row.is_revealed && !local.isRevealed) {
+      local.isRevealed = true;
+      changed = true;
+    }
+    if (row.is_burned && !local.isBurned) {
+      local.isBurned = true;
+      delete local.secretExtid;
+      changed = true;
+    }
+    return changed;
+  }
+
+  async function checkStatuses(rows: LocalReceipt[], unchecked: Set<string>): Promise<boolean> {
+    if (rows.length === 0) return true;
 
     // A retry can overlap a tab return. Only the latest check controls the
     // warning and busy state. A receipt added mid-request is outside this batch.
     const check = ++latestCheck;
-    const unchecked = new Set(localReceipts.value.map((r) => r.id));
-    const identifiers = localReceipts.value.map((r) => r.receiptExtid);
+    const requested = new Map(rows.map((r) => [r.receiptExtid, r.id]));
+    for (const id of requested.values()) unchecked.add(id);
+    const identifiers = [...requested.keys()];
     statusCheckPending.value = true;
 
     try {
@@ -513,27 +560,12 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
       // Update local receipts with server status
       // Match on full receipt identifier (returned as 'identifier' in safe_dump)
       for (const serverRecord of records) {
-        const localIndex = localReceipts.value.findIndex(
-          (r) => r.receiptExtid === serverRecord.identifier
-        );
-        if (localIndex === -1) continue;
-
-        const local = localReceipts.value[localIndex];
+        const id = requested.get(serverRecord.identifier);
+        const local = localReceipts.value.find((r) => r.id === id);
+        if (!local) continue;
         // A valid response can omit a receipt. Only a match confirms its status.
-        unchecked.delete(local.id);
-        // Only update if status changed
-        if (serverRecord.is_previewed && !local.isPreviewed) {
-          localReceipts.value[localIndex].isPreviewed = true;
-          hasUpdates = true;
-        }
-        if (serverRecord.is_revealed && !local.isRevealed) {
-          localReceipts.value[localIndex].isRevealed = true;
-          hasUpdates = true;
-        }
-        if (serverRecord.is_burned && !local.isBurned) {
-          localReceipts.value[localIndex].isBurned = true;
-          hasUpdates = true;
-        }
+        if (confirmsStatus(local.id, serverRecord)) unchecked.delete(local.id);
+        if (applyStatus(local, serverRecord)) hasUpdates = true;
       }
 
       // Trigger reactivity if any updates occurred
@@ -551,6 +583,9 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
 
   function finishStatusCheck(check: number, unchecked: Set<string>) {
     if (check !== latestCheck) return;
+    for (const id of uncertainBurnIds.value) {
+      if (!unchecked.has(id)) uncertainBurnIds.value.delete(id);
+    }
     uncheckedIds.value = unchecked;
     statusCheckPending.value = false;
   }
@@ -560,6 +595,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
    */
   function clearReceipts({ dismiss = false }: { dismiss?: boolean } = {}) {
     latestCheck++;
+    uncertainBurnIds.value.clear();
     uncheckedIds.value = new Set();
     statusCheckPending.value = false;
     clearSaveErrors();
@@ -633,6 +669,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
     _initialized,
     localReceipts,
     uncheckedIds,
+    uncertainBurnIds,
     statusCheckPending,
     saveFailed,
     dismissFailed,
@@ -653,6 +690,7 @@ export const useLocalReceiptStore = defineStore('localReceipt', () => {
     markAsPreviewed,
     markAsRevealed,
     markReceiptBurned,
+    recheckBurn,
     refreshReceiptStatuses,
     clearReceipts,
     setWorkspaceMode,
