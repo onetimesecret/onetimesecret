@@ -26,7 +26,7 @@
     burn,
     burnUnseen,
     reset,
-  } = useReceipt(props.receiptIdentifier);
+  } = useReceipt(props.receiptIdentifier, { showsReceiptRefusal: true });
 
   // A failed GET can leave an earlier receipt in the store. Capture this
   // load separately because later form errors use the same error ref.
@@ -78,17 +78,19 @@
     await focusResult();
   };
 
+  // The loading state replaces the form during a burn, and focus with it.
+  // After the burn, focus goes to the passphrase field of the form that came
+  // back, or to what the page shows in its place.
+  const passField = ref<HTMLElement | null>(null);
+  const focusAfterBurn = useRestoreFocus(() => passField.value ?? result.value);
   const confirmBurn = async () => {
-    if (!isRefusedLoad.value) {
-      await burn();
-      return;
-    }
-    await burnUnseen();
-    // The server refuses a burn that burns nothing, and it does not find a
-    // deleted receipt. The page has no more to offer for either.
-    if (isRefused.value || isUnavailable.value) loadState.value = 'unavailable';
-    // The loading state replaced the form, and focus with it.
-    if (!showsForm.value) await focusResult();
+    const unseen = isRefusedLoad.value;
+    await (unseen ? burnUnseen() : burn());
+    // The server refuses the receipt for a burn that burns nothing. For a
+    // page with no receipt, it also does not find a deleted receipt. The
+    // page has no more to offer for either.
+    if (isRefused.value || (unseen && isUnavailable.value)) loadState.value = 'unavailable';
+    await focusAfterBurn();
   };
 
   onMounted(load);
@@ -230,11 +232,11 @@
             type="password"
             v-model="passphrase"
             id="passField"
+            ref="passField"
             class="w-full rounded-md
               border border-gray-300 bg-white px-3 py-2
               focus:outline-none focus:ring-2 focus:ring-brand-500
-              dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
-            :aria-describedby="asksPassphrase ? 'password-hint' : undefined" />
+              dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200" />
         </div>
         <!-- prettier-ignore-attribute class -->
         <button

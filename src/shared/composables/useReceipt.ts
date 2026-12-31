@@ -24,6 +24,11 @@ interface ReceiptOptions {
    * When false/undefined, auto-detects based on auth state.
    */
   usePublicApi?: boolean;
+  /**
+   * The view shows the server's refusal of the receipt to a guest itself
+   * (see `isRefused`). The composable then shows no notification for it.
+   */
+  showsReceiptRefusal?: boolean;
 }
 
 /**
@@ -107,16 +112,18 @@ function useBurnRequest(view: {
       await reportLateBurnFailure(err.cause);
       return;
     }
-    // While a guard is pending, keep the terminal receipt for a cancelled
-    // navigation without overriding the user's destination.
-    if (result === undefined || attempt === null || attempt !== navigationAttempt(router)) return;
+    if (result === undefined) return;
     // An answer with no receipt comes from a server that refuses the
     // receipt view to this guest. The view stays where it is, and shows
-    // the burned receipt from the store if it has one.
+    // the burned receipt from the store if it has one. A navigation that
+    // was cancelled leaves the same view, so that view learns this too.
     if (!('record' in result)) {
       receiptWithheld.value = true;
       return;
     }
+    // While a guard is pending, keep the terminal receipt for a cancelled
+    // navigation without overriding the user's destination.
+    if (attempt === null || attempt !== navigationAttempt(router)) return;
 
     await router.push({
       name: 'Receipt link',
@@ -161,7 +168,11 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) 
   const receiptWithheld = ref(false);
 
   const defaultAsyncHandlerOptions: AsyncHandlerOptions = {
-    notify: (message, severity) => notifications.show(message, severity as NotificationSeverity, 'top'),
+    notify: (message, severity) => {
+      // The error callback runs first, so `error` is the error of this call.
+      if (options?.showsReceiptRefusal && isRefused.value) return;
+      notifications.show(message, severity as NotificationSeverity, 'top');
+    },
     setLoading: (loading) => (isLoading.value = loading),
     onError: (err) => (error.value = err),
   };

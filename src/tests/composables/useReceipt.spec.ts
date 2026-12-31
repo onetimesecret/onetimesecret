@@ -235,6 +235,35 @@ describe('useReceipt', () => {
       expect(router.currentRoute.value.fullPath).toBe('/receipt/abc');
     });
 
+    // The navigation went nowhere, so the view is still there. The secret
+    // is burned, and the view must show that.
+    it('tells the view about an answer with no receipt after a cancelled navigation', async () => {
+      const { createRouter, createMemoryHistory } =
+        await vi.importActual<typeof import('vue-router')>('vue-router');
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/receipt/:receiptIdentifier', name: 'Receipt link', component: {} },
+          { path: '/away', component: {} },
+        ],
+      });
+      watchNavigationAttempts(router);
+      await router.push('/receipt/abc');
+      router.beforeEach((to) => to.path !== '/away');
+      const push = vi.spyOn(router, 'push');
+      vi.mocked(useRouter).mockReturnValueOnce(router);
+      vi.mocked(useReceiptStore().burn).mockImplementationOnce(async () => {
+        await router.push('/away');
+        return burnOutcomeResponseSchema.parse(guestBurnReceiptRouteOff.body);
+      });
+
+      const { burn, receiptWithheld } = useReceipt('abc');
+      await burn();
+
+      expect(receiptWithheld.value).toBe(true);
+      expect(push).toHaveBeenCalledExactlyOnceWith('/away');
+    });
+
     it('should include timestamp in redirect query', async () => {
       const { burn } = useReceipt('test-key');
       vi.useFakeTimers();
@@ -456,6 +485,42 @@ describe('useReceipt', () => {
         expect(isRefused.value).toBe(false);
       }
     );
+
+    // A view can show the refusal itself: the burn page offers its form, or
+    // says that the information is not available.
+    describe('the notification', () => {
+      const show = vi.fn();
+
+      beforeEach(() => {
+        vi.mocked(useNotificationsStore).mockReturnValue({ show } as unknown as ReturnType<
+          typeof useNotificationsStore
+        >);
+      });
+
+      it('shows the refusal of the receipt for a view that does not show it', async () => {
+        store.fetch.mockRejectedValueOnce(refusedWith('GUEST_RECEIPT_DISABLED'));
+
+        await useReceipt('test-key').fetch();
+
+        expect(show).toHaveBeenCalledExactlyOnceWith('Refused', expect.any(String), 'top');
+      });
+
+      it('shows no refusal of the receipt for a view that shows it', async () => {
+        store.fetch.mockRejectedValueOnce(refusedWith('GUEST_RECEIPT_DISABLED'));
+
+        await useReceipt('test-key', { showsReceiptRefusal: true }).fetch();
+
+        expect(show).not.toHaveBeenCalled();
+      });
+
+      it('shows a different refusal for a view that shows the refusal of the receipt', async () => {
+        store.fetch.mockRejectedValueOnce(refusedWith('GUEST_ROUTES_DISABLED'));
+
+        await useReceipt('test-key', { showsReceiptRefusal: true }).fetch();
+
+        expect(show).toHaveBeenCalledExactlyOnceWith('Refused', expect.any(String), 'top');
+      });
+    });
 
     it('is false again after a burn with no receipt that the server permits', async () => {
       store.fetch.mockRejectedValueOnce(refusedWith('GUEST_RECEIPT_DISABLED'));

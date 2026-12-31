@@ -7,12 +7,15 @@
 // real ones; only the responses are mocked.
 
 import BurnSecret from '@/apps/secret/reveal/BurnSecret.vue';
+import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useReceiptStore } from '@/shared/stores/receiptStore';
 import guestBurnReceiptRouteOff from '@/tests/contracts/fixtures/api-v3-http/guest-burn-receipt-route-off.json';
 import {
   mockBurnedReceiptDetailsRaw,
   mockBurnedReceiptRecordRaw,
+  mockReceiptDetailsRaw,
   mockReceiptRecordRaw,
 } from '@/tests/fixtures/receipt.fixture';
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
@@ -25,7 +28,7 @@ import {
 import type AxiosMockAdapter from 'axios-mock-adapter';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getRouter } from 'vue-router-mock';
 
 import { createRealI18n, setupTestPinia } from '../../../setup';
@@ -68,47 +71,53 @@ const refuse =
 
 enableAutoUnmount(afterEach);
 
-describe('BurnSecret: the server refuses the receipt to a guest', () => {
-  let api: AxiosInstance;
-  let axiosMock: AxiosMockAdapter;
-  let pinia: Awaited<ReturnType<typeof setupTestPinia>>['pinia'];
+let api: AxiosInstance;
+let axiosMock: AxiosMockAdapter;
+let pinia: Awaited<ReturnType<typeof setupTestPinia>>['pinia'];
 
-  beforeEach(async () => {
-    const setup = await setupTestPinia();
-    api = setup.api;
-    axiosMock = setup.axiosMock as AxiosMockAdapter;
-    pinia = setup.pinia;
+beforeEach(async () => {
+  const setup = await setupTestPinia();
+  api = setup.api;
+  axiosMock = setup.axiosMock as AxiosMockAdapter;
+  pinia = setup.pinia;
+});
+
+const open = async () => {
+  const wrapper = mount(BurnSecret, {
+    // Focus only works on elements that are in the document.
+    attachTo: document.body,
+    props: { receiptIdentifier: ID },
+    global: {
+      plugins: [pinia, createRealI18n({ en: english })],
+      provide: { api },
+      stubs: { OIcon: true },
+    },
   });
+  await flushPromises();
+  return wrapper;
+};
 
-  const open = async () => {
-    const wrapper = mount(BurnSecret, {
-      // Focus only works on elements that are in the document.
-      attachTo: document.body,
-      props: { receiptIdentifier: ID },
-      global: {
-        plugins: [pinia, createRealI18n({ en: english })],
-        provide: { api },
-        stubs: { OIcon: true },
-      },
-    });
-    await flushPromises();
-    return wrapper;
-  };
+const confirm = async (wrapper: VueWrapper) => {
+  await wrapper.get('form').trigger('submit');
+  await flushPromises();
+};
 
-  const confirm = async (wrapper: VueWrapper) => {
-    await wrapper.get('form').trigger('submit');
-    await flushPromises();
-  };
+/** The body of each burn request so far, in order. */
+const burns = () => axiosMock.history.post.map((request) => JSON.parse(request.data));
 
-  /** The body of each burn request so far, in order. */
-  const burns = () => axiosMock.history.post.map((request) => JSON.parse(request.data));
+/** The text of each notification that the page showed so far. */
+const watchNotifications = () => {
+  const show = vi.spyOn(useNotificationsStore(), 'show');
+  return () => show.mock.calls.map(([message]) => message);
+};
 
-  /** Where each link on the page goes. The test setup stubs RouterLink. */
-  const links = (wrapper: VueWrapper) =>
-    wrapper
-      .findAll('a, router-link-stub')
-      .map((link) => link.attributes('href') ?? link.attributes('to'));
+/** Where each link on the page goes. The test setup stubs RouterLink. */
+const links = (wrapper: VueWrapper) =>
+  wrapper
+    .findAll('a, router-link-stub')
+    .map((link) => link.attributes('href') ?? link.attributes('to'));
 
+describe('BurnSecret: the server refuses the receipt to a guest', () => {
   describe('when the settings of the site have the guest receipt route off', () => {
     beforeEach(() => {
       useBootstrapStore().$patch({ api: { guest_routes: { receipt: false } } });
@@ -190,13 +199,33 @@ describe('BurnSecret: the server refuses the receipt to a guest', () => {
       expect((wrapper.get(PASSPHRASE).element as HTMLInputElement).value).toBe('wrong');
     });
 
+    // The loading state replaces the form during the request. The form that
+    // comes back has new elements, so the page puts the focus in it again.
+    it('puts the focus in the passphrase field again after a wrong passphrase', async () => {
+      axiosMock
+        .onPost(`${ENDPOINT}/burn`)
+        .replyOnce(refuse(422, { error: 'Double check that passphrase', error_type: 'FormError' }));
+      const notifications = watchNotifications();
+      const wrapper = await open();
+      (wrapper.get(PASSPHRASE).element as HTMLInputElement).focus();
+
+      await confirm(wrapper);
+
+      expect(document.activeElement).toBe(wrapper.get(PASSPHRASE).element);
+      expect(notifications()).toEqual(['Double check that passphrase']);
+    });
+
     // The server refuses a burn that burns nothing: the secret was revealed,
     // burned or expired before, and the answer would be a read of the receipt.
     it('says that the information is not available after a refused burn', async () => {
       axiosMock.onPost(`${ENDPOINT}/burn`).replyOnce(refuse(403, RECEIPT_REFUSED));
+      const notifications = watchNotifications();
       const wrapper = await open();
 
       await confirm(wrapper);
+
+      // The page says it. A notification with the refusal adds nothing.
+      expect(notifications()).toEqual([]);
 
       expect(wrapper.find('form').exists()).toBe(false);
       expect(wrapper.get('[role="alert"]').text()).toContain(
@@ -249,9 +278,12 @@ describe('BurnSecret: the server refuses the receipt to a guest', () => {
   describe('when only the server tells that the guest receipt route is off', () => {
     it('shows the burn form after the refused read', async () => {
       axiosMock.onGet(ENDPOINT).reply(refuse(403, RECEIPT_REFUSED));
+      const notifications = watchNotifications();
 
       const wrapper = await open();
 
+      // The form works, so the page shows no notification about the refusal.
+      expect(notifications()).toEqual([]);
       expect(axiosMock.history.get).toHaveLength(1);
       expect(wrapper.find('form').exists()).toBe(true);
       expect(wrapper.find(PASSPHRASE).exists()).toBe(true);
@@ -278,10 +310,13 @@ describe('BurnSecret: the server refuses the receipt to a guest', () => {
         .onGet(ENDPOINT)
         .reply(refuse(403, refusal('GUEST_ROUTES_DISABLED', 'Guest API access is disabled')));
 
+      const notifications = watchNotifications();
+
       const wrapper = await open();
 
       expect(wrapper.find('form').exists()).toBe(false);
       expect(wrapper.find(RETRY).exists()).toBe(true);
+      expect(notifications()).toEqual(['Guest API access is disabled']);
     });
   });
 
@@ -301,5 +336,79 @@ describe('BurnSecret: the server refuses the receipt to a guest', () => {
     expect(getRouter().push).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Receipt link', params: { receiptIdentifier: ID } })
     );
+  });
+});
+
+describe('BurnSecret: the guest receipt route is off, and the page has the receipt', () => {
+  // The page read the receipt, and then the site switched the guest receipt
+  // route off. The server refuses a burn that burns nothing.
+  describe('when the setting changed after the page read the receipt', () => {
+    beforeEach(() => {
+      axiosMock.onGet(ENDPOINT).reply(200, {
+        record: { ...mockReceiptRecordRaw, secret_state: 'new' },
+        details: mockReceiptDetailsRaw,
+      });
+    });
+
+    it('says that the information is not available after a refused burn', async () => {
+      axiosMock.onPost(`${ENDPOINT}/burn`).replyOnce(refuse(403, RECEIPT_REFUSED));
+      const notifications = watchNotifications();
+      const wrapper = await open();
+
+      await confirm(wrapper);
+
+      expect(wrapper.find('form').exists()).toBe(false);
+      expect(wrapper.get('[role="alert"]').text()).toContain(
+        english.web.secrets.information_no_longer_available
+      );
+      expect(wrapper.find(RETRY).exists()).toBe(false);
+      expect(links(wrapper)).toEqual(['/']);
+      expect(notifications()).toEqual([]);
+      expect(document.activeElement).toBe(wrapper.get('[role="alert"]').element);
+    });
+
+    it('moves the focus to the result of a burn answered with no receipt', async () => {
+      axiosMock.onPost(`${ENDPOINT}/burn`).replyOnce(200, guestBurnReceiptRouteOff.body);
+      const wrapper = await open();
+
+      await confirm(wrapper);
+
+      expect(document.activeElement).toBe(wrapper.get('[role="alert"]').element);
+    });
+
+    it('keeps the form after a receipt that is not found, as before', async () => {
+      axiosMock.onPost(`${ENDPOINT}/burn`).replyOnce(refuse(404, { error: 'Not found' }));
+      const wrapper = await open();
+
+      await confirm(wrapper);
+
+      expect(wrapper.find('form').exists()).toBe(true);
+    });
+  });
+
+  // The guest route settings are about a visitor without an account.
+  describe('for an account while the guest receipt route is off', () => {
+    const ACCOUNT_ENDPOINT = `/api/v3/receipt/${ID}`;
+
+    beforeEach(() => {
+      useBootstrapStore().$patch({ api: { guest_routes: { receipt: false } } });
+      useBootstrapStore().authStatus = 'authenticated';
+      // A real refresh has no answer here and leaves a retry timer.
+      vi.spyOn(useAuthStore(), 'refresh').mockResolvedValue('applied');
+      axiosMock.onGet(ACCOUNT_ENDPOINT).reply(200, {
+        record: { ...mockReceiptRecordRaw, secret_state: 'new' },
+        details: mockReceiptDetailsRaw,
+      });
+    });
+
+    it('reads the receipt and shows the form of that secret, as before', async () => {
+      const wrapper = await open();
+
+      expect(axiosMock.history.get.map((request) => request.url)).toEqual([ACCOUNT_ENDPOINT]);
+      expect(wrapper.find('form').exists()).toBe(true);
+      // This secret has no passphrase, and the page knows it.
+      expect(wrapper.find(PASSPHRASE).exists()).toBe(false);
+      expect(links(wrapper)).toEqual([`/${mockReceiptRecordRaw.receipt_path}`]);
+    });
   });
 });
