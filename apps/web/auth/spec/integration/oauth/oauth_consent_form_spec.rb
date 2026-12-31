@@ -389,6 +389,90 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
     end
   end
 
+  context 'when the person chooses a different account', :aggregate_failures do
+    let(:authorize_params) { super().merge(scope: 'openid email offline_access', prompt: 'consent') }
+    let(:other_email)      { unique_test_email('oauth-consent-other') }
+
+    # The button is part of the form data only when the person presses it.
+    def open_account_form
+      form   = consent_form.document.at_css('#use-different-account-form')
+      fields = form.css('input[name], button[name]').map { |field| [field['name'], field['value']] }
+      [form['action'], fields]
+    end
+
+    def follow_redirect_as_browser
+      location = last_response.headers['Location']
+      use_browser_headers
+      get location
+      last_response
+    end
+
+    def sign_in_return_path
+      location = URI(follow_redirect_as_browser.headers['Location'])
+      expect(location.path).to eq('/signin')
+      URI.decode_www_form(location.query).to_h['redirect']
+    end
+
+    it 'signs the person out and returns to the same request with the other account' do
+      other_id = seed_account_with_password(other_email)
+      response = submit(*open_account_form)
+
+      expect(response.status).to eq(302)
+      expect(URI(response.headers['Location']).path).to eq('/auth/authorize')
+      return_path = sign_in_return_path
+      expect(URI.decode_www_form(URI(return_path).query).to_h).to eq(authorize_params.transform_keys(&:to_s))
+      expect(auth_db[:account_active_session_keys].where(account_id: @account_id).count).to eq(0)
+
+      csrf_login(other_email)
+      use_browser_headers
+      get return_path
+      page = Nokogiri::HTML(last_response.body)
+      expect(page.at_css('main').text).to include(other_email)
+      expect(page.at_css('main').text).not_to include(email)
+      expect(page.css('input[value="offline_access"]').size).to eq(1)
+
+      expect(submit(*open_consent_form).status).to eq(302)
+      expect(grants.count).to eq(0)
+      expect(auth_db[:oauth_grants].where(account_id: other_id).count).to eq(1)
+    end
+
+    it 'works when the client leaves the permissions to their default' do
+      authorize_params.delete(:scope)
+
+      expect(URI(submit(*open_account_form).headers['Location']).path).to eq('/auth/authorize')
+      expect(sign_in_return_path).to start_with('/auth/authorize?')
+    end
+
+    it 'asks for one sign-in only when the client sent prompt=login' do
+      # The first visit signs the person out; the second shows the form.
+      authorize_params[:prompt] = 'login'
+      use_browser_headers
+      get '/auth/authorize', authorize_params
+      csrf_login(email)
+      submit(*open_account_form)
+      return_path               = sign_in_return_path
+
+      csrf_login(email)
+      use_browser_headers
+      get return_path
+      expect(last_response.status).to eq(200)
+    end
+
+    it 'refuses the request without its token and keeps the person signed in' do
+      action, fields = open_account_form
+      response       = submit(action, fields.reject { |field| field.first == '_csrf' })
+
+      expect(response.status).to eq(403)
+      expect(consent_form).not_to be_nil
+    end
+
+    it 'does not sign the person out for a GET' do
+      authorize_params[:use_different_account] = '1'
+
+      expect(consent_form).not_to be_nil
+    end
+  end
+
   def error_page
     use_browser_headers
     get '/auth/authorize', authorize_params.merge(client_id: 'no-such-client')

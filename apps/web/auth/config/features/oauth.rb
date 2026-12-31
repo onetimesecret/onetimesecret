@@ -191,19 +191,53 @@ module Auth::Config::Features
       # Send them to the SPA's sign-in page, which returns to a safe `redirect`
       # path once the person is signed in.
       #
-      # We rebuild the query so that every value is percent-encoded. The path
-      # check refuses a raw `://`, and a client may send redirect_uri that way.
-      # A path that still fails the check (too long, for example) is left out:
+      # A path that fails the check (too long, for example) is left out:
       # the person signs in, then starts again from the application.
       auth.require_login_redirect do
         next super() unless current_route == :authorize
 
-        return_to = "#{authorize_path}?#{Rack::Utils.build_nested_query(request.GET)}"
+        return_to = authorize_request_path
         if request.get? && OT::Utils.safe_internal_path?(return_to)
           "/signin?#{Rack::Utils.build_query('redirect' => return_to)}"
         else
           '/signin'
         end
+      end
+
+      # ─── Change the account from the consent page ──────────────────────
+      # The consent page has a second form with only a `_csrf` token and
+      # `use_different_account`. Its action is the authorization request as it
+      # arrived. The POST ends the session and sends the browser back to that
+      # request, which then sends the signed-out visitor to the sign-in page.
+      #
+      # It is a POST with a token because a link would let any site sign the
+      # person out. The client's own `prompt` stays in the request: a link with
+      # `prompt=login` would replace `prompt=consent`, and the gem then drops
+      # offline_access.
+      #
+      # This runs before the gem reads `prompt`, because a POST with
+      # `prompt=consent` and no scope answers consent_required.
+      auth.auth_class_eval do
+        # We rebuild the query so that every value is percent-encoded. The
+        # check of the sign-in page's return path refuses a raw `://`, and a
+        # client may send redirect_uri that way.
+        define_method(:authorize_request_path) do
+          "#{authorize_path}?#{Rack::Utils.build_nested_query(request.GET)}"
+        end
+
+        define_method(:require_authorizable_account) do
+          return super() unless request.post? && request.POST.key?('use_different_account')
+
+          if logged_in?
+            transaction do
+              before_logout
+              logout
+              after_logout
+            end
+          end
+          redirect authorize_request_path
+        end
+        private :require_authorizable_account
       end
 
       # ─── Response types ────────────────────────────────────────────────
