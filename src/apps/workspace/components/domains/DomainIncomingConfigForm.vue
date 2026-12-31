@@ -750,7 +750,7 @@ aria-hidden="true" />
           v-if="hasUnsavedChanges && !showDeleteConfirm"
           type="button"
           @click="handleDiscard"
-          :disabled="isSaving"
+          :disabled="isSaving || isDeleting"
           class="btn-secondary">
           {{ t('web.domains.incoming.discard_changes') }}
         </button>

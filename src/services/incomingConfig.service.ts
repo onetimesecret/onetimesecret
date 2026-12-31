@@ -56,8 +56,11 @@ export const IncomingConfigService = {
    *
    * @param domainExtId - Domain external ID
    */
-  async getConfigForDomain(domainExtId: string): Promise<IncomingConfigResponse> {
-    const response = await $api.get(`/api/domains/${domainExtId}/incoming-config`);
+  async getConfigForDomain(
+    domainExtId: string,
+    options?: { timeout: number }
+  ): Promise<IncomingConfigResponse> {
+    const response = await $api.get(`/api/domains/${domainExtId}/incoming-config`, options);
     const result = gracefulParse(
       getDomainIncomingConfigResponseSchema,
       response.data,

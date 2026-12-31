@@ -429,6 +429,7 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
       await editor.discardChanges();
 
       expect(mockGetConfig).toHaveBeenCalledTimes(2);
+      expect(mockGetConfig).toHaveBeenLastCalledWith('example', { timeout: 10_000 });
       expect(mockPutConfig).toHaveBeenCalledTimes(1);
       expect(editor.formState.value.enabled).toBe(enabled);
       expect(editor.savedFormState.value?.enabled).toBe(enabled);

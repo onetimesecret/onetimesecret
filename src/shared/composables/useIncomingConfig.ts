@@ -260,6 +260,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
    */
   const initialize = () =>
     wrap(async () => {
+      error.value = null;
       const extid = unref(domainExtId);
       const pending = pendingWrites.get(extid);
       if (pending) await pending;
@@ -270,7 +271,6 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
       const additions = reloadReason.value === 'recipients' && saved
         ? pendingAdditions(formState.value.recipients, saved.recipients, record.recipients)
         : [];
-      error.value = null;
       resetForm(record);
       formState.value.recipients.push(...additions);
       isInitialized.value = true;
@@ -415,7 +415,13 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     // A toggle may have reached the server even if the reply was lost.
     // Keep the warning and retry available until a read confirms the status.
     if (error.value && formState.value.enabled !== saved.enabled) {
-      await initialize();
+      await wrap(async () => {
+        const { record } = await IncomingConfigService.getConfigForDomain(unref(domainExtId), {
+          timeout: 10_000,
+        });
+        resetForm(record);
+        error.value = null;
+      });
       return;
     }
 

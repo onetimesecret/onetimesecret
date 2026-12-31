@@ -5,7 +5,18 @@ import { describe, expect, it, vi } from 'vitest';
 
 const remove = vi.hoisted(() => vi.fn());
 const put = vi.hoisted(() => vi.fn());
-vi.mock('@/api', () => ({ createApi: () => ({ delete: remove, put }) }));
+const get = vi.hoisted(() => vi.fn());
+vi.mock('@/api', () => ({ createApi: () => ({ delete: remove, put, get }) }));
+
+describe('Incoming status check', () => {
+  it('passes the Discard deadline to the request and propagates a timeout', async () => {
+    const timeout = new Error('Timed out');
+    get.mockRejectedValueOnce(timeout);
+    const check = IncomingConfigService.getConfigForDomain('demo', { timeout: 10_000 });
+    await expect(check).rejects.toBe(timeout);
+    expect(get).toHaveBeenCalledWith('/api/domains/demo/incoming-config', { timeout: 10_000 });
+  });
+});
 
 describe('Incoming recipient changes', () => {
   it('reports a stale list without retrying or suppressing validation errors', async () => {
