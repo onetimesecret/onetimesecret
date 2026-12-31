@@ -152,6 +152,19 @@ module V3
 
         private
 
+        # Normalize the V3 row before it appears in both records and its
+        # details group. Leave the stored state and V2 spelling alone.
+        def safe_dump_for(receipt)
+          record = super
+          case record[:state]
+          when 'received'
+            record[:state] = 'revealed'
+          when 'viewed'
+            record[:state] = 'previewed'
+          end
+          record
+        end
+
         # A burn or reveal can finish between the list read and the key
         # check. Re-read only the affected receipts before inferring expiry.
         def serialize_receipts(receipts)
