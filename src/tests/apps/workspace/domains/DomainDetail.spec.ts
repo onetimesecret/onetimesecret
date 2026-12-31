@@ -393,6 +393,52 @@ describe('DomainDetail - homepage save feedback', () => {
     expect(mockNotifyShow).not.toHaveBeenCalled();
   });
 
+  it('keeps keyboard focus through an unconfirmed save and reload', async () => {
+    const wrapper = mountDetail(document.body);
+    try {
+      await flushPromises();
+      await wrapper.get('[data-testid="homepage-section-toggle"]').trigger('click');
+      mockUpdateHomepageConfig.mockResolvedValueOnce(undefined);
+      const selected = wrapper.get<HTMLButtonElement>(option('create'));
+      selected.element.focus();
+      await selected.trigger('keydown', { key: 'ArrowUp' });
+      await flushPromises();
+      const reload = wrapper.get('[data-testid="homepage-reload"]');
+      expect(document.activeElement).toBe(reload.element);
+
+      mockInitialize.mockImplementationOnce(() => {
+        mockDomain.value = { extid: 'dm-test-extid', homepage_config: { enabled: false } };
+        return true;
+      });
+      reload.element.dispatchEvent(new MouseEvent('click', { detail: 0 }));
+      await flushPromises();
+      expect(document.activeElement).toBe(wrapper.get(option('private')).element);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('leaves focus where the user moved while the save was pending', async () => {
+    const wrapper = mountDetail(document.body);
+    try {
+      await flushPromises();
+      const toggle = wrapper.get<HTMLButtonElement>('[data-testid="homepage-section-toggle"]');
+      await toggle.trigger('click');
+      let finish!: () => void;
+      mockUpdateHomepageConfig.mockReturnValueOnce(new Promise<void>((resolve) => {
+        finish = resolve;
+      }));
+      await wrapper.get(option('create')).trigger('keydown', { key: 'ArrowUp' });
+      toggle.element.focus();
+      finish();
+      await flushPromises();
+      expect(wrapper.get('[data-testid="homepage-reload"]').exists()).toBe(true);
+      expect(document.activeElement).toBe(toggle.element);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it('checks an unconfirmed save before offering the old choice again', async () => {
     mockUpdateHomepageConfig.mockResolvedValue(undefined);
     const wrapper = await mountReady();

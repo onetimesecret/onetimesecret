@@ -175,7 +175,13 @@ const handleHomepageSelect = async (choice: HomepageChoice) => {
 };
 
 const reloadHomepage = async () => {
-  if (await initializeDomain()) homepageUnconfirmed.value = false;
+  // Keep the selector disabled until it knows which control to focus.
+  homepageSaving.value = true;
+  try {
+    if (await initializeDomain()) homepageUnconfirmed.value = false;
+  } finally {
+    homepageSaving.value = false;
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -491,27 +497,14 @@ onMounted(() => {
             <div
               v-show="homepageExpanded"
               class="border-t border-gray-100 px-5 py-4 dark:border-gray-700/50">
-              <div
-                v-if="homepageUnconfirmed"
-                role="alert"
-                class="flex items-center justify-between gap-4 text-sm text-amber-800 dark:text-amber-200">
-                {{ t('web.domains.homepage.status_unconfirmed') }}
-                <button
-                  type="button"
-                  class="shrink-0 rounded-md px-3 py-1.5 font-medium text-brand-700 underline disabled:opacity-50 dark:text-brand-300"
-                  data-testid="homepage-reload"
-                  :disabled="domainLoading || removing"
-                  @click="reloadHomepage">
-                  {{ t('web.LABELS.reload') }}
-                </button>
-              </div>
               <DomainHomepageSelector
-                v-else
+                :unconfirmed="homepageUnconfirmed"
                 :model-value="homepageChoice"
                 :disabled="domainLoading || removing || homepageSaving || homepageNetworkSaving || !canAdmin"
                 :incoming-available="homepageIncomingAvailable"
                 :incoming-ready="homepageIncomingReady"
                 :incoming-config-route="canManageIncoming ? incomingConfigRoute : undefined"
+                @reload="reloadHomepage"
                 @update:model-value="handleHomepageSelect" />
 
               <!-- Network rules apply to whichever interactive experience is selected -->
