@@ -503,7 +503,7 @@ describe('useMemoEditor with overlapping edits', () => {
     record.pendingMemo = undefined;
     record.failedMemo = draft;
     await nextTick();
-    expect(editor.memoConflict.value).toEqual({ kind: 'failed' });
+    expect(editor.memoConflict.value).toEqual({ kind: 'unconfirmed' });
     editor.saveMemo();
     expect(save).toHaveBeenCalledTimes(2);
     expect(editor.memoInputValue.value).toBe(draft);

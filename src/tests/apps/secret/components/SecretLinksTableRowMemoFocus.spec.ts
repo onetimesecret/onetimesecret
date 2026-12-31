@@ -182,7 +182,10 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
       expect(onUpdateMemo).toHaveBeenCalledTimes(1);
       expect(document.activeElement).toBe(outside);
       expect(wrapper.get<HTMLInputElement>(memoInput).element.value).toBe('changed memo');
-      expect(wrapper.get('[role="status"][id]').text()).toContain('web.receipt.memo_check_failed');
+      const notice = wrapper.get('[role="status"][id]');
+      expect(reopened.attributes('aria-describedby')).toBe(notice.attributes('id'));
+      expect(notice.text()).toContain('web.receipt.memo_save_unconfirmed');
+      expect(notice.text()).toContain('web.receipt.memo_save_again');
     });
 
     it.each(['Enter', 'Escape', 'Save', 'Cancel'])(

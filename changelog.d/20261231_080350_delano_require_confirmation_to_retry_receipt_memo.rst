@@ -1,6 +1,7 @@
 Fixed
 -----
 
-- After a receipt memo fails to save, leaving the field keeps the draft open.
-  Choose Save to retry or Cancel to discard it. Moving to the message field
-  no longer overwrites a newer memo from another tab. (!5598)
+- If a receipt memo save is unconfirmed, the editor keeps your text and
+  explains that saving again may replace a newer memo. Choose Save or
+  Cancel. Leaving the field no longer retries the save. The editor uses
+  the full row width on small screens. (!5598)

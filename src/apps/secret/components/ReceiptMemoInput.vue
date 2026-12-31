@@ -8,13 +8,14 @@
 
   const { t } = useI18n();
   const memo = defineModel<string>({ required: true });
-  const props = defineProps<{ error?: MemoError; compact?: boolean; conflict?: MemoConflict }>();
+  const props = defineProps<{ error?: MemoError; conflict?: MemoConflict }>();
   const emit = defineEmits<{
     keydown: [event: KeyboardEvent];
     blur: [];
     resolve: [choice: 'save' | 'cancel'];
   }>();
 
+  const inputId = useId();
   const errorId = useId();
   const conflictId = useId();
   const describedBy = computed(
@@ -43,19 +44,21 @@
 </script>
 
 <template>
-  <div class="w-full min-w-0">
+  <div class="w-full min-w-0 font-sans">
+    <label
+      :for="inputId"
+      class="mb-1.5 block text-sm font-semibold text-gray-900 dark:text-gray-100">
+      {{ t('web.LABELS.edit_memo') }}
+    </label>
     <input
+      :id="inputId"
       ref="input"
       v-model="memo"
       type="text"
       :placeholder="t('web.LABELS.add_memo')"
-      :aria-label="t('web.LABELS.edit_memo')"
       :aria-invalid="error ? true : undefined"
       :aria-describedby="describedBy"
-      :class="[
-        'w-full rounded border border-gray-300 bg-white px-2 text-sm text-gray-900 placeholder-gray-400 focus:border-brand-500 focus:ring-1 focus:ring-brand-500 focus:outline-none dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder-gray-500',
-        compact ? 'py-0.5 font-mono' : 'py-1',
-      ]"
+      class="field-input min-h-11 bg-white text-base text-gray-900 sm:min-h-10"
       @input="editVersion++"
       @compositionstart="editVersion++"
       @keydown="emit('keydown', $event)"
@@ -75,9 +78,18 @@
       <p
         :id="conflictId"
         role="status"
-        class="mt-1 text-sm wrap-anywhere text-gray-800 dark:text-gray-200">
+        class="mt-3 text-sm text-pretty wrap-anywhere"
+        :class="
+          conflict.kind === 'pending'
+            ? 'text-gray-700 dark:text-gray-200'
+            : 'rounded-sm border-s-4 border-amber-500 bg-amber-50 px-3 py-2 text-amber-950 dark:border-amber-400 dark:bg-amber-950/60 dark:text-amber-100'
+        ">
         <template v-if="conflict.kind === 'pending'">
           {{ t('web.receipt.memo_checking') }}
+        </template>
+        <template v-else-if="conflict.kind === 'unconfirmed'">
+          <strong class="block font-semibold text-balance">{{ t('web.receipt.memo_save_unconfirmed') }}</strong>
+          {{ t('web.receipt.memo_save_again') }}
         </template>
         <template v-else-if="conflict.kind === 'failed'">
           {{ t('web.receipt.memo_check_failed') }}
@@ -94,17 +106,17 @@
       <div
         v-if="conflict.kind !== 'pending'"
         ref="actions"
-        class="mt-1 flex flex-wrap gap-2">
+        class="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
-          class="rounded bg-brand-700 px-3 py-1 text-sm text-white disabled:opacity-50"
+          class="btn-primary min-h-11 px-4 font-sans hover:bg-brand-700 sm:min-h-10 dark:bg-brand-600 dark:hover:bg-brand-700"
           :disabled="!!error"
           @click.stop="emit('resolve', 'save')">
           {{ t('web.LABELS.save') }}
         </button>
         <button
           type="button"
-          class="rounded border px-3 py-1 text-sm"
+          class="btn-secondary min-h-11 px-4 font-sans sm:min-h-10"
           @click.stop="emit('resolve', 'cancel')">
           {{ t('web.LABELS.cancel') }}
         </button>
