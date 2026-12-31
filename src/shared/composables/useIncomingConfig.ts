@@ -178,6 +178,9 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
   let savedRevision: string | undefined;
   const reloadReason = ref<'recipients' | 'delete' | null>(null);
   const needsReload = computed(() => reloadReason.value !== null);
+  const editsBlocked = computed(() =>
+    needsReload.value || isLoading.value || isSaving.value || isDeleting.value
+  );
 
   /** Maximum recipients allowed (from server response or default). */
   const maxRecipients = ref<number>(DEFAULT_MAX_RECIPIENTS);
@@ -294,7 +297,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     { immediate }: { immediate?: ImmediateAction } = {}
   ): Promise<boolean> => {
     const saved = savedFormState.value;
-    if (!saved || needsReload.value || isSaving.value || isDeleting.value) return false;
+    if (!saved || editsBlocked.value) return false;
     isSaving.value = true;
     error.value = null;
 
@@ -339,7 +342,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
    * Resets form state to the unconfigured default (disabled, no recipients).
    */
   const deleteConfig = async (): Promise<boolean> => {
-    if (!isConfigured.value || needsReload.value || isSaving.value || isDeleting.value) {
+    if (!isConfigured.value || editsBlocked.value) {
       return false;
     }
     const revision = savedRevision;
@@ -405,12 +408,25 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
     }
   }
 
-  /** Reset form to last-saved snapshot. */
-  function discardChanges(): void {
-    if (savedFormState.value) {
-      formState.value = cloneFormState(savedFormState.value);
-      error.value = null;
+  async function discardChanges(): Promise<void> {
+    const saved = savedFormState.value;
+    if (!saved || editsBlocked.value) return;
+
+    // A toggle may have reached the server even if the reply was lost.
+    // Keep the warning and retry available until a read confirms the status.
+    if (error.value && formState.value.enabled !== saved.enabled) {
+      await wrap(async () => {
+        const { record } = await IncomingConfigService.getConfigForDomain(unref(domainExtId), {
+          timeout: 10_000,
+        });
+        resetForm(record);
+        error.value = null;
+      });
+      return;
     }
+
+    formState.value = cloneFormState(saved);
+    error.value = null;
   }
 
   /** Update the enabled state in the form. */

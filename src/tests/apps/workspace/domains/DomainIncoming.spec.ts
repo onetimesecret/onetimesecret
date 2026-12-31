@@ -492,6 +492,19 @@ describe('DomainIncoming', () => {
       expect(wrapper.find('[data-testid="incoming-reload"]').exists()).toBe(false);
     });
 
+    it('disables edits while Discard checks an unconfirmed status', async () => {
+      const isLoading = ref(false);
+      mockIncomingConfigState = createMockIncomingConfigState({ isLoading, isInitialized: ref(true) });
+      wrapper = mountComponent();
+      await flushPromises();
+      isLoading.value = true;
+      await flushPromises();
+      expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined();
+      isLoading.value = false;
+      await flushPromises();
+      expect(wrapper.get('fieldset').attributes('disabled')).toBeUndefined();
+    });
+
     it('PG-FORM-004: handles discard event by calling discardChanges', async () => {
       wrapper = mountComponent();
       await flushPromises();

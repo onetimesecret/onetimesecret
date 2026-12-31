@@ -285,8 +285,15 @@ describe('DomainIncomingConfigForm (single-list, plaintext)', () => {
       });
       const lifetime = wrapper.get<HTMLInputElement>('#incoming-max-ttl');
       await lifetime.setValue('30');
+      await findButtonByText(wrapper, 'delete_all_recipients').trigger('click');
+      await findButtonByText(wrapper, 'yes_delete').trigger('click');
       await wrapper.setProps({ isDeleting: true });
+      const discard = findButtonByText(wrapper, 'discard_changes');
+      expect(discard.attributes('disabled')).toBeDefined();
+      await discard.trigger('click');
+      expect(wrapper.emitted('discard')).toBeUndefined();
       await wrapper.setProps({ isDeleting: false, error: 'Delete failed' });
+      expect(discard.attributes('disabled')).toBeUndefined();
       expect(lifetime.element.value).toBe('30');
       await wrapper.setProps({ isDeleting: true, error: undefined });
       await wrapper.setProps({
