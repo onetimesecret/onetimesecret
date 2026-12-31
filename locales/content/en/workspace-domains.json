@@ -1987,6 +1987,11 @@
     "context": "Link from the disabled incoming option to the Incoming Secrets configuration page",
     "content_hash": "1c3df8b4"
   },
+  "web.domains.homepage.status_unconfirmed": {
+    "text": "We couldn't confirm which homepage is active.",
+    "context": "Domain homepage selection after a save returned no confirmation. Reload checks the saved choice.",
+    "content_hash": "ca0aa0fb"
+  },
   "web.domains.homepage.status_private": {
     "text": "Private landing page",
     "context": "Homepage row live status line when the homepage is not interactive",

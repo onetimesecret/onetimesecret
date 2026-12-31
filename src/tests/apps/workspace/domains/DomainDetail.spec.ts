@@ -93,14 +93,6 @@ vi.mock('@/shared/components/icons/OIcon.vue', () => ({
   default: { name: 'OIcon', template: '<span />', props: ['collection', 'name', 'class'] },
 }));
 
-vi.mock('@/apps/workspace/components/domains/DomainHomepageSelector.vue', () => ({
-  default: {
-    name: 'DomainHomepageSelector',
-    template: '<div />',
-    props: ['modelValue', 'disabled', 'incomingAvailable', 'incomingReady', 'incomingConfigRoute'],
-  },
-}));
-
 function mountDetail(attachTo?: HTMLElement) {
   return mount(DomainDetail, {
     attachTo,
@@ -209,7 +201,7 @@ describe('DomainDetail - removing a domain', () => {
 
   it('waits for the homepage save and its refresh before removal', async () => {
     let finish!: () => void;
-    mockUpdateHomepageConfig.mockResolvedValueOnce({ enabled: true });
+    mockUpdateHomepageConfig.mockResolvedValueOnce({ record: { enabled: true, secrets_mode: 'create' } });
     const wrapper = mountDetail();
     mockInitialize.mockReturnValueOnce(new Promise<void>((resolve) => {
       finish = resolve;
@@ -332,16 +324,16 @@ describe('DomainDetail - homepage save feedback', () => {
     return wrapper;
   }
 
+  const option = (choice: string) => `[data-testid="homepage-option-${choice}"]`;
+
   async function selectHomepage(wrapper: ReturnType<typeof mountDetail>, choice: string) {
     await wrapper.find('[data-testid="homepage-section-toggle"]').trigger('click');
-    await wrapper
-      .findComponent({ name: 'DomainHomepageSelector' })
-      .vm.$emit('update:modelValue', choice);
+    await wrapper.get(option(choice)).trigger('click');
     await flushPromises();
   }
 
-  it('shows the success toast once the post-save refetch lands', async () => {
-    mockUpdateHomepageConfig.mockResolvedValue({ enabled: false });
+  it('shows the success toast once the post-save refresh succeeds', async () => {
+    mockUpdateHomepageConfig.mockResolvedValue({ record: { enabled: false } });
     mockInitialize.mockResolvedValue(true);
 
     const wrapper = await mountReady();
@@ -356,18 +348,39 @@ describe('DomainDetail - homepage save feedback', () => {
     );
   });
 
-  it('suppresses the success toast when the refetch fails', async () => {
-    // updateHomepageConfig succeeded, but initialize() swallowed an error and
-    // returned undefined — a "saved" toast would contradict its error toast
-    // and sit above a selector still showing the pre-change value.
-    mockUpdateHomepageConfig.mockResolvedValue({ enabled: false });
+  it.each([
+    ['private', 'create'],
+    ['create', 'private'],
+  ])('can switch back from %s to %s after a failed refresh', async (saved, original) => {
+    mockDomain.value = {
+      extid: 'dm-test-extid',
+      homepage_config: { enabled: original === 'create', secrets_mode: 'create' },
+    };
+    mockUpdateHomepageConfig
+      .mockResolvedValueOnce({
+        record: { enabled: saved === 'create', effective_enabled: false, secrets_mode: 'create' },
+      })
+      .mockResolvedValueOnce({ record: { enabled: original === 'create', secrets_mode: 'create' } });
     mockInitialize.mockResolvedValue(undefined);
 
     const wrapper = await mountReady();
-    await selectHomepage(wrapper, 'private');
+    await selectHomepage(wrapper, saved);
 
     expect(mockInitialize).toHaveBeenCalledTimes(1);
     expect(mockNotifyShow).not.toHaveBeenCalled();
+    expect(wrapper.get(option(saved)).attributes('aria-checked')).toBe('true');
+    expect(wrapper.get('[data-testid="homepage-status"]').text()).toBe(
+      `web.domains.homepage.status_${saved}`
+    );
+    await wrapper.get(option(original)).trigger('click');
+    await flushPromises();
+    expect(wrapper.get(option(original)).attributes('aria-checked')).toBe('true');
+    expect(mockUpdateHomepageConfig).toHaveBeenCalledTimes(2);
+    expect(mockUpdateHomepageConfig).toHaveBeenLastCalledWith(
+      'dm-test-extid',
+      original === 'private' ? { enabled: false } : { enabled: true, secrets_mode: 'create' },
+      'owner'
+    );
   });
 
   it('neither refetches nor notifies when the update itself fails', async () => {
@@ -378,6 +391,40 @@ describe('DomainDetail - homepage save feedback', () => {
 
     expect(mockInitialize).not.toHaveBeenCalled();
     expect(mockNotifyShow).not.toHaveBeenCalled();
+  });
+
+  it('checks an unconfirmed save before offering the old choice again', async () => {
+    mockUpdateHomepageConfig.mockResolvedValue(undefined);
+    const wrapper = await mountReady();
+    await selectHomepage(wrapper, 'private');
+
+    const reload = '[data-testid="homepage-reload"]';
+    expect(wrapper.find('[role="radiogroup"]').exists()).toBe(false);
+    expect(wrapper.get('[role="alert"]').text()).toContain('web.domains.homepage.status_unconfirmed');
+    const toggle = wrapper.get('[data-testid="homepage-section-toggle"]');
+    await toggle.trigger('click');
+    expect(wrapper.get('[data-testid="homepage-status"]').text()).toBe(
+      'web.domains.homepage.status_unconfirmed'
+    );
+    await toggle.trigger('click');
+    // Network saves also submit the enabled flag.
+    expect(wrapper.getComponent({ name: 'DomainHomepageNetworkAccess' }).props('disabled')).toBe(true);
+    mockInitialize.mockResolvedValueOnce(undefined);
+    await wrapper.get(reload).trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[role="radiogroup"]').exists()).toBe(false);
+    expect(mockUpdateHomepageConfig).toHaveBeenCalledTimes(1);
+
+    mockInitialize.mockImplementationOnce(() => {
+      mockDomain.value = { extid: 'dm-test-extid', homepage_config: { enabled: false } };
+      return true;
+    });
+    await wrapper.get(reload).trigger('click');
+    await flushPromises();
+    expect(wrapper.find(reload).exists()).toBe(false);
+    expect(wrapper.get(option('private')).attributes('aria-checked')).toBe('true');
+    await wrapper.get(option('create')).trigger('click');
+    expect(mockUpdateHomepageConfig).toHaveBeenCalledTimes(2);
   });
 });
 
