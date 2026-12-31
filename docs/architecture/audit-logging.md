@@ -711,9 +711,9 @@ events. Three things limit how frequently the event is written:
   a colonel started one.
 - The end removes the preview keys from the session. After the request
   saves the session, the next request of the session writes nothing.
-- A request sets the end claim below before it writes. For 60 seconds, a
-  request for the same account and the same preview values that finds the
-  claim set does not write.
+- A request tries to set the end claim below before it writes. For 60
+  seconds, a request for the same account and the same preview values that
+  finds the claim set does not write.
 
 This is a limit on the rate. It is not one write for each preview: see
 "Cases with more than one event" below. The `entitlement_preview` filter of

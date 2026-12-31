@@ -158,8 +158,8 @@ module Onetime
       #   served, and no event is stored.
       # - The session sends only probe requests after the end.
       # - The session cannot remove its keys.
-      # - A preview with the same account and the same values ends a second
-      #   time while the claim of the first end lasts (see #claim_end?).
+      # - A second preview with the same account and the same preview values
+      #   ends while the claim of the first end lasts (see #claim_end?).
       #
       # An ended preview can have more than one event:
       #
@@ -212,7 +212,7 @@ module Onetime
       #   needs a session in which a colonel started one.
       # - The end removes the preview keys from the session. After the
       #   request saves the session, the next request does not come here.
-      # - A request sets the end claim below before it writes. For
+      # - A request tries to set the end claim below before it writes. For
       #   END_CLAIM_TTL seconds, a request for the same account and the same
       #   preview values that finds the claim set does not write.
       #
