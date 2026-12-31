@@ -354,13 +354,23 @@ RSpec.describe 'First mailed link on an account opened without a verified addres
         expect(signed_in?).to be(false)
       end
 
-      it 'refuses the first password that a session from before chooses', :aggregate_failures do
+      # The hash is back after the rollback of the request, and is the old one.
+      it 'refuses the new password that a session from before chooses', :aggregate_failures do
+        require 'argon2'
+        old_password = AuthTestConstants::TEST_PASSWORD
+        old_hash     = Argon2::Password.new(t_cost: 1, m_cost: 5, p_cost: 1).create(old_password)
         remove_second_factors
+        hashes = auth_db[:account_password_hashes].where(id: row[:id])
+        hashes.delete
+        auth_db[:account_password_hashes].insert(id: row[:id], password_hash: old_hash)
         sso_sign_in(first_uid, email_verified: false)
-        overtake_at_next_check { csrf_json_post('/auth/change-password', 'new-password': new_password) }
+
+        overtake_at_next_check do
+          csrf_json_post('/auth/change-password', password: old_password, 'new-password': new_password)
+        end
 
         expect(last_response.status).to eq(503)
-        expect(auth_db[:account_password_hashes].where(id: row[:id]).count).to eq(0)
+        expect(hashes.select_map(:password_hash)).to eq([old_hash])
       end
 
       it 'refuses the setup of an authenticator', :aggregate_failures do
