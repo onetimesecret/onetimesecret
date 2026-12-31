@@ -14,9 +14,9 @@ RSpec.describe 'V2/V3 receipt persistence regressions', type: :integration do
     klass.new(strategy, params)
   end
 
-  def memo_logic(version, receipt, memo: 'updated memo')
+  def memo_logic(version, receipt, memo: 'updated memo', **options)
     logic = logic_for(version::Logic::Secrets::UpdateReceipt,
-      { 'identifier' => receipt.identifier, 'memo' => memo }, owner_id: receipt.owner_id)
+      { 'identifier' => receipt.identifier, 'memo' => memo, **options.transform_keys(&:to_s) }, owner_id: receipt.owner_id)
     allow(logic).to receive(:require_entitlement!).and_return(true)
     logic.raise_concerns
     logic
@@ -41,6 +41,24 @@ RSpec.describe 'V2/V3 receipt persistence regressions', type: :integration do
   [V2, V3].each do |version|
 
     describe "#{version} memo persistence" do
+      it 'compares the original memo at write time, including a concurrent clear' do
+        receipt, = Onetime::Receipt.spawn_pair('receipt_owner', 3600, 'memo fixture')
+        memo_logic(version, receipt, memo: 'original', expected_memo: '').process
+        stale = memo_logic(version, receipt, expected_memo: 'original')
+        memo_logic(version, receipt, memo: '', expected_memo: 'original').process
+        before = receipt.dbclient.call('HGETALL', receipt.dbkey)
+        expires = deadline(receipt)
+
+        expect { stale.process }.to raise_error(OT::FormError) do |error|
+          expect(error.error_type).to eq(:conflict)
+          expect(error.details[:memo]).to eq('')
+        end
+        expect(receipt.dbclient.call('HGETALL', receipt.dbkey)).to eq(before)
+        expect(deadline(receipt)).to eq(expires)
+        memo_logic(version, receipt, expected_memo: '').process
+        expect(Onetime::Receipt.load(receipt.identifier).memo).to eq('updated memo')
+      end
+
       it 'does not reopen a concurrently consumed creator display slot' do
         receipt, = Onetime::Receipt.spawn_pair('receipt_owner', 3600, 'generated fixture', kind: 'generate')
         updater = memo_logic(version, receipt)

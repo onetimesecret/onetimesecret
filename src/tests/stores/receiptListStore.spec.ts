@@ -588,7 +588,9 @@ describe('receiptListStore', () => {
       const ack = memoReply(savedMemo);
       axiosMock.onPatch(memoPath).replyOnce(200, ack);
       await expect(store.updateMemo(initial.identifier, 'R&amp;D notes')).resolves.toEqual(ack);
-      expect(JSON.parse(axiosMock.history.patch[0].data)).toEqual({ memo: 'R&amp;D notes' });
+      expect(JSON.parse(axiosMock.history.patch[0].data)).toEqual({
+        memo: 'R&amp;D notes', expected_memo: initial.memo,
+      });
       const memoBeforeRefresh = store.records?.[0].memo;
       const pendingMemoBeforeRefresh = store.details?.pending_receipts?.[0].memo;
 
@@ -876,6 +878,43 @@ describe('receiptListStore', () => {
       });
       await store.fetchList({ passive: true });
     }
+
+    it.each([['original', 'other tab'], ['', 'added'], ['original', '']])(
+      'retains the draft when another tab changed "%s" to "%s" without a list refresh',
+      async (original, saved) => {
+        await refreshMemo(original);
+        axiosMock.onPatch(`/api/v3/receipt/${receiptId}`).replyOnce(422, {
+          field: 'memo', error_type: 'conflict', details: { memo: saved },
+        });
+        await store.updateMemo(receiptId, 'my draft');
+
+        expect(JSON.parse(axiosMock.history.patch[0].data)).toEqual({
+          memo: 'my draft', expected_memo: original,
+        });
+        expect(store.records?.[0].memo).toBe(saved);
+        expect(store.details?.pending_receipts?.[0].memo).toBe(saved);
+        expect(store.failedMemoFor(receiptId)).toBe('my draft');
+        expect(store.memoSaveFor(receiptId)?.dismissReview).toBeTypeOf('function');
+
+        axiosMock.onPatch(`/api/v3/receipt/${receiptId}`).replyOnce(200, ack(receiptId, 'my draft'));
+        await store.updateMemo(receiptId, 'my draft');
+        expect(JSON.parse(axiosMock.history.patch[1].data).expected_memo).toBe(saved);
+        expect(store.records?.[0].memo).toBe('my draft');
+        expect(store.memoSaveFor(receiptId)).toBeUndefined();
+      }
+    );
+
+    it('stops queued drafts when the server reports another edit', async () => {
+      await refreshMemo('original');
+      const { dispatched, settle } = holdFirstSave();
+      const first = store.updateMemo(receiptId, 'first edit');
+      const queued = store.updateMemo(receiptId, 'replacement');
+      settle([422, { field: 'memo', error_type: 'conflict', details: { memo: 'other tab' } }]);
+      await Promise.all([first, queued]);
+      expect(dispatched).toEqual(['first edit']);
+      expect(store.failedMemoFor(receiptId)).toBe('replacement');
+      expect(store.records?.[0].memo).toBe('other tab');
+    });
 
     it.each([
       { status: 200, draft: 'replacement', refreshed: 'other tab' },

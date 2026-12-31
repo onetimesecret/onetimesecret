@@ -25,6 +25,11 @@ module V2::Logic
       def process_params
         @identifier = sanitize_identifier(route_param('identifier'))
         if params['memo']
+          # Compare the saved text verbatim, without sanitizing it a second time.
+          if params.key?('expected_memo') && !params['expected_memo'].is_a?(String)
+            raise_form_error 'Invalid memo', field: 'expected_memo'
+          end
+
           @memo = sanitize_plain_text(params['memo'], max_length: MEMO_MAX_LENGTH, on_error: nil)
           raise_form_error 'Invalid memo', field: 'memo' if memo.nil?
         end
@@ -50,7 +55,7 @@ module V2::Logic
         # V3 inherits this operation; the model owns the conditional write,
         # while success_data retains the safe_dump boundary and wire shape.
         if memo
-          raise OT::MissingSecret unless receipt.update_memo!(memo)
+          raise OT::MissingSecret unless receipt.update_memo!(memo, expected: params['expected_memo'])
 
           # Refresh the response projection, not the write precondition. The
           # atomic model operation already protected lifecycle fields and TTL.
@@ -59,6 +64,16 @@ module V2::Logic
         end
 
         success_data
+      rescue Onetime::Receipt::MemoConflict
+        current = Onetime::Receipt.load(identifier)
+        raise OT::MissingSecret if current.nil?
+
+        raise_form_error(
+          error_key: 'api.secrets.errors.memo_changed',
+          field: 'memo',
+          error_type: :conflict,
+          details: { memo: current.memo.to_s },
+        )
       end
 
       def success_data
