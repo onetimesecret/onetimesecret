@@ -432,7 +432,7 @@ describe('DomainDetail - homepage save feedback', () => {
       toggle.element.focus();
       finish();
       await flushPromises();
-      expect(wrapper.get('[data-testid="homepage-reload"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="homepage-reload"]').exists()).toBe(true);
       expect(document.activeElement).toBe(toggle.element);
     } finally {
       wrapper.unmount();
