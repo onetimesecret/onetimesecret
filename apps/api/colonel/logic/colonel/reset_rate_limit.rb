@@ -86,8 +86,8 @@ module ColonelAPI
         # guesses of the password that the step-up also asks for. Any other
         # account's sign-in limiter stays resettable: that is the support case.
         #
-        # The message names the address as the limiter keys on it, in lower case,
-        # and both lockouts: the CLI prints the exact keys of the subject only.
+        # The message names the address in lower case, as sign-in keys on it, and
+        # both lockouts: the CLI prints the exact keys of the subject only.
         def refuse_self_login_reset!
           return unless kind == 'login' && own_login_subject?
 
