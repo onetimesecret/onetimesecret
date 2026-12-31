@@ -110,6 +110,36 @@ module Onetime::Customer::Features
         apitoken
       end
 
+      # Remove the API key, and stamp #last_apitoken_update so that the v3
+      # bearer tokens minted up to now are retired with it
+      # (#bearer_token_watermark). It ends no session. The owner makes a new
+      # key in the account settings.
+      #
+      # For a key that whoever may no longer use the account could have read
+      # or made: one from before the address was proven
+      # (Auth::Operations::DiscardUnprovenApiKey), and one from before a
+      # password change or reset.
+      #
+      # The key is deleted whether or not this object has loaded one, so a
+      # key that another process wrote since then goes as well, and a call
+      # that deleted the key and then failed is finished by the next one. The
+      # stamp is one past the watermarks this object has loaded
+      # (#next_apitoken_update), as in #regenerate_apitoken. Raises when the
+      # datastore fails.
+      #
+      # @return [Boolean] true when this object had loaded a key
+      def discard_apitoken!
+        had_key = !apitoken.to_s.empty?
+
+        remove_field(:apitoken)
+        self.apitoken             = nil
+        # The field is gone from the datastore: nothing of it is left to save.
+        clear_dirty!(:apitoken) if respond_to?(:clear_dirty!)
+        self.last_apitoken_update = next_apitoken_update
+        save_fields(:last_apitoken_update, update_expiration: false)
+        had_key
+      end
+
       # The instant a v3 bearer token must be issued strictly after, and is
       # refused at or before: the later of the two credential changes that
       # retire tokens, a password change (#last_password_update, the
@@ -191,6 +221,18 @@ module Onetime::Customer::Features
           argv: [secret.identifier],
         )
         result == 1
+      end
+
+      # End the emailed link that reset_secret names, a password reset or an
+      # account verification, because the account's address changes.
+      #
+      # @return [void]
+      def revoke_reset_link!
+        recorded = reset_secret.value.to_s
+        # The pointer first: without it no password reset is accepted, also
+        # when the secret cannot be destroyed.
+        reset_secret.delete!
+        Onetime::Secret.find_by_identifier(recorded)&.destroy! unless recorded.empty?
       end
 
       def valid_reset_secret!(secret)

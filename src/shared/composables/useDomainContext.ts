@@ -44,6 +44,12 @@ const isLoadingDomains = ref(false);
 
 let fetchGeneration = 0;
 let domainsOrganization: string | undefined;
+// A choice on this page supersedes the preference received at bootstrap.
+// Automatic fallbacks never become the user's choice.
+let chosenDomain = '';
+let saveGeneration = 0;
+let savingDomain: Promise<void> | undefined;
+const pendingAdditions = new Set<Promise<void>>();
 
 // Track whether module-level watcher has been set up (only do once)
 let watcherScope: EffectScope | undefined;
@@ -229,25 +235,87 @@ function findDomainByExtid(
   return found === undefined ? undefined : normalizeDomainHost(found);
 }
 
+// A stalled response must not block all future choices on this page.
+const DOMAIN_SAVE_TIMEOUT_MS = 10_000;
+
+async function saveDomain($api: AxiosInstance, domain: string): Promise<void> {
+  try {
+    await $api.post('/api/account/update-domain-context', { domain }, {
+      timeout: DOMAIN_SAVE_TIMEOUT_MS,
+    });
+  } catch {
+    console.warn('[useDomainContext] Failed to sync to server');
+  }
+}
+
 /**
- * Sync domain context to backend (fire-and-forget).
- *
- * The POST is a protected action (ADR-046#authority-action-gating): it writes
- * to whichever account the cookie names, and in stale-session mode after a
- * replacement that may be another account. The local selection still changes;
- * only the server write is withheld.
+ * The server remembers the last write it processes. Keep the picker responsive
+ * but let only the latest waiting choice follow the active write, even when
+ * different components made those choices.
  */
 async function syncDomainContextToServer(
   $api: AxiosInstance | undefined,
   domain: string
 ): Promise<void> {
+  const generation = ++saveGeneration;
   if (!$api) return;
-  if (!useAuthStore().protectedActionsAvailable) return;
-  try {
-    await $api.post('/api/account/update-domain-context', { domain });
-  } catch (error) {
-    console.warn('[useDomainContext] Failed to sync to server:', error);
+  const auth = useAuthStore();
+  if (!auth.protectedActionsAvailable) return;
+
+  if (savingDomain) await savingDomain;
+  // Domain creation can itself select a domain. Wait for its outcome before
+  // dispatching a queued write, regardless of which reply arrives first.
+  while (pendingAdditions.size && generation === saveGeneration) {
+    await Promise.all(pendingAdditions);
   }
+  // The account or session may have changed while waiting (ADR-046).
+  if (generation !== saveGeneration || !auth.protectedActionsAvailable) return;
+
+  const save = saveDomain($api, domain);
+  savingDomain = save;
+  await save;
+  if (savingDomain === save) savingDomain = undefined;
+}
+
+/**
+ * A served domain becomes the server preference on add. If the server selected
+ * nothing or the add failed, let the waiting choice proceed. Don't let a lost
+ * add response block subsequent saves indefinitely.
+ */
+function beginDomainAddition(
+  refreshDomains: () => Promise<boolean>,
+  setContext: (domain: string, skipBackendSync: boolean) => Promise<void>
+) {
+  const beforeAdd = saveGeneration;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  pendingAdditions.add(pending);
+  const timer = setTimeout(resume, DOMAIN_SAVE_TIMEOUT_MS);
+
+  function resume() {
+    clearTimeout(timer);
+    pendingAdditions.delete(pending);
+    release();
+  }
+
+  async function finish(domain?: string | null) {
+    // A choice during the request or the snapshot refresh takes precedence.
+    const selected = beforeAdd === saveGeneration ? domain : null;
+    if (selected) ++saveGeneration;
+    const generation = saveGeneration;
+    resume();
+    await refreshDomains();
+    if (selected && generation === saveGeneration) await setContext(selected, true);
+  }
+
+  return { finish, cancel: resume };
+}
+
+function clearDomainChoice(): void {
+  chosenDomain = '';
+  ++saveGeneration;
+  savingDomain = undefined;
+  pendingAdditions.clear();
 }
 
 /**
@@ -282,18 +350,15 @@ async function persistDomainContext(
   domain: string,
   skipBackendSync: boolean
 ): Promise<void> {
+  chosenDomain = domain;
   const { customDomains, linkDomains } = getConfig();
   if (customDomains.includes(domain) || linkDomains.includes(domain)) {
-    sessionStorage.setItem('domainContext', domain);
+    writeTabDomain(domain);
     if (!skipBackendSync) await syncDomainContextToServer($api, domain);
   } else {
-    // Unreachable from setContext (availableDomains gates it), and no longer
-    // reachable from resetContext either now that the reset lands on the
-    // served host. What is left is the pre-init tail with no domain at all,
-    // where clearing is the only honest move: '' cannot be synced (the
-    // endpoint rejects a blank domain outright), so writing it would leave the
-    // two halves disagreeing rather than agreeing on "nothing".
-    sessionStorage.removeItem('domainContext');
+    // A newly served domain can appear in permissions before the bootstrap
+    // list includes it. Clear the old tab choice here and on an empty reset.
+    writeTabDomain(null);
   }
 }
 
@@ -347,6 +412,36 @@ async function resetDomainContext($api: AxiosInstance | undefined): Promise<void
   await persistDomainContext($api, domain, false);
 }
 
+function writeTabDomain(domain: string | null): void {
+  try {
+    if (domain === null) {
+      sessionStorage.removeItem('domainContext');
+    } else {
+      sessionStorage.setItem('domainContext', domain);
+    }
+  } catch {
+    // A full or blocked tab cache must not interrupt selection or server sync.
+  }
+}
+
+function readTabDomain(): string {
+  try {
+    return normalizeDomainHost(sessionStorage.getItem('domainContext'));
+  } catch {
+    // Unavailable tab storage must not prevent the permissions request.
+    return '';
+  }
+}
+
+function pendingPoolDomain(orgExtid: string | undefined): string {
+  const { domainsEnabled, serverDomainContext } = getConfig();
+  // A saved workspace domain may still be confirmed. Never replace it with
+  // an older tab choice just because the pool is available first.
+  const choice = chosenDomain ||
+    (orgExtid && domainsEnabled ? serverDomainContext || readTabDomain() : '');
+  return getOfferableLinkDomains().includes(choice) ? choice : '';
+}
+
 /**
  * Create domain fetcher using the permissions API.
  * Extracts domains for the current organization from the bulk permissions response.
@@ -360,8 +455,9 @@ function createPermissionsFetcher(
     const orgExtid = organizationStore.currentOrganization?.extid;
     if (domainsOrganization !== orgExtid) {
       domainsOrganization = orgExtid;
-      currentDomain.value = '';
+      // Only the offerable link pool is known before the new permissions arrive.
       confirmedOrganization.value = undefined;
+      currentDomain.value = pendingPoolDomain(orgExtid);
       isInitialized.value = false;
     }
     isLoadingDomains.value = false;
@@ -401,17 +497,20 @@ function createPermissionsFetcher(
 
 /**
  * Select the best domain from available options.
- * Priority: server preference > sessionStorage > preferred domain (first custom or canonical)
+ * A fresh page prefers the server over old tab state. A new choice takes precedence.
  */
 function selectBestDomain(available: string[]): string {
+  if (chosenDomain) {
+    return available.includes(chosenDomain) ? chosenDomain : getPreferredDomain(available);
+  }
+
   const { serverDomainContext } = getConfig();
   // Normalized: a value stored by an older build (or by a server that kept the
   // configured spelling) must still match the normalized `available` list.
-  const localContext = normalizeDomainHost(sessionStorage.getItem('domainContext'));
+  const localContext = readTabDomain();
 
   if (serverDomainContext && available.includes(serverDomainContext)) {
-    // Server-side preference takes priority
-    sessionStorage.setItem('domainContext', serverDomainContext); // Sync sessionStorage
+    writeTabDomain(serverDomainContext);
     return serverDomainContext;
   } else if (localContext && available.includes(localContext)) {
     // Fall back to sessionStorage if valid
@@ -491,11 +590,14 @@ export function useDomainContext() {
     // The snapshot is shared across route components. Its watcher must
     // survive the unmount of the component that first initialized it.
     watcherScope = effectScope(true);
-    watcherScope.run(() => watch(
-      () => organizationStore.currentOrganization?.extid,
-      () => { void fetchDomainsForOrganization(); },
-      { flush: 'sync' }
-    ));
+    watcherScope.run(() => {
+      watch(() => getBootstrapStore().custid, clearDomainChoice, { flush: 'sync' });
+      watch(
+        () => organizationStore.currentOrganization?.extid,
+        () => { void fetchDomainsForOrganization(); },
+        { flush: 'sync' }
+      );
+    });
   }
 
   /**
@@ -561,6 +663,7 @@ export function useDomainContext() {
     setContext,
     resetContext: () => resetDomainContext($api),
     refreshDomains,
+    beginDomainAddition: () => beginDomainAddition(refreshDomains, setContext),
     getDomainDisplayName,
     getExtidByDomain: (domain: string) => findExtidByDomain(permissionsDomains.value, domain),
     getDomainByExtid,
@@ -583,6 +686,7 @@ export function __resetDomainContextForTesting(): void {
   watcherScope = undefined;
   ++fetchGeneration;
   domainsOrganization = undefined;
+  clearDomainChoice();
   bootstrapStoreInstance = null;
   confirmedOrganization.value = undefined;
   permissionsInstance = null;

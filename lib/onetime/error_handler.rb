@@ -8,8 +8,10 @@
 # side-effects in authentication hooks. Errors are logged with context but
 # don't interrupt the parent operation.
 #
+require_relative 'logger_methods'
 require_relative 'utils/diagnostics_ref'
 require_relative 'utils/client_ip'
+require_relative 'application/log_path_redaction'
 
 module Onetime
   module ErrorHandler
@@ -85,6 +87,9 @@ module Onetime
     # `rescue false` guards against non-String keys — Rack's spec says keys
     # are Strings, but this debug path must never raise.
     #
+    # A header can also carry a page address (Referer, or the original
+    # address that a proxy adds), so its query and link keys are redacted too.
+    #
     # @param env [Hash] Rack request env
     # @return [Hash] subset of env whose keys start with "HTTP_", with
     #   sensitive values redacted
@@ -93,8 +98,24 @@ module Onetime
 
       headers = env.select { |k, _v| k.is_a?(String) && k.start_with?('HTTP_') }
       headers.each_with_object({}) do |(k, v), result|
-        result[k] = SENSITIVE_HEADER_KEYS.include?(k) ? '[FILTERED]' : v
+        result[k] = if SENSITIVE_HEADER_KEYS.include?(k)
+          '[FILTERED]'
+        else
+          Onetime::Application::LogPathRedaction.redact_header(v)
+        end
       end
+    end
+
+    # The id of a captured Sentry event, for log lines.
+    #
+    # Sentry.capture_exception returns the whole event, not its id. An event
+    # inspects as everything in it, the request address and stack frame
+    # values included, so a log line takes the id from here.
+    #
+    # @param event [Sentry::Event, nil] nil when the event was dropped
+    # @return [String, nil]
+    def self.sentry_event_id(event)
+      event.event_id if event.respond_to?(:event_id)
     end
 
     # Opt-in allowlist of request field names (params or header names) that
@@ -126,8 +147,9 @@ module Onetime
 
     # Builds the request-derived context safe to attach to an error log line
     # or error-tracking event. The query string is never included — only the
-    # bare path — and request parameters are included only when their name
-    # is explicitly allow-listed via #allowed_error_fields. This is what
+    # path, with link keys and account tokens redacted — and request
+    # parameters are included only when their name is explicitly
+    # allow-listed via #allowed_error_fields. This is what
     # keeps a POST body's secret/passphrase value (or a query-string secret
     # smuggled onto any request) from ever reaching an error report: there
     # is no blocklist to keep up to date, just an empty allowlist by default.
@@ -138,9 +160,10 @@ module Onetime
     def self.safe_request_context(req)
       return {} unless req
 
+      method  = req.request_method if req.respond_to?(:request_method)
       context = {
-        path: (req.path if req.respond_to?(:path)),
-        method: (req.request_method if req.respond_to?(:request_method)),
+        path: (Onetime::Application::RequestLogger.redact_path(req.path, method) if req.respond_to?(:path)),
+        method: method,
         ip: safe_request_ip(req),
       }.compact
 
@@ -337,7 +360,7 @@ module Onetime
                   context[:external_id] || context[:customer_id]
         context = context.except(:email, :cust, :customer, :extid, :external_id, :customer_id)
 
-        event_id = Sentry.capture_exception(ex) do |scope|
+        event = Sentry.capture_exception(ex) do |scope|
           # Event-scoped: capture_exception's block scope is per-event, so
           # this cannot bleed onto a later event on the same thread.
           Onetime::ErrorHandler.set_diagnostics_actor(scope, subject)
@@ -348,7 +371,7 @@ module Onetime
         app_logger.debug '[sentry] error_handler capture_error returned',
           {
             operation: operation,
-            event_id: event_id,
+            event_id: sentry_event_id(event),
             exception_class: ex.class.name,
           }
       rescue StandardError => ex

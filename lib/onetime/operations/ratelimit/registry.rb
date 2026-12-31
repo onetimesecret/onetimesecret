@@ -49,6 +49,8 @@ module Onetime
             keys: ['invite_attempts:%s', 'invite_locked:%s'],
             dbclient: -> { Onetime::Secret.dbclient },
           },
+          # The limiter keys on the first 320 characters of the submitted login
+          # (LoginRateLimiter::MAX_EMAIL_KEY_LENGTH). No legal address is longer.
           'login' => {
             subject: 'email',
             keys: ['login:attempts:%s', 'login:locked:%s'],
@@ -99,6 +101,18 @@ module Onetime
           'verification_resend_email' => {
             subject: 'normalized email (strip + NFC + case-fold)',
             keys: ['verification_resend:attempts:email:%s', 'verification_resend:locked:email:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
+          # The same limiter's :unlock_account_request scope (POST
+          # /auth/unlock-account-request, full mode).
+          'unlock_account_request_ip' => {
+            subject: 'masked client IP (/24 IPv4, /48 IPv6), or no-client-ip',
+            keys: ['unlock_account_request:attempts:ip:%s', 'unlock_account_request:locked:ip:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
+          'unlock_account_request_email' => {
+            subject: 'normalized email (strip + NFC + case-fold)',
+            keys: ['unlock_account_request:attempts:email:%s', 'unlock_account_request:locked:email:%s'],
             dbclient: -> { Onetime::Customer.dbclient },
           },
           # Single-tier IP limiter on unauthenticated account creation. SUBJECT

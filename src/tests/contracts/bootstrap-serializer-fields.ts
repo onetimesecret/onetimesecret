@@ -68,6 +68,7 @@ export const CONFIG_SERIALIZER_FIELDS = [
   'regions_enabled',
   'secret_options',
   'site_host',
+  'site_ssl',
   'support_email',
   'support_host',
   'checkout_host',

@@ -36,9 +36,10 @@ require 'onetime/session/customer_session_evaluator'
 #     - Autologin sessions. The verify_account autologin (Rodauth default:
 #       on) calls `login_session` directly and never fires after_login, so
 #       SyncSession never runs. (reset_password_autologin? is off, Rodauth's
-#       default, and create_account_autologin? is off in
-#       config/features/account_management.rb; either would take the same
-#       path if enabled.) The
+#       default; create_account_autologin? is off in
+#       config/features/account_management.rb and unlock_account_autologin?
+#       in config/features/lockout.rb; each would take the same path if
+#       enabled.) The
 #       evaluator answers :not_authenticated, yet Rodauth serves
 #       /auth/account, change-password, passkey removal and the rest of its
 #       login-required routes to that session.

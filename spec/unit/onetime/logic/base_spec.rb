@@ -46,10 +46,24 @@ RSpec.describe Onetime::Logic::Base do
         expect(session_options[:renew]).to be(true)
         expect(auth_logger).not_to have_received(:error)
       end
+
+      it 'drops the CSRF secrets and keeps the other session data' do
+        session.update('csrf' => 'old', '_roda_csrf_secret' => 'old', 'external_id' => 'ur_rotation')
+        logic.send(:rotate_session!, security_warning: warning)
+
+        expect(session).to eq('external_id' => 'ur_rotation')
+      end
     end
 
     context 'when rack.session.options is unavailable' do
       let(:session) { {} }
+
+      it 'keeps the CSRF secrets with the id that stays' do
+        session['csrf'] = 'old'
+        logic.send(:rotate_session!, security_warning: warning)
+
+        expect(session).to eq('csrf' => 'old')
+      end
 
       it 'logs the security consequence and reports failure' do
         result = logic.send(:rotate_session!, security_warning: warning)

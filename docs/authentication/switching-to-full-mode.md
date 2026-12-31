@@ -126,6 +126,16 @@ AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run -v
   belong to somebody else (`Skipped (review)`); see
   [Before you link an existing row](#before-you-link-an-existing-row)
 - Sets verification status based on customer state
+- Gives an account that names its customer the customer's current address
+  (`Address updated`). An address that was changed in simple mode is changed in
+  Redis only, so an install that ran in full mode before has the old one in SQL.
+  Emailed links that were sent to the old address stop working. A row is left
+  as it is, printed and counted as `Address kept` when another open account has
+  the address, or when the row was written in the last five minutes. The
+  address in Redis always wins, so read the preview first. An account whose
+  customer is not verified becomes unverified, and an operator verifies it with
+  `bin/ots customers verify`. Each change is recorded in the audit trail as
+  `customer.align_auth_email`
 - Skips anonymous customers automatically
 - Skips customers whose account closure was interrupted (`Skipped (closing)`):
   their auth account was deleted on purpose and is never re-created. Finish
@@ -157,6 +167,8 @@ Statistics:
   Skipped (review):    0
   Linked:              0
   Created:             1232
+  Address updated:     0
+  Address kept:        0
 ```
 
 #### Before you link an existing row
@@ -167,15 +179,24 @@ so the sync does not link a row that may belong to somebody else. It leaves the
 row alone when
 
 - the row has an SSO identity (a row in `account_identities`), or
-- its `external_id` names another customer that still exists.
+- its `external_id` names another customer, also one that is gone. An account
+  that was closed while the install ran in simple mode leaves such a row, and
+  the customer that has the address now can be somebody else.
 
 Such rows are counted as `Skipped (review)`, and the preview and `--run` both
 print a line for each: the account id, the customer's `external_id`, the masked
 address, the SSO providers and the reason. The exit code stays 0. On the first
-move to full mode there are none. All other rows of this kind, with an empty
-`external_id` or that of a customer that is gone, are linked: the preview prints
+move to full mode there are none. All other rows of this kind, those with an
+empty `external_id`, are linked: the preview prints
 `Would link account <account_id> → extid <external_id>`. The next sign-in with a
 password, a passkey or an emailed link does the same.
+
+Until an operator links it, no sign-in to a row that names a customer that is
+gone is accepted while another customer has the address. The person gets
+"Your account needs attention from an administrator", and the auth log has
+`login_blocked_account_of_removed_customer` with the `account_id` and the
+`external_id` of the customer with the address. A password reset does not help:
+it gives the row a new password and does not link it.
 
 Look at each row that was left for review:
 
@@ -185,9 +206,31 @@ AUTHENTICATION_MODE=full bin/ots customers diagnose <external_id>
 
 `has_password` and `external_identities` in the `auth_account` section, and
 `webauthn_credentials` in the `mfa` section, show how people sign in to the row.
-An SSO identity that belongs to somebody else has to be deleted from
-`account_identities` first. When all of it belongs to the owner of the customer
-record, link that one row:
+They do not show whose they are. An SSO identity that belongs to somebody else
+has to be deleted from `account_identities` first.
+
+A row that names a customer that is gone was set up before the customer record
+with its address was made. Unless you know that both are the same person, delete
+every way to sign in to the row before you link it. The owner of the customer
+record then signs in with the password from simple mode or sets one with a
+password reset:
+
+```sql
+DELETE FROM account_password_hashes WHERE id = <account_id>;
+DELETE FROM account_webauthn_keys WHERE account_id = <account_id>;
+DELETE FROM account_identities WHERE account_id = <account_id>;
+DELETE FROM account_otp_keys WHERE id = <account_id>;
+DELETE FROM account_recovery_codes WHERE id = <account_id>;
+-- Emailed links that were not used yet, and sessions
+DELETE FROM account_email_auth_keys WHERE id = <account_id>;
+DELETE FROM account_password_reset_keys WHERE id = <account_id>;
+DELETE FROM account_active_session_keys WHERE account_id = <account_id>;
+-- Only where the install is an identity provider for other applications
+DELETE FROM oauth_grants WHERE account_id = <account_id>;
+```
+
+When everything that is left belongs to the owner of the customer record, link
+that one row:
 
 ```bash
 # Shows the row and the customer, and writes nothing
@@ -252,8 +295,8 @@ process, stop the existing process, then run:
 RACK_ENV=development AUTHENTICATION_MODE=full PORT=3000 bundle exec puma -C etc/puma.rb
 ```
 
-Then run the sync once more. It adds the customers who signed up between
-step 3 and the restart:
+Then run the sync once more. It adds the customers who signed up, and updates
+the addresses that were changed, between step 3 and the restart:
 
 ```bash
 AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run
@@ -384,7 +427,7 @@ redis-cli KEYS "session:*" | xargs redis-cli DEL
 Safe to run sync command multiple times:
 
 ```bash
-# Adds any new customers created since last sync
+# Adds new customers and updates changed addresses since the last sync
 AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run
 ```
 

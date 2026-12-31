@@ -13,10 +13,13 @@ module V2::Logic
     #   each secret's current state and metadata. Does not consume or
     #   reveal any secret values.
     class ListSecretStatus < V2::Logic::Base
+      include Onetime::Logic::GuestRouteGating
+
       SCHEMAS = { response: 'secretList' }.freeze
 
-      # Most identifiers one request may ask about. The route is public
-      # (noauth), so the batch is bounded before any record is loaded.
+      # Most identifiers one request may ask about. The route needs no
+      # credentials (noauth), so the batch is bounded before any record is
+      # loaded.
       MAX_IDENTIFIERS = 50
 
       attr_reader :identifiers, :secrets
@@ -31,6 +34,9 @@ module V2::Logic
       end
 
       def raise_concerns
+        # Each record is the secret view without the value, so a guest needs
+        # the same toggle for the batch.
+        require_guest_route_enabled!(:show)
         require_entitlement!('api_access')
 
         return if identifiers.size <= MAX_IDENTIFIERS

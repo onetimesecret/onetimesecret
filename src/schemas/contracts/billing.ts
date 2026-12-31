@@ -221,7 +221,8 @@ export type MigrationMode = z.infer<typeof migrationModeSchema>;
 
 /** Request body for POST /api/org/:extid/migrate-currency */
 export const migrateCurrencyRequestSchema = z.object({
-  mode: migrationModeSchema,
+  // Checkout without a current subscription must never authorize cancellation.
+  mode: migrationModeSchema.or(z.literal('checkout_only')),
   new_price_id: z.string(),
 });
 

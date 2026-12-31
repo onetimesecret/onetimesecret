@@ -45,6 +45,9 @@ config reload. While it is off:
 - a `Bearer` header on any v3 route is ignored, exactly as before the feature
   existed (the route answers with its session refusal).
 
+`API_ENABLED=false` turns bearer tokens off too, whatever `PASETO_ENABLED` says. `POST
+/api/v3/token` then answers `403` with `code: API_DISABLED`.
+
 No key material to generate or back up. The Ed25519 signing seed is derived
 from `SECRET` with HKDF (`Onetime::KeyDerivation`, purpose `paseto_signing`),
 like the session, identifier and Familia encryption keys. Nothing is written to
@@ -123,7 +126,9 @@ every request:
 - **Expiry.** The default lifetime is one hour; the ceiling is one day.
 - **Password change.** A token issued at or before `Customer#last_password_update`
   is refused, the same watermark that retires sessions after a credential
-  change. Changing the password revokes every outstanding token. A token
+  change. Changing the password revokes every outstanding token. It removes
+  the account's API key as well, so the old key cannot be exchanged for a new
+  token: the owner generates a new key. A token
   requested in the same second as the change is issued one second past the
   watermark, so it works at once instead of being refused for its whole life.
   That push is bounded by the verifier's clock-skew allowance (60 seconds):

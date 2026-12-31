@@ -192,6 +192,26 @@ rescue Onetime::FormError => ex
 end
 #=> ['allowed_cidrs', 'api.domains.errors.homepage_cidrs_max_exceeded', { max: HomepageConfig::MAX_CIDRS }]
 
+## A list too long to parse is the same 422, even when it repeats one range
+repeated = Array.new(Onetime::Utils::CidrList::MAX_SUBMITTED + 1, '10.0.0.0/24')
+begin
+  run_put(@test_cust, @test_domain, { 'enabled' => true, 'allowed_cidrs' => repeated })
+  :no_raise
+rescue Onetime::FormError => ex
+  [ex.field.to_s, ex.error_key, ex.args]
+end
+#=> ['allowed_cidrs', 'api.domains.errors.homepage_cidrs_max_exceeded', { max: HomepageConfig::MAX_CIDRS }]
+
+## An overlong entry is a 422 that repeats only the start of it
+overlong = "10.0.0.0/#{'9' * 5_000}"
+begin
+  run_put(@test_cust, @test_domain, { 'enabled' => true, 'denied_cidrs' => [overlong] })
+  :no_raise
+rescue Onetime::FormError => ex
+  [ex.field.to_s, ex.error_key, ex.args[:cidr].length]
+end
+#=> ['denied_cidrs', 'api.domains.errors.homepage_cidr_invalid', Onetime::Utils::CidrList::MAX_ENTRY_LENGTH + 3]
+
 ## Exactly MAX_CIDRS distinct ranges is accepted
 exactly = (0...HomepageConfig::MAX_CIDRS).map { |i| "10.#{i / 256}.#{i % 256}.0/24" }
 run_put(@test_cust, @test_domain, { 'enabled' => true, 'allowed_cidrs' => exactly })[:record][:allowed_cidrs].length

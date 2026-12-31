@@ -139,12 +139,12 @@ module Auth::Config::Hooks
         #     refused a challenge replayed on another surface before this hook
         #     could run (session_recheck.rb), so the marker describes this
         #     request's surface and is kept;
-        #   - the CSRF token: a rotation is not a sign-out, and
-        #     Onetime::Middleware::CsrfResponseHeader returns a masked token on
-        #     every response anyway, so the client is never left with a stale
-        #     one;
         #   - remember_me_pending, consumed below.
         # CLEARED, on purpose:
+        #   - the CSRF secrets (Onetime::Session::CsrfToken): a token seen
+        #     under the old id must not work under the new one.
+        #     Onetime::Middleware::CsrfResponseHeader sends a token for the new
+        #     id on this response, so the client is not left with a stale one;
         #   - awaiting_mfa on the old id: named as `completed:` so the store's
         #     stranded-hand-off warning stays quiet; the healing FALSE below
         #     converges the field to absent under the new id;
@@ -162,8 +162,11 @@ module Auth::Config::Hooks
         # FAILURE: fail closed. An incomplete rotation could leave the old id
         # readable without its awaiting_mfa key (the store's destroy keeps the
         # blob but purges the sidecars when the ended marker cannot be
-        # written), and a Rodauth-logged-in blob without that key is what the
-        # /auth router serves as an autologin session (Auth::SessionRecheck).
+        # written), and a Rodauth-logged-in blob without that key reads as
+        # :not_authenticated to the /auth router, like an autologin session
+        # (Auth::SessionRecheck). The router ends such a blob when
+        # after_login stamped it and it presented one factor. This hook
+        # does not rely on that.
         # Onetime::Session::Rotation writes the marker before touching anything
         # and puts the key back if the blob survives, but the login must not
         # continue on a session it could not end either: the hash is cleared

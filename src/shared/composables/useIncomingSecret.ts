@@ -12,7 +12,7 @@ import { secretSize } from '@/shared/utils/secretSize';
 import { incomingMemoHasMarkup, incomingMemoLength } from '@/shared/utils/incomingMemo';
 import { refocus } from '@/shared/utils/refocus';
 import axios from 'axios';
-import { ref, computed, watch } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -39,6 +39,7 @@ interface ValidationErrors {
   memo?: string;
   secret?: string;
   recipientId?: string;
+  submission?: string;
 }
 
 /**
@@ -57,10 +58,16 @@ interface ValidationErrors {
  */
 /* eslint-disable max-lines-per-function */
 export function useIncomingSecret(options?: IncomingSecretOptions) {
+  const scope = getCurrentScope();
   const incomingStore = useIncomingStore();
   const notifications = useNotificationsStore();
   const router = useRouter();
   const { t } = useI18n();
+
+  const recipients = computed(() => incomingStore.recipients);
+  const soleRecipient = computed(() =>
+    recipients.value.length === 1 ? recipients.value[0] : undefined
+  );
 
   // Form state
   const form = ref<IncomingSecretForm>({
@@ -77,10 +84,18 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   // form says so until the sender starts a new secret: the corner notice hides
   // after a few seconds, and an empty form would invite them to send it again.
   const justSubmitted = ref(false);
+  let dismissSuccess: (() => void) | undefined;
+  if (scope) onScopeDispose(() => dismissSuccess?.());
+  const hasDraft = computed(() =>
+    Boolean(form.value.secret || form.value.memo || form.value.passphrase)
+  );
   watch(
-    () => Object.values(form.value).some(Boolean),
+    () => hasDraft.value || (!soleRecipient.value && !!form.value.recipientId),
     (started) => {
-      if (started) justSubmitted.value = false;
+      if (!started) return;
+      justSubmitted.value = false;
+      dismissSuccess?.();
+      dismissSuccess = undefined;
     }
   );
 
@@ -130,8 +145,17 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     return undefined;
   });
   const secretMaxLength = computed(() => incomingStore.secretMaxLength);
-  const isFeatureEnabled = computed(() => incomingStore.isFeatureEnabled);
-  const recipients = computed(() => incomingStore.recipients);
+  // A custom domain with no recipients cannot accept a submission. Apply
+  // the same check here as on the branded homepage, including after discard.
+  const isFeatureEnabled = computed(
+    () =>
+      incomingStore.isFeatureEnabled &&
+      !incomingStore.isEntitlementBlocked &&
+      (!customDomain.value || recipients.value.length > 0)
+  );
+  const recoveringDraft = computed(
+    () => !isFeatureEnabled.value && !!rejectedMemo.value && !!form.value.secret
+  );
   const passphraseRequired = computed(
     () => incomingStore.config?.passphrase_input_required ?? false
   );
@@ -172,9 +196,21 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
 
   const { wrap: wrapConfig } = useAsyncHandler(configHandlerOptions);
 
-  // Form submission: shows user notifications
+  // An earlier request can finish while a new draft or its confirmation is
+  // open. Keep errors with their form and label results that outlive it.
   const submitHandlerOptions: AsyncHandlerOptions = {
-    notify: (message, severity) => notifications.show(message, severity, 'top'),
+    notify: (message, severity) => {
+      const memoRefused = rejectedMemo.value?.value === form.value.memo;
+      if (scope?.active === false) {
+        const earlier = memoRefused
+          ? t('incoming.previous_submission_rejected')
+          : t('incoming.previous_submission_unconfirmed');
+        notifications.enqueue(earlier, severity, 'top');
+      } else if (!memoRefused) {
+        // The memo field or draft recovery view already explains a rejected reference.
+        errors.value.submission = message;
+      }
+    },
     setLoading: (loading) => (isSubmitting.value = loading),
   };
 
@@ -206,15 +242,22 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     return true;
   };
 
-  // A settings refresh can remove the selected recipient. The dropdown then
-  // shows its placeholder, so clear the old choice before the sender retries.
-  watch(recipients, (available) => {
-    const { recipientId } = form.value;
-    if (recipientId && !available.some((recipient) => recipient.digest === recipientId)) {
-      form.value.recipientId = '';
-      validateRecipient();
-    }
-  });
+  // Apply the default to an empty form, including after a settings refresh.
+  // If a draft loses its recipient, the sender must confirm the replacement.
+  watch(
+    recipients,
+    (available, previous) => {
+      const { recipientId } = form.value;
+      if (!hasDraft.value && (soleRecipient.value || previous?.length === 1)) {
+        form.value.recipientId = soleRecipient.value?.digest ?? '';
+        errors.value.recipientId = undefined;
+      } else if (recipientId && !available.some((recipient) => recipient.digest === recipientId)) {
+        form.value.recipientId = '';
+        validateRecipient();
+      }
+    },
+    { immediate: true }
+  );
 
   const validateForm = (): boolean => {
     const memoValid = validateMemo();
@@ -243,7 +286,10 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   // store is called directly, without the loading and error states of
   // loadConfig below: a failed read must not replace the form, and what the
   // sender typed, with the config error state. The loaded settings stay in use.
-  const refreshSettings = () => incomingStore.loadConfig().catch(() => undefined);
+  // Bound the wait while the controls are disabled and abort on timeout so
+  // a late reply cannot replace the form once the sender resumes typing.
+  const refreshSettings = () =>
+    incomingStore.loadConfig({ timeout: 10_000 }).catch(() => undefined);
 
   // The server can reject text that looked valid to the browser. Keep its
   // localized message next to that value until the sender corrects it.
@@ -253,15 +299,19 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     }
     const data = error.response.data;
     if (data?.field !== 'memo' || typeof data.error !== 'string') throw error;
-    if (data.error_key === 'api.incoming.errors.memo_required') {
+    // Mark the rejection before the store publishes any new settings. Both
+    // pages decide whether to unmount this form as soon as the store changes.
+    rejectedMemo.value = { value: form.value.memo, message: data.error };
+    // A later visit shares the store. A read started by this old form would
+    // supersede the new page's settings and could close it over a new draft.
+    if (scope?.active !== false && data.error_key === 'api.incoming.errors.memo_required') {
       requiredByServer.value = true;
       // Read the settings again so the label, the prompt and the requirement
       // match what the server applies now. If the read fails, the rejection
       // alone keeps the memo required.
       await refreshSettings();
     }
-    rejectedMemo.value = { value: form.value.memo, message: data.error };
-    errors.value.memo = data.error;
+    if (scope?.active !== false) errors.value.memo = data.error;
     throw createError(data.error, 'human');
   };
 
@@ -270,7 +320,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       memo: '',
       passphrase: '',
       secret: '',
-      recipientId: '',
+      recipientId: soleRecipient.value?.digest ?? '',
     };
     clearValidation();
   };
@@ -287,11 +337,18 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     const stayed = attempt !== null && attempt === navigationAttempt(router);
     const page = { name: 'IncomingSuccess', params: { receiptKey } };
     if (stayed && (await openConfirmationPage(router, page))) return;
-    justSubmitted.value = true;
-    notifications.show(t('incoming.submitted_title'), 'success', 'top');
+    // If a pending navigation is cancelled the form still needs its status.
+    // If it completes, the labelled notice must survive the form's disposal.
+    if (scope?.active !== false) justSubmitted.value = true;
+    if (scope?.active === false || navigationAttempt(router) === null) {
+      notifications.enqueue(t('incoming.previous_submission_accepted'), 'success', 'top');
+      return;
+    }
+    dismissSuccess = notifications.show(t('incoming.submitted_title'), 'success', 'top');
   };
 
   const submit = async () => {
+    errors.value.submission = undefined;
     const focused = document.activeElement;
     const result = await wrapSubmit(async () => {
       if (!isFeatureEnabled.value) {
@@ -324,7 +381,9 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     // wrapSubmit has reported the failure and answers it with undefined. A
     // rejected memo can keep the submit button disabled, or be replaced by
     // the required one, so the focus then goes to the memo.
-    if (result === undefined) await refocus(focused, options?.invalidField);
+    if (result === undefined && scope?.active !== false) {
+      await refocus(recoveringDraft.value ? null : focused, options?.invalidField);
+    }
     return result;
   };
 
@@ -334,7 +393,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
    */
   const resetForm = () => {
     clearForm();
-    if (customDomain.value) void refreshSettings();
+    return customDomain.value ? refreshSettings() : undefined;
   };
 
   /**
@@ -352,6 +411,8 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     errors,
     isSubmitting,
     justSubmitted,
+    recoveringDraft,
+    discardDraft: clearForm,
 
     // Computed
     customDomain,
@@ -363,6 +424,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     secretMaxLength,
     isFeatureEnabled,
     recipients,
+    soleRecipient,
     passphraseRequired,
     defaultTtl,
     isFormValid,

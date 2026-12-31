@@ -82,6 +82,11 @@ contract:
   forwarding to the application.
 - Overwrite `X-Forwarded-Port` with the public port, or remove it. With `Host`
   preserved the port is already in `Host` and the header is not needed.
+- Drop request headers whose name contains an underscore. `X_Forwarded_Port`
+  and `X-Forwarded-Port` reach the application as the same variable, so a rule
+  that removes the hyphen form alone lets the other one through. nginx drops
+  them by default (`underscores_in_headers off`); in Caddy use
+  `request_header -*_*`.
 - If an upstream layer carries the public host in its own header (Approximated
   uses `Apx-Incoming-Host`), copy that header into `X-Forwarded-Host`, and only
   for requests that come from that layer's address range.

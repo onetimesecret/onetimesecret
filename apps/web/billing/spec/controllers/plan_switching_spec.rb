@@ -316,7 +316,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
         # Mock the plan catalog lookup
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(new_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'single_team_v1', tier: 'single_team', currency: 'cad'))
+          .and_return(plan_double('single_team_v1'))
       end
 
       context 'input validation' do
@@ -421,7 +421,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
 
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(new_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'single_team_v1', tier: 'single_team', currency: 'cad'))
+          .and_return(plan_double('single_team_v1'))
 
         # Stub update_from_stripe_subscription to avoid type validation on mock
         allow_any_instance_of(Onetime::Organization).to receive(:update_from_stripe_subscription)
@@ -628,7 +628,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
 
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(lower_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'identity_plus_v1', tier: 'single_team', currency: 'cad'))
+          .and_return(plan_double('identity_plus_v1', tier: 'single_team'))
       end
 
       it 'returns negative amount_due for downgrade with credit' do
@@ -673,7 +673,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
 
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(lower_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'identity_plus_v1', tier: 'single_team', currency: 'cad'))
+          .and_return(plan_double('identity_plus_v1', tier: 'single_team'))
 
         allow_any_instance_of(Onetime::Organization).to receive(:update_from_stripe_subscription)
           .and_return(true)
@@ -738,90 +738,93 @@ RSpec.describe 'Plan Switching Workflow', :integration do
 
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(new_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'single_team_v1', tier: 'single_team', currency: 'cad'))
+          .and_return(plan_double('single_team_v1'))
 
         allow_any_instance_of(Onetime::Organization).to receive(:update_from_stripe_subscription)
           .and_return(true)
       end
 
-      it 'generates idempotency key based on subscription, price, and 5-minute window' do
-        frozen_time = Time.utc(2025, 1, 1, 12, 0, 0)
-        allow(Time).to receive(:now).and_return(frozen_time)
+      it 'sends a different UUID for each attempt, also for the same price in the same second' do
+        allow(Time).to receive(:now).and_return(Time.utc(2025, 1, 1, 12, 0, 0))
 
-        expected_key_input = "plan_change:sub_idem:#{new_price_id}:#{frozen_time.to_i / 300}"
-        expected_key = Digest::SHA256.hexdigest(expected_key_input)
+        keys = []
+        allow(Stripe::Subscription).to receive(:update) do |_id, _params, opts|
+          keys << opts[:idempotency_key]
+          updated_subscription
+        end
 
-        expect(Stripe::Subscription).to receive(:update).with(
-          'sub_idem',
-          anything,
-          hash_including(idempotency_key: expected_key),
-        ).and_return(updated_subscription)
+        2.times do
+          post "/billing/api/org/#{organization.extid}/change-plan",
+               { new_price_id: new_price_id }
+          expect(last_response.status).to eq(200)
+        end
 
-        post "/billing/api/org/#{organization.extid}/change-plan",
-             { new_price_id: new_price_id }
+        expect(keys.size).to eq(2)
+        expect(keys).to all(match(/\A\h{8}-\h{4}-4\h{3}-[89ab]\h{3}-\h{12}\z/))
+        expect(keys.uniq.size).to eq(2)
       end
 
-      it 'generates same idempotency key within 5-minute window' do
-        # First request at minute 0
-        time_1 = Time.utc(2025, 1, 1, 12, 0, 0)
-        allow(Time).to receive(:now).and_return(time_1)
+      # Stripe saves the response to the first request with a key and returns it
+      # for each later request with that key, without a change to the subscription.
+      context 'when Stripe replays the saved response for a repeated key' do
+        let(:stripe_state) { { price: current_price, saved: {} } }
+        let(:recorded_prices) { [] }
 
-        key_input_1 = "plan_change:sub_idem:#{new_price_id}:#{time_1.to_i / 300}"
-        expected_key_1 = Digest::SHA256.hexdigest(key_input_1)
+        def subscription_on(price)
+          build_mock_subscription(
+            id: 'sub_idem',
+            items: [build_mock_subscription_item(id: 'si_idem', price: price)],
+          )
+        end
 
-        # Second request at minute 4 (within same 5-minute window)
-        time_2 = Time.utc(2025, 1, 1, 12, 4, 59)
-        key_input_2 = "plan_change:sub_idem:#{new_price_id}:#{time_2.to_i / 300}"
-        expected_key_2 = Digest::SHA256.hexdigest(key_input_2)
+        before do
+          prices = [current_price, new_price].to_h { |price| [price.id, price] }
 
-        # Both should produce the same key (same 5-minute bucket)
-        expect(expected_key_1).to eq(expected_key_2)
-      end
+          allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
+            .with(current_price_id)
+            .and_return(plan_double('identity_plus_v1'))
 
-      it 'generates different idempotency key after 5-minute window' do
-        # First request at minute 0
-        time_1 = Time.utc(2025, 1, 1, 12, 0, 0)
-        key_input_1 = "plan_change:sub_idem:#{new_price_id}:#{time_1.to_i / 300}"
-        expected_key_1 = Digest::SHA256.hexdigest(key_input_1)
+          allow(Stripe::Subscription).to receive(:retrieve).with('sub_idem') do
+            subscription_on(stripe_state[:price])
+          end
 
-        # Second request at minute 5 (new 5-minute window)
-        time_2 = Time.utc(2025, 1, 1, 12, 5, 0)
-        key_input_2 = "plan_change:sub_idem:#{new_price_id}:#{time_2.to_i / 300}"
-        expected_key_2 = Digest::SHA256.hexdigest(key_input_2)
+          allow(Stripe::Subscription).to receive(:update) do |_id, params, opts|
+            stripe_state[:saved][opts[:idempotency_key]] ||= begin
+              stripe_state[:price] = prices.fetch(params[:items].first[:price])
+              subscription_on(stripe_state[:price])
+            end
+          end
 
-        # Keys should differ across windows
-        expect(expected_key_1).not_to eq(expected_key_2)
-      end
+          recorded = recorded_prices
+          allow_any_instance_of(Onetime::Organization)
+            .to receive(:update_from_stripe_subscription) do |_org, subscription|
+              recorded << subscription.items.data.first.price.id
+              true
+            end
+        end
 
-      it 'generates different idempotency key for different price' do
-        time = Time.utc(2025, 1, 1, 12, 0, 0)
-        other_price_id = 'price_org_max_monthly'
+        it 'applies a change to a plan, back, and to the same plan again' do
+          allow(Time).to receive(:now).and_return(Time.utc(2025, 1, 1, 12, 0, 0))
 
-        key_input_1 = "plan_change:sub_idem:#{new_price_id}:#{time.to_i / 300}"
-        key_input_2 = "plan_change:sub_idem:#{other_price_id}:#{time.to_i / 300}"
+          [new_price_id, current_price_id, new_price_id].each do |price_id|
+            post "/billing/api/org/#{organization.extid}/change-plan",
+                 { new_price_id: price_id }
 
-        expect(Digest::SHA256.hexdigest(key_input_1)).not_to eq(Digest::SHA256.hexdigest(key_input_2))
-      end
+            expect(last_response.status).to eq(200)
+            expect(stripe_state[:price].id).to eq(price_id)
+            expect(recorded_prices.last).to eq(price_id)
+          end
+        end
 
-      it 'generates different idempotency key for different subscription' do
-        time = Time.utc(2025, 1, 1, 12, 0, 0)
-        other_subscription_id = 'sub_other'
+        it 'refuses a second request for the plan that is already applied' do
+          2.times do
+            post "/billing/api/org/#{organization.extid}/change-plan",
+                 { new_price_id: new_price_id }
+          end
 
-        key_input_1 = "plan_change:sub_idem:#{new_price_id}:#{time.to_i / 300}"
-        key_input_2 = "plan_change:#{other_subscription_id}:#{new_price_id}:#{time.to_i / 300}"
-
-        expect(Digest::SHA256.hexdigest(key_input_1)).not_to eq(Digest::SHA256.hexdigest(key_input_2))
-      end
-
-      it 'passes idempotency key as SHA256 hex string (64 chars)' do
-        expect(Stripe::Subscription).to receive(:update).with(
-          'sub_idem',
-          anything,
-          hash_including(idempotency_key: a_string_matching(/^[a-f0-9]{64}$/)),
-        ).and_return(updated_subscription)
-
-        post "/billing/api/org/#{organization.extid}/change-plan",
-             { new_price_id: new_price_id }
+          expect(last_response.status).to eq(400)
+          expect(Stripe::Subscription).to have_received(:update).once
+        end
       end
     end
   end
@@ -932,7 +935,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
         allow(Stripe::Price).to receive(:retrieve).with(new_price_id).and_return(new_price)
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(new_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'single_team_v1', tier: 'single_team', currency: 'cad'))
+          .and_return(plan_double('single_team_v1'))
 
         post "/billing/api/org/#{organization.extid}/preview-plan-change",
              { new_price_id: new_price_id }
@@ -950,7 +953,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
         allow(Stripe::Subscription).to receive(:update).and_return(updated_subscription)
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(new_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'single_team_v1', tier: 'single_team', currency: 'cad'))
+          .and_return(plan_double('single_team_v1'))
         allow_any_instance_of(Onetime::Organization).to receive(:update_from_stripe_subscription)
           .and_return(true)
 
@@ -1053,7 +1056,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
         allow(Stripe::Subscription).to receive(:update).and_return(updated_subscription)
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(new_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'single_team_v1', tier: 'single_team', currency: 'cad'))
+          .and_return(plan_double('single_team_v1'))
         allow_any_instance_of(Onetime::Organization).to receive(:update_from_stripe_subscription)
           .and_return(true)
 
@@ -1126,7 +1129,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
 
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(lower_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'identity_plus_v1', tier: 'identity_plus', currency: 'cad'))
+          .and_return(plan_double('identity_plus_v1'))
       end
 
       it 'returns ending_balance as negative (credit remaining)' do
@@ -1212,7 +1215,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
 
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(lower_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'identity_plus_v1', tier: 'identity_plus', currency: 'cad'))
+          .and_return(plan_double('identity_plus_v1'))
       end
 
       it 'returns zero ending_balance when credit is fully applied' do
@@ -1274,7 +1277,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
 
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(higher_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'org_max_v1', tier: 'org_max', currency: 'cad'))
+          .and_return(plan_double('org_max_v1'))
       end
 
       it 'returns zero or positive ending_balance for upgrades' do
@@ -1334,7 +1337,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
 
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(lower_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'identity_plus_v1', tier: 'identity_plus', currency: 'cad'))
+          .and_return(plan_double('identity_plus_v1'))
       end
 
       it 'returns zero ending_balance when exactly balanced' do
@@ -1396,7 +1399,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
 
         allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
           .with(lower_price_id)
-          .and_return(double('Plan', legacy?: false, plan_id: 'identity_plus_v1', tier: 'identity_plus', currency: 'cad'))
+          .and_return(plan_double('identity_plus_v1'))
       end
 
       it 'includes tax amount in response' do
@@ -1487,7 +1490,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
           allow(Stripe::Price).to receive(:retrieve).with(upgrade_price_id).and_return(upgrade_price)
           allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
             .with(upgrade_price_id)
-            .and_return(double('Plan', legacy?: false, plan_id: 'single_team_v1', tier: 'single_team', currency: 'cad'))
+            .and_return(plan_double('single_team_v1'))
         end
 
         it 'returns zero amount_due during trial period' do

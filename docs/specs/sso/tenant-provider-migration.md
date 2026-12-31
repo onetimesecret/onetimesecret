@@ -72,7 +72,7 @@ In the tenant email branch, ahead of the `tenant_sso_link_unavailable` refusal, 
 3. Exact tuple lookup missed; the resolved tuple is at D's current `identity_generation` with a non-sentinel issuer (`refuse_issuerless_on_tenant?` already enforced); the assertion passed D's **current** SsoConfig policy (`allowed_domains`, `restrict_to`, config enabled), already enforced on every tenant callback.
 4. `existing` located by normalized email; `fold_stable_email?` passed.
 5. `existing` has no challengeable password and no WebAuthn credential.
-6. **Provenance:** `customer.signup_domain_id == D.identifier` (set once at signup, never rewritten; blank or other → refuse). Same gate as `backfill_tenant_issuer.rb` GATE 2.
+6. **Provenance:** `customer.signup_domain_id == D.identifier` (set once at signup, never rewritten; blank or other → refuse). Same gate as `backfill_tenant_issuer.rb` GATE 2. A password sign-up on D records the same value (#4980), so also refuse `provisioning_origin` `domain_signup` or `invite`; a blank origin passes.
 7. **Source rows:** after excluding the retained rows for (D, account) (§2), `existing` has ≥ 1 identity row, every remaining row's `(provider, issuer)` equals `(from_provider, from_issuer_key)`, and those row ids equal `migration_outcomes.source_identity_ids` for this account. Any remaining row elsewhere, zero remaining rows, or a mismatch with the snapshot → refuse.
 8. `migration_outcomes` status for `(migration_id, account_id)` is `pending`.
 9. Customer resolves, not suspended, active `OrganizationMembership` with `can_access_domain?(D)`.

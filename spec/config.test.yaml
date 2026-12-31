@@ -110,6 +110,10 @@ site:
     # modes enable it in-process. See the :verification_resend scope there.
     verification_resend_rate_limit:
       enabled: false
+    # Disabled under test for the same reason; the unlock request spec enables
+    # it in-process. See the :unlock_account_request scope there.
+    unlock_account_request_rate_limit:
+      enabled: false
     # Disabled under test so the many specs that sign accounts up are not
     # throttled (the cap is per masked IP, and the whole suite shares one);
     # the finding-#4 limiter tests enable it in-process. See

@@ -35,7 +35,7 @@
     type FontFamily as FontFamilyType,
   } from '@/shared/utils/brand-helpers';
   import { checkBrandContrast } from '@/utils/brand-palette';
-  import { computed } from 'vue';
+  import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
 
   import BrandFaviconField from './BrandFaviconField.vue';
@@ -64,6 +64,10 @@
   const emit = defineEmits<{
     (e: 'update:modelValue', value: BrandSettings): void;
   }>();
+
+  const invalidHex = defineModel<string | null>('invalidHex', { default: null });
+  const picker = ref<InstanceType<typeof ColorPicker> | null>(null);
+  defineExpose({ focusColor: () => picker.value?.focusHex() });
 
   const updateBrandSetting = <K extends keyof BrandSettings>(key: K, value: BrandSettings[K]) => {
     emit('update:modelValue', { ...props.modelValue, [key]: value });
@@ -183,6 +187,8 @@
       </div>
       <div class="mt-1.5 flex items-center gap-2.5">
         <ColorPicker
+          ref="picker"
+          v-model:invalid-hex="invalidHex"
           :model-value="modelValue.primary_color ?? undefined"
           @update:model-value="(value) => updateBrandSetting('primary_color', value)"
           name="brand[primary_color]"

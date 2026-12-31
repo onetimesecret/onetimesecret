@@ -375,6 +375,10 @@
     "text": "No domains found.",
     "content_hash": "574264df"
   },
+  "web.domains.setup_load_failed": {
+    "text": "We couldn't load the domain information.",
+    "content_hash": "b26c1491"
+  },
   "web.domains.loading_domain_information": {
     "text": "Loading domain information...",
     "content_hash": "b5549ff7"
@@ -930,6 +934,22 @@
     "text": "Save configuration",
     "content_hash": "b2b158f2"
   },
+  "web.domains.signup.list_changed": {
+    "text": "The domain list changed elsewhere. Nothing was sent. Check the latest list and your edits before saving.",
+    "content_hash": "8229a71d"
+  },
+  "web.domains.signup.settings_changed": {
+    "text": "Signup settings changed elsewhere. Your draft is still shown. Load the saved settings to start editing again.",
+    "content_hash": "cbfb951a"
+  },
+  "web.domains.signup.load_saved_settings": {
+    "text": "Discard draft and load saved settings",
+    "content_hash": "6cd76bdc"
+  },
+  "web.domains.signup.check_failed": {
+    "text": "We couldn’t check the latest signup settings. Your edits are still here. Try updating again.",
+    "content_hash": "3fb95194"
+  },
   "web.domains.signup.update_success": {
     "text": "Signup validation updated successfully",
     "content_hash": "57a529ac"
@@ -949,6 +969,14 @@
   "web.domains.email.config_description": {
     "text": "Configure email sending for this domain",
     "content_hash": "1c275ff0"
+  },
+  "web.domains.email.load_failed": {
+    "text": "We couldn’t load your email settings.",
+    "content_hash": "cddc6565"
+  },
+  "web.domains.email.retry_load": {
+    "text": "Try again",
+    "content_hash": "d8b8392e"
   },
   "web.domains.email.provider_label": {
     "text": "Email Provider",
@@ -978,6 +1006,11 @@
     "text": "no-reply",
     "context": "Placeholder for the local part (before the @) of the sender email address. 'no-reply' is a reserved technical mailbox name (RFC 2142) — keep it as-is, do not translate.",
     "content_hash": "510d274d"
+  },
+  "web.domains.email.from_address_domain_hint": {
+    "text": "Enter a valid address ending in {suffix}, or just the part before it.",
+    "context": "Shown below the From Address field when the domain is fixed. The suffix includes the at sign and the domain.",
+    "content_hash": "c1bf7746"
   },
   "web.domains.email.reply_to_label": {
     "text": "Reply-To Address",
@@ -1130,6 +1163,14 @@
   "web.domains.email.access_denied_description": {
     "text": "You don't have permission to manage email settings for this domain. Contact your organization administrator.",
     "content_hash": "32049ff0"
+  },
+  "web.domains.email.save_unconfirmed": {
+    "text": "We couldn’t confirm which sender settings were saved. Check again before updating or discarding your edits.",
+    "content_hash": "34897b66"
+  },
+  "web.domains.email.check_saved_settings": {
+    "text": "Check saved settings",
+    "content_hash": "6e578503"
   },
   "web.domains.email.update_success": {
     "text": "Email configuration saved successfully",
@@ -1327,6 +1368,18 @@
     "text": "Configured",
     "content_hash": "84aebc69"
   },
+  "web.domains.incoming.recipients_unconfirmed": {
+    "text": "We couldn’t confirm the recipient changes. Switching Incoming on or off doesn’t save the list. Choose {save} to retry the proposed list and other changed settings or {discard} to restore the last confirmed settings.",
+    "content_hash": "50d7f112"
+  },
+  "web.domains.incoming.last_confirmed_recipients": {
+    "text": "Last confirmed recipients",
+    "content_hash": "262a2d62"
+  },
+  "web.domains.incoming.proposed_recipients": {
+    "text": "Proposed recipients",
+    "content_hash": "167fbbf2"
+  },
   "web.domains.incoming.recipients_usage": {
     "text": "{count} / {max} recipients",
     "content_hash": "2d925fc0"
@@ -1398,6 +1451,14 @@
   "web.domains.incoming.update_success": {
     "text": "Incoming secrets configuration saved successfully",
     "content_hash": "9317e02d"
+  },
+  "web.domains.incoming.delete_conflict": {
+    "text": "These settings may be out of date. Your request didn’t delete anything. Reload to review the current settings. This will discard your unsaved changes.",
+    "content_hash": "67bd8ce4"
+  },
+  "web.domains.incoming.reload_settings": {
+    "text": "Reload saved settings",
+    "content_hash": "415db71a"
   },
   "web.domains.incoming.delete_success": {
     "text": "Incoming secrets configuration removed successfully",
@@ -1486,6 +1547,10 @@
   "web.domains.detail.features": {
     "text": "Features",
     "content_hash": "5697d03d"
+  },
+  "web.domains.detail.load_failed": {
+    "text": "We couldn't load the domain name. Reload the details before removing this domain.",
+    "content_hash": "afcfc62e"
   },
   "web.domains.detail.dns_title": {
     "text": "DNS Setup",

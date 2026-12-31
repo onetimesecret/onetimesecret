@@ -4,31 +4,58 @@ Alternative Docker builds for specific deployment scenarios.
 
 ## Lite Image
 
-Self-contained container with both the Onetime Secret application and Redis. Ephemeral by design - all data is lost when the container stops. This is a security feature.
+The Onetime Secret application and Redis in one container, supervised by
+s6-overlay. It runs as the non-root user `appuser` (uid 1001).
 
-**Use case**: Quick testing, demos, development
+**Use case**: Quick testing, demos, development. With your own datastore, web
+server, scheduler and worker in one supervised container.
 
 ### Build
 
 ```bash
-docker build -t onetimesecret-lite -f docker/variants/lite.dockerfile .
+docker buildx bake -f docker/bake.hcl lite
 ```
+
+Run `bash tools/oci/tests/lite-startup.sh IMAGE` against a locally loaded
+lite image to check datastore selection and debug logging.
 
 ### Run
 
 ```bash
-docker run --rm -p 7143:3000 --name onetimesecret-lite onetimesecret-lite:latest
+docker run --rm -p 7143:3000 --name onetimesecret-lite ghcr.io/onetimesecret/onetimesecret-lite:latest
 ```
 
 Access: http://localhost:7143
 
-### Pre-built Image
+With the bundled Redis the container is ephemeral by design: all data is lost
+when it stops. This is a security feature. Redis writes nothing to disk and
+listens on the container's loopback interface only. Accounts are off unless you
+set `AUTH_ENABLED=true`, and each start makes a new `SECRET` unless you set one.
+
+> **Warning**: Not for production with the bundled Redis. No data persistence.
+
+### Run with your own datastore
+
+Set `REDIS_URL` or `VALKEY_URL`, and `SECRET`. The bundled Redis then stays off,
+the scheduler starts, accounts are on as in the main image, and the data is
+where your datastore keeps it:
 
 ```bash
-docker pull ghcr.io/onetimesecret/onetimesecret-lite:latest
+docker run -p 3000:3000 \
+  -e REDIS_URL=redis://redis:6379/0 \
+  -e SECRET=your-secret \
+  ghcr.io/onetimesecret/onetimesecret-lite:vX.Y.Z
 ```
 
-> **Warning**: Not for production. No data persistence. For production deployments, use the main Docker image with a separate Redis/Valkey instance.
+A mounted `/app/etc/config.yaml` can set `redis.uri` and `site.secret` instead.
+These settings override the environment defaults. With `AUTH_ENABLED=false`
+the scheduler skips account expiry and continues to run other jobs.
+
+Add `JOBS_ENABLED=true` and `RABBITMQ_URL` to run the job worker as well. See
+the [lite image services](../s6/README.md) for what runs when, and for running
+more than one container.
+
+This replaces the `onetimesecret-s6` image, which is no longer built.
 
 ## Caddy Proxy Image
 
@@ -81,4 +108,4 @@ See available DNS modules: https://github.com/orgs/caddy-dns/repositories
 ## See Also
 
 - [Main Docker docs](../README.md) - Standard deployment
-- [S6 overlay docs](../s6/README.md) - Multi-process supervision
+- [Lite image services](../s6/README.md) - What s6-overlay runs in the lite image

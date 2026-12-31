@@ -102,7 +102,9 @@ module Onetime
 
         dry_run   = dry_run_unless_applied(apply: apply, dry_run: dry_run, json: json)
         customer  = resolve_target(identifier, json: json)
-        new_email = OT::Utils.normalize_email(new_email)
+        # Not normalize_email: its case folding turns a few addresses into a
+        # different one (ß -> ss), and the check below would not see it.
+        new_email = OT::Utils.canonical_email(new_email)
 
         # Fail fast, before the op. Deliberately the SAME predicate the op
         # uses (format-only, no DNS) so the pre-check and the op cannot disagree.

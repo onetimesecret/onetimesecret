@@ -210,8 +210,9 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
         'role=': nil,
         'signup_domain_id=': nil,
         'provisioning_origin=': nil,
+        'passphrase=': nil,
+        'passphrase_encryption=': nil,
         save: true,
-        update_passphrase: true,
         expire_unless_verified!: true
       )
     end

@@ -23,6 +23,31 @@
     "text": "This feature is currently disabled. Please contact support for assistance.",
     "content_hash": "f13fbf2b"
   },
+  "incoming.unsent_draft": {
+    "text": "Your secret was not sent. This form is no longer available. Copy any text you need before leaving this page.",
+    "context": "A submission was rejected and the refreshed settings no longer allow sending. The draft is read-only.",
+    "content_hash": "c93050d9"
+  },
+  "incoming.previous_submission_accepted": {
+    "text": "An earlier secret was submitted.",
+    "context": "A success response arrived after the sender left the Incoming form. Another draft may now be open.",
+    "content_hash": "369475ff"
+  },
+  "incoming.previous_submission_unconfirmed": {
+    "text": "We couldn't confirm whether an earlier secret was submitted.",
+    "context": "A request from a previous Incoming form failed. The sender may already have submitted another secret.",
+    "content_hash": "fa8b389d"
+  },
+  "incoming.previous_submission_rejected": {
+    "text": "Your previous secret was not sent.",
+    "context": "The sender left an Incoming form before the server rejected its reference. A different draft may now be open.",
+    "content_hash": "7ed9b327"
+  },
+  "incoming.discard_draft": {
+    "text": "Discard draft",
+    "context": "Remove the unsent text from the Incoming page.",
+    "content_hash": "cb30147e"
+  },
   "incoming.memo_label": {
     "text": "Memo",
     "content_hash": "64cecb8a"
@@ -38,6 +63,14 @@
   "incoming.recipient_label": {
     "text": "Send to",
     "content_hash": "9bcbb3bc"
+  },
+  "incoming.unnamed_recipient": {
+    "text": "Unnamed recipient",
+    "content_hash": "632e816e"
+  },
+  "incoming.confirm_new_recipient": {
+    "text": "Confirm new recipient",
+    "content_hash": "770247e0"
   },
   "incoming.recipient_placeholder": {
     "text": "Select a recipient",

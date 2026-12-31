@@ -203,9 +203,11 @@ describe('UserMenu', () => {
 
   const mountComponent = (
     props: Record<string, unknown> = {},
-    bootstrapState: Record<string, unknown> = {}
+    bootstrapState: Record<string, unknown> = {},
+    attachTo?: HTMLElement
   ) =>
     mount(UserMenu, {
+      attachTo,
       props: {
         cust: mockCustomer,
         colonel: false,
@@ -236,6 +238,107 @@ describe('UserMenu', () => {
         },
       },
     });
+
+  describe('Keyboard dismissal', () => {
+    let host: HTMLElement;
+
+    beforeEach(() => {
+      host = document.createElement('div');
+      document.body.append(host);
+      wrapper = mountComponent({}, {}, host);
+    });
+
+    afterEach(() => host.remove());
+
+    async function openMenu() {
+      const trigger = wrapper.get<HTMLButtonElement>('[data-testid="user-menu-trigger"]');
+      trigger.element.focus();
+      await trigger.trigger('click');
+      return trigger;
+    }
+
+    it('returns focus to the trigger on Escape from a link', async () => {
+      const trigger = await openMenu();
+      const link = wrapper.get<HTMLAnchorElement>('a[href="/domains"]');
+      link.element.focus();
+      await link.trigger('keydown', { key: 'Escape' });
+
+      expect(trigger.attributes('aria-expanded')).toBe('false');
+      expect(wrapper.find('[role="menu"]').exists()).toBe(false);
+      expect(document.activeElement).toBe(trigger.element);
+    });
+
+    it('still handles Escape when clicking a non-focusable menu label leaves focus on the page', async () => {
+      const trigger = await openMenu();
+      trigger.element.blur();
+      expect(document.activeElement).toBe(document.body);
+
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await nextTick();
+
+      expect(trigger.attributes('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(trigger.element);
+    });
+
+    it('leaves Escape alone during composition or when already handled', async () => {
+      const trigger = await openMenu();
+      await trigger.trigger('keydown', { key: 'Escape', isComposing: true });
+      const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      handled.preventDefault();
+      trigger.element.dispatchEvent(handled);
+      await nextTick();
+
+      expect(trigger.attributes('aria-expanded')).toBe('true');
+    });
+
+    it('keeps focus in the menu when copying the account ID needs the fallback textarea', async () => {
+      const trigger = await openMenu();
+      const copy = wrapper.get<HTMLButtonElement>('[data-testid="user-menu-customer-extid"] button');
+      copy.element.focus();
+      // jsdom's select() doesn't move focus as the browsers do.
+      const select = vi.spyOn(HTMLTextAreaElement.prototype, 'select').mockImplementation(function (
+        this: HTMLTextAreaElement
+      ) {
+        this.focus();
+      });
+      const original = document.execCommand;
+      document.execCommand = vi.fn(() => true);
+      try {
+        await copy.trigger('click');
+        await flushPromises();
+        expect(document.execCommand).toHaveBeenCalledWith('copy');
+        expect(trigger.attributes('aria-expanded')).toBe('true');
+        expect(document.activeElement).toBe(copy.element);
+      } finally {
+        select.mockRestore();
+        document.execCommand = original;
+      }
+    });
+
+    it('dismisses from the trigger before entering the menu', async () => {
+      const trigger = await openMenu();
+      await trigger.trigger('keydown', { key: 'Escape' });
+
+      expect(trigger.attributes('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(trigger.element);
+    });
+
+    it('stays open through internal focus moves and closes without reclaiming outside focus', async () => {
+      const trigger = await openMenu();
+      wrapper.get<HTMLAnchorElement>('a[href="/domains"]').element.focus();
+      trigger.element.focus();
+      await nextTick();
+      expect(trigger.attributes('aria-expanded')).toBe('true');
+
+      const editor = document.createElement('textarea');
+      host.append(editor);
+      editor.focus();
+      await nextTick();
+
+      expect(trigger.attributes('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(editor);
+    });
+  });
 
   describe('Basic Rendering', () => {
     it('renders user menu trigger button', () => {
@@ -420,6 +523,14 @@ describe('UserMenu', () => {
 
       const html = wrapper.html().toLowerCase();
       expect(html).toContain('billing');
+      expect(wrapper.find('a[href="/billing"]').exists()).toBe(true);
+    });
+
+    it('links straight to the active billing overview so navigation guards run only once', async () => {
+      mockCurrentOrganizationRef.value = { current_user_role: 'owner', extid: 'on1abc123' };
+      wrapper = mountComponent({}, { billing_enabled: true });
+      await wrapper.get('button[aria-haspopup="true"]').trigger('click');
+      expect(wrapper.find('a[href="/billing/on1abc123/overview"]').exists()).toBe(true);
     });
 
     it('does not show billing item when billing is disabled', async () => {

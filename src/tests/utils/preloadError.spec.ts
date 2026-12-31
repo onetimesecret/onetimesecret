@@ -153,7 +153,7 @@ describe('withoutChunkReload', () => {
     // RouteLoadNotice still names the page that did not open.
     expect(isChunkLoadError((event as Event & { payload: Error }).payload)).toBe(true);
     expect(vi.mocked(loggingService.warn).mock.calls).toEqual([
-      [expect.stringContaining('confirm a submission')],
+      [expect.stringContaining('automatic reload is paused')],
     ]);
 
     // The bound was not spent, so the next failure reloads.

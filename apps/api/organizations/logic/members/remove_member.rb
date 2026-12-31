@@ -55,6 +55,8 @@ module OrganizationAPI::Logic
 
         # Validate removal is allowed
         validate_removal!
+
+        require_operator_step_up!(@organization) { |membership| role_may_remove?(membership.role) }
       end
 
       def process
@@ -172,6 +174,12 @@ module OrganizationAPI::Logic
           raise_not_found(error_key: 'api.organizations.members.errors.member_not_in_organization')
         end
         membership
+      end
+
+      # Whether a member with +actor_role+ may remove the target, who is not
+      # an owner by the time this is asked.
+      def role_may_remove?(actor_role)
+        actor_role == 'owner' || (actor_role == 'admin' && @target_membership.role != 'admin')
       end
 
       # Validate removal is allowed based on role hierarchy

@@ -33,23 +33,25 @@ module InviteAPI
 
       protected
 
-      # The Rack env context Auth::RestrictTo reads, rebuilt from the logic
-      # layer's domain context (Otto hands logic the StrategyResult, not the
-      # env). Carry the middleware's lookup and keep this env request-local so
-      # Lookup.for can share a fallback read when no lookup was published.
+      # The Rack env context Auth::RestrictTo and Auth::SigninGate read,
+      # rebuilt from the logic layer's domain context (Otto hands logic the
+      # StrategyResult, not the env). Carry the middleware's lookup and keep
+      # this env request-local so Lookup.for can share a fallback read when no
+      # lookup was published.
       # Plumbing only — no resolution happens here
       # (ADR-034#resolution-is-model-owned: resolution is model-owned and re-derived nowhere).
       #
       # SHARED ON PURPOSE, and this is the point of it living here. ShowInvite
-      # REPORTS what the host permits (record.effective_restrict_to) and
-      # SignupAndAccept ENFORCES it (the ADR-034#invite-signup-is-gated gate on
-      # POST /:token/signup). The
+      # REPORTS what the host permits (record.effective_restrict_to and
+      # record.signin_allowed) and SignupAndAccept ENFORCES it (the
+      # ADR-034#invite-signup-is-gated gate on POST /:token/signup). The
       # two must be computed from the SAME host or `GET /:token` describes a
       # surface the subsequent POST 404s on, with nothing in the response to
       # predict it. Two byte-identical private copies made that agreement a
       # convention one edit could break; one method makes it structural.
       #
-      # @return [Hash] the minimal env Auth::RestrictTo.resolution_for reads
+      # @return [Hash] the minimal env Auth::RestrictTo.resolution_for and
+      #   Auth::SigninGate.signin_allowed? read
       def restrict_to_env
         @restrict_to_env ||= {
           'onetime.domain_strategy' => domain_strategy,
@@ -161,7 +163,7 @@ module InviteAPI
 
         {
           provider_type: sso_config.provider_type,
-          display_name: sso_config.display_name,
+          display_name: Onetime::CustomDomain::SsoConfig.public_display_name(sso_config.display_name),
           enabled: true,
           platform_route_name: sso_config.platform_route_name,
         }

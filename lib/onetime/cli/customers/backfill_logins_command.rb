@@ -317,8 +317,8 @@ module Onetime
             --mint-missing          Mint a fresh login for rows with no Customer and for
                                     closed rows with no external_id. Safe only once every
                                     process materialises a missing Customer from `login`
-                                    (the current binary would re-link a live row by email on
-                                    its next sign-in)
+                                    (until then a live row gets a new Customer at its next
+                                    sign-in, or is refused when one has its address)
             --json                  JSON output: {dry_run, stats, rows, last_account_id}
             --help, -h              Show this help message
 

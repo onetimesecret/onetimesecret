@@ -45,12 +45,6 @@ PUMA_MIN_THREADS=${PUMA_MIN_THREADS:-4}
 PUMA_MAX_THREADS=${PUMA_MAX_THREADS:-16}
 PUMA_WORKERS=${PUMA_WORKERS:-2}
 
-if [ "$ONETIME_DEBUG" = "true" ] || [ "$ONETIME_DEBUG" = "1" ]; then
-  # Prints commands and their arguments as they are executed. This allows
-  # for more verbose output, helping with debugging and troubleshooting.
-  set -x
-fi
-
 # Get the time in UTC, with macos compatibility
 datestamp=`date -u`
 
@@ -61,11 +55,11 @@ basename=$(basename "${location}")
 # Drop a line in the build logs (including any error msgs)
 >&2 echo "[${datestamp}] INFO: Running ${basename}..."
 
-# Immediate environment debugging for Redis connection issues
+# Report presence only. Shell tracing would also print expanded arguments.
 if [ "$ONETIME_DEBUG" = "true" ] || [ "$ONETIME_DEBUG" = "1" ]; then
   >&2 echo "[${datestamp}] DEBUG: Environment variables:"
-  >&2 echo "  REDIS_URL=${REDIS_URL:-<not set>}"
-  >&2 echo "  VALKEY_URL=${VALKEY_URL:-<not set>}"
+  >&2 echo "  REDIS_URL=${REDIS_URL:+<set>}"
+  >&2 echo "  VALKEY_URL=${VALKEY_URL:+<set>}"
   >&2 echo "  SECRET=${SECRET:+<set>}"
   >&2 echo "  SERVER_TYPE=${SERVER_TYPE}"
   >&2 echo "  RACK_ENV=${RACK_ENV:-<not set>}"
@@ -82,45 +76,6 @@ if [[ "${BUNDLE_INSTALL,,}" == "true" ]]; then
   >&2 bundle install
 else
   >&2 echo "INFO: Skipping bundle install. Use BUNDLE_INSTALL=true to run it."
-fi
-
-# Test Redis connectivity early to fail fast
-if [ "$ONETIME_DEBUG" = "true" ] || [ "$ONETIME_DEBUG" = "1" ]; then
-  datestamp=`date -u`
-  >&2 echo "[${datestamp}] DEBUG: Testing Redis connectivity..."
-
-  # Extract host and port from REDIS_URL or VALKEY_URL
-  REDIS_TEST_URL="${VALKEY_URL:-${REDIS_URL:-redis://127.0.0.1:6379}}"
-
-  # Simple connectivity test using basic tools
-  if command -v nc >/dev/null 2>&1; then
-    # Remove redis:// prefix and handle URLs with or without auth
-    REDIS_URL_CLEAN=$(echo "$REDIS_TEST_URL" | sed 's|redis://||')
-
-    # If URL contains @, extract host after @, otherwise use full cleaned URL
-    if echo "$REDIS_URL_CLEAN" | grep -q '@'; then
-      REDIS_HOST=$(echo "$REDIS_URL_CLEAN" | cut -d'@' -f2 | cut -d':' -f1)
-      REDIS_PORT=$(echo "$REDIS_URL_CLEAN" | cut -d'@' -f2 | cut -d':' -f2 | cut -d'/' -f1)
-    else
-      REDIS_HOST=$(echo "$REDIS_URL_CLEAN" | cut -d':' -f1)
-      REDIS_PORT=$(echo "$REDIS_URL_CLEAN" | cut -d':' -f2 | cut -d'/' -f1)
-    fi
-
-    # Default to standard Redis port if parsing fails
-    REDIS_HOST=${REDIS_HOST:-127.0.0.1}
-    REDIS_PORT=${REDIS_PORT:-6379}
-
-    >&2 echo "[${datestamp}] DEBUG: Testing connection to ${REDIS_HOST}:${REDIS_PORT}"
-
-    if ! nc -zv "$REDIS_HOST" "$REDIS_PORT" 2>&1; then
-      >&2 echo "[${datestamp}] WARNING: Cannot connect to Redis at ${REDIS_HOST}:${REDIS_PORT}"
-      >&2 echo "[${datestamp}] WARNING: Application may fail to start"
-    else
-      >&2 echo "[${datestamp}] DEBUG: Redis connectivity test passed"
-    fi
-  else
-    >&2 echo "[${datestamp}] DEBUG: nc not available, skipping connectivity test"
-  fi
 fi
 
 # Run the command configured for the docker compose service

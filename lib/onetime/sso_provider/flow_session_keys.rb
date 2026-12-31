@@ -29,7 +29,9 @@ module Onetime
     module FlowSessionKeys
       # omniauth (omniauth.params), omniauth-oauth2 (omniauth.state,
       # omniauth.pkce.verifier), omniauth_openid_connect (omniauth.state,
-      # omniauth.nonce).
+      # omniauth.nonce). The start of a sign-in removes omniauth.params again
+      # (Auth::Config::Hooks::OmniAuth.keep_request_params_out_of_session!), so
+      # only a session from an earlier release still has it.
       OMNIAUTH = ['omniauth.state', 'omniauth.nonce', 'omniauth.pkce.verifier', 'omniauth.params'].freeze
 
       # The one pending SAML AuthnRequest id per session.

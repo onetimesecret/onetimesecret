@@ -303,17 +303,18 @@ RSpec.describe V2::Logic::Secrets::RevealSecret, type: :integration do
       end
 
       # A link sent to another address proves that mailbox, not the owner's
-      # current one, and a link minted before the delivery address was
-      # recorded proves nothing about which. Both still verify the owner, as
-      # the direct stamp did; neither runs the claim.
-      it 'verifies the owner without the claim for a link sent to another address' do
+      # current one. A link minted before the delivery address was recorded
+      # proves nothing about which: it verifies the owner, as the direct stamp
+      # did, and does not run the claim.
+      it 'refuses a link sent to another address, and leaves the owner unverified', :aggregate_failures do
         record_delivery!(secret, "reveal-elsewhere-#{SecureRandom.hex(6)}@example.com")
         logic = build_logic({ 'identifier' => secret.identifier, 'continue' => 'true' })
         logic.process_params
-        logic.process
 
-        expect(logic.secret_value).to eq('a secret value')
-        expect(Onetime::Customer.load(owner.objid).verified_by).to eq('email')
+        expect { logic.process }.to raise_error(Onetime::FormError, /verification is not valid/i)
+
+        expect(logic.secret_value).to be_nil
+        expect(Onetime::Customer.load(owner.objid).verified?).to be(false)
         expect(Auth::Operations::EnsureDefaultWorkspace).not_to have_received(:claim_pending_federation_for)
       end
 
@@ -634,19 +635,18 @@ RSpec.describe V2::Logic::Secrets::RevealSecret, type: :integration do
         org
       end
 
-      it 'verifies the owner but leaves the pending subscription of the new address' do
+      it 'refuses the link and leaves the pending subscription of the new address' do
         record_delivery!(secret, owner.email) # sent before the change
         hash = store_pending_for(new_address)
         org  = move_owner_to(new_address)
 
         logic = build_logic({ 'identifier' => secret.identifier, 'continue' => 'true' })
         logic.process_params
-        logic.process
+        expect { logic.process }.to raise_error(Onetime::FormError, /verification is not valid/i)
 
-        expect(logic.secret_value).to eq('a secret value')
         reloaded = Onetime::Customer.load(owner.objid)
         expect(reloaded.email).to eq(new_address)
-        expect(reloaded.verified_by).to eq('email')
+        expect(reloaded.verified?).to be(false)
         org.refresh!
         expect(org.contact_email).to eq(new_address)
         expect(org.subscription_federated?).to be(false)

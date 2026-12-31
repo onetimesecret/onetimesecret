@@ -263,9 +263,11 @@ module Onetime
             BOTH gates —
               1. domain scope: the account has an active membership permitted to
                  access THIS domain (not another domain in the same org); and
-              2. provenance: the account's signup_domain_id matches THIS domain, so
-                 the '' row was minted by this tenant's IdP (not the platform or
-                 another domain — stamping those would break their login).
+              2. provenance: the account's signup_domain_id matches THIS domain, and
+                 the account is not from a password sign-up (provisioning_origin
+                 domain_signup or invite), so the '' row was minted by this
+                 tenant's IdP (not the platform or another domain — stamping
+                 those would break their login).
             Rows failing either gate are reported (skipped: out of scope / ambiguous
             origin) and left untouched for manual follow-up.
 
@@ -297,7 +299,8 @@ module Onetime
             - Idempotent: safe to run multiple times
             - Stamps a row ONLY when it passes both gates: (1) the account has an
               active membership scoped to THIS domain, and (2) the account's
-              signup_domain_id matches THIS domain; rows failing either are skipped
+              signup_domain_id matches THIS domain and it is not from a password
+              sign-up; rows failing either are skipped
             - Cross-account conflicts are reported, never auto-resolved
 
         USAGE

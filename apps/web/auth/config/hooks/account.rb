@@ -7,6 +7,7 @@
 # explicitly (mirroring the colonel logic classes) so the constant is loaded when
 # these hooks fire, rather than relying on ambient load order.
 require 'onetime/operations/sessions/revoke_all_for_customer_except_current'
+require 'onetime/session/csrf_token'
 require 'auth/account_statuses'
 require 'auth/account_email_verification'
 require 'auth/operations/discard_unproven_api_key'
@@ -36,6 +37,53 @@ module Auth::Config::Hooks
       return Onetime::Customer.find_by_extid(extid) unless extid.empty?
 
       Onetime::Customer.find_by_email(account[:email])
+    end
+
+    # The API key goes with the old password, as the sessions do: whoever
+    # could use the account before the change may have read the key in the
+    # account settings or made one there. The owner makes a new one.
+    #
+    # after_reset_password and after_change_password call this once they have
+    # stamped the credential watermark, so that a session the watermark
+    # retires cannot leave a new key behind: AccountAPI's GenerateAPIToken
+    # reads the watermark again once it has written a key, and removes it
+    # when the watermark has passed its session. Either that check or this
+    # call sees the key.
+    #
+    # A key that cannot be removed does not fail the password change. It is
+    # reported at error level and to Sentry, as a failed session revocation
+    # is. Failing the change instead would leave the old password accepted,
+    # and the stamp, which is not rolled back, would have signed everybody
+    # out for nothing.
+    #
+    # @param account [Hash] the accounts row whose password changed
+    # @param account_id [Integer] for the log
+    # @param hook [Symbol] the calling hook, for the log
+    # @param removed_event [Symbol] the event to log when a key was removed
+    # @return [Boolean] true when the account had a key and it was removed
+    def self.discard_api_key(account, account_id:, hook:, removed_event:)
+      return false unless resolve_customer(account)&.discard_apitoken!
+
+      Auth::Logging.log_auth_event(removed_event, level: :info, account_id: account_id)
+      true
+    rescue StandardError => ex
+      Auth::Logging.log_auth_event(
+        :api_key_discard_FAILED,
+        level: :error,
+        account_id: account_id,
+        hook: hook,
+        error: ex.message,
+        security_warning: 'password changed but the API key made before it may still be accepted',
+      )
+
+      if defined?(Sentry) && Sentry.initialized?
+        Sentry.capture_exception(ex) do |scope|
+          scope.set_level(:error)
+          scope.set_tags(component: 'auth.api_key_removal', hook: hook.to_s)
+          scope.set_context('api_key_removal', { account_id: account_id })
+        end
+      end
+      false
     end
 
     # The record of a sign-up that failed between the two writes of
@@ -303,7 +351,8 @@ module Auth::Config::Hooks
       # multiple codepaths.
       auth.login_valid_email? do |email|
         validator = Truemail.validate(email)
-        is_valid  = super(email) && validator.result.valid?
+        is_valid  = super(email) && validator.result.valid? &&
+                    Onetime::Utils::EmailFormat.single_mailbox?(email)
 
         unless is_valid
           Auth::Logging.log_auth_event(
@@ -329,12 +378,19 @@ module Auth::Config::Hooks
         # rodauth.params, not the Rack request body).
         hook_invite_token = param_or_nil('invite_token').to_s.strip
 
+        # The custom domain this sign-up was made on, as DomainStrategy
+        # classified the request. nil on the canonical host and for an
+        # invitation, which names an organization and not a domain. Not read
+        # through CustomDomain::Lookup: a domain that was registered before the
+        # operator made it the default or a link host still has a record, but
+        # its host is canonical now.
+        signup_domain_id = request.env['onetime.custom_domain_id'] if hook_invite_token.empty?
+
         # Determine the provisioning origin from request context. This is
         # metadata only — capabilities are governed by org/team role.
         provisioning_origin = if hook_invite_token != ''
                                 'invite'
-                              elsif request.env['onetime.display_domain'] &&
-                                    Onetime::CustomDomain::Lookup.for(request.env).record
+                              elsif signup_domain_id
                                 'domain_signup'
                               else
                                 'canonical_signup'
@@ -351,6 +407,9 @@ module Auth::Config::Hooks
           account: account,
           db: Auth::Database.connection,
           provisioning_origin: provisioning_origin,
+          # Written with the record or not at all: nothing stored later says
+          # which domain the sign-up was made on (#4980).
+          signup_domain_id: signup_domain_id,
         )
         customer        = Onetime::ErrorHandler.safe_execute('create_customer', account_id: account_id) do
           ensure_customer.call
@@ -527,26 +586,33 @@ module Auth::Config::Hooks
           # Capture plan intent for email verification flow (issue #3126).
           # Session-based billing redirect doesn't survive email verification, so we
           # persist the plan selection on the Customer record with a 24h TTL.
-          product  = request.params['product']
-          interval = request.params['interval']
+          #
+          # Optional, so a failure must not end the sign-up: the accounts row
+          # would roll back and the Customer above would stay, which keeps the
+          # address from signing up again. Read through `param_or_nil`, like
+          # the session copy (hooks/billing.rb): it answers a String of at most
+          # max_param_bytesize (1,024 bytes) or nil, for each type of value.
+          # The path is stored without its query string, which has no limit.
+          Onetime::ErrorHandler.safe_execute('capture_plan_intent', external_id: customer.extid) do
+            product  = param_or_nil('product').to_s
+            interval = param_or_nil('interval').to_s
 
-          if product.to_s.strip != '' && interval.to_s.strip != ''
-            intent = {
-              product: product,
-              interval: interval,
-              captured_at: Time.now.utc.iso8601,
-              source_url: request.fullpath,
-            }.to_json
+            if product.strip != '' && interval.strip != ''
+              customer.pending_plan_intent = {
+                product: product,
+                interval: interval,
+                captured_at: Time.now.utc.iso8601,
+                source_url: request.path,
+              }.to_json
 
-            customer.pending_plan_intent = intent
-
-            Auth::Logging.log_auth_event(
-              :plan_intent_captured,
-              level: :debug,
-              customer_extid: customer.extid,
-              product: product,
-              interval: interval,
-            )
+              Auth::Logging.log_auth_event(
+                :plan_intent_captured,
+                level: :debug,
+                customer_extid: customer.extid,
+                product: product,
+                interval: interval,
+              )
+            end
           end
 
           # Capture the post-auth return destination for the verification flow
@@ -566,34 +632,37 @@ module Auth::Config::Hooks
           # Array) is rejected by safe_internal_path? rather than coerced:
           # `.to_s` on an Array produces a plausible-looking string that no
           # user ever typed.
-          raw_redirect = request.params['redirect']
+          # Optional like the plan intent above, so rescued like it.
+          Onetime::ErrorHandler.safe_execute('capture_auth_redirect', external_id: customer.extid) do
+            raw_redirect = request.params['redirect']
 
-          if raw_redirect.is_a?(String) && !raw_redirect.strip.empty?
-            if OT::Utils.safe_internal_path?(raw_redirect)
-              customer.pending_auth_redirect = raw_redirect
+            if raw_redirect.is_a?(String) && !raw_redirect.strip.empty?
+              if OT::Utils.safe_internal_path?(raw_redirect)
+                customer.pending_auth_redirect = raw_redirect
 
-              # Log the leading path segment, NOT the value. An accepted
-              # redirect is routinely a live bearer credential here
-              # (`/invite/<token>`, `/secret/<key>`), so the accept branch
-              # needs the same discipline as the reject branch below.
-              Auth::Logging.log_auth_event(
-                :auth_redirect_captured,
-                level: :debug,
-                customer_extid: customer.extid,
-                redirect_prefix: OT::Utils.loggable_path(raw_redirect),
-                value_length: raw_redirect.length,
-              )
-            else
-              # Log the LENGTH, not the value: the rejected value is an
-              # attacker-supplied URL (that is why it was rejected) and
-              # echoing it into the log stream just moves the payload.
-              Auth::Logging.log_auth_event(
-                :auth_redirect_rejected,
-                level: :info,
-                customer_extid: customer.extid,
-                reason: 'not_a_safe_internal_path',
-                value_length: raw_redirect.length,
-              )
+                # Log the leading path segment, NOT the value. An accepted
+                # redirect is routinely a live bearer credential here
+                # (`/invite/<token>`, `/secret/<key>`), so the accept branch
+                # needs the same discipline as the reject branch below.
+                Auth::Logging.log_auth_event(
+                  :auth_redirect_captured,
+                  level: :debug,
+                  customer_extid: customer.extid,
+                  redirect_prefix: OT::Utils.loggable_path(raw_redirect),
+                  value_length: raw_redirect.length,
+                )
+              else
+                # Log the LENGTH, not the value: the rejected value is an
+                # attacker-supplied URL (that is why it was rejected) and
+                # echoing it into the log stream just moves the payload.
+                Auth::Logging.log_auth_event(
+                  :auth_redirect_rejected,
+                  level: :info,
+                  customer_extid: customer.extid,
+                  reason: 'not_a_safe_internal_path',
+                  value_length: raw_redirect.length,
+                )
+              end
             end
           end
         end
@@ -602,8 +671,14 @@ module Auth::Config::Hooks
         # Billing.configure defines add_billing_redirect_to_response via auth_class_eval,
         # so the method is only available when billing is enabled. Check respond_to?
         # to avoid NoMethodError when billing is disabled (self-hosted).
+        # Rescued for the same reason as the plan intent above: the plan lookup
+        # reads the catalog, and its failure must not undo the sign-up. The
+        # answer to a duplicate sign-up (overrides/account_enumeration.rb)
+        # rescues it too, so that both stay the same.
         if json_request? && respond_to?(:add_billing_redirect_to_response)
-          add_billing_redirect_to_response
+          Onetime::ErrorHandler.safe_execute('add_billing_redirect', account_id: account_id) do
+            add_billing_redirect_to_response
+          end
         end
       end
 
@@ -925,6 +1000,19 @@ module Auth::Config::Hooks
         # as it was and the reset link keeps working.
         Auth::Config::Hooks::Account.resolve_customer(account)&.cancel_email_change_for_credentials!(db: db)
 
+        # The wrong passwords that locked the account were guesses at the old
+        # one. Whoever used the reset link has proven the mailbox, which is all
+        # that the emailed unlock link asks for, so the lock and the count of
+        # wrong passwords go too. Otherwise the new password is refused until
+        # the lock ends. In the transaction of the reset and not rescued: both
+        # are stored or neither is. The method exists only with :lockout
+        # (AUTH_LOCKOUT_ENABLED).
+        if features.include?(:lockout)
+          was_locked = !get_unlock_account_key.nil?
+          clear_invalid_login_attempts
+          Auth::Logging.log_auth_event(:account_unlocked_on_reset, level: :info, account_id: account_id) if was_locked
+        end
+
         Auth::Logging.log_auth_event(
           :password_reset_complete,
           level: :info,
@@ -977,6 +1065,16 @@ module Auth::Config::Hooks
             end
           end
         end
+
+        # The API key goes with the old password, once the watermark above is
+        # stamped. A failure is reported and does not fail the reset: see
+        # Hooks::Account.discard_api_key.
+        Auth::Config::Hooks::Account.discard_api_key(
+          account,
+          account_id: account_id,
+          hook: :after_reset_password,
+          removed_event: :api_key_removed_on_reset,
+        )
 
         # SECURITY (M-2): a password reset MUST invalidate every existing session
         # for the account — the whole point of a reset is to lock out whoever
@@ -1168,6 +1266,16 @@ module Auth::Config::Hooks
           end
         end
 
+        # The API key goes with the old password, once the watermark above is
+        # stamped. A failure is reported and does not fail the change: see
+        # Hooks::Account.discard_api_key.
+        Auth::Config::Hooks::Account.discard_api_key(
+          account,
+          account_id: account_id,
+          hook: :after_change_password,
+          removed_event: :api_key_removed_on_change,
+        )
+
         # SECURITY (M-2): changing the password must sign out every OTHER session
         # (the standard "someone may know my password" remediation) while KEEPING
         # the session the user is changing it from. Unlike reset, change_password
@@ -1348,6 +1456,10 @@ module Auth::Config::Hooks
           if request.env['rack.session.options']
             request.env['rack.session.options'][:renew] = true
 
+            # The CSRF secrets stay behind with the old id. The response
+            # carries a token for the new one.
+            Onetime::Session::CsrfToken.drop!(session)
+
             # One Customer load drives both the watermark read and the stale-sid
             # index cleanup below. A blank custid (or a miss) yields nil, and the
             # `&.` chains degrade every use to a no-op — the same fail-secure
@@ -1362,10 +1474,9 @@ module Auth::Config::Hooks
             session['authenticated_at'] =
               watermark.positive? ? [Familia.now.to_i, watermark + 1].max : Familia.now.to_i + 1
 
-            unless current_sid.to_s.empty?
-              Onetime::SessionMetadata.load(current_sid)&.destroy!
-              rotation_customer&.active_sessions&.remove(current_sid)
-            end
+            # The index entry stays until the store writes the new id: "revoke
+            # all" finds the session through it (RackStore#write_session).
+            Onetime::SessionMetadata.load(current_sid)&.destroy! unless current_sid.to_s.empty?
           else
             # rack.session.options absent → Rack's renew lever is unavailable, so
             # the sid cannot be rotated. Do NOT re-stamp: leaving the pre-change

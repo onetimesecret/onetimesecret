@@ -222,7 +222,7 @@ RSpec.describe 'Domain SSO Tenant Resolution', type: :integration do
 
       it 'generates options with domain-specific tenant_id' do
         options = config.to_omniauth_options
-        expect(options[:tenant_id]).to eq('contoso-tenant-uuid-1234')
+        expect(options[:tenant_id]).to eq('c0a7050c-1234-4321-8765-0123456789ab')
       end
 
       it 'generates options with domain extid as name' do

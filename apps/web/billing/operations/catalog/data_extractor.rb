@@ -37,6 +37,13 @@ module Billing
           region   = product.metadata[Metadata::FIELD_REGION]
           plan_id  = product.metadata[Metadata::FIELD_PLAN_ID] # Family ID (unsuffixed)
 
+          # A complimentary price shares its interval with the price that is
+          # for sale, so it must not take that interval's entry in `prices`.
+          complimentary = Metadata.complimentary_price?(price.unit_amount, price.metadata)
+          price_data    = build_price_data(price)
+          snapshot      = build_stripe_snapshot(product, price, interval)
+          snapshot[:prices].clear if complimentary
+
           {
             plan_id: plan_id,
             stripe_product_id: product.id,
@@ -57,8 +64,9 @@ module Billing
             entitlements: extract_entitlements(product),
             features: product.marketing_features&.map(&:name) || [],
             limits: extract_limits(product),
-            stripe_snapshot: build_stripe_snapshot(product, price, interval),
-            prices: { interval.to_sym => build_price_data(price) },
+            stripe_snapshot: snapshot,
+            prices: complimentary ? {} : { interval.to_sym => price_data },
+            complimentary_prices: complimentary ? { price.id => price_data } : {},
           }
         end
 

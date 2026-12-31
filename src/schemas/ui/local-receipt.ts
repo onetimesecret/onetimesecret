@@ -41,6 +41,8 @@ import { z } from 'zod';
 export const storedLocalReceiptSchema = z.object({
   /** Client-generated unique ID for deduplication */
   id: z.string(),
+  /** Guest list number. Older entries have none until the store loads them. */
+  receiptNumber: z.int().positive().optional().catch(undefined),
   /** Full receipt identifier for URL routing (/receipt/{receiptExtid}) */
   receiptExtid: z.string(),
   /** Truncated receipt ID for display (8 chars) */

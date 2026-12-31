@@ -378,9 +378,14 @@ result = Onetime::ErrorHandler.safe_request_context(req)
 ## safe_request_context never includes the query string -- path is bare
 # (Struct#path here stands in for Rack::Request#path, which is already
 # query-string-free; this pins that we read #path and never #url/#fullpath.)
-req = @fake_request_class.new('/api/v3/secret/conceal', 'GET', '203.0.113.7', {})
+req = @fake_request_class.new('/api/v3/secret/conceal', 'POST', '203.0.113.7', {})
 Onetime::ErrorHandler.safe_request_context(req)[:path]
 #=> '/api/v3/secret/conceal'
+
+## safe_request_context redacts the key on a link route
+req = @fake_request_class.new('/api/v3/secret/l1nkk3y0123456789', 'GET', '203.0.113.7', {})
+Onetime::ErrorHandler.safe_request_context(req)[:path]
+#=> '/api/v3/secret/[REDACTED]'
 
 ## safe_request_context reports no ip on the otto 2.13 no-client-IP path (REMOTE_ADDR left raw)
 require 'rack'

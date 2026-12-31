@@ -32,8 +32,8 @@ Per-domain SSO JIT provisioning requires `ORGS_SSO_ENABLED=true`. When a user au
 1. **New-account hook:** For a new SSO account, `after_omniauth_create_account` in `apps/web/auth/config/hooks/omniauth.rb` creates the customer with `provisioning_origin: 'sso_jit'`, then invokes `Auth::Operations::JoinDomainOrganization#call` for the validated domain.
 2. **Existing-account hook:** For an existing SSO account, `after_login` in `apps/web/auth/config/hooks/login.rb` invokes `JoinDomainOrganization#call` after consuming the validated domain ID. It does not create a new customer or restamp `provisioning_origin`.
 3. **Ensure Membership:** The operation calls `Onetime::OrganizationMembership.ensure_membership(..., provisioning_source: 'sso')`.
-4. **Existing or pending membership:** An existing active membership is returned unchanged. If a valid pending invitation exists for the authenticated email, `ensure_membership` activates that invitation and retains its invited role rather than substituting the SSO default role. Activation materializes the role baseline and reconciles membership grants and revokes.
-5. **Direct addition:** Without a valid pending invitation, `ensure_membership` directly creates an active `member` membership via `organization.add_members_instance` and immediately invokes `membership.materialize_for_role!`. Expired or otherwise stale pending invitations are cleaned up before this direct-add path.
+4. **Existing or pending membership:** An existing active membership is returned unchanged. If a valid pending invitation exists for the authenticated email, and the Identity Provider did not report that email as unverified (or it was proven since), `ensure_membership` activates that invitation and retains its invited role rather than substituting the SSO default role. Activation materializes the role baseline and reconciles membership grants and revokes.
+5. **Direct addition:** Without a valid pending invitation, or when the email is in doubt, `ensure_membership` directly creates an active `member` membership via `organization.add_members_instance` and immediately invokes `membership.materialize_for_role!`. Expired or otherwise stale pending invitations are cleaned up before this direct-add path. An invitation for an email in doubt is left as it is.
 
 ## Architecture
 
@@ -72,7 +72,7 @@ sequenceDiagram
     alt Already a member
         Org-->>OM: existing active membership
     else Not a member
-        OM->>OM: Find pending invitation by email
+        OM->>OM: Find pending invitation by email (skipped when the email is in doubt)
         alt Valid pending invitation
             OM->>OM: accept! and retain invited role
             OM->>Org: activate_members_instance()

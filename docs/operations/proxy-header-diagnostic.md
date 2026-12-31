@@ -17,7 +17,7 @@ does not admit the request, the endpoint returns `404`. The canonical-host
 fallback used by ordinary Colonel routes does not satisfy this requirement.
 
 `network=admin` is the **strict** of two tokens. Since #4332 there is also
-`network=admin_if_configured`, carried by the 15 destructive colonel routes,
+`network=admin_if_configured`, carried by the 17 destructive colonel routes,
 which enforces the same requirement only where the operator configured admin
 isolation and otherwise falls through — a stock self-hosted install cannot
 satisfy the strict token, and taking those routes away is not an option. This

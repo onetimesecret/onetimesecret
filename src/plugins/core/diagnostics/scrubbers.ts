@@ -22,6 +22,14 @@ import { scrubSensitivePath } from '@/generated/sentry-scrub-patterns';
  * - /secret/, /private/, /receipt/, /incoming/ - core secret paths
  * - /invite/ - invitation tokens
  * - /confirm/ - email confirmation tokens
+ * - /link-sso/, /sso-link-confirm/ - tokens that connect an SSO identity to an
+ *   account
+ *
+ * SEPARATORS: a slash may be percent-encoded. A page that sends the visitor to
+ * sign in puts its own path in the query (`/signin?redirect=%2Finvite%2F...`),
+ * and a redirect that carries that address again encodes it once more
+ * (`%252F`). The prefix is one capture group, so the replacement keeps the
+ * separators as they came in.
  *
  * VALUE CLASS: `[^/?#\s]+`, not `[a-zA-Z0-9]+`. An invitation token is
  * `SecureRandom.urlsafe_base64(32)` and an email-confirmation token is
@@ -41,9 +49,10 @@ import { scrubSensitivePath } from '@/generated/sentry-scrub-patterns';
  * `/secret/[REDACTED]`, destroying the grouping the transaction name exists to
  * provide. Redacting a template that contains no data is pure signal loss.
  *
- * MIRROR -- the `/invite/` arm is duplicated as the `invite` alternative in
- * AUTH_TOKEN_PATH_PATTERN in lib/onetime/initializers/setup_diagnostics.rb,
- * whose value class `[^/?#]+` is the same modulo the whitespace exclusion JS
+ * MIRROR -- the token arms (invite, confirm, link-sso, sso-link-confirm) and the
+ * encoded separator are duplicated in AUTH_TOKEN_PATH_PATTERN and
+ * PATH_SEPARATOR in lib/onetime/initializers/setup_diagnostics.rb, whose value
+ * class `[^/?#]+` is the same modulo the whitespace exclusion JS
  * needs for free text. A Sentry payload can be assembled by either half, so
  * both must cover a shape or neither does;
  * tests/fixtures/sensitive_path_corpus.json is run through both to prove it.
@@ -53,7 +62,7 @@ import { scrubSensitivePath } from '@/generated/sentry-scrub-patterns';
  * @internal Exported for testing
  */
 export const SENSITIVE_PATH_PATTERN =
-  /\/(secret|private|receipt|incoming|invite|confirm)\/(?!:)([^/?#\s]+)/gi;
+  /((?:\/|%(?:25)*2F)(?:secret|private|receipt|incoming|invite|confirm|link-sso|sso-link-confirm)(?:\/|%(?:25)*2F))(?!:)[^/?#\s]+/gi;
 
 /**
  * Fallback pattern for verifiable identifiers appearing in unexpected paths
@@ -167,14 +176,17 @@ export function scrubSensitiveStrings(text: string): string {
   // Keep all sentinel tokens square-bracketed, uppercase, underscored.
   result = result.replace(EMAIL_PATTERN, '[EMAIL_REDACTED]');
 
-  // Scrub 62-char verifiable IDs
-  result = result.replace(VERIFIABLE_ID_PATTERN, '[REDACTED]');
-
   // Scrub sensitive path patterns using generated route-derived patterns
   result = scrubSensitivePath(result);
 
   // Fallback: scrub any remaining sensitive paths not covered by generated patterns
-  result = result.replace(SENSITIVE_PATH_PATTERN, '/$1/[REDACTED]');
+  result = result.replace(SENSITIVE_PATH_PATTERN, '$1[REDACTED]');
+
+  // Scrub verifiable IDs. Ordering invariant: this runs AFTER the path passes.
+  // The `2F` of an encoded slash is made of identifier characters, so this
+  // pattern can match across the slash into the value. That breaks the slash
+  // the path pattern looks for and leaves the end of the value in the text.
+  result = result.replace(VERIFIABLE_ID_PATTERN, '[REDACTED]');
 
   return result;
 }
@@ -294,9 +306,10 @@ export function scrubSensitiveQueryParams(
 /**
  * Scrubs a query string (Sentry span `http.query` data, stored as
  * `parsedUrl.search` WITH its leading `?`): first redacts sensitive param
- * values by name (A1), then applies the verifiable-ID and email pattern nets
- * to anything remaining. Distinct from `scrubUrlWithPatterns`, which expects
- * a URL/path, not a query string.
+ * values by name (A1), then applies the sensitive-path, email and verifiable-ID
+ * pattern nets to anything remaining. A param value can be a path with a token
+ * in it (`?redirect=/invite/<token>`). Distinct from `scrubUrlWithPatterns`,
+ * which expects a URL/path, not a query string.
  *
  * @param query - Raw query string, e.g. `?token=abc&email=user@x.com`
  * @returns The scrubbed query string (leading `?` preserved if present)
@@ -310,6 +323,12 @@ export function scrubQueryStringValues(
     return query;
   }
   let result = scrubSensitiveQueryParams(query);
+  // `&` ends the value here, unlike in a whole URL or free text: the input is
+  // known to be a query string, so the params after a path stay readable.
+  result = result
+    .split('&')
+    .map((param) => param.replace(SENSITIVE_PATH_PATTERN, '$1[REDACTED]'))
+    .join('&');
   // Ordering invariant: the email pass must run BEFORE the identifier pass.
   // An ID-shaped local part (e.g. <62-char-id>@example.com) would otherwise
   // be replaced first, leaving `[REDACTED]@domain` that EMAIL_PATTERN can no
@@ -324,7 +343,7 @@ export function scrubQueryStringValues(
  * bare path, preserving the base and any `#fragment`. String-based (not `URL`)
  * to avoid re-encoding param values and to mirror the backend's manual split.
  */
-function scrubUrlQueryParamNames(url: string): string {
+export function scrubUrlQueryParamNames(url: string): string {
   const qIndex = url.indexOf('?');
   if (qIndex === -1) {
     return url;
@@ -342,7 +361,8 @@ function scrubUrlQueryParamNames(url: string): string {
  * Used for HTTP breadcrumbs where we don't have route context.
  *
  * Scrubs:
- * - Known sensitive paths (/secret/, /private/, /receipt/, /incoming/, /invite/, /confirm/)
+ * - Known sensitive paths (/secret/, /private/, /receipt/, /incoming/, /invite/, /confirm/,
+ *   /link-sso/, /sso-link-confirm/), also with percent-encoded slashes
  * - Sensitive query-param VALUES by name (?key=, ?secret=, ?token=, ?passphrase=)
  * - 62-char and 31-char verifiable IDs
  * - Email addresses in query strings (e.g., ?email=user@example.com)
@@ -361,7 +381,7 @@ export function scrubUrlWithPatterns(url: string): string {
   let result = extractAndScrubPath(url);
 
   // Second pass: fallback for paths not covered by generated patterns
-  result = result.replace(SENSITIVE_PATH_PATTERN, '/$1/[REDACTED]');
+  result = result.replace(SENSITIVE_PATH_PATTERN, '$1[REDACTED]');
 
   // Third pass: redact sensitive query-param values by name (?token=... etc.)
   result = scrubUrlQueryParamNames(result);

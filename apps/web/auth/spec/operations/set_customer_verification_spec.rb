@@ -867,13 +867,27 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       expect(auth_logger).not_to have_received(:info)
     end
 
-    # A link is tied to the account, not to an address. After an operator
-    # email change it still reveals, but it proves only the mailbox it was
-    # sent to, while the change pointed the default workspace at the new
-    # address. It stamps as the direct stamp did and runs no claim, so the
-    # new address's pending record stays where it was.
-    context 'when the link is not on record as sent to the current address' do
+    # A link is tied to the account, not to an address. After an email change
+    # it proves only the mailbox it was sent to.
+    context 'when the link is on record as sent to another address' do
       let(:link) { double('Secret', delivered_to?: false, delivery_digest: 'digest-of-earlier-address') }
+
+      it 'records nothing and keeps the API key', :aggregate_failures do
+        expect(described_class.record_mailbox_proof(customer, link)).to eq(:other_address)
+
+        expect(described_class).not_to have_received(:new)
+        expect(Auth::Operations::DiscardUnprovenApiKey).not_to have_received(:call)
+        expect(customer).not_to have_received(:save)
+        expect(workspace_op).not_to have_received(:claim_pending_federation_for)
+        expect(auth_logger).to have_received(:info).with(/sent to another address/, { customer: 'ur_test_123' })
+      end
+    end
+
+    # Minted before the delivery address was recorded: nothing says which
+    # mailbox it proves. It stamps and runs no claim, so the pending record of
+    # the current address stays where it was.
+    context 'when the link recorded no delivery address' do
+      let(:link) { double('Secret', delivered_to?: false, delivery_digest: nil) }
 
       it 'stamps as before and runs no claim' do
         allow(customer).to receive(:mailbox_verified?).and_return(true)
@@ -895,26 +909,12 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
         expect(workspace_op).not_to have_received(:claim_pending_federation_for)
       end
 
-      it 'logs at info that the claim was withheld, and that a delivery address was recorded' do
+      it 'logs at info that the claim was withheld' do
         described_class.record_mailbox_proof(customer, link)
 
         expect(auth_logger).to have_received(:info).with(
           /not on record as sent to the account's current address; stamping without the federation claim/,
-          { customer: 'ur_test_123', delivery_recorded: true },
-        )
-      end
-
-      # Minted before the delivery address was recorded: nothing says which
-      # mailbox it proves, so it is treated the same way.
-      it 'treats a link that recorded no delivery address the same way' do
-        unrecorded = double('Secret', delivered_to?: false, delivery_digest: nil)
-        allow(customer).to receive(:mailbox_verified?).and_return(true)
-
-        expect(described_class.record_mailbox_proof(customer, unrecorded)).to eq(:success)
-        expect(workspace_op).not_to have_received(:claim_pending_federation_for)
-        expect(auth_logger).to have_received(:info).with(
-          /not on record as sent to the account's current address/,
-          { customer: 'ur_test_123', delivery_recorded: false },
+          { customer: 'ur_test_123' },
         )
       end
     end

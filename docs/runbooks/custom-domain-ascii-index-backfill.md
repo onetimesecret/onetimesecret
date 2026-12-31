@@ -45,7 +45,7 @@ record in one category:
 | `missing`       | There is no entry for the record's A-label                           | claims the entry for the record |
 | `stale`         | The entry names a record that no longer exists                       | releases it, then claims it for the record |
 | `collision`     | Two or more records share one A-label                                | none: resolve by hand (below) |
-| `conflict`      | The entry names a different record that exists                       | none: resolve by hand (below) |
+| `conflict`      | The entry names a different record that exists, or the record's name is the install's own in DNS | none: resolve by hand (below) |
 | `unconvertible` | The record's name is blank or has no A-label form                    | none |
 
 It also reports index entries keyed by a name that no record has: `stale`
@@ -412,6 +412,20 @@ it still names that identifier:
 Onetime::CustomDomain.ascii_display_domain_index
   .release_field('<a-label>', '<identifier the entry names>')
 ```
+
+A record whose name is the install's own in DNS is reported as a conflict
+whatever the entry says, with the reason in its detail line. That is a record
+whose A-label is `site.host`, `features.domains.default`, a `LINK_DOMAINS`
+entry, or the `www` name of the base domain of the first two, however the
+record is spelled. It is also a record that is under the base domain of the
+first two in DNS and not as it is written: one spelled with a character DNS
+rewrites or drops, or the Unicode spelling of a name under a host that is
+configured in A-labels. An entry for such a record is found by a lookup of the
+name it is in DNS. The backfill writes nothing for it. Remove the record with
+`bin/ots domains remove <extid> --apply`, unless the host setting is the
+mistake. Removal also deletes the virtual host the proxy provider has for the
+record's name. Such a record is not counted in a collision group, so
+`resolve-collisions` does not propose anything for it.
 
 **Unconvertible.** The record's name has no A-label form, so it cannot be
 indexed, and a name like it cannot be registered again. No action is needed;

@@ -3,16 +3,17 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
 import { useMagicLink } from '@/shared/composables/useMagicLink';
-import { onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 
 const { t } = useI18n();
 const route = useRoute();
-const { verifyMagicLink, isLoading, error } = useMagicLink();
+const { verifyMagicLink, isLoading, error, confirmEmail } = useMagicLink();
 
 const hasError = ref(false);
+const confirmHeadingRef = ref<HTMLElement | null>(null);
 
-onMounted(async () => {
+async function signIn(confirmed = false) {
   const key = route.query.key as string;
 
   if (!key) {
@@ -20,11 +21,21 @@ onMounted(async () => {
     return;
   }
 
-  const success = await verifyMagicLink(key);
-  if (!success) {
-    hasError.value = true;
+  hasError.value = false;
+  const success = await verifyMagicLink(key, confirmed);
+  if (success) return;
+
+  if (confirmEmail.value) {
+    // The confirm step replaces the spinner in place: move focus to its
+    // heading so that it is announced.
+    await nextTick();
+    confirmHeadingRef.value?.focus();
+    return;
   }
-});
+  hasError.value = true;
+}
+
+onMounted(() => signIn());
 </script>
 
 <template>
@@ -66,6 +77,39 @@ onMounted(async () => {
             {{ t('web.layout.return_home') }}
           </router-link>
         </div>
+      </div>
+
+      <!-- Confirm state: the link was not requested in this browser -->
+      <div
+        v-else-if="confirmEmail"
+        class="space-y-6 text-center"
+        data-testid="email-login-confirm">
+        <h2
+          ref="confirmHeadingRef"
+          tabindex="-1"
+          aria-describedby="email-login-confirm-prompt"
+          class="text-xl font-medium text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-white">
+          {{ t('web.auth.magicLink.confirmTitle') }}
+        </h2>
+        <p
+          id="email-login-confirm-prompt"
+          class="break-words text-sm text-gray-600 dark:text-gray-400"
+          data-testid="email-login-confirm-prompt">
+          {{ t('web.auth.magicLink.confirmPrompt', { email: confirmEmail }) }}
+        </p>
+        <button
+          type="button"
+          aria-describedby="email-login-confirm-prompt"
+          class="w-full cursor-pointer rounded-md bg-brand-600 px-4 py-3 text-lg font-medium text-white hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2"
+          data-testid="email-login-confirm-submit"
+          @click="signIn(true)">
+          {{ t('web.auth.magicLink.confirmSubmit') }}
+        </button>
+        <router-link
+          to="/signin"
+          class="block text-sm text-gray-500 transition-colors duration-200 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">
+          {{ t('web.auth.magicLink.back_to_signin') }}
+        </router-link>
       </div>
 
       <!-- Error state -->

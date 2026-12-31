@@ -107,6 +107,18 @@ module AccountAPI::Logic
 
         cust.reset_secret = secret.identifier  # as a standalone dbkey, writes immediately
 
+        # The address can have changed since the lookup. An email change writes
+        # the address and then removes the pointer, and here the pointer is
+        # written before the address is read. So whichever comes second sees
+        # the other, and no working link goes to the old address.
+        unless OT::Utils.same_mailbox?(Onetime::Customer.load(cust.objid)&.email, cust.email)
+          cust.release_reset_pointer(secret)
+          secret.destroy!
+          auth_logger.info 'Password reset not sent: the address changed during the request',
+            { customer_id: cust.extid }
+          return success_data
+        end
+
         # shortid only: the full identifier is the live reset token, so logging
         # it would hand accounts to anyone with log access mid-reset.
         auth_logger.debug 'Delivering password reset email',

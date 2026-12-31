@@ -113,10 +113,11 @@ export const showInviteResponseSchema = z.object({
 
   /**
    * Sign-in methods this HOST will actually accept, already filtered by
-   * `effective_restrict_to` server-side
+   * `effective_restrict_to` and `signin_allowed` server-side
    * (ADR-034#restrict-to-is-an-access-control-not-a-display-preference). Can
    * legitimately be an empty array — an `unavailable` resolution allows
-   * nothing — which must never be read as "no restriction".
+   * nothing, and neither does a host with sign-in off and no SSO — which must
+   * never be read as "no restriction".
    *
    * Custom-domain hosts only. On a canonical host the key is absent while
    * `effective_restrict_to` is still present, so drive state off the
@@ -143,6 +144,20 @@ export const showInviteResponseSchema = z.object({
    * missing field would take the invite page dark for every older install.
    */
   effective_restrict_to: effectiveRestrictToSchema.optional(),
+
+  /**
+   * Whether this host accepts password and email sign-in at all (ADR-024,
+   * ADR-034#invite-signup-is-gated). Custom domains default to off. The same
+   * check gates `POST /api/invite/:token/signup`, so the signup form must not
+   * render when this is false.
+   *
+   * Says nothing about SSO: a host with this false can still have SSO entries
+   * in `auth_methods`, or, on the main site, in the bootstrap payload.
+   *
+   * Emitted on every host. Optional because an older backend does not send it;
+   * absent is read as allowed, so the page behaves there as it did before.
+   */
+  signin_allowed: z.boolean().optional(),
 });
 
 export type ShowInviteResponse = z.infer<typeof showInviteResponseSchema>;

@@ -255,7 +255,7 @@ RSpec.describe 'Organization sharing controls on mounted creation routes', type:
     end
   end
 
-  describe 'recipient domain matching on v1, v2 and v3' do
+  describe 'recipient selection and domain matching on v1, v2 and v3' do
     let(:policy_refusal) { /Recipient email is restricted by the organization/ }
     let(:undeliverable) { /Undeliverable email address/ }
 
@@ -306,6 +306,32 @@ RSpec.describe 'Organization sharing controls on mounted creation routes', type:
       end
 
       %w[conceal generate].each do |action|
+        describe "v#{version} #{action} recipient sanitization" do
+          # Truncating the 513th character would change .com to .co.
+          let(:at_limit) { 'user@example.co'.rjust(512) }
+          let(:oversized) { at_limit + 'm' }
+          let(:invalid) { /Invalid email address/ }
+
+          before do
+            set_policy(workspace, recipient_email_mode: 'unrestricted')
+            sign_in(version)
+          end
+
+          it 'accepts 512 characters and rejects 513 without mailing the prefix' do
+            expect_rows(version, action, [[at_limit, 'user@example.co'], [oversized, invalid]])
+          end
+
+          it 'rejects an oversized first address without mailing the next recipient' do
+            expect_rows(version, action, [[[oversized, 'next@example.com'], invalid]])
+          end
+
+          it 'rejects a parser error without mailing the next recipient' do
+            allow(Sanitize).to receive(:fragment).and_call_original
+            expect(Sanitize).to receive(:fragment).with('first@example.com').and_raise(ArgumentError)
+            expect_rows(version, action, [[['first@example.com', 'next@example.com'], invalid]])
+          end
+        end
+
         it "matches the listed domains exactly for v#{version} #{action}" do
           set_policy(workspace, recipient_email_mode: 'restricted', recipient_email_domains: ['Example.COM', 'bücher.example'])
           expect(workspace.sharing_policy['recipient_email_domains']).to eq(%w[example.com xn--bcher-kva.example])
@@ -416,6 +442,54 @@ RSpec.describe 'Organization sharing controls on mounted creation routes', type:
         set_policy(workspace)
         expect(workspace.sharing_policy_invalid?).to be(false)
         expect(workspace.sharing_policy).to eq(Onetime::Organization::SharingPolicy::DEFAULT)
+      end
+    end
+  end
+
+  # The recipient candidate list is capped at MAX_RECIPIENT_CANDIDATES (10). The
+  # first usable address within the cap is kept, recorded on the receipt and
+  # mailed the link; a list whose only usable address falls one past the cap is
+  # rejected with a recipient error before any secret, receipt or mail, rather
+  # than creating a secret with no recipient (the earlier silent non-delivery).
+  # V2 and V3, conceal and generate, decide this the same way.
+  describe 'recipient candidate cap on mounted creation routes' do
+    let(:cap) { V2::Logic::Secrets::BaseSecretAction::MAX_RECIPIENT_CANDIDATES }
+
+    def sign_in(version)
+      if version == 3
+        post_json '/auth/login', { login: customer.email, password: 'Sharing-Controls1234!' }
+        expect(last_response.status).to eq(200), last_response.body
+      else
+        basic_authorize customer.email, customer.apitoken
+      end
+      header 'O-Organization-ID', workspace.objid
+    end
+
+    [2, 3].each do |version|
+      %w[conceal generate].each do |action|
+        it "keeps and mails the only usable address at the cap for v#{version} #{action}" do
+          set_policy(workspace, recipient_email_mode: 'unrestricted')
+          sign_in(version)
+          at_cap = Array.new(cap - 1) { '' } + ['keep@example.com']
+
+          create(version, action, { secret: 'capped value', ttl: 300, recipient: at_cap })
+
+          receipt = expect_stored(version, 300)
+          expect(receipt.recipients).to eq(OT::Utils.obscure_email('keep@example.com'))
+          expect(queued).to eq(['keep@example.com'])
+        end
+
+        it "rejects a usable address past the cap without creating or mailing for v#{version} #{action}" do
+          set_policy(workspace, recipient_email_mode: 'unrestricted')
+          sign_in(version)
+          past_cap = Array.new(cap) { '' } + ['beyond@example.com']
+
+          expect { create(version, action, { secret: 'capped value', ttl: 300, recipient: past_cap }) }
+            .not_to change { Onetime::Secret.instances.size }
+          expect(last_response.status).to eq(422), last_response.body
+          expect(json_response['field']).to eq('recipient'), last_response.body
+          expect(queued).to be_empty
+        end
       end
     end
   end

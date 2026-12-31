@@ -11,11 +11,13 @@
     interval?: number;
     tooltip?: string | undefined;
     testid?: string;
+    labelContext?: string;
   }
 
   const props = withDefaults(defineProps<Props>(), {
     text: '',
     interval: 2000,
+    labelContext: '',
     tooltip: undefined,
   });
 
@@ -89,7 +91,7 @@
       @mouseleave="showTooltip = false"
       :data-testid="testid"
       class="text-gray-600 hover:text-gray-900 focus:outline-none dark:text-gray-400 dark:hover:text-white"
-      :aria-label="ariaLabel">
+      :aria-label="labelContext ? `${ariaLabel} – ${labelContext}` : ariaLabel">
       <OIcon
         collection="material-symbols"
         :name="copied ? 'check' : 'content-copy-outline'"

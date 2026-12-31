@@ -11,7 +11,10 @@
   import type { AddMembershipRequest } from '@/apps/admin/components/organizations/membershipSchemas';
   import { colonelAddMembershipResponseSchema } from '@/apps/admin/components/organizations/membershipSchemas';
   import OrganizationMembersSection from '@/apps/admin/components/organizations/OrganizationMembersSection.vue';
-  import { useAdminDestructiveMutation } from '@/apps/admin/composables/useAdminDestructiveMutation';
+  import {
+    resolveGuardCode,
+    useAdminDestructiveMutation,
+  } from '@/apps/admin/composables/useAdminDestructiveMutation';
   import { useAdminMutation } from '@/apps/admin/composables/useAdminMutation';
   import { confirmHeaders, orgConfirmToken } from '@/apps/admin/utils/confirmHeader';
   import { useResourceFetch } from '@/apps/admin/composables/useResourceFetch';
@@ -907,7 +910,8 @@
     error: addMemberError,
     run: runAddMember,
     reset: resetAddMember,
-  } = useAdminMutation(async () => {
+    useElevateThenOpen: useElevateThenOpenAddMember,
+  } = useAdminDestructiveMutation(async () => {
     const target = pendingMember.value;
     if (!target) throw new Error(t('web.admin.organizations.addMember.errors.noSelection'));
 
@@ -922,10 +926,12 @@
           customer: target.customer,
           role: target.role,
         },
-        // Privilege-granting, so gated server-side on the org's name (#4326).
+        // TIER 1: step-up, and the org's name as the confirmation (#4326).
         { headers: confirmHeaders(orgToken.value) }
       );
     } catch (err) {
+      // The step-up and rate-limit handling reads the raw response.
+      if (resolveGuardCode(err)) throw err;
       throw new Error(addMemberFailureMessage(err));
     }
 
@@ -947,11 +953,14 @@
     }
   });
 
-  function openAddMember(): void {
-    resetAddMember();
-    pendingMember.value = null;
-    addMemberOpen.value = true;
-  }
+  const { open: openAddMember } = useElevateThenOpenAddMember(
+    () => {
+      resetAddMember();
+      pendingMember.value = null;
+      addMemberOpen.value = true;
+    },
+    { target: () => orgUrl(), canOpen: () => !addMemberOpen.value && !addMemberLoading.value }
+  );
 
   async function onAddMemberSubmit(payload: AddMembershipRequest): Promise<void> {
     pendingMember.value = payload;

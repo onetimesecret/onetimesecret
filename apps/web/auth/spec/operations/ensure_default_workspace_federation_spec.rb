@@ -358,9 +358,8 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
     end
 
     # The operator change rewrites the workspace's contact email, which the
-    # claim hashes, to the new address, and leaves the link sent to the
-    # earlier address live. The link proved the earlier mailbox only: it
-    # stamps as the direct stamp did, and the new address's record stays.
+    # claim hashes, to the new address. The link proved the earlier mailbox
+    # only: it records nothing, and the new address's record stays.
     it 'leaves the new address record when an operator changed the address after the link was sent' do
       earlier  = unique_email('link-moved-from')
       current  = unique_email('link-moved-to')
@@ -371,15 +370,15 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
       moved    = operator_change_email(customer, current)
       expect(moved.verified?).to be(false)
 
-      expect(redeem(moved, link)).to eq(:success)
-      expect(Onetime::Customer.load(customer.objid).verified_by).to eq('email')
+      expect(redeem(moved, link)).to eq(:other_address)
+      expect(Onetime::Customer.load(customer.objid).verified?).to be(false)
 
       org.refresh!
       expect(org.contact_email).to eq(current)
       expect(org.subscription_federated?).to be(false)
       expect(org.planid.to_s).not_to eq('pro_monthly')
       expect(pending_exists?(current)).to be(true)
-      expect(auth_infos).to include(a_string_matching(/not on record as sent to the account's current address/))
+      expect(auth_infos).to include(a_string_matching(/was sent to another address/))
     end
 
     # The control for the example above: a link sent to the new address

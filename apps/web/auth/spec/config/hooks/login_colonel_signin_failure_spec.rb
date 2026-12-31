@@ -54,7 +54,9 @@ RSpec.describe Auth::Config::Hooks::Login do
   # name is faithful.
   let(:auth) do
     double('auth').tap do |a|
-      %i[before_login_route after_no_matching_login before_login_attempt after_login after_login_failure].each do |hook|
+      %i[
+        before_login_route after_no_matching_login before_login_attempt before_login after_login after_login_failure
+      ].each do |hook|
         allow(a).to receive(hook) { |&blk| hooks[hook] = blk }
       end
     end

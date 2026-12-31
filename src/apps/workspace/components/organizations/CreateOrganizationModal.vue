@@ -178,6 +178,7 @@ const handleSubmit = async () => {
                       id="organization-name"
                       ref="nameInput"
                       v-model="formData.display_name"
+                      :readonly="isSubmitting"
                       :aria-describedby="generalError ? 'organization-create-error' : undefined"
                       type="text"
                       required

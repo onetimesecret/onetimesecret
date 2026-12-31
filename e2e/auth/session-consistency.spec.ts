@@ -134,7 +134,11 @@ test.describe('authenticated bootstrap consistency (#4456, #4459, #4460, #4464)'
       },
     });
 
-    return verifyInFreshContextBase(trackedBrowser, email, baseURL, password);
+    const verified = await verifyInFreshContextBase(trackedBrowser, email, baseURL, password);
+    // Submission starts verification. Wait for its redirect before looking
+    // for the sign-in form or closing the verification context.
+    await waitForPathname(verified, '/signin');
+    return verified;
   }
 
   test.afterEach(async () => {
@@ -328,9 +332,6 @@ test.describe('authenticated bootstrap consistency (#4456, #4459, #4460, #4464)'
       SIGNUP_OPTIONS
     );
     const verifiedB = await verifyInFreshContext(browser, emailB, baseURL!, SIGNUP_OPTIONS.password);
-    // App startup can finish before verification. Wait for its success redirect
-    // so closing this context cannot cancel the verification request.
-    await waitForPathname(verifiedB, '/signin');
     await verifiedB.context().close();
     await signupB.close();
 

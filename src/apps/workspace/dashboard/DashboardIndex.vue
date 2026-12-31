@@ -6,12 +6,12 @@
   import WorkspaceSecretForm from '@/apps/workspace/components/forms/WorkspaceSecretForm.vue';
   import UpgradeBanner from '@/apps/workspace/dashboard/components/UpgradeBanner.vue';
   import { SecretDisplayType } from '@/schemas/contracts/secret';
-  import { loggingService } from '@/services/logging.service';
   import MarkdownModeToggle from '@/shared/components/ui/MarkdownModeToggle.vue';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useProductIdentity } from '@/shared/stores/identityStore';
+  import type { LocalReceipt } from '@/types/ui/local-receipt';
   import { storeToRefs } from 'pinia';
-  import { computed, ref } from 'vue';
+  import { computed, ref, watch } from 'vue';
 
   // Resolve the active brand color so the CTA tracks the same source as the
   // logo (identityStore.primaryColor → --color-brand-500). Mirrors
@@ -59,17 +59,16 @@
     );
   };
 
-  // Refresh recent secrets table after a secret is created
-  const handleSecretCreated = () => {
-    const timestamp = Date.now();
-    loggingService.debug('[DEBUG:DashboardIndex] handleSecretCreated called', {
-      timestamp,
-      hasTableRef: !!recentSecretsTableRef.value,
-    });
+  // Only this dashboard knows which creation finished here. Another tab's
+  // link may already be first by the time the receipt list refreshes.
+  const createdReceiptId = ref<string>();
+  watch(isSubmitting, (submitting) => {
+    if (submitting) createdReceiptId.value = undefined;
+  });
+
+  const handleSecretCreated = (receipt: LocalReceipt) => {
+    createdReceiptId.value = receipt.receiptExtid;
     recentSecretsTableRef.value?.fetch();
-    loggingService.debug('[DEBUG:DashboardIndex] fetch() called on table ref', {
-      timestamp,
-    });
   };
 </script>
 
@@ -115,6 +114,7 @@
 
     <RecentSecretsTable
       ref="recentSecretsTableRef"
+      :created-receipt-id="createdReceiptId"
       :show-workspace-mode-toggle="true"
       share-workspace-entry-read />
   </div>

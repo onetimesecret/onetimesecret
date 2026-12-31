@@ -107,7 +107,7 @@ RSpec.describe Onetime::Operations::Org::Delete do
       allow(owner).to receive(:organization_instances)
         .and_return(double('Participation', to_a: [org, double('OtherOrg', objid: 'org-obj-2')]))
       allow(owner).to receive(:default_org_id=) { |value| calls << [:default_org_id=, value] }
-      allow(owner).to receive(:save) { calls << :save_owner }
+      allow(owner).to receive(:save_fields).with(:default_org_id) { calls << :save_owner }
 
       allow(Onetime::Jobs::Publisher).to receive(:enqueue_email) do |template, payload, **|
         calls << [:enqueue, template, payload[:email_address]]
@@ -288,7 +288,7 @@ RSpec.describe Onetime::Operations::Org::Delete do
       end
 
       it 'isolates a failing default_org_id repair' do
-        allow(owner).to receive(:save).and_raise(StandardError, 'redis blip')
+        allow(owner).to receive(:save_fields).and_raise(StandardError, 'redis blip')
 
         result = build(dry_run: false).call
 
@@ -685,6 +685,25 @@ RSpec.describe Onetime::Operations::Org::Delete do
 
       expect(result.default_org_cleared).to eq([@owner.extid])
       expect(Onetime::Customer.load(@owner.objid).default_org_id.to_s).to be_empty
+    end
+
+    # The members are loaded before the teardown. Saving such a copy whole
+    # would write its other fields back as they were then.
+    it "writes the pointer alone, not the rest of the owner's record" do
+      @owner.regenerate_apitoken
+      allow(@org).to receive(:destroy!).and_wrap_original do |original, *args|
+        changed = Onetime::Customer.load(@owner.objid)
+        changed.last_password_update!(1_800_000_000)
+        changed.discard_apitoken!
+        original.call(*args)
+      end
+
+      expect(delete.default_org_cleared).to eq([@owner.extid])
+
+      stored = Onetime::Customer.load(@owner.objid)
+      expect(stored.default_org_id.to_s).to be_empty
+      expect(stored.apitoken.to_s).to be_empty
+      expect(stored.last_password_update.to_i).to eq(1_800_000_000)
     end
 
     it 'leaves EVERYTHING untouched on a dry run' do

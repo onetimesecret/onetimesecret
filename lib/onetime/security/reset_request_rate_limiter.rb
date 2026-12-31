@@ -206,6 +206,19 @@ module Onetime
     #     - audit verb auth.verification_resend_throttled
     #     - ratelimit kinds verification_resend_ip / verification_resend_email
     #
+    # A fourth scope guards the request for an account-unlock link. Rodauth
+    # sends one unlock mail per locked account per resend window, which does
+    # not limit one source that names account after account.
+    #
+    #   scope :unlock_account_request (full mode, lockout enabled; enforced from
+    #   apps/web/auth/config/hooks/unlock_account_request.rb):
+    #     - unlock_account_request:{attempts,locked}:ip:{ip}
+    #     - unlock_account_request:{attempts,locked}:email:{email}
+    #     - config site.authentication.unlock_account_request_rate_limit
+    #     - audit verb auth.unlock_account_request_throttled
+    #     - ratelimit kinds unlock_account_request_ip /
+    #       unlock_account_request_email
+    #
     # Usage:
     #   include Onetime::Security::ResetRequestRateLimiter
     #   enforce_reset_request_rate_limit!(client_ip, login) # before any
@@ -214,6 +227,8 @@ module Onetime
     #                                                              # :email_login_request
     #   enforce_verification_resend_rate_limit!(client_ip, login) # same, scope
     #                                                              # :verification_resend
+    #   enforce_unlock_account_request_rate_limit!(client_ip, login) # same, scope
+    #                                                                 # :unlock_account_request
     module ResetRequestRateLimiter
       # Default requests permitted per window from a single client IP. The
       # tight gate: far above any legitimate per-user need (Rodauth sends at
@@ -275,6 +290,9 @@ module Onetime
       # Audit verb for the :verification_resend scope. Same trail and bound.
       VERIFICATION_RESEND_AUDIT_VERB = 'auth.verification_resend_throttled'
 
+      # Audit verb for the :unlock_account_request scope. Same trail and bound.
+      UNLOCK_ACCOUNT_REQUEST_AUDIT_VERB = 'auth.unlock_account_request_throttled'
+
       # Everything that differs between the routes this limiter guards. See
       # SCOPES in the module header.
       #
@@ -325,6 +343,16 @@ module Onetime
           message: 'Too many verification email requests. Please try again later.',
           log_tag: 'ResetRequestRateLimiter:verification_resend',
           max_per_ip_env: 'VERIFICATION_RESEND_RATE_LIMIT_MAX_PER_IP',
+          default_max_per_ip: DEFAULT_MAX_PER_IP,
+          default_max_per_email: DEFAULT_MAX_PER_EMAIL,
+        ),
+        unlock_account_request: LimiterScope.new(
+          key_prefix: 'unlock_account_request',
+          config_key: 'unlock_account_request_rate_limit',
+          audit_verb: UNLOCK_ACCOUNT_REQUEST_AUDIT_VERB,
+          message: 'Too many account unlock requests. Please try again later.',
+          log_tag: 'ResetRequestRateLimiter:unlock_account_request',
+          max_per_ip_env: 'UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_MAX_PER_IP',
           default_max_per_ip: DEFAULT_MAX_PER_IP,
           default_max_per_email: DEFAULT_MAX_PER_EMAIL,
         ),
@@ -427,6 +455,19 @@ module Onetime
       # @return [void]
       def enforce_verification_resend_rate_limit!(client_ip, login = nil)
         enforce_reset_request_rate_limit!(client_ip, login, scope: :verification_resend)
+      end
+
+      # The :unlock_account_request scope of the same limiter, for POST
+      # /auth/unlock-account-request. Same contract as
+      # {#enforce_reset_request_rate_limit!}: call it before any account
+      # lookup.
+      #
+      # @param client_ip [String, nil] The caller's edge-masked client IP.
+      # @param login [String, nil] The submitted login, verbatim.
+      # @raise [Onetime::LimitExceeded] If either tier's limit is exceeded.
+      # @return [void]
+      def enforce_unlock_account_request_rate_limit!(client_ip, login = nil)
+        enforce_reset_request_rate_limit!(client_ip, login, scope: :unlock_account_request)
       end
 
       private

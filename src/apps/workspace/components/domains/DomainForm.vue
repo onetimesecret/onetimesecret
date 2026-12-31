@@ -16,6 +16,7 @@
 
   const emit = defineEmits<{
     (e: 'submit', domain: string): void;
+    (e: 'edit'): void;
     (e: 'back'): void;
   }>();
 
@@ -127,6 +128,9 @@
 
   const errorMessage = computed(() => {
     const a = analysis.value;
+    if (a.reason === 'suffix' && a.full === a.tld) {
+      return t('web.domains.please_enter_a_domain_name', [`.${a.tld}`]);
+    }
     if (a.reason === 'suffix' && a.full.includes('.')) {
       return t('web.domains.add.error_unrecognized_suffix', [a.tld, 'secrets.acme.com']);
     }
@@ -173,6 +177,7 @@
   <div class="space-y-8">
     <form
       ref="form"
+      @input="emit('edit')"
       @submit.prevent="handleSubmit"
       data-testid="domain-add-form"
       class="space-y-6">

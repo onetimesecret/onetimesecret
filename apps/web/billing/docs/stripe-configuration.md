@@ -86,9 +86,11 @@ a same-window retry returns the original — possibly already-completed —
 session, and the hosted page shows "You're all done here" instead of a new
 checkout.
 
-Mutation calls keep deterministic keys so network retries collapse to one
-applied change (e.g. plan changes use a 5-minute-window SHA256 key for
-`Stripe::Subscription.update`).
+Plan changes (`Stripe::Subscription.update`) also send a fresh UUID on every
+attempt. A key derived from the subscription and price would make Stripe replay
+an earlier response when a customer changes to a plan, back, and to it again.
+If the stripe gem retries one call, it sends the same key again, so the change
+is applied once.
 
 See `apps/web/billing/docs/adr-checkout-idempotency-keys.md` for the full
 rationale.

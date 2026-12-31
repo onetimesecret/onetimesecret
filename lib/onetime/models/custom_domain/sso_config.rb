@@ -16,6 +16,9 @@ require_relative '../../sso_provider/idp_metadata'
 # The token endpoint client-authentication mapping shared with the platform
 # OIDC definition (#4764).
 require_relative '../../sso_provider/oidc'
+# The tenant ID format, shared with the connection test and the credential
+# probe. Gem-free at load.
+require_relative '../../sso_provider/entra'
 
 #
 # CustomDomain::SsoConfig - Per-domain SSO credential storage
@@ -75,6 +78,41 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
   # platform definition, which reads the same names from
   # OIDC_CLIENT_AUTH_METHOD.
   TOKEN_ENDPOINT_AUTH_METHODS = Onetime::SsoProvider::Oidc::CLIENT_AUTH_METHODS.keys.freeze
+
+  # Longest value of each text field, in characters for display_name (the
+  # settings form has the same limit) and in bytes for the others.
+  #
+  # An administrator of an organization chooses these values, and the record is
+  # loaded for each page of the domain, before anybody is signed in. Without a
+  # limit, one saved value sets the cost of every page load.
+  #
+  # The limits are well above what a provider issues. An issuer of more than
+  # 1280 bytes could not be stored with a new identity
+  # (Auth::Config::Features::OmniAuth::IDENTITY_ISSUER_MAX_BYTES), and SAML
+  # limits an EntityID to 1024. idp_cert has its own limit
+  # (Saml::MAX_CERT_BYTES). provider_type, token_endpoint_auth_method and
+  # name_id_format accept only fixed values.
+  #
+  # They apply to a saved record as well (#validation_errors): a record with a
+  # longer value keeps working and can be disabled, and any other edit has to
+  # replace that value.
+  DISPLAY_NAME_MAX_LENGTH = 100
+  FIELD_MAX_BYTES         = {
+    tenant_id: 255,
+    client_id: 1024,
+    client_secret: 4096,
+    issuer: 1280,
+    idp_sso_service_url: 2048,
+    idp_entity_id: 1024,
+    idp_metadata_url: 2048,
+  }.freeze
+
+  # Largest list, in bytes of the JSON it is stored as. For allowed_domains
+  # that is room for more than a thousand domains of ordinary length.
+  LIST_MAX_BYTES = {
+    allowed_domains: 32 * 1024,
+    callback_origins: 8 * 1024,
+  }.freeze
 
   # Provider metadata for UI filtering logic
   #
@@ -570,11 +608,22 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
       errors << 'client_secret is required' if client_secret_val.to_s.empty? && provider_type != 'oidc'
     end
 
+    errors.concat(
+      [
+        self.class.length_problem(:display_name, display_name),
+        self.class.length_problem(:tenant_id, tenant_id),
+        self.class.length_problem(:issuer, issuer),
+        self.class.length_problem(:client_id, client_id_val),
+        self.class.length_problem(:client_secret, client_secret_val),
+        self.class.list_length_problem(:allowed_domains, allowed_domains),
+      ].compact,
+    )
+
     # Provider-specific field requirements:
     #
     #   | provider_type | tenant_id | issuer   | client_id | client_secret | SAML trio |
     #   |---------------|-----------|----------|-----------|---------------|-----------|
-    #   | entra_id      | required  | -        | required  | required      | -         |
+    #   | entra_id      | UUID      | -        | required  | required      | -         |
     #   | oidc          | -         | required | required  | optional      | -         |
     #   | saml          | -         | -        | -         | -             | required  |
     #
@@ -588,7 +637,11 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
       errors << 'issuer is required for OIDC provider' if issuer.to_s.empty?
       errors.concat(token_endpoint_auth_method_errors)
     when 'entra_id'
-      errors << 'tenant_id is required for Entra ID provider' if tenant_id.to_s.empty?
+      if tenant_id.to_s.empty?
+        errors << 'tenant_id is required for Entra ID provider'
+      elsif !Onetime::SsoProvider::Entra.tenant_id?(tenant_id)
+        errors << 'tenant_id must be a valid UUID for Entra ID provider'
+      end
     when 'saml'
       errors.concat(saml_validation_errors)
     end
@@ -663,7 +716,10 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
     return ['idp_metadata_url cannot be read (re-enter or clear the value)'] if value.nil?
     return [] if value.strip.empty?
 
-    [Onetime::SsoProvider::IdpMetadata.metadata_url_problem(value)].compact
+    [
+      self.class.length_problem(:idp_metadata_url, value) ||
+        Onetime::SsoProvider::IdpMetadata.metadata_url_problem(value),
+    ].compact
   end
 
   # The revealed trio, keyed the way
@@ -690,7 +746,7 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
     pem = reveal_saml_field(:idp_cert)
     return nil if pem.strip.empty?
 
-    OpenSSL::X509::Certificate.new(pem).not_after
+    Onetime::SsoProvider::Saml.parse_cert(pem)&.not_after
   rescue StandardError
     nil
   end
@@ -703,6 +759,44 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
   end
 
   class << self
+    # A stored display name as a page shows it before sign-in: cut at the
+    # limit, because a record saved before the limit can have a longer one.
+    #
+    # @param name [String, nil]
+    # @return [String, nil]
+    def public_display_name(name)
+      name&.to_s&.slice(0, DISPLAY_NAME_MAX_LENGTH)
+    end
+
+    # Whether a text value is longer than its field allows.
+    #
+    # @param name [Symbol] :display_name or a key of FIELD_MAX_BYTES
+    # @param value [String, nil] the plaintext
+    # @return [String, nil] the problem, without the value
+    def length_problem(name, value)
+      text = value.to_s
+      if name == :display_name
+        return if text.length <= DISPLAY_NAME_MAX_LENGTH
+
+        return "display_name is longer than #{DISPLAY_NAME_MAX_LENGTH} characters"
+      end
+
+      limit = FIELD_MAX_BYTES.fetch(name)
+      "#{name} is longer than #{limit} bytes" if text.bytesize > limit
+    end
+
+    # Whether a list is larger than its field allows. The size is that of the
+    # JSON array: each entry with its quotes and separator.
+    #
+    # @param name [Symbol] a key of LIST_MAX_BYTES
+    # @param values [Array, nil]
+    # @return [String, nil] the problem, without the values
+    def list_length_problem(name, values)
+      limit = LIST_MAX_BYTES.fetch(name)
+      size  = Array(values).sum(1) { it.to_s.bytesize + 3 }
+      "#{name} is longer than #{limit} bytes in total" if size > limit
+    end
+
     # Whether this provider type authenticates with an OAuth client
     # credential (client_id, and for non-OIDC types client_secret).
     #
@@ -1045,7 +1139,17 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
   # header that oauth2 encodes without form-escaping. The tenant hook
   # merges client_options key by key (OmniAuthTenant.merge_strategy_options),
   # so this key reaches the strategy alongside the Entra URLs it sets itself.
+  #
+  # RAISES Onetime::Problem when tenant_id is not a UUID. The strategy puts
+  # it into the path of the authorize and token URLs as it is, and skips the
+  # issuer check for 'common' and 'adfs'. validation_errors refuses such a
+  # value at save time, so this fires for a record saved before that rule;
+  # the tenant hook turns it into a refusal (sso_config_unusable), as for SAML.
   def build_entra_id_options
+    unless Onetime::SsoProvider::Entra.tenant_id?(tenant_id)
+      raise Onetime::Problem, "Entra ID SSO config for domain #{domain_id} is unusable: tenant_id is not a valid UUID"
+    end
+
     {
       strategy: :entra_id,
       name: strategy_name,
@@ -1137,7 +1241,12 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
     saml = Onetime::SsoProvider::Saml
 
     policy_errors = begin
-      [saml.name_id_format_problem(saml_name_id_format), saml.callback_origins_problem(callback_origins)].compact
+      origins = callback_origins
+      [
+        saml.name_id_format_problem(saml_name_id_format),
+        saml.callback_origins_problem(origins),
+        self.class.list_length_problem(:callback_origins, origins),
+      ].compact
     rescue StandardError
       ['SAML policy cannot be read (re-enter the value)']
     end
@@ -1149,6 +1258,9 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
         next "#{name} cannot be read (re-enter the value)"
       end
       next "#{name} is required for SAML provider" if value.strip.empty?
+
+      too_long = self.class.length_problem(name, value) if FIELD_MAX_BYTES.key?(name)
+      next too_long if too_long
 
       case name
       when :idp_sso_service_url then saml.sso_url_problem(value)

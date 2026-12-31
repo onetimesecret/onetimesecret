@@ -175,6 +175,10 @@ const middlewareTree: AugmentTree = {
   cookie_tossing: (b) => b.default(true),
   ip_spoofing: (b) => b.default(false),
   strict_transport: (b) => b.default(true),
+  // Bounds-only leaf (nullable+optional): accepts null (unset renders null in
+  // config.defaults.yaml) and any integer; a non-positive value disables the
+  // RequestBodyLimit check. No default here; the Ruby side derives the ceiling.
+  max_request_bytes: (n) => n.int().nullable().optional(),
 };
 
 const passphraseTree: AugmentTree = {

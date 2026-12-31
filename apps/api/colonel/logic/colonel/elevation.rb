@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/logic/colonel_step_up'
+
 module ColonelAPI
   module Logic
     module Colonel
@@ -9,7 +11,7 @@ module ColonelAPI
       #
       # One definition of the window arithmetic, the identity binding and the
       # dual-mode credential check, shared by the three /elevation endpoints and
-      # by {ColonelAPI::Logic::DestructiveAction#require_elevation!} — which is
+      # by {Onetime::Logic::ColonelStepUp#require_elevation!} — which is
       # what every TIER 1 verb calls. Included into ColonelAPI::Logic::Base, so
       # every colonel logic class HAS these methods; only the elevation
       # endpoints and the tier-1 guard CALL them.
@@ -27,9 +29,9 @@ module ColonelAPI
       # (Simple-mode login used to be the other such path; since #4466 it
       # clears the session and moves it to a new id before writing the
       # identity, see Core::Logic::Authentication::AuthenticateSession.)
-      # {#elevation_record} ignores a record naming any other extid; both
-      # login paths also delete the field outright, so the binding is a
-      # backstop rather than the only defence.
+      # {Onetime::Logic::ColonelStepUp#elevation_record} ignores a record naming
+      # any other extid; both login paths also delete the field outright, so the
+      # binding is a backstop rather than the only defence.
       #
       # STRING key on purpose: the auth side uses string keys throughout and
       # base_session_auth_strategy.rb records the bug a symbol key caused.
@@ -43,13 +45,8 @@ module ColonelAPI
       # cookie does not carry (an elevation nonce echoed as a request header) is
       # the follow-up, not this epic.
       module Elevation
-        # STRING key — see base_session_auth_strategy.rb:36-38 for the bug a
-        # symbol key caused on this side of the session.
-        SESSION_KEY = 'elevated_until'
-
-        # 10 minutes: long enough for a multi-step triage session, short enough
-        # that an idle console is not a standing destructive capability.
-        DEFAULT_WINDOW = 600
+        # The window's key, length and check, shared with the customer APIs.
+        include Onetime::Logic::ColonelStepUp
 
         # OFF by default. See #within_reauth_grace? for why a non-zero grace is
         # only ever offered to accounts that cannot satisfy the password factor.
@@ -58,15 +55,6 @@ module ColonelAPI
         # The factors POST /api/colonel/elevation accepts. Which of them a GIVEN
         # account may actually use is #available_factors, not this list.
         FACTORS = %w[password recent_auth].freeze
-
-        def elevation_enabled?
-          OT.conf.get('site.admin.elevation.enabled', true) != false
-        end
-
-        def elevation_window
-          value = OT.conf.get('site.admin.elevation.window', nil).to_i
-          value.positive? ? value : DEFAULT_WINDOW
-        end
 
         # 0 legitimately DISABLES the grace and is the shipped default, so this
         # cannot use the positive_* guard's fall-back-to-default behaviour: a
@@ -77,34 +65,6 @@ module ColonelAPI
 
           value = raw.to_i
           value.negative? ? DEFAULT_REAUTH_GRACE : value
-        end
-
-        # The stored capability, or nil. Identity-bound: a record naming a
-        # different extid is IGNORED, never honoured.
-        #
-        # Tolerates both shapes the sidecar can hand back — a Hash (the codec
-        # round-trips JSON objects natively) and a JSON string (a plaintext or
-        # pre-decode read) — and treats anything else, including the bare epoch
-        # an earlier draft would have written, as no elevation at all.
-        def elevation_record
-          raw = sess && sess[SESSION_KEY]
-          raw = Familia::JsonSerializer.parse(raw) if raw.is_a?(String) && raw.start_with?('{')
-          return nil unless raw.is_a?(Hash)
-
-          holder = raw['extid'].to_s
-          return nil if holder.empty? || holder != cust&.extid.to_s
-
-          raw
-        rescue StandardError
-          nil
-        end
-
-        def elevated_until
-          elevation_record&.fetch('exp', 0).to_i
-        end
-
-        def elevated?
-          elevated_until > Familia.now.to_i
         end
 
         def elevation_seconds_remaining
@@ -181,7 +141,8 @@ module ColonelAPI
         # operators can elevate at all, not so password holders can skip
         # re-entry. FAIL CLOSED — an unknown answer counts as "has a password",
         # which REFUSES recent_auth rather than granting it, mirroring
-        # features/mfa.rb's account_has_challengeable_password?(error_result: true).
+        # the password modification gate (apps/web/auth/config/overrides/
+        # password_migration.rb).
         #
         # Full mode answers a flat `true` by design, not by omission. The
         # Rodauth-side probe needs `db[password_hash_table]` scoped to the

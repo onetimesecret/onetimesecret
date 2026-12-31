@@ -238,6 +238,37 @@ module Auth::Config::Features
     # nil (a NULL vs '' split breaks the (provider, issuer, uid) unique index).
     ISSUER_SENTINEL = ''
 
+    # Longest identity key that a NEW identity may have, in bytes. The provider
+    # chooses the uid and a tenant chooses its issuer, and the columns have no
+    # limit of their own, so without one a single sign-in could store
+    # megabytes in the auth database.
+    #
+    # The specifications ask for less: an OIDC `sub` has at most 255
+    # characters, a persistent SAML NameID 256 and a SAML EntityID 1024 (a
+    # tenant's is stored with its domain id in front, Saml.tenant_issuer).
+    # Together the two stay below the largest entry that a PostgreSQL btree
+    # index accepts (2704 bytes), which the unique index on (provider, issuer,
+    # uid) needs.
+    IDENTITY_UID_MAX_BYTES    = 1024
+    IDENTITY_ISSUER_MAX_BYTES = 1280
+
+    # Longest part of a uid copied into a log line.
+    LOGGED_UID_MAX = 255
+
+    # @param uid [Object] the uid as the provider sent it
+    # @param issuer [String, nil] resolved issuer
+    # @return [Boolean] true when a new identity with this key is refused
+    def self.identity_key_too_long?(uid:, issuer:)
+      uid.to_s.bytesize > IDENTITY_UID_MAX_BYTES ||
+        issuer.to_s.bytesize > IDENTITY_ISSUER_MAX_BYTES
+    end
+
+    # @param uid [Object] the uid as the provider sent it
+    # @return [String, nil]
+    def self.loggable_uid(uid)
+      uid&.to_s&.slice(0, LOGGED_UID_MAX)
+    end
+
     # Teach OmniAuth to build absolute URLs from the request's PUBLIC host.
     #
     # `OmniAuth::Strategy#full_host` normally derives from `request.url` —
@@ -395,12 +426,13 @@ module Auth::Config::Features
       ISSUER_SENTINEL
     end
 
-    # Platform path == no validated tenant domain in session. The tenant hook
-    # (hooks/omniauth_tenant.rb) sets session[:validated_omniauth_domain_id] in
+    # Platform path == no validated tenant domain for this callback. The tenant
+    # hook (hooks/omniauth_tenant.rb) stamps the domain id in
     # before_omniauth_callback_route, which the gem runs BEFORE
-    # retrieve_omniauth_identity — so this signal is reliable at lookup time.
+    # retrieve_omniauth_identity. The session copy is consumed during the
+    # callback, so pass omniauth_identity_scope_domain_id, which is not.
     #
-    # @param validated_domain_id [Object] session[:validated_omniauth_domain_id]
+    # @param validated_domain_id [Object] omniauth_identity_scope_domain_id
     # @return [Boolean] true when this is a platform (non-tenant) callback
     def self.platform_path?(validated_domain_id)
       validated_domain_id.nil? || validated_domain_id.to_s.empty?
@@ -618,20 +650,24 @@ module Auth::Config::Features
           raw['iss'] || raw[:iss]
         end
 
-        # Platform (non-tenant) callback gate. The tenant hook
-        # (hooks/omniauth_tenant.rb) sets session[:validated_omniauth_domain_id]
-        # in before_omniauth_callback_route; rodauth-omniauth-0.6.2 runs that
-        # hook (features/omniauth.rb:53 handle_omniauth_callback) BEFORE
-        # retrieve_omniauth_identity (:62), so the signal is reliable here.
+        # Platform (non-tenant) callback gate, for the whole callback.
         #
-        # VERSION-PINNED INVARIANT: this ordering (before_omniauth_callback_route
-        # runs before retrieve_omniauth_identity) is what makes the security gate
-        # sound. It holds in rodauth-omniauth >= 0.6.2; RE-VERIFY it whenever the
-        # gem is upgraded — if a later version reorders the callback, tenant
-        # callbacks could reach the '' legacy fallback and re-open the item-5
-        # takeover.
+        # The gem looks the identity up more than once. omniauth_identity
+        # (rodauth-omniauth-0.6.2 features/omniauth.rb) memoizes a row and not
+        # a miss, so a callback that creates an account runs
+        # retrieve_omniauth_identity again after after_omniauth_create_account.
+        # That hook consumes session[:validated_omniauth_domain_id], so the
+        # session key alone reads as "platform" at the second lookup. Read the
+        # copy that nothing consumes (omniauth_identity_scope_domain_id).
+        #
+        # VERSION-PINNED INVARIANT: before_omniauth_callback_route, where the
+        # tenant hook (hooks/omniauth_tenant.rb) stamps the domain id, runs
+        # before the first retrieve_omniauth_identity. It holds in
+        # rodauth-omniauth >= 0.6.2; RE-VERIFY it whenever the gem is upgraded
+        # — if a later version reorders the callback, tenant callbacks could
+        # reach the '' legacy fallback and re-open the item-5 takeover.
         def omniauth_platform_path?
-          Auth::Config::Features::OmniAuth.platform_path?(session[:validated_omniauth_domain_id])
+          Auth::Config::Features::OmniAuth.platform_path?(omniauth_identity_scope_domain_id)
         end
       end
       # rubocop:enable Lint/NestedMethodDefinition
@@ -690,7 +726,7 @@ module Auth::Config::Features
           redirect '/signin?auth_error=sso_not_configured'
         end
 
-        Auth::Config::Features::OmniAuth.lookup_identity(
+        identity = Auth::Config::Features::OmniAuth.lookup_identity(
           ds: omniauth_identities_ds,
           id_col: omniauth_identities_id_column,
           provider_col: omniauth_identities_provider_column,
@@ -702,6 +738,27 @@ module Auth::Config::Features
           platform_path: platform_path,
           saml_strategy: omniauth_saml_strategy?,
         )
+
+        # Everything that stores this key for a callback without an identity
+        # comes after this lookup: a new account, a trusted-email link and the
+        # two pending links in the datastore. An identity that is already
+        # stored keeps signing in, whatever its length. Connect does not look
+        # up here and has the same check (hooks/omniauth_connect.rb).
+        if identity.nil? &&
+           Auth::Config::Features::OmniAuth.identity_key_too_long?(uid: uid, issuer: issuer)
+          Auth::Logging.log_auth_event(
+            :omniauth_identity_key_too_long_refused,
+            level: :warn,
+            provider: provider,
+            surface: platform_path ? 'platform' : 'tenant',
+            uid_bytes: uid.to_s.bytesize,
+            issuer_bytes: issuer.to_s.bytesize,
+          )
+          record_tenant_sso_failure('account', 'sso_failed') if respond_to?(:record_tenant_sso_failure)
+          redirect '/signin?auth_error=sso_failed'
+        end
+
+        identity
       end
 
       # Persist the resolved issuer when a NEW identity row is created.

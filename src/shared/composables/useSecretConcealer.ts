@@ -54,6 +54,8 @@ interface SecretConcealerOptions {
   /** Use public /api/v3/guest endpoints instead of authenticated /api/v3 */
   usePublicApi?: boolean;
   shareDomain?: () => string;
+  /** The dashboard keeps one draft open across workspace switches. */
+  draftWorkspaceId?: () => string | undefined;
 }
 
 /**
@@ -103,7 +105,10 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
 
   const isSubmitting = ref(false);
 
-  const { form, validation, operations } = useSecretForm(options?.shareDomain);
+  const { form, validation, operations } = useSecretForm(
+    options?.shareDomain,
+    options?.draftWorkspaceId
+  );
   const generatedPassword = useGeneratedPassword();
 
   // A bootstrap refresh can turn Markdown off while a form holds it. The
@@ -118,8 +123,11 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
     }
   );
 
+  let dismissSubmitError: (() => void) | undefined;
   const asyncHandlerOptions: AsyncHandlerOptions = {
-    notify: (message, severity) => notifications.show(message, severity, 'top'),
+    notify: (message, severity) => {
+      dismissSubmitError = notifications.show(message, severity, 'top');
+    },
     setLoading: (loading) => (isSubmitting.value = loading),
   };
 
@@ -263,7 +271,13 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       }
 
       const receiptId = response?.record?.receipt?.identifier;
-      if (receiptId) await afterCreate(receiptId, context, attempt);
+      if (receiptId) {
+        await afterCreate(receiptId, context, attempt);
+        // Let any confirmation or warning replace the error first. Dismissing
+        // it sooner could advance the queue just as that message arrives.
+        dismissSubmitError?.();
+        dismissSubmitError = undefined;
+      }
 
       return response;
     });

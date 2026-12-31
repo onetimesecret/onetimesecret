@@ -48,6 +48,7 @@ import { fileURLToPath } from 'node:url';
 import { test as base, expect, type Page, type Request } from '@playwright/test';
 
 import { FRESH_CONTEXT, waitForAppReady } from '../support/auth-journey';
+import { THEME_STORAGE_KEY } from '../support/axe';
 
 // ---------------------------------------------------------------------------
 // Expected copy
@@ -496,6 +497,31 @@ async function chooseLanguage(page: Page, code: Code): Promise<void> {
 test.use({ ...FRESH_CONTEXT, locale: 'en-US' });
 
 test.describe('initial locale', () => {
+  test('a URL theme survives a device change while the locale is loading', async ({
+    page,
+    localeChunks,
+  }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const bg = await localeChunks.hold('bg');
+    await page.goto('/?theme=dark&locale=bg', { waitUntil: 'commit' });
+    await expectLocalesServed(page, ['bg']);
+    await bg.requested();
+    await expect
+      .poll(() => page.evaluate((key) => localStorage.getItem(key), THEME_STORAGE_KEY))
+      .toBe('true');
+
+    await page.emulateMedia({ colorScheme: 'light' });
+    await renderFrames(page);
+    bg.release();
+    await waitForAppReady(page);
+
+    await expect(page.locator('footer').getByTestId('theme-toggle')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await expect(htmlElement(page)).toHaveClass(/\bdark\b/);
+  });
+
   test('/?locale=bg renders Bulgarian as its first content while the bg chunk is delayed', async ({
     page,
     localeChunks,

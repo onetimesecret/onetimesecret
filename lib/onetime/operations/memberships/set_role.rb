@@ -69,7 +69,7 @@ module Onetime
         # event instead, the latter marked `outcome: 'no_change'`.
         REFUSAL_STATUSES = [:invalid_role, :not_found, :last_owner, :anonymous_owner].freeze
 
-        # change_role! / save can raise (datastore, materialization), and the
+        # change_role! can raise (datastore, materialization), and the
         # success-path record sits after them — so without this a blown-up role
         # change leaves no trace. Records one `result: :failure` and re-raises.
         audit_failures :call,
@@ -79,6 +79,8 @@ module Onetime
         # Assignable roles — sourced from the model constant (never a hardcoded
         # fork), so owner/admin/member stay in lockstep with ROLE_ENTITLEMENTS.
         VALID_ROLES = Onetime::OrganizationMembership::ROLE_ENTITLEMENTS.keys.freeze
+
+        ROLE_CHANGE_ATTEMPTS = 3
 
         # @!attribute status [r] Symbol —
         #   :success | :no_change | :dry_run | :not_found | :invalid_role |
@@ -112,6 +114,22 @@ module Onetime
 
         # @return [Result]
         def call
+          attempts = 0
+          begin
+            attempts += 1
+            set_role
+          rescue Onetime::OrganizationMembership::RoleChanged, Onetime::RecordNotFound
+            # Another request removed the member or changed the role after the
+            # checks. Nothing was written or recorded; check what is stored now.
+            raise if attempts >= ROLE_CHANGE_ATTEMPTS
+
+            retry
+          end
+        end
+
+        private
+
+        def set_role
           return build(:invalid_role, nil, @new_role) unless VALID_ROLES.include?(@new_role)
 
           membership = Onetime::OrganizationMembership.find_by_org_customer(@org.objid, @customer.objid)
@@ -136,11 +154,9 @@ module Onetime
           end
 
           # change_role! re-materializes entitlements (the whole point of #3731)
-          # and PERSISTS the role field itself (via materialize_for_role!). The
-          # save below is solely to stamp updated_at — not to persist the role.
+          # and stores the role and updated_at itself. No save here: it would
+          # write this copy over what other requests stored since the lookup.
           membership.change_role!(@new_role)
-          membership.updated_at = Familia.now.to_f
-          membership.save
 
           # One audit event per real change, emitted from the op (adapters MUST NOT
           # audit — avoids a double trail). Public ids only; no secret detail.
@@ -160,8 +176,6 @@ module Onetime
 
           build(:success, from, @new_role)
         end
-
-        private
 
         # The #4337 envelope's target hook: the customer's public extid, the same
         # target the applied event carries. `audit_verb` defaults to AUDIT_VERB

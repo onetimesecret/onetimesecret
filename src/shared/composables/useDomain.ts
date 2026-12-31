@@ -69,7 +69,21 @@ export function useDomain(domainId?: string) {
     },
   };
 
-  const { wrap } = useAsyncHandler(defaultAsyncHandlerOptions);
+  const { wrap: wrapRemove } = useAsyncHandler(defaultAsyncHandlerOptions);
+  // Reload can succeed while the previous warning is still visible. Only
+  // retire that read's error, never a later notice or a failed removal.
+  let clearLoadError: (() => void) | undefined;
+  const { wrap: wrapLoad } = useAsyncHandler({
+    ...defaultAsyncHandlerOptions,
+    notify: (message, severity) => {
+      const failedLoad = error.value;
+      const dismiss = notifications.show(message, severity, 'top');
+      clearLoadError = () => {
+        if (error.value === failedLoad) error.value = null;
+        dismiss();
+      };
+    },
+  });
   // Background reads stay quiet so the next poll can retry, but an unavailable
   // domain leaves the page (ending its polling) as a foreground read does.
   const { wrap: wrapBackground } = useAsyncHandler({ notify: false, onError: leaveIfUnavailable });
@@ -86,17 +100,21 @@ export function useDomain(domainId?: string) {
     domain.value = data.record;
     details.value = data.details;
     isInitialized.value = true;
+    if (!options?.passive) {
+      clearLoadError?.();
+      clearLoadError = undefined;
+    }
     return true;
   };
 
-  // Resolves to `true` only when the refetch actually landed. `wrap` returns
+  // Resolves to `true` only when the refetch updates the page. `wrapLoad` returns
   // `undefined` (and surfaces an error notification) when getDomain throws,
   // so callers can gate success feedback on a real refresh instead of
   // assuming one happened.
-  const initialize = () => wrap(() => load());
+  const initialize = () => wrapLoad(() => load());
 
   const remove = () =>
-    wrap(async () => {
+    wrapRemove(async () => {
       if (!domainId) return;
       await store.deleteDomain(domainId);
       notifications.show(t('web.domains.domain_removed_successfully'), 'success', 'top');

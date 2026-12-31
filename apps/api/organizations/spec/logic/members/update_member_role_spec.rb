@@ -313,14 +313,54 @@ RSpec.describe OrganizationAPI::Logic::Members::UpdateMemberRole do
       logic.process
     end
 
-    it 'updates membership timestamp' do
-      expect(target_membership).to receive(:updated_at=)
+    # The audit line names an override only when the role was in force.
+    it 'records whether the colonel role was in force in the audit line' do
+      allow(owner).to receive(:role).and_return('colonel')
+
+      Onetime::AdminReach.without_system_roles(:network_not_allowed) { logic.process }
+      expect(OT).to have_received(:info).with(a_string_including('action=role_change', 'colonel_override=false'))
+
+      logic.process
+      expect(OT).to have_received(:info).with(a_string_including('action=role_change', 'colonel_override=true'))
+    end
+
+    it 'does not save the whole membership after change_role!' do
+      expect(target_membership).not_to receive(:save)
       logic.process
     end
 
-    it 'saves updated_at after change_role! succeeds' do
-      expect(target_membership).to receive(:save)
-      logic.process
+    context 'when another request changed the membership after the checks' do
+      # The copy that raise_concerns loaded, then what is stored now.
+      def stored_now(membership, error)
+        allow(target_membership).to receive(:change_role!).and_raise(error, 'changed')
+        allow(Onetime::OrganizationMembership).to receive(:find_by_org_customer)
+          .with('org-123', 'cust-target-456').and_return(membership)
+      end
+
+      it 'answers that the member is not in the organization after a removal' do
+        stored_now(nil, Onetime::RecordNotFound)
+
+        expect { logic.process }.to raise_error(Onetime::RecordNotFound) do |error|
+          expect(error.error_key).to eq('api.organizations.members.errors.member_not_in_organization')
+        end
+        expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+      end
+
+      it 'refuses a member who is the owner now' do
+        owner_now = instance_double(Onetime::OrganizationMembership, role: 'owner', active?: true, owner?: true)
+        stored_now(owner_now, Onetime::OrganizationMembership::RoleChanged)
+
+        expect { logic.process }.to raise_error(Onetime::FormError) do |error|
+          expect(error.error_key).to eq('api.organizations.members.errors.cannot_change_owner_role')
+        end
+      end
+
+      it 'gives up when the role keeps changing' do
+        stored_now(target_membership, Onetime::OrganizationMembership::RoleChanged)
+
+        expect { logic.process }.to raise_error(Onetime::OrganizationMembership::RoleChanged)
+        expect(target_membership).to have_received(:change_role!).exactly(3).times
+      end
     end
 
     it 'returns success data with role change' do

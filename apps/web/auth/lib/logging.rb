@@ -78,6 +78,10 @@ module Auth
       # the email above, so a new call site cannot forget.
       redact_session_id!(log_payload)
 
+      # Never a live link key either: on /sso-link-confirm/:token and
+      # /link-sso/:token the path is the credential.
+      redact_paths!(log_payload)
+
       # Ensure correlation_id is present in payload for visibility
       log_payload[:correlation_id] ||= 'none'
 
@@ -118,6 +122,7 @@ module Auth
       # Obscure email if present
       payload[:email] = OT::Utils.obscure_email(payload[:email]) if payload[:email]
       redact_session_id!(payload)
+      redact_paths!(payload)
 
       # Ensure correlation_id is present
       payload[:correlation_id] ||= 'none'
@@ -135,6 +140,7 @@ module Auth
       # Obscure email if present
       payload[:email] = OT::Utils.obscure_email(payload[:email]) if payload[:email]
       redact_session_id!(payload)
+      redact_paths!(payload)
 
       # Ensure correlation_id is present
       payload[:correlation_id] ||= 'none'
@@ -159,6 +165,7 @@ module Auth
       payload[:value]            = value
       payload[:unit]             = unit if unit
       payload[:correlation_id] ||= 'none'
+      redact_paths!(payload)
 
       logger.info('[metric]', payload)
     end
@@ -203,6 +210,16 @@ module Auth
         Onetime::SessionMetadata.handle_for(sid.to_s)
       rescue StandardError
         nil
+      end
+    end
+
+    # Redact account tokens and link keys from every field that carries a
+    # request path, in place.
+    def redact_paths!(payload)
+      Onetime::Application::LogPathRedaction::PAYLOAD_PATH_KEYS.each do |key|
+        next unless payload[key].is_a?(String)
+
+        payload[key] = Onetime::Application::RequestLogger.redact_path(payload[key])
       end
     end
 

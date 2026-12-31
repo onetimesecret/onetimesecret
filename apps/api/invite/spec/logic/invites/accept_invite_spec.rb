@@ -287,6 +287,15 @@ RSpec.describe InviteAPI::Logic::Invites::AcceptInvite do
         logic.process
       end
 
+      it 'answers as for an unknown link when the invitation was revoked after the check' do
+        allow(invitation).to receive(:accept!)
+          .and_raise(Onetime::OrganizationMembership::InvitationNotPending, 'Invitation is no longer pending')
+        allow(Onetime::OrganizationMembership).to receive(:find_by_token).with(invite_token).and_return(nil)
+
+        expect { logic.process }.to raise_error(Onetime::RecordNotFound)
+        expect(auth_logger_double).not_to have_received(:info)
+      end
+
       it 'logs the acceptance' do
         expect(auth_logger_double).to receive(:info).with(
           'User joined organization',

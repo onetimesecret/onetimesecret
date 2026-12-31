@@ -5,7 +5,9 @@ import IncomingForm from '@/apps/secret/conceal/IncomingForm.vue';
 import IncomingSuccess from '@/apps/secret/conceal/IncomingSuccess.vue';
 import incomingRoutes from '@/apps/secret/routes/incoming';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createTestI18n, setupTestPinia } from '@tests/setup';
+import { captureAppLogs } from '@tests/utils/appLogs';
 import { dropFocus } from '@tests/utils/dropFocus';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -50,16 +52,27 @@ async function openForm(
     global: { plugins: [pinia, createTestI18n()], provide: { api } },
   });
   await flushPromises();
-  await wrapper.get('#incoming-recipient').trigger('click');
-  await wrapper.get('[role="option"]').trigger('click');
   await wrapper.get('textarea').setValue('example');
   return {
     wrapper,
     api: axiosMock!,
+    pinia,
+    client: api,
     memo: wrapper.get<HTMLInputElement>('#incoming-memo'),
     submit: wrapper.get<HTMLButtonElement>('button[type="submit"]'),
   };
 }
+
+it('labels the sole recipient when the configured display name is blank', async () => {
+  const { wrapper, submit } = await openForm(
+    IncomingForm,
+    { recipients: [{ digest: 'abc', display_name: '   ' }] },
+    'canonical'
+  );
+
+  expect(wrapper.get('dd#incoming-recipient').text()).toBe('incoming.unnamed_recipient');
+  expect(submit.element.disabled).toBe(false);
+});
 
 it('does not send the previous incoming draft on an immediate submit after input', async () => {
   const { wrapper, api } = await openForm(IncomingForm, { secret_max_length: 8 });
@@ -110,16 +123,15 @@ it.each([
   await wrapper.get('#incoming-memo').setValue('CASE-246');
 
   expect(submit.element.disabled).toBe(true);
-  const recipient = wrapper.get('#incoming-recipient');
-  expect(recipient.attributes('aria-invalid')).toBe('true');
-  expect(wrapper.get('#recipient-error').text()).toBe('incoming.validation_recipient_required');
+  expect(wrapper.get('#incoming-recipient').text()).toBe('Billing');
+  expect(wrapper.find('[data-testid="incoming-recipient-trigger"]').exists()).toBe(false);
+  expect(JSON.parse(api.history.post[0].data).secret.recipient).toBe('abc');
   await form.trigger('submit');
   await flushPromises();
   expect(api.history.post).toHaveLength(1);
 
-  await recipient.trigger('click');
-  await wrapper.get('[role="option"]').trigger('click');
-  expect(wrapper.find('#recipient-error').exists()).toBe(false);
+  await wrapper.get('[data-testid="confirm-recipient"]').trigger('click');
+  expect(wrapper.find('[data-testid="confirm-recipient"]').exists()).toBe(false);
   expect(submit.element.disabled).toBe(false);
   api.onPost('/api/incoming/secret').reply(200, {
     success: true,
@@ -139,12 +151,179 @@ it.each([
   });
 });
 
+describe.each([
+  { name: 'direct form', page: IncomingForm },
+  { name: 'branded homepage', page: BrandedHomepage },
+])('rejected draft on the $name', ({ page }) => {
+  it.each([
+    { reason: 'disabled', status: 200, data: { config: { enabled: false, recipients: [] } } },
+    { reason: 'no recipients', status: 200, data: { config: { enabled: true, recipients: [] } } },
+    {
+      reason: 'blocked',
+      status: 403,
+      data: { entitlement: 'incoming_secrets', error: 'Unavailable' },
+    },
+  ])('lets the sender copy or discard the draft when delivery is $reason', async ({ status, data }) => {
+    const { wrapper, api, submit } = await openForm(page, {});
+    api.onPost('/api/incoming/secret').replyOnce(422, {
+      field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.',
+    });
+    api.onGet('/api/incoming/config').reply(status, data);
+    submit.element.focus();
+    await wrapper.get('form').trigger('submit');
+    dropFocus();
+    await flushPromises();
+
+    const draft = wrapper.find<HTMLTextAreaElement>('textarea[readonly]');
+    expect(draft.exists()).toBe(true);
+    expect(draft.element.value).toBe('example');
+    expect(document.activeElement).toBe(draft.element);
+    expect(wrapper.text()).toContain('incoming.unsent_draft');
+    expect(wrapper.find('[data-testid="incoming-form"], #incoming-recipient, #incoming-memo').exists()).toBe(false);
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('incoming.upgrade_required_title');
+
+    await wrapper.get('[data-testid="incoming-discard-draft"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('textarea, [data-testid="incoming-form"]').exists()).toBe(false);
+    expect(api.history.get).toHaveLength(2);
+    expect(api.history.post).toHaveLength(1);
+  });
+});
+
+it('ignores a late reference requirement from a previous form while drafting on another page', async () => {
+  const { wrapper, api, pinia, client } = await openForm(BrandedHomepage, {});
+  const notices = useNotificationsStore();
+  let rejectMemo!: () => void;
+  api.onPost('/api/incoming/secret').replyOnce(() => new Promise((resolve) => {
+    rejectMemo = () => resolve([422, {
+      field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.',
+    }]);
+  }));
+  await wrapper.get('form').trigger('submit');
+  await vi.waitFor(() => expect(api.history.post).toHaveLength(1));
+  wrapper.unmount();
+
+  const current = mount(IncomingForm, {
+    attachTo: document.body,
+    global: { plugins: [pinia, createTestI18n()], provide: { api: client } },
+  });
+  await flushPromises();
+  await current.get('textarea').setValue('second draft');
+  api.onGet('/api/incoming/config').reply(200, { config: { enabled: true, recipients: [] } });
+  rejectMemo();
+  await flushPromises();
+
+  expect(api.history.get).toHaveLength(2);
+  expect(current.get('textarea').element.value).toBe('second draft');
+  expect(current.get<HTMLInputElement>('#incoming-memo').element.required).toBe(false);
+  expect(notices.message).toBe('incoming.previous_submission_rejected');
+  expect(notices.severity).toBe('error');
+});
+
+describe('Clear Form on a custom domain', () => {
+  it.each([
+    { name: 'direct form', page: IncomingForm, recipients: [] },
+    {
+      name: 'branded homepage',
+      page: BrandedHomepage,
+      recipients: [{ digest: 'abc', display_name: 'Support' }],
+    },
+  ])('waits for settings before accepting a new draft on the $name', async ({ page, recipients }) => {
+    const { wrapper, api, memo, submit } = await openForm(page, {
+      ...ticket,
+      passphrase_input_required: true,
+    });
+    await memo.setValue('CASE-246');
+    let reply!: (response: [number, unknown]) => void;
+    const pending = new Promise<[number, unknown]>((resolve) => { reply = resolve; });
+    api.onGet('/api/incoming/config').reply(() => pending);
+
+    const reset = wrapper.get<HTMLButtonElement>('[data-testid="incoming-form-reset"]');
+    await reset.trigger('click');
+    await flushPromises();
+    const content = wrapper.get('textarea').element;
+    expect(content.value).toBe('');
+    expect(memo.element.value).toBe('');
+    expect(content.disabled).toBe(true);
+    expect(memo.element.disabled).toBe(true);
+    expect(wrapper.get<HTMLInputElement>('input[type="password"]').element.disabled).toBe(true);
+    expect(wrapper.get('#incoming-recipient').text()).toBe('Support');
+    expect(wrapper.find('button#incoming-recipient').exists()).toBe(false);
+    expect(submit.element.disabled).toBe(true);
+    expect(reset.element.disabled).toBe(true);
+    expect(reset.text()).toBe('incoming.loading_config');
+
+    reply([200, { config: { enabled: false, recipients } }]);
+    await flushPromises();
+    expect(wrapper.find('textarea').exists()).toBe(false);
+    expect(api.history.post).toHaveLength(0);
+  });
+
+  it('clears the automatic choice when the refreshed form offers several recipients', async () => {
+    const { wrapper, api, submit } = await openForm(IncomingForm, {});
+    api.onGet('/api/incoming/config').reply(200, {
+      config: {
+        enabled: true,
+        recipients: [
+          { digest: 'abc', display_name: 'Support' },
+          { digest: 'def', display_name: 'Billing' },
+        ],
+      },
+    });
+    await wrapper.get('[data-testid="incoming-form-reset"]').trigger('click');
+    await flushPromises();
+
+    await wrapper.get('textarea').setValue('new draft');
+    expect(submit.element.disabled).toBe(true);
+    await wrapper.get('button#incoming-recipient').trigger('click');
+    await wrapper.get('[role="option"]').trigger('click');
+    expect(submit.element.disabled).toBe(false);
+  });
+
+  it('bounds the wait for settings and reopens the empty form on timeout', async () => {
+    const { wrapper, api } = await openForm(IncomingForm, {});
+    api.onGet('/api/incoming/config').timeoutOnce();
+    await wrapper.get('[data-testid="incoming-form-reset"]').trigger('click');
+    await flushPromises();
+
+    expect(api.history.get.at(-1)?.timeout).toBe(10_000);
+    expect(wrapper.get('textarea').element.disabled).toBe(false);
+    expect(wrapper.get('textarea').element.value).toBe('');
+  });
+
+  it.each([200, 503])('allows a fresh draft after the settings request returns %i', async (status) => {
+    const { wrapper, api, submit } = await openForm(IncomingForm, {});
+    api.onGet('/api/incoming/config').reply(status, {
+      config: { enabled: true, recipients: [{ digest: 'def', display_name: 'Billing' }], ...ticket },
+    });
+    const reset = wrapper.get<HTMLButtonElement>('[data-testid="incoming-form-reset"]');
+    reset.element.focus();
+    await reset.trigger('click');
+    dropFocus();
+    await flushPromises();
+
+    expect(document.activeElement).toBe(reset.element);
+    expect(reset.element.disabled).toBe(false);
+    expect(wrapper.get('textarea').element.disabled).toBe(false);
+    const memo = wrapper.get<HTMLInputElement>('#incoming-memo');
+    expect(memo.element.disabled).toBe(false);
+    expect(memo.element.required).toBe(status === 200);
+    expect(wrapper.get('#incoming-recipient').text()).toBe(status === 200 ? 'Billing' : 'Support');
+    await wrapper.get('textarea').setValue('new draft');
+    await memo.setValue('CASE-247');
+    expect(submit.element.disabled).toBe(false);
+  });
+});
+
 describe('Incoming memo', () => {
   it.each([
     { name: 'direct form', page: IncomingForm },
     { name: 'branded homepage', page: BrandedHomepage },
   ])('puts the required field first on the $name and keeps the notice visible', async ({ page }) => {
     const { memo, submit, wrapper } = await openForm(page, ticket);
+    expect(wrapper.get('dd#incoming-recipient').text()).toBe('Support');
+    expect(wrapper.find('[data-testid="incoming-recipient-trigger"]').exists()).toBe(false);
     const fields = wrapper.findAll('#incoming-recipient, #incoming-memo, textarea');
     expect(fields[1].element).toBe(memo.element);
     expect(memo.element.required).toBe(true);
@@ -232,6 +411,28 @@ describe('Incoming memo', () => {
     expect(submit.element.disabled).toBe(false);
   });
 
+  it('reports a failed retry after the sender corrects a rejected reference', async () => {
+    const logs = captureAppLogs();
+    const { wrapper, api } = await openForm(IncomingForm, {});
+    api.onPost('/api/incoming/secret').replyOnce(422, {
+      field: 'memo', error: 'Enter a reference.',
+    });
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.get('#memo-error').text()).toBe('Enter a reference.');
+    expect(wrapper.find('[data-testid="incoming-submission-error"]').exists()).toBe(false);
+
+    await wrapper.get('#incoming-memo').setValue('CASE-246');
+    api.onPost('/api/incoming/secret').replyOnce(503);
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(api.history.post).toHaveLength(2);
+    expect(logs.error).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('#memo-error').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="incoming-submission-error"]').text()).toBeTruthy();
+  });
+
   // The control the sender used cannot take the focus back in these cases: the
   // submit button stays disabled until the memo is corrected, and a memo that
   // became required is another input, first in the form.
@@ -303,6 +504,7 @@ describe('Incoming memo', () => {
     api.onGet('/api/incoming/config').networkError();
     await wrapper.get('form').trigger('submit');
     await flushPromises();
+    expect(api.history.get.at(-1)?.timeout).toBe(10_000);
     const memo = wrapper.get<HTMLInputElement>('#incoming-memo');
     expect(memo.element.required).toBe(true);
     expect(wrapper.get('textarea').element.value).toBe('example');

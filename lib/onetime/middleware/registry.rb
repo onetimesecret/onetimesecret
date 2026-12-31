@@ -40,7 +40,10 @@ require_relative 'xss_header'
 module Onetime
   module Middleware
     module Registry
-      # The one Referrer-Policy value for every response and every document.
+      # The one Referrer-Policy value for every response and every document
+      # of the applications. Two answers that are made above the applications
+      # send no-referrer: the SAML callback transport and the bad-request page
+      # of ValidateAPIParams. Neither starts a native form POST.
       #
       # Four emitters use it. Three read it, and the meta tag in
       # apps/web/core/templates/partials/head-base.rue repeats it literally
@@ -139,11 +142,9 @@ module Onetime
               # SSO routes use OAuth state parameter for CSRF protection
               return true if every.call { |path| path.start_with?('/auth/sso/') }
 
-              # Magic link routes: The email-auth token itself provides CSRF protection
-              # - Token is cryptographically random, one-time use, and time-limited
-              # - User arrives from external email client without existing session/CSRF token
-              # - Similar to SSO: the authentication token validates the request
-              return true if every.call { |path| path == '/auth/email-login' }
+              # /auth/email-login gets NO exemption. The emailed key proves access to
+              # the mailbox, not that this browser meant to sign in. The link opens
+              # the SPA page, which has the token like every other page.
 
               # API routes: bypass CSRF ONLY when there is no ambient session cookie to
               # forge against. A CSRF attack rides the victim's session cookie, so the

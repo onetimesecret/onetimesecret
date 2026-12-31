@@ -60,8 +60,8 @@ module Auth
       end
 
       # The login route accepts the passphrase of the customer it finds by
-      # address when the accounts row has no hash
-      # (MigratePasswordFromRedis#find_customer), so that record is cleared as
+      # address when the accounts row has no hash and names that customer or
+      # none (MigratePasswordFromRedis), so that record is cleared as
       # well, should it differ from the linked one.
       #
       # @return [Boolean] whether there was a password, in either store

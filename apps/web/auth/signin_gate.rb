@@ -45,7 +45,13 @@
 # THIS IS NOT THE WHOLE GATE on this axis:
 #   1. Rodauth routes — here.
 #   2. Simple mode — Core::Controllers::Base#signin_enabled? / #signup_enabled?.
-#   3. SSO (OmniAuth) — deliberately NOT on this axis: tenant SSO is gated by
+#   3. Invitation signup — POST /api/invite/:token/signup is not a Rodauth
+#      route. It creates its account through an internal request, which
+#      enforce_route! skips, so InviteAPI's SignupAndAccept asks
+#      .signin_allowed? itself, and ShowInvite reports the same verdict to the
+#      invitation page. It does not ask .signup_allowed?: an invitation is
+#      meant to work where self-registration is closed.
+#   4. SSO (OmniAuth) — deliberately NOT on this axis: tenant SSO is gated by
 #      SsoConfig, and resolve_signin_enabled_for_custom_domain's SSO carve-out
 #      exists for the DISPLAY surface only. See signin_allowed?.
 #
@@ -78,15 +84,16 @@ module Auth
     #
     # unlock_account* is here for the same reason as reset_password*, and it is
     # not second-factor or account-scoped despite the name: both routes are
-    # PRE-auth (check_already_logged_in), and Rodauth's lockout defaults are
-    # unlock_account_requires_password? false + unlock_account_autologin? true
-    # (config/features/lockout.rb overrides neither), so unlock_account mints a
-    # full session from an emailed key alone. Ungated, a canonical account
-    # holder — or anyone who can trip five failed logins for that login and
-    # reach the resulting mail — obtains a session on a host that never opted
-    # into sign-in. Lockout POLICY stays install-wide and non-overridable
-    # (ADR-024 scope); what is gated here is only WHERE the session may be
-    # obtained, and the canonical host still serves both routes.
+    # PRE-auth (check_already_logged_in) and recover the ability to sign in.
+    # unlock_account opens no session itself (unlock_account_autologin? is
+    # false in config/features/lockout.rb; Rodauth's default is true, with
+    # unlock_account_requires_password? false, which made the emailed key
+    # alone a session). The routes stay gated all the same: a host that never
+    # opted into sign-in does not offer the recovery of one either, and the
+    # gate does not depend on that one setting. Lockout POLICY stays
+    # install-wide and non-overridable (ADR-024 scope); what is gated here is
+    # only WHERE the recovery may run, and the canonical host still serves
+    # both routes.
     SIGNIN_ROUTES = [
       :login,
       :email_auth_request,
@@ -199,7 +206,9 @@ module Auth
         # server-initiated app operations rather than a visitor signing in or up
         # on a host — e.g. invite signup autologin. Gating them would break app
         # flows for a policy about REQUEST HOSTS that an internal request does
-        # not have. handle_internal_request calls before_rodauth directly, so
+        # not have. A caller that does know the request host asks
+        # signin_allowed? before it starts one (invitation signup does).
+        # handle_internal_request calls before_rodauth directly, so
         # this guard is load-bearing. Same guard, same rationale as
         # Auth::RestrictTo.enforce_method!.
         return if rodauth.send(:internal_request?)

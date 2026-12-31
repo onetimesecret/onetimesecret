@@ -248,7 +248,7 @@ module Onetime
 
     # Persists plan selection through email verification flow.
     # JSON structure: {"product": "identity_plus_v1", "interval": "yearly",
-    #                  "captured_at": "2026-05-14T10:30:00Z", "source_url": "/billing/plans/..."}
+    #                  "captured_at": "2026-05-14T10:30:00Z", "source_url": "/auth/create-account"}
     # Single-use, but consumed LATE (issue #4306): login/verify hooks only
     # PEEK at it when they surface billing_redirect; it is deleted once the
     # authenticated client actually enters the billing plans flow — see
@@ -354,7 +354,9 @@ module Onetime
 
     # CustomDomain identifier at signup time.
     # Captured for re-verification and background job context where
-    # request domain context is not available.
+    # request domain context is not available. Set by a password sign-up on
+    # the domain and by the domain's SSO alike, so it does not say which of
+    # the two created the account: read provisioning_origin with it.
     field :signup_domain_id
 
     # How this customer was provisioned. One of PROVISIONING_ORIGINS.

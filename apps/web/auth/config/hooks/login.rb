@@ -39,6 +39,49 @@ module Auth::Config::Hooks
       otp_route # recovery-codes-only: entry lives on the OTP verify page
     end
 
+    # Mirrors web.login.errors.account_needs_administrator.
+    ACCOUNT_NEEDS_ADMINISTRATOR = 'Your account needs attention from an administrator before you can sign in this way. ' \
+                                  'Please contact your administrator.'
+
+    # Refuse a sign-in to an account whose customer record is gone while
+    # another customer record has its address (throws :halt). Without this the
+    # sign-in would be complete for Rodauth and have no customer.
+    #
+    # Asked after the credential was accepted, so the answer tells nobody else
+    # anything about the address. SSO sign-ins are answered the same way, and
+    # for more states, as soon as the row is located
+    # (refuse_row_without_customer! in hooks/omniauth.rb).
+    #
+    # @param rodauth [Rodauth::Auth] the request's Rodauth instance
+    # @return [void]
+    # @see Auth::Operations::SyncSession.other_customer_at_address
+    def self.refuse_account_of_removed_customer!(rodauth)
+      return if Auth::Operations::SyncSession.other_customer_at_address(rodauth.account).nil?
+
+      # Rodauth read the row before it checked the credential. A sign-in at the
+      # same moment can have made the missing record since, and linked the row.
+      account  = rodauth.db[:accounts].where(id: rodauth.account_id).first || rodauth.account
+      customer = Auth::Operations::SyncSession.other_customer_at_address(account)
+      return if customer.nil?
+
+      Auth::Logging.log_auth_event(
+        :login_blocked_account_of_removed_customer,
+        level: :warn,
+        account_id: account[:id],
+        email: OT::Utils.obscure_email(account[:email]),
+        external_id: customer.extid,
+        diagnostic_hint: Auth::Config::Hooks::OmniAuth::ROW_WITHOUT_CUSTOMER_HINT,
+      )
+
+      unless rodauth.use_json?
+        rodauth.send(:redirect, '/signin?auth_error=account_needs_administrator')
+      end
+
+      rodauth.send(:set_response_error_reason_status, :account_needs_administrator, 403)
+      rodauth.send(:set_error_flash, ACCOUNT_NEEDS_ADMINISTRATOR)
+      rodauth.send(:return_json_response)
+    end
+
     def self.configure(auth) # rubocop:disable Metrics/PerceivedComplexity
       #
       # Hook: Before Login Attempt
@@ -94,6 +137,20 @@ module Auth::Config::Hooks
           ip: Onetime::Utils::ClientIp.from_request(request),
           correlation_id: correlation_id,
         )
+      end
+
+      #
+      # Hook: Before Login
+      #
+      # Rodauth calls this once the credential of a sign-in is accepted and
+      # before there is a session, for every method: password, emailed link,
+      # passkey, SSO and the two SSO link routes (which call rodauth.login).
+      # An internal request only checks a password (see after_login).
+      #
+      auth.before_login do
+        next if respond_to?(:internal_request?, true) && internal_request?
+
+        Auth::Config::Hooks::Login.refuse_account_of_removed_customer!(self)
       end
 
       #
@@ -198,9 +255,20 @@ module Auth::Config::Hooks
               account_id: account_id,
               domain_id: domain_id,
             ) do
+              hooks        = Auth::Config::Hooks::OmniAuth
+              # Whatever address the provider sends with it, or none: a value
+              # that cannot be compared must not remove the doubt.
+              current_hold = if via_omniauth
+                               hooks.email_verification_hold(
+                                 info: omniauth_info,
+                                 extra: omniauth_extra,
+                                 strategy: omniauth_strategy,
+                               )
+                             end
               Auth::Operations::JoinDomainOrganization.new(
                 customer: customer,
                 domain_id: domain_id,
+                address_hold: hooks.invited_address_hold(account, customer, current_hold: current_hold),
               ).call
             end
           end

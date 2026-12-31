@@ -175,7 +175,7 @@
    *   3. SSO        - Only with ORGS_SSO_ENABLED; configured once, rarely touched
    *   4. Activity   - Unless ORGS_AUDIT_LOGS_ENABLED=false; the org's secret activity
    *   5. Sharing    - Owner only: the organization's sharing controls; set once
-   *   6. Settings   - Rare: set-and-forget details, leave or delete. Always last.
+   *   6. Settings   - Rare: set-and-forget details, membership help or deletion. Always last.
    *
    * Domains is the default tab (props.initialTab), which saves a click for the
    * most common workflow. Subscription has no tab: it is a view of this page
@@ -209,6 +209,7 @@
     invitations.value = [];
     showInviteForm.value = false;
     inviteSubmitError.value = '';
+    inviteDraftNotice.value = '';
     inviteGeneralError.value = '';
   };
   const regularMember = computed(() => targetPermissions.value?.membership.role === 'member');
@@ -327,6 +328,17 @@
   const inviteButton = ref<HTMLButtonElement | null>(null);
   const inviteEmail = ref<HTMLInputElement | null>(null);
   const inviteSubmitError = ref('');
+  const inviteDraftNotice = ref('');
+  const emptyInvitation = (): CreateInvitationPayload => ({ email: '', role: 'member' });
+  const inviteFormData = ref(emptyInvitation());
+  const inviteErrors = ref<Record<string, string>>({});
+  const inviteGeneralError = ref('');
+  const isInviting = ref(false);
+
+  const resetInviteForm = () => {
+    inviteFormData.value = emptyInvitation();
+    inviteErrors.value = {};
+  };
 
   const focusInviteControl = (control: HTMLElement | null) => {
     control?.focus({ preventScroll: true });
@@ -337,18 +349,12 @@
   const setInviteFormOpen = async (open: boolean, moveFocus = true) => {
     showInviteForm.value = open;
     inviteSubmitError.value = '';
+    inviteDraftNotice.value = '';
+    if (!open) resetInviteForm();
     if (!moveFocus) return;
     await nextTick();
     focusInviteControl(open ? inviteEmail.value : inviteButton.value);
   };
-
-  const inviteFormData = ref<CreateInvitationPayload>({
-    email: '',
-    role: 'member',
-  });
-  const inviteErrors = ref<Record<string, string>>({});
-  const inviteGeneralError = ref('');
-  const isInviting = ref(false);
 
   const bootstrapStore = useBootstrapStore();
   const { billing_enabled } = storeToRefs(bootstrapStore);
@@ -428,21 +434,12 @@
 
   const membersMatch = computed(() => membersStore.currentOrgExtid === orgId.value);
   const membersReady = computed(() => membersMatch.value && membersStore.isInitialized);
-  const currentUserMember = computed(() =>
-    membersReady.value ? membersStore.members.find((m) => m.is_current_user) : undefined
-  );
 
   const {
     isRevealed: isDeleteRevealed,
     reveal: revealDelete,
     confirm: confirmDelete,
     cancel: cancelDelete,
-  } = useConfirmDialog();
-  const {
-    isRevealed: isLeaveRevealed,
-    reveal: revealLeave,
-    confirm: confirmLeave,
-    cancel: cancelLeave,
   } = useConfirmDialog();
 
   const handleDeleteOrganization = async () => {
@@ -451,35 +448,23 @@
     // refuse.
     if (deleteBlocked.value) return;
 
+    const target = orgId.value;
+    const settingsRoute = route.name;
     const { isCanceled } = await revealDelete();
-    if (isCanceled) return;
+    if (isCanceled || !stillViewing(target)) return;
 
     try {
-      await organizationStore.deleteOrganization(orgId.value);
-      handleCancel();
+      await organizationStore.deleteOrganization(target);
+      // Back can reopen the deleted workspace in a new settings instance.
+      // Navigate by the live route, but only reset this instance's form.
+      if (route.name !== settingsRoute || route.params.extid !== target) return;
+      if (!isUnmounted) handleCancel();
       router.push('/dashboard');
     } catch (err) {
+      if (!stillViewing(target)) return;
       const classified = classifyError(err);
       error.value = classified.message || t('web.organizations.delete_error');
       console.error('[OrganizationSettings] Error deleting organization:', err);
-    }
-  };
-
-  const handleLeaveOrganization = async () => {
-    const member = currentUserMember.value;
-    if (!member) return;
-
-    const { isCanceled } = await revealLeave();
-    if (isCanceled) return;
-
-    try {
-      await membersStore.removeMember(orgId.value, member.extid);
-      handleCancel();
-      router.push('/dashboard');
-    } catch (err) {
-      const classified = classifyError(err);
-      error.value = classified.message || t('web.organizations.leave_error');
-      console.error('[OrganizationSettings] Error leaving organization:', err);
     }
   };
 
@@ -529,7 +514,7 @@
   const sharingForm = ref<InstanceType<typeof SharingPolicyForm> | null>(null);
   const mountSharing = computed(() => activeTab.value === 'sharing' || sharingForm.value?.saving);
 
-  const handleSharingSaved = (updated: Organization) => {
+  const syncSavedSettings = (updated: Organization) => {
     if (!stillViewing(updated.extid)) return;
 
     // Keep local edits, including a return to the original name during a save.
@@ -537,6 +522,14 @@
     organization.value = updated;
     resetForm(updated, edited ? formData.value.display_name : updated.display_name);
   };
+
+  // A save from an earlier visit can finish after this editor loads. Use
+  // its result for Cancel and change detection, even if the next save fails.
+  watch(() => organizationStore.lastSettingsSave, (saved) => {
+    if (saved && saved.extid === organization.value?.extid && !isLoading.value) {
+      syncSavedSettings(saved);
+    }
+  });
 
   const isDirty = computed(() => {
     if (!organization.value) return false;
@@ -598,21 +591,28 @@
     }
   };
 
+  // A send can finish while the list fetched on returning to Members is still in flight.
+  let invitationRequest = 0;
   const loadInvitations = async () => {
     if (!canManageInvitations.value) return;
+    const request = ++invitationRequest;
     const target = orgId.value;
     const visit = invitationVisit;
     try {
       const records = await organizationStore.fetchInvitations(target);
+      if (request !== invitationRequest) return;
       if (stillViewingInvitations(target, visit) && canManageInvitations.value) {
         // The store also updates its array when mutations finish on other pages.
         invitations.value = [...records];
       }
     } catch (err) {
       if (!stillViewingInvitations(target, visit)) return;
-      invitations.value = [];
-      if (classifyError(err).code === 403) clearInvitationAccess(false);
-      else console.error('[OrganizationSettings] Error loading invitations:', err);
+      if (classifyError(err).code === 403) {
+        clearInvitationAccess(false);
+      } else if (request === invitationRequest) {
+        invitations.value = [];
+        console.error('[OrganizationSettings] Error loading invitations:', err);
+      }
     }
   };
 
@@ -633,9 +633,38 @@
     }
   };
 
+  // A roster request started before an invitation was accepted can still
+  // return the old rows. Let an in-flight member change or verification finish
+  // before fetching again, so the table stays disabled during the change.
+  let queuedRosterOrg: string | undefined;
+  const refreshMembers = () => {
+    if (!canUseOrgSettings.value) return;
+    if (membersMatch.value && membersStore.loading) {
+      queuedRosterOrg = orgId.value;
+      return;
+    }
+    void loadMembers();
+  };
+
+  watch(() => membersStore.loading, (loading) => {
+    if (loading || !queuedRosterOrg) return;
+    const target = queuedRosterOrg;
+    queuedRosterOrg = undefined;
+    // A failed read already offers Retry.
+    if (target === orgId.value && activeTab.value === 'members' && membersReady.value) {
+      refreshMembers();
+    }
+  });
+
   const membersHeading = ref<HTMLElement | null>(null);
   const membersRetry = ref<HTMLButtonElement | null>(null);
   const focusMembers = useRestoreFocus(() => membersRetry.value ?? membersHeading.value);
+  const viewMembers = async () => {
+    setActiveTab('members');
+    await nextTick();
+    membersHeading.value?.focus();
+  };
+
   const retryMembers = async () => {
     if (membersStore.loading || !canUseOrgSettings.value) return;
     await loadMembers();
@@ -731,12 +760,53 @@
     }
   };
 
+  const handleInvitationSent = async (
+    submitted: CreateInvitationPayload,
+    visit: number,
+    focusTarget: () => HTMLElement | null
+  ) => {
+    const draft = inviteFormData.value;
+    const unchanged = draft.email === submitted.email && draft.role === submitted.role;
+    if (visit !== invitationVisit) {
+      // The draft survives tab switches. Leave the new visit's form and focus alone.
+      if (unchanged) resetInviteForm();
+    } else if (unchanged) {
+      void setInviteFormOpen(false, focusTarget() !== null);
+      success.value = t('web.organizations.invitations.invite_sent');
+    } else {
+      inviteDraftNotice.value = t('web.organizations.invitations.sent_with_draft', {
+        email: submitted.email,
+        role: t(`web.organizations.invitations.roles.${submitted.role}`),
+      });
+      await nextTick();
+      focusInviteControl(focusTarget());
+    }
+
+    if (activeTab.value === 'members') await loadInvitations();
+  };
+
+  const handleInviteFailure = (err: unknown) => {
+    const classified = classifyError(err);
+    if (classified.code === 403) {
+      clearInvitationAccess(false);
+      return;
+    }
+    inviteSubmitError.value =
+      classified.message || t('web.organizations.invitations.invite_error');
+    if (classified.details?.error_key === 'api.organizations.invitations.errors.user_already_member') {
+      refreshMembers();
+      void loadInvitations();
+    }
+  };
+
   const handleInviteMember = async (event: SubmitEvent) => {
     if (isInviting.value || !canManageInvitations.value) return;
 
     inviteErrors.value = {};
     inviteSubmitError.value = '';
     inviteGeneralError.value = '';
+    inviteDraftNotice.value = '';
+    success.value = '';
     isInviting.value = true;
     const email = inviteEmail.value;
     const focusTarget = () => {
@@ -749,18 +819,13 @@
     const target = orgId.value;
     const visit = invitationVisit;
 
+    const draft = inviteFormData.value;
+    const submitted = { ...draft };
     try {
-      await organizationStore.createInvitation(target, inviteFormData.value);
-      if (!stillViewingInvitations(target, visit)) return;
+      await organizationStore.createInvitation(target, submitted);
+      if (!stillViewing(target) || inviteFormData.value !== draft) return;
 
-      inviteFormData.value = {
-        email: '',
-        role: 'member',
-      };
-      void setInviteFormOpen(false, focusTarget() !== null);
-      success.value = t('web.organizations.invitations.invite_sent');
-
-      await loadInvitations();
+      await handleInvitationSent(submitted, visit, focusTarget);
     } catch (err) {
       if (!stillViewingInvitations(target, visit)) return;
       if (err instanceof z.ZodError) {
@@ -769,13 +834,7 @@
           inviteErrors.value[field] = issue.message;
         });
       } else {
-        const classified = classifyError(err);
-        if (classified.code === 403) {
-          clearInvitationAccess(false);
-        } else {
-          inviteSubmitError.value =
-            classified.message || t('web.organizations.invitations.invite_error');
-        }
+        handleInviteFailure(err);
       }
       await nextTick();
       focusInviteControl(focusTarget());
@@ -784,8 +843,34 @@
     }
   };
 
-  const updateInvitation = async (action: 'resend' | 'revoke', id: string) => {
-    if (!canManageInvitations.value) return;
+  // Keep the same row busy across list replacements and Members tab switches.
+  const pendingInvitationActions = ref(new Set<string>());
+  const invitationActionKey = (id: string) => `${orgId.value}:${id}`;
+
+  type InvitationAction = 'resend' | 'revoke';
+  const handleInvitationUpdated = async (
+    action: InvitationAction,
+    id: string,
+    { target, visit }: { target: string; visit: number }
+  ) => {
+    if (!stillViewing(target) || activeTab.value !== 'members') return;
+    // Refresh a reopened list without showing the previous visit's message.
+    if (visit === invitationVisit) {
+      success.value = t(`web.organizations.invitations.${action}_success`);
+    }
+    await loadInvitations();
+    // A newer list request can supersede this one. Don't unlock a revoked row
+    // while that newer response is still pending.
+    if (action === 'revoke' && stillViewing(target)) {
+      invitations.value = invitations.value.filter(invitation => invitation.id !== id);
+    }
+  };
+
+  const updateInvitation = async (action: InvitationAction, id: string) => {
+    // aria-disabled keeps keyboard focus on the button. Block both actions here.
+    const key = invitationActionKey(id);
+    if (!canManageInvitations.value || pendingInvitationActions.value.has(key)) return;
+    pendingInvitationActions.value.add(key);
     const target = orgId.value;
     const visit = invitationVisit;
     inviteGeneralError.value = '';
@@ -793,9 +878,7 @@
     try {
       if (action === 'resend') await organizationStore.resendInvitation(target, id);
       else await organizationStore.revokeInvitation(target, id);
-      if (!stillViewingInvitations(target, visit)) return;
-      success.value = t(`web.organizations.invitations.${action}_success`);
-      await loadInvitations();
+      await handleInvitationUpdated(action, id, { target, visit });
     } catch (err) {
       if (!stillViewingInvitations(target, visit)) return;
       if (classifyError(err).code === 403) {
@@ -803,6 +886,8 @@
       } else {
         inviteGeneralError.value = t(`web.organizations.invitations.${action}_error`);
       }
+    } finally {
+      pendingInvitationActions.value.delete(key);
     }
   };
 
@@ -861,6 +946,7 @@
         statusLabel: labelKey ? t(labelKey) : status,
         statusBadgeClass: invitationStatusBadgeClass(status),
         timeRemaining: formatTimeRemaining(invitation.expires_at, nowMs),
+        updating: pendingInvitationActions.value.has(invitationActionKey(invitation.id)),
       };
     });
   });
@@ -871,16 +957,6 @@
   const pendingInvitationCount = computed(
     () => invitations.value.filter((inv) => inv.status === 'pending').length
   );
-
-  // Member management event handlers
-  const handleMemberUpdated = () => {
-    // Member was updated in the store, no additional action needed
-    success.value = t('web.organizations.members.role_updated');
-  };
-
-  const handleMemberRemoved = () => {
-    success.value = t('web.organizations.members.member_removed');
-  };
 
   const checkInitialTabRedirect = () => {
     // Redirect away from unavailable SSO, activity and sharing tabs.
@@ -902,6 +978,7 @@
 
   const loadInitialTabData = async () => {
     if (activeTab.value === 'members') {
+      refreshMembers();
       await loadInvitations();
     } else if (activeTab.value === 'domains') {
       await refreshDomains();
@@ -914,6 +991,7 @@
 
   const loadPage = async () => {
     const target = orgId.value;
+    organizationStore.enterOrganizationSettings(target);
     isLoading.value = true;
     await refreshTargetPermissions();
     if (!stillViewing(target)) return;
@@ -933,16 +1011,10 @@
     await loadOrganization();
     if (!stillViewing(target) || error.value) return;
     checkInitialTabRedirect();
-    // The general tab's Leave action needs the current membership.
-    if (canUseOrgSettings.value) loadMembers();
     await loadInitialTabData();
   };
 
-  onMounted(() => {
-    const cached = organizationStore.organizations?.find((o) => o.extid === orgId.value);
-    if (cached) organizationStore.setCurrentOrganization(cached);
-    return loadPage();
-  });
+  onMounted(loadPage);
 
   watch(
     () => canCreateDomain.value && (activeTab.value === 'domains' || activeTab.value === 'sso'),
@@ -961,12 +1033,8 @@
     clearInvitationAccess();
     ssoVisit++;
     if (newTab === 'members') {
-      // Load members and invitations when switching to members tab
-      const requests = [refreshInvitations()];
-      const needsMembers =
-        !membersMatch.value || (!membersStore.isInitialized && !membersStore.loading);
-      if (canUseOrgSettings.value && needsMembers) requests.push(loadMembers());
-      await Promise.all(requests);
+      refreshMembers();
+      await refreshInvitations();
     } else if (newTab === 'domains') {
       // Row actions use the current target-domain permission on each visit.
       await Promise.all([refreshDomains(), refreshTargetPermissions()]);
@@ -986,8 +1054,7 @@
   watch(orgId, (newOrgId, oldOrgId) => {
     if (newOrgId && newOrgId !== oldOrgId) {
       clearInvitationAccess();
-      inviteFormData.value = { email: '', role: 'member' };
-      inviteErrors.value = {};
+      resetInviteForm();
       ssoVisit++;
       targetPermissions.value = null;
       domainSsoStatus.value = {};
@@ -1524,14 +1591,14 @@
           </div>
         </template>
 
-        <!-- Leave Organization — non-owner members (General tab) -->
-        <template v-if="activeTab === 'general' && !isOwner">
+        <!-- Member removal rejects self-removal. Help admins find the owner. -->
+        <template v-if="activeTab === 'general' && organization?.current_user_role === 'admin'">
           <hr class="my-10 border-gray-200 dark:border-gray-700/50" />
           <div>
             <div
               class="rounded-lg border border-gray-200/60 bg-white/60 shadow-sm backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/60">
-              <div class="flex items-center justify-between gap-4 px-5 py-4">
-                <div class="flex min-w-0 items-center gap-4">
+              <div class="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+                <div class="flex min-w-0 flex-1 basis-64 items-center gap-4">
                   <div
                     class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gray-100 dark:bg-gray-700">
                     <OIcon
@@ -1545,16 +1612,20 @@
                       {{ t('web.organizations.leave_organization') }}
                     </h3>
                     <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                      {{ t('web.organizations.leave_organization_warning') }}
+                      {{
+                        t('web.organizations.leave_organization_ask_owner', {
+                          role: t('web.organizations.members.roles.owner'),
+                        })
+                      }}
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
-                  data-testid="org-leave-button"
+                  data-testid="org-view-members"
                   class="shrink-0 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none dark:border-gray-600 dark:bg-transparent dark:text-gray-300 dark:hover:bg-gray-700 dark:focus:ring-offset-gray-900"
-                  @click="handleLeaveOrganization">
-                  {{ t('web.organizations.leave_organization_confirm_title') }}
+                  @click="viewMembers">
+                  {{ t('web.organizations.view_members') }}
                 </button>
               </div>
             </div>
@@ -1575,7 +1646,7 @@
           :extid="organization.extid"
           :policy="organization.sharing_policy"
           :invalid="organization.sharing_policy_invalid === true"
-          @saved="handleSharingSaved" />
+          @saved="syncSavedSettings" />
 
         <!-- Members Tab -->
         <section
@@ -1656,6 +1727,13 @@
                 id="invite-error"
                 role="alert"
                 :error="inviteSubmitError" />
+              <div role="status">
+                <p
+                  v-if="inviteDraftNotice"
+                  class="mb-4 text-sm wrap-anywhere text-gray-800 dark:text-gray-100">
+                  {{ inviteDraftNotice }}
+                </p>
+              </div>
               <form
                 @submit.prevent="handleInviteMember"
                 class="space-y-4">
@@ -1724,6 +1802,18 @@
               </form>
             </div>
 
+            <!-- A verification read clears the rows while the action is pending.
+                 Keep its table instance until the result arrives for this workspace. -->
+            <MembersTable
+              v-if="canUseOrgSettings && membersMatch && !membersStore.loadFailed"
+              v-show="membersReady && membersStore.members.length > 0"
+              :key="orgId"
+              :members="membersStore.members"
+              :org-extid="orgId"
+              :is-loading="membersStore.loading"
+              :assignable-roles="assignableRoles"
+              compact />
+
             <div
               v-if="canUseOrgSettings && membersMatch && membersStore.loadFailed"
               class="space-y-3 p-6 text-center">
@@ -1742,19 +1832,8 @@
               </button>
             </div>
 
-            <div v-else-if="canUseOrgSettings && membersReady && membersStore.members.length > 0">
-              <MembersTable
-                :members="membersStore.members"
-                :org-extid="orgId"
-                :is-loading="membersStore.loading"
-                :assignable-roles="assignableRoles"
-                compact
-                @member-updated="handleMemberUpdated"
-                @member-removed="handleMemberRemoved" />
-            </div>
-
             <div
-              v-else-if="canUseOrgSettings && membersReady"
+              v-else-if="canUseOrgSettings && membersReady && membersStore.members.length === 0"
               class="py-8 text-center">
               <OIcon
                 collection="heroicons"
@@ -1766,7 +1845,7 @@
               </p>
             </div>
 
-            <TableSkeleton v-else-if="canUseOrgSettings" />
+            <TableSkeleton v-else-if="canUseOrgSettings && !membersReady" />
 
             <div
               v-if="canManageInvitations && invitations.length > 0"
@@ -1781,9 +1860,11 @@
                     statusLabel,
                     statusBadgeClass,
                     timeRemaining,
+                    updating,
                   } in decoratedInvitations"
                   :key="invitation.id"
                   data-testid="org-invitation-row"
+                  :aria-busy="updating"
                   class="flex items-center justify-between rounded-md bg-gray-50 px-4 py-3 dark:bg-gray-700/50">
                   <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
                     <span class="text-sm font-medium text-gray-900 dark:text-white">{{
@@ -1810,14 +1891,16 @@
                     class="flex gap-2">
                     <button
                       type="button"
+                      :aria-disabled="updating"
                       @click="updateInvitation('resend', invitation.id)"
-                      class="cursor-pointer rounded px-2 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-200 hover:text-gray-900 focus:ring-2 focus:ring-brand-500 focus:ring-offset-1 focus:outline-none dark:text-gray-400 dark:hover:bg-gray-600 dark:hover:text-gray-100 dark:focus:ring-offset-gray-800">
+                      class="cursor-pointer rounded px-2 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-200 hover:text-gray-900 focus:ring-2 focus:ring-brand-500 focus:ring-offset-1 focus:outline-none aria-disabled:cursor-wait aria-disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-600 dark:hover:text-gray-100 dark:focus:ring-offset-gray-800">
                       {{ t('web.organizations.invitations.resend') }}
                     </button>
                     <button
                       type="button"
+                      :aria-disabled="updating"
                       @click="updateInvitation('revoke', invitation.id)"
-                      class="cursor-pointer rounded px-2 py-1 text-xs font-medium text-red-600 transition-colors hover:bg-red-100 hover:text-red-800 focus:ring-2 focus:ring-red-500 focus:ring-offset-1 focus:outline-none dark:text-red-400 dark:hover:bg-red-900/30 dark:hover:text-red-300 dark:focus:ring-offset-gray-800">
+                      class="cursor-pointer rounded px-2 py-1 text-xs font-medium text-red-600 transition-colors hover:bg-red-100 hover:text-red-800 focus:ring-2 focus:ring-red-500 focus:ring-offset-1 focus:outline-none aria-disabled:cursor-wait aria-disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-900/30 dark:hover:text-red-300 dark:focus:ring-offset-gray-800">
                       {{ t('web.organizations.invitations.revoke') }}
                     </button>
                   </div>
@@ -2377,17 +2460,5 @@
       type="danger"
       @confirm="confirmDelete"
       @cancel="cancelDelete" />
-
-    <ConfirmDialog
-      v-if="isLeaveRevealed"
-      :title="t('web.organizations.leave_organization_confirm_title')"
-      :message="
-        t('web.organizations.leave_organization_confirm_message', {
-          name: organization?.display_name,
-        })
-      "
-      type="danger"
-      @confirm="confirmLeave"
-      @cancel="cancelLeave" />
   </div>
 </template>

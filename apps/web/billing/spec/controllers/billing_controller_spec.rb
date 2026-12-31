@@ -528,6 +528,7 @@ RSpec.describe 'Billing::Controllers::BillingController', :integration, :stripe_
         organization.stripe_customer_id     = 'cus_migration_guard'
         organization.stripe_subscription_id = 'sub_migration_guard'
         organization.subscription_status    = 'active'
+        organization.save
         # Graceful currency migration: the old subscription was set to
         # cancel_at_period_end and the intent stored. The new checkout completes
         # the migration in the target currency and MUST be allowed.

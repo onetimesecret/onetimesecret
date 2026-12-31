@@ -56,6 +56,41 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
       expect(described_class.valid?("#{'ü' * 57}.com")).to be true
     end
 
+    # PublicSuffix takes time that grows with the square of the number of
+    # labels, and a name can be as long as the request that carries it.
+    context 'with a name longer than 253 characters' do
+      let(:too_long) { "#{'a.' * 5_000}example.com" }
+
+      it 'answers before PublicSuffix reads the name' do
+        %i[valid? parse domain].each { |name| expect(PublicSuffix).not_to receive(name) }
+
+        expect(described_class.valid?(too_long)).to be false
+        expect(described_class.base_domain(too_long)).to be_nil
+        expect(described_class.default_domain?(too_long)).to be false
+        expect { described_class.display_domain(too_long) }
+          .to raise_error(Onetime::Problem, 'Domain too long (max: 253)')
+      end
+
+      it 'counts the name as an overlap with the site domain, as any name it cannot read' do
+        expect(described_class.overlaps_canonical_domain?(too_long)).to be true
+      end
+    end
+
+    it 'sees the site domain in a name with a long run of characters that the mapping drops' do
+      allow(described_class).to receive_messages(canonical_hosts: ['example.com'], anchor_hosts: ['example.com'])
+
+      expect(described_class.overlaps_canonical_domain?("exa#{"\u00AD" * 70}mple.com")).to be true
+    end
+
+    it 'accepts a name of exactly 253 characters, with space around it and a trailing dot' do
+      name = "#{'a.' * 121}example.com"
+
+      expect(name.length).to eq(253)
+      expect(described_class.valid?(name)).to be true
+      expect(described_class.valid?(" #{name}. ")).to be true
+      expect(described_class.valid?("a#{name}")).to be false
+    end
+
     it 'accepts decomposed Unicode' do
       expect(described_class.valid?("bu\u0308cher.com")).to be true
     end
@@ -102,7 +137,59 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
       end
     end
 
+    # A domain name becomes part of links and email. PublicSuffix accepts
+    # these because the labels it reads (example.com) are fine.
+    context 'with characters that no domain name has' do
+      {
+        'a double quote' => 'shop" title="x.example.com',
+        'a single quote' => "shop'x.example.com",
+        'an angle bracket' => 'shop<b>.example.com',
+        'a space' => 'shop one.example.com',
+        'a slash' => 'shop/one.example.com',
+        'a colon and an at sign' => 'links.example.net:@shop.example.com',
+        'a question mark' => 'shop?x=.example.com',
+        'a hash' => 'shop#.example.com',
+        'a backslash' => 'shop\\one.example.com',
+        'a percent sign' => 'shop%22.example.com',
+        'an ampersand' => 'shop&amp.example.com',
+        'an asterisk' => '*.example.com',
+        'a quote next to a Unicode letter' => "b\u00FCcher\".example.com",
+        'a fullwidth slash, which the IDNA mapping turns into a slash' => "shop\uFF0Fone.example.com",
+        'an angle bracket that a combining mark changes in the wire form' => "shop<\u0338one.example.com",
+      }.each do |label, name|
+        it "rejects #{label}", :aggregate_failures do
+          expect(described_class.valid?(name)).to be false
+          expect(described_class).not_to receive(:ascii_display_domain_index)
+          expect { described_class.parse(name, 'org-test') }.to raise_error(Onetime::Problem)
+          # The write gate, for a record that is saved without create!.
+          expect { described_class.claim_ascii_display_domain(name, 'domain-test') }
+            .to raise_error(Onetime::DomainValidation::AsciiHostname::ConversionError)
+        end
+      end
+
+      it 'says why the name is refused' do
+        expect { described_class.parse('shop/one.example.com', 'org-test') }
+          .to raise_error(Onetime::Problem, 'Domain contains characters that are not allowed in a domain name')
+      end
+
+      it 'names the characters as the reason only when they are the reason', :aggregate_failures do
+        {
+          'shop/one.example.com' => described_class::INVALID_CHARACTERS_MESSAGE,
+          "shop\uFF0Fone.example.com" => described_class::INVALID_CHARACTERS_MESSAGE,
+          'not-a-valid-domain' => described_class::INVALID_NAME_MESSAGE,
+          "#{'a' * 64}.com" => described_class::INVALID_NAME_MESSAGE,
+          "shop\xFF.com" => described_class::INVALID_NAME_MESSAGE,
+        }.each { |name, message| expect(described_class.invalid_name_message(name)).to eq(message), name.inspect }
+      end
+    end
+
     context 'with legitimate domains (sanity checks)' do
+      it 'accepts upper case, digits, underscores, Unicode and A-labels', :aggregate_failures do
+        %w[Shop-1.Example.COM a_b.example.com xn--bcher-kva.example.com].push("b\u00FCcher.example.com").each do |name|
+          expect(described_class.valid?(name)).to be(true), name
+        end
+      end
+
       it 'accepts a normal domain' do
         expect(described_class.valid?('example.com')).to be true
       end
@@ -301,6 +388,140 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
 
       it 'still runs the base-domain sweep over the anchors' do
         expect(described_class.overlaps_canonical_domain?('secrets.example.net')).to be true
+      end
+    end
+
+    # The guard compares the names in the form that goes on the wire as
+    # well as the form typed. create! registers a name under its wire
+    # form, and a lookup that misses the name as typed finds the record by
+    # it. A spelling the IDNA mapping turns into a canonical host is
+    # therefore that host: registered, its record would answer for it.
+    context 'with a spelling that is a canonical host on the wire' do
+      # site.host is example.com (the outer before block).
+      {
+        'a fullwidth letter' => "\uFF45xample.com",
+        'fullwidth letters throughout' => "\uFF45\uFF58\uFF41\uFF4D\uFF50\uFF4C\uFF45.com",
+        'a soft hyphen' => "exam\u00ADple.com",
+        'a zero width space' => "exam\u200Bple.com",
+      }.each do |spelling, name|
+        it "detects the site host spelled with #{spelling}" do
+          expect(described_class.overlaps_canonical_domain?(name)).to be true
+        end
+      end
+
+      it 'detects a name under the site host base domain spelled with a soft hyphen' do
+        expect(described_class.overlaps_canonical_domain?("secrets.exam\u00ADple.com")).to be true
+      end
+
+      it 'detects a name under the site host base domain whose label separator is U+3002' do
+        expect(described_class.overlaps_canonical_domain?("secrets\u3002example.com")).to be true
+      end
+
+      it 'returns false for such a spelling of an unrelated domain' do
+        expect(described_class.overlaps_canonical_domain?("\uFF4Fther-site.org")).to be false
+      end
+
+      it 'returns false for an unrelated internationalised domain, in both spellings', :aggregate_failures do
+        expect(described_class.overlaps_canonical_domain?('bücher.de')).to be false
+        expect(described_class.overlaps_canonical_domain?('xn--bcher-kva.de')).to be false
+      end
+
+      # Compared as typed only: parse and the ASCII claim refuse a name
+      # like this one with the reason (see 'DNS wire length limits' above).
+      it 'returns false for an unrelated name that has no wire form' do
+        expect(described_class.overlaps_canonical_domain?("#{'ü' * 70}.com")).to be false
+      end
+    end
+
+    # Boot refuses an anchor configured in Unicode while custom domains are
+    # on (Config.validate_domain_anchors!), so the anchor is in A-labels.
+    context 'when the site host is an internationalised name' do
+      before do
+        allow(OT).to receive(:conf).and_return(
+          OT::Config.wrap({
+            'site' => { 'host' => 'xn--bcher-kva.de' },
+            'features' => { 'domains' => { 'default' => nil, 'link_domains' => nil } },
+          }),
+        )
+      end
+
+      it 'detects the host in both spellings', :aggregate_failures do
+        expect(described_class.overlaps_canonical_domain?('bücher.de')).to be true
+        expect(described_class.overlaps_canonical_domain?('xn--bcher-kva.de')).to be true
+      end
+
+      it 'detects a name under its base domain in both spellings', :aggregate_failures do
+        expect(described_class.overlaps_canonical_domain?('secrets.bücher.de')).to be true
+        expect(described_class.overlaps_canonical_domain?('secrets.xn--bcher-kva.de')).to be true
+      end
+    end
+
+    # PublicSuffix lists an internationalised suffix in Unicode only, so
+    # the base domain of a wire name is read from its Unicode spelling.
+    # Read from the A-labels, "xn--troms-zua.no" would be the base domain
+    # of every name under that suffix.
+    context 'when the site host is under an internationalised public suffix' do
+      before do
+        allow(OT).to receive(:conf).and_return(
+          OT::Config.wrap({
+            'site' => { 'host' => 'app.example.xn--troms-zua.no' },
+            'features' => { 'domains' => { 'default' => nil, 'link_domains' => nil } },
+          }),
+        )
+      end
+
+      it 'returns false for another registrable domain under the suffix' do
+        expect(described_class.overlaps_canonical_domain?('secrets.customer.tromsø.no')).to be false
+      end
+
+      it 'detects the host and a name under its base domain in the Unicode spelling', :aggregate_failures do
+        expect(described_class.overlaps_canonical_domain?('app.example.tromsø.no')).to be true
+        expect(described_class.overlaps_canonical_domain?('other.example.tromsø.no')).to be true
+      end
+
+      # The name is decoded label by label: a label that is no A-label is
+      # kept, and the suffix is still read in Unicode.
+      it 'detects a name under its base domain that has a label which does not decode' do
+        expect(described_class.overlaps_canonical_domain?('xn--z.example.tromsø.no')).to be true
+      end
+    end
+
+    context 'when features.domains.default differs from site.host and a spelling maps to it' do
+      before do
+        allow(OT).to receive(:conf).and_return(
+          OT::Config.wrap({
+            'site' => { 'host' => 'example.com' },
+            'features' => { 'domains' => { 'default' => 'branded-links.net', 'link_domains' => nil } },
+          }),
+        )
+      end
+
+      it 'detects the default link domain and a name under it', :aggregate_failures do
+        expect(described_class.overlaps_canonical_domain?("brand\u00ADed-links.net")).to be true
+        expect(described_class.overlaps_canonical_domain?("secrets.brand\u00ADed-links.net")).to be true
+      end
+    end
+
+    # The two arms keep their reach in the wire form (#4063): the exact
+    # match covers the link pool, the base-domain sweep only the anchors.
+    context 'with an operator link pool and a spelling that maps to a pool member' do
+      before do
+        allow(OT).to receive(:conf).and_return(
+          OT::Config.wrap({
+            'site' => { 'host' => 'app.example.net' },
+            'features' => {
+              'domains' => { 'default' => nil, 'link_domains' => ['short.example.com'] },
+            },
+          }),
+        )
+      end
+
+      it 'blocks the pool member itself' do
+        expect(described_class.overlaps_canonical_domain?("sh\u00ADort.example.com")).to be true
+      end
+
+      it 'permits a sibling of the pool member' do
+        expect(described_class.overlaps_canonical_domain?("other.exam\u00ADple.com")).to be false
       end
     end
   end
@@ -551,6 +772,24 @@ RSpec.describe Onetime::CustomDomain, 'input sanitization' do
 
       expect(described_class).not_to have_received(:load_by_display_domain)
       expect(described_class.display_domain_index).not_to have_received(:hsetnx)
+    end
+
+    # A spelling the IDNA mapping turns into the canonical domain is
+    # claimed under that domain's name, so it is refused like the name
+    # itself, before anything is claimed.
+    {
+      'the canonical domain spelled with a soft hyphen' => "exam\u00ADple.com",
+      'the canonical domain spelled with a fullwidth letter' => "\uFF45xample.com",
+      'a subdomain of the canonical domain spelled with a soft hyphen' => "secrets.exam\u00ADple.com",
+    }.each do |spelling, name|
+      it "rejects #{spelling} before any Redis access" do
+        expect(described_class).not_to receive(:claim_ascii_display_domain)
+        expect do
+          described_class.create!(name, 'org-test-001')
+        end.to raise_error(Onetime::Problem, /overlaps with the default site domain/)
+
+        expect(described_class).not_to have_received(:load_by_display_domain)
+      end
     end
   end
 end

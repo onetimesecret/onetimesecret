@@ -10,6 +10,7 @@ require 'public_suffix'
 # lib/onetime.rb, hundreds of lines before the main errors require, so pull
 # it in here rather than relying on load order (errors.rb is dependency-free).
 require_relative '../errors'
+require_relative 'domain_parser'
 require_relative 'uri_redaction'
 
 module Onetime
@@ -203,6 +204,18 @@ module Onetime
         return true unless email.is_a?(String)
 
         email.downcase(:fold) == email
+      end
+
+      # Is this address already in the form that an account stores
+      # (normalize_email)? A link that proves a mailbox must be mailed to the
+      # same characters that the account gets afterwards. Normalization can
+      # give a different address (ß -> ss, U+1FEF -> `), so a caller that mails
+      # an address and stores it later refuses one that is not normalized.
+      #
+      # @param email [String]
+      # @return [Boolean]
+      def normalized_email?(email)
+        normalize_email(email) == email
       end
 
       # Do two stored addresses name the same mailbox? They do when their
@@ -506,9 +519,15 @@ module Onetime
 
       # Splits domain and masks the host portion, preserving TLD
       # Uses PublicSuffix for reliable TLD detection (handles .co.uk, .com.au, etc.)
+      # A name that is too long for DNS is masked up to its last label without
+      # that lookup, whose time grows with the square of the number of labels.
       # @param domain [String] Full domain (e.g., "mail.example.co.uk")
       # @return [String] Masked domain (e.g., "m***.co.uk")
       def mask_domain(domain)
+        if domain.length > DomainParser::MAX_HOSTNAME_LENGTH
+          return "#{EMAIL_MASK_CHAR * EMAIL_MASK_LENGTH}.#{domain.rpartition('.').last}"
+        end
+
         parsed = PublicSuffix.parse(domain, ignore_private: true)
 
         # Build host from subdomain (trd) and second-level domain (sld)

@@ -22,6 +22,7 @@ interface Props {
   formState: EmailConfigFormState;
   isConfigured: boolean;
   isSaving: boolean;
+  needsSaveCheck?: boolean;
   isDeleting: boolean;
   isTesting: boolean;
   hasUnsavedChanges: boolean;
@@ -38,6 +39,7 @@ const props = defineProps<Props>();
 const emit = defineEmits<{
   (e: 'update:formState', value: EmailConfigFormState): void;
   (e: 'save'): void;
+  (e: 'retry-save-check'): void;
   (e: 'discard'): void;
   (e: 'delete'): void;
   (e: 'test'): void;
@@ -81,40 +83,49 @@ const showSplitInput = computed(() =>
   !props.flexibleFromDomain && !!props.displayDomain
 );
 
-/**
- * Split-input local part: editable prefix with a fixed @displayDomain suffix.
- * Getter takes the first segment before '@', so malformed values like
- * "bad@part@example.com" normalize to "bad" rather than being rejected.
- * Setter reconstructs the full address as `${localPart}@${displayDomain}`.
- */
-const fromAddressLocalPart = computed({
-  get: () => {
-    if (!showSplitInput.value) return '';
-    const full = props.formState.from_address;
-    return full.split('@')[0] || '';
-  },
-  set: (localPart: string) => {
-    const domain = props.displayDomain || '';
-    const fullEmail = localPart ? `${localPart}@${domain}` : '';
-    emit('update:formState', { ...props.formState, from_address: fullEmail });
+const fixedSuffix = computed(() => `@${props.displayDomain}`);
+const matchesFixedDomain = (address: string) => {
+  const at = address.indexOf('@');
+  return at >= 0 && address.slice(at).toLowerCase() === fixedSuffix.value.toLowerCase();
+};
+
+// Keep the whole address editable until blur. While typing, a matching domain
+// can still be the start of a longer one (example.com.au).
+const editingFullAddress = ref(false);
+const showSuffix = computed(() =>
+  !editingFullAddress.value && (!fromAddress.value || matchesFixedDomain(fromAddress.value))
+);
+const splitAddress = computed({
+  get: () => showSuffix.value ? fromAddress.value.split('@')[0] : fromAddress.value,
+  set: (value: string) => {
+    editingFullAddress.value = value.includes('@');
+    if (!editingFullAddress.value) {
+      fromAddress.value = value ? `${value}${fixedSuffix.value}` : '';
+      return;
+    }
+    const address = value.trim();
+    fromAddress.value = matchesFixedDomain(address)
+      ? `${address.split('@')[0]}${fixedSuffix.value}`
+      : value;
   },
 });
 
-// Form validation
-const isFormValid = computed(() => {
-  if (!localForm.value.from_name.trim()) return false;
+// Validate the same address that saveConfig will send.
+const validFromAddress = computed(() => {
+  const address = fromAddress.value.trim();
+  return (
+    emailSchema.safeParse(address).success && (!showSplitInput.value || matchesFixedDomain(address))
+  );
+});
+const showAddressError = computed(() => !!fromAddress.value && !validFromAddress.value);
 
-  if (showSplitInput.value) {
-    // Split mode: validate the composed address so invalid local parts are caught client-side
-    const localPart = fromAddressLocalPart.value.trim();
-    if (!localPart) return false;
-    const composed = `${localPart}@${props.displayDomain}`;
-    if (!emailSchema.safeParse(composed).success) return false;
-  } else {
-    // Full email mode
-    if (!localForm.value.from_address.trim()) return false;
-    if (!emailSchema.safeParse(localForm.value.from_address.trim()).success) return false;
-  }
+const addressDescription = computed(() => {
+  if (showAddressError.value) return 'email-from-error';
+  return showSuffix.value ? 'email-from-suffix' : undefined;
+});
+
+const isFormValid = computed(() => {
+  if (!localForm.value.from_name.trim() || !validFromAddress.value) return false;
 
   // reply_to is optional but must be valid if provided
   if (localForm.value.reply_to.trim() && !emailSchema.safeParse(localForm.value.reply_to.trim()).success) {
@@ -127,32 +138,32 @@ const isFormValid = computed(() => {
 // Delete confirmation
 const showDeleteConfirm = ref(false);
 
-const handleSave = () => {
-  if (!isFormValid.value || props.isSaving) return;
-  emit('save');
-};
-
-// The primary Save button now lives in the page header, so surface whether a
-// save is possible (valid + dirty + not busy) — same gating the in-form submit
-// used — and let the page relay it to DomainHeader's `save-disabled`.
+// The header Update button and form submission must agree during removal.
+const actionsDisabled = computed(() => props.isSaving || props.isDeleting || props.needsSaveCheck);
 const canSave = computed(
-  () => isFormValid.value && props.hasUnsavedChanges && !props.isSaving && !props.isDeleting
+  () => isFormValid.value && props.hasUnsavedChanges && !showDeleteConfirm.value && !actionsDisabled.value
 );
 watch(canSave, (value) => emit('can-save', value), { immediate: true });
 
+const handleSave = () => {
+  if (!canSave.value) return;
+  emit('save');
+};
+
 const handleDelete = () => {
+  if (!showDeleteConfirm.value || actionsDisabled.value) return;
   emit('delete');
   showDeleteConfirm.value = false;
 };
 
 const handleTestEmail = () => {
-  if (props.isTesting || props.isSaving) return;
+  if (!canTestEmail.value) return;
   emit('test');
 };
 
 /** Test email requires a saved config but not form validity or unsaved changes. */
 const canTestEmail = computed(() =>
-  props.isConfigured && !props.isTesting && !props.isSaving && !props.isDeleting
+  props.isConfigured && !props.isTesting && !actionsDisabled.value
 );
 
 const providerDisplayName = computed(() => {
@@ -176,8 +187,24 @@ const providerDisplayName = computed(() => {
     @submit.prevent="handleSave"
     class="space-y-6">
     <!-- Alerts -->
+    <div
+      v-if="needsSaveCheck"
+      class="rounded-md bg-amber-50 p-4 text-sm text-amber-900
+        dark:bg-amber-900/30 dark:text-amber-100">
+      <p id="sender-save-status" role="alert">
+        {{ t('web.domains.email.save_unconfirmed') }}
+      </p>
+      <button
+        type="button"
+        aria-describedby="sender-save-status"
+        :disabled="isSaving"
+        class="mt-2 font-semibold underline disabled:opacity-50"
+        @click="emit('retry-save-check')">
+        {{ t('web.domains.email.check_saved_settings') }}
+      </button>
+    </div>
     <BasicFormAlerts
-      v-if="error"
+      v-else-if="error"
       :error="error" />
 
     <!-- Form Fields Container -->
@@ -193,6 +220,7 @@ const providerDisplayName = computed(() => {
         <input
           id="email-from-name"
           v-model="fromName"
+          :disabled="isDeleting"
           type="text"
           required
           maxlength="100"
@@ -213,16 +241,25 @@ const providerDisplayName = computed(() => {
         <div v-if="showSplitInput" class="mt-1 flex">
           <input
             id="email-from-address"
-            :value="fromAddressLocalPart"
+            :value="splitAddress"
+            :disabled="isDeleting"
+            :aria-invalid="showAddressError || undefined"
+            :aria-describedby="addressDescription"
+            :class="showSuffix ? 'rounded-l-md' : 'rounded-md'"
             type="text"
             required
             autocomplete="off"
             :placeholder="t('web.domains.email.from_address_local_placeholder')"
-            class="block w-full min-w-0 flex-1 rounded-l-md border-gray-300 shadow-sm focus:border-brand-500 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400 sm:text-sm"
-            @input="fromAddressLocalPart = ($event.target as HTMLInputElement).value" />
+            class="block w-full min-w-0 flex-1 border-gray-300 shadow-sm
+              focus:border-brand-500 focus:ring-brand-500 disabled:cursor-not-allowed disabled:bg-gray-100 sm:text-sm
+              dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400 dark:disabled:bg-gray-800"
+            @input="splitAddress = ($event.target as HTMLInputElement).value"
+            @blur="editingFullAddress = false" />
           <span
+            v-if="showSuffix"
+            id="email-from-suffix"
             class="inline-flex items-center rounded-r-md border border-l-0 border-gray-300 bg-gray-50 px-3 text-sm text-gray-500 dark:border-gray-600 dark:bg-gray-600 dark:text-gray-300">
-            @{{ displayDomain }}
+            {{ fixedSuffix }}
           </span>
         </div>
 
@@ -231,12 +268,20 @@ const providerDisplayName = computed(() => {
           v-else
           id="email-from-address"
           :value="fromAddress"
+          :disabled="isDeleting"
           type="email"
           required
           autocomplete="off"
           :placeholder="t('web.domains.email.from_address_placeholder')"
           class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-brand-500 focus:ring-brand-500 disabled:cursor-not-allowed disabled:bg-gray-100 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400 dark:disabled:bg-gray-800 sm:text-sm"
           @input="fromAddress = ($event.target as HTMLInputElement).value" />
+        <p
+          v-if="showSplitInput && showAddressError"
+          id="email-from-error"
+          role="status"
+          class="mt-1 text-sm wrap-break-word text-red-600 dark:text-red-400">
+          {{ t('web.domains.email.from_address_domain_hint', { suffix: fixedSuffix }) }}
+        </p>
       </div>
 
       <!-- Reply-To Address -->
@@ -249,6 +294,7 @@ const providerDisplayName = computed(() => {
         <input
           id="email-reply-to"
           :value="replyTo"
+          :disabled="isDeleting"
           type="email"
           autocomplete="off"
           :placeholder="t('web.domains.email.reply_to_placeholder')"
@@ -375,11 +421,12 @@ const providerDisplayName = computed(() => {
         id="email-enabled"
         type="button"
         role="switch"
+        :disabled="isDeleting"
         :aria-checked="localForm.enabled"
         aria-describedby="email-enabled-hint"
         @click="updateField('enabled', !localForm.enabled)"
         :class="[
-          'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800',
+          'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-gray-800',
           localForm.enabled ? 'bg-brand-600' : 'bg-gray-200 dark:bg-gray-600',
         ]">
         <span class="sr-only">{{ t('web.domains.enabled') }}</span>
@@ -432,14 +479,14 @@ const providerDisplayName = computed(() => {
         <button
           type="button"
           @click="showDeleteConfirm = true"
-          :disabled="isDeleting || isSaving"
+          :disabled="actionsDisabled"
           class="inline-flex items-center gap-2 rounded-md bg-white px-3 py-2 text-sm font-semibold text-red-600 shadow-sm ring-1 ring-inset ring-red-300 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-700 dark:text-red-400 dark:ring-red-700 dark:hover:bg-red-900/20">
           <OIcon
             collection="heroicons"
             name="trash"
             class="size-4"
             aria-hidden="true" />
-          {{ t('web.COMMON.remove') }}
+          {{ isDeleting ? t('web.COMMON.processing') : t('web.COMMON.remove') }}
         </button>
       </template>
 
@@ -451,9 +498,9 @@ const providerDisplayName = computed(() => {
         <button
           type="button"
           @click="handleDelete"
-          :disabled="isDeleting"
+          :disabled="actionsDisabled"
           class="inline-flex items-center rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400">
-          {{ isDeleting ? t('web.COMMON.processing') : t('web.COMMON.yes_delete') }}
+          {{ t('web.COMMON.yes_delete') }}
         </button>
         <button
           type="button"
@@ -469,7 +516,7 @@ const providerDisplayName = computed(() => {
         v-if="hasUnsavedChanges && !showDeleteConfirm"
         type="button"
         @click="emit('discard')"
-        :disabled="isSaving"
+        :disabled="actionsDisabled"
         class="inline-flex items-center gap-2 rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-700 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-700 dark:text-gray-200 dark:ring-gray-600 dark:hover:bg-gray-600">
         {{ t('web.domains.email.discard_changes') }}
       </button>

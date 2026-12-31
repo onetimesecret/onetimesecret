@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require_relative '../session'
+require_relative 'csrf_token'
 require_relative 'ended'
 require_relative 'sidecar'
 
@@ -12,12 +13,24 @@ module Onetime
   # login clears the hash before calling this module. No renewal is needed for
   # capability loss or a transition any holder of the current ID can already make.
   #
-  # Hash data carries over, including the Rodauth join key, surface, CSRF token,
-  # and merged sidecar values. The active-session row is independent of the
-  # Rack ID. Explicit-use sidecars, metadata, and the snapshot counter stay
-  # behind; renewal starts a new snapshot epoch (ADR-046). Consume hand-off
-  # state before renewal or record it fresh afterward. Name completed fields
-  # via `completed:` to avoid false in-flight warnings during destroy.
+  # Hash data carries over, including the Rodauth join key, surface, and merged
+  # sidecar values. The CSRF secrets do not: they belong to the old ID
+  # (Session::CsrfToken), and the response carries a token for the new one. The
+  # active-session row is independent of the Rack ID. Explicit-use sidecars,
+  # metadata, and the snapshot counter stay behind; renewal starts a new
+  # snapshot epoch (ADR-046). Consume hand-off state before renewal or record
+  # it fresh afterward. Name completed fields via `completed:` to avoid false
+  # in-flight warnings during destroy.
+  #
+  # An ID that another request already ended (a logout, a revocation, a second
+  # renewal) is not renewed while the hash signs somebody in: that would move
+  # the ended session to a new ID. The caller gets an incomplete result, and
+  # the store refuses to write under the old ID. A login that cleared the hash
+  # first carries nothing over, so it continues.
+  #
+  # An end can also arrive after the renewal and before the request writes the
+  # new ID. The renewal is noted in the session options ({RENEWED_FROM}) so that
+  # the store can check for that when it writes (RackStore#write_session).
   #
   # Mark the old ID before touching hand-off fields. Completion requires a new
   # ID, a confirmed marker, and no old blob. On an incomplete result, restore
@@ -26,6 +39,10 @@ module Onetime
   # without an old ID returns an incomplete result.
   module Session::Rotation
     extend self
+
+    # Key in the Rack session options: a Hash of each old id this request
+    # renewed to the nonce in its marker.
+    RENEWED_FROM = :renewed_from
 
     # Raised by a caller that refuses to continue on an unrotated session.
     class Incomplete < StandardError; end
@@ -53,11 +70,21 @@ module Onetime
 
       # Step 1: end the old id before touching anything. A marker that cannot
       # be written means the old session stays exactly as it is.
-      unless old_sid && Session::Ended.mark(old_sid, dbclient: db)
+      nonce  = signs_in?(data) ? Session::Ended.renewal_nonce : nil
+      marked = old_sid && Session::Ended.mark(old_sid, dbclient: db, renewal: nonce)
+      unless marked
         OT.le '[session_rotation] session not rotated: ended marker could not be written ' \
               "(session_handle=#{handle(old_sid)})"
         return Result.new(old_sid: old_sid, new_sid: old_sid, complete: false, reason: :marker_not_written)
       end
+
+      if marked == :already_ended
+        OT.li '[session_rotation] session not rotated: another request ended it ' \
+              "(session_handle=#{handle(old_sid)})"
+        return Result.new(old_sid: old_sid, new_sid: old_sid, complete: false, reason: :already_ended)
+      end
+
+      noted = nonce && note_renewal(session, old_sid, nonce)
 
       # Step 2: the completed hand-off fields, remembered so they can be put
       # back if the old blob turns out to survive.
@@ -76,6 +103,9 @@ module Onetime
       new_sid = plain_id(session.id)
       result  = Result.new(old_sid: old_sid, new_sid: new_sid, complete: false, reason: nil)
 
+      # A session still under its old id keeps the token the client has.
+      Session::CsrfToken.drop!(session) if result.rotated?
+
       # Step 3: the old id must be marked and its blob gone.
       if !result.rotated?
         result.reason = :not_rekeyed
@@ -87,8 +117,10 @@ module Onetime
         result.complete = true
       end
 
+      # A noted renewal keeps the index entry until the new id is written:
+      # "revoke all" finds the session through it.
       if result.complete
-        forget_old_index_entry(data['external_id'], old_sid)
+        forget_old_index_entry(data['external_id'], old_sid) unless noted
       else
         restore_completed_fields(old_sid, completed_values, db)
       end
@@ -104,7 +136,37 @@ module Onetime
       [:destroy, :to_hash, :update, :id].all? { |m| session.respond_to?(m) }
     end
 
+    # Whether this session data names an account. Only such data is worth
+    # keeping off a new id: without it nobody is signed in.
+    #
+    # @param data [Hash]
+    # @return [Boolean]
+    def signs_in?(data)
+      store_operations.identified?(data)
+    end
+
+    # The customer's active_sessions index still names the old id; the
+    # record it pointed at is gone. ListForCustomer prunes dead entries on
+    # read, so this is tidiness, never authority. Best-effort.
+    def forget_old_index_entry(extid, old_sid)
+      return if extid.to_s.empty? || old_sid.nil?
+
+      Onetime::Customer.find_by_extid(extid)&.active_sessions&.remove(old_sid)
+    rescue StandardError => ex
+      OT.lw "[session_rotation] old id not removed from the customer's session index " \
+            "(session_handle=#{handle(old_sid)}): #{ex.class}: #{ex.message}"
+    end
+
     private
+
+    # @return [Boolean] whether the session has options to note it in
+    def note_renewal(session, old_sid, nonce)
+      options = session.respond_to?(:options) ? session.options : nil
+      return false unless options.respond_to?(:[]=)
+
+      (options[RENEWED_FROM] ||= {})[old_sid] = nonce
+      true
+    end
 
     def plain_id(id)
       value = id.respond_to?(:public_id) ? id.public_id : id
@@ -156,32 +218,22 @@ module Onetime
     end
 
     # True when the old blob is still readable after one more direct delete.
-    # A blob the store kept (its marker write failed) is deleted here under
-    # the marker this module wrote; a delete that still leaves it is the
-    # incomplete case.
+    # A blob the store kept (its marker write failed), or that a request in
+    # flight wrote back, is deleted here under the marker this module wrote;
+    # a delete that still leaves it is the incomplete case. A plain delete:
+    # Store.destroy_blob would replace that marker, and the store would then
+    # take the new session for one that somebody ended.
     def old_blob_survived?(old_sid, db)
       store = store_operations
       key   = store.find_key(db, old_sid)
       return false if key.nil?
 
-      store.destroy_blob(db, key)
+      db.del(key)
       !store.find_key(db, old_sid).nil?
     rescue StandardError => ex
       OT.le '[session_rotation] could not confirm the old blob is gone ' \
             "(session_handle=#{handle(old_sid)}): #{ex.class}: #{ex.message}"
       true
-    end
-
-    # The customer's active_sessions index still names the old id; the
-    # record it pointed at is gone. ListForCustomer prunes dead entries on
-    # read, so this is tidiness, never authority. Best-effort.
-    def forget_old_index_entry(extid, old_sid)
-      return if extid.to_s.empty? || old_sid.nil?
-
-      Onetime::Customer.find_by_extid(extid)&.active_sessions&.remove(old_sid)
-    rescue StandardError => ex
-      OT.lw "[session_rotation] old id not removed from the customer's session index " \
-            "(session_handle=#{handle(old_sid)}): #{ex.class}: #{ex.message}"
     end
 
     def handle(sid)

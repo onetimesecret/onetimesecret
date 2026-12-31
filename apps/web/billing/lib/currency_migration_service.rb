@@ -24,6 +24,14 @@ module Billing
   module CurrencyMigrationService
     extend self
 
+    class SubscriptionChanged < StandardError; end
+
+    # Same charge units as the plan card (src/types/billing.ts). Stripe still
+    # represents ISK and UGX in hundredths. https://docs.stripe.com/currencies#zero-decimal
+    STRIPE_ZERO_DECIMAL_CURRENCIES = %w[
+      bif clp djf gnf jpy kmf krw mga pyg rwf vnd vuv xaf xof xpf
+    ].freeze
+
     # Regex to extract currencies from Stripe's currency conflict error message.
     #
     # Stripe uses two formats depending on what's locking the currency:
@@ -266,8 +274,14 @@ module Billing
     # @param new_price_id [String] Stripe price ID
     # @param success_url [String] Checkout success redirect URL
     # @param cancel_url [String] Checkout cancel redirect URL
+    # @param checkout_only [Boolean] Reject a newly attached subscription before any changes
+    # @raise [SubscriptionChanged] if checkout alone is no longer possible
     # @return [Hash] Migration result with checkout URL
-    def execute_immediate_migration(org, new_price_id, success_url:, cancel_url:)
+    def execute_immediate_migration(org, new_price_id, success_url:, cancel_url:, checkout_only: false)
+      # Check the same subscription we would cancel, before expiring any sessions.
+      subscription_id = org.stripe_subscription_id
+      raise SubscriptionChanged if checkout_only && subscription_id
+
       customer_id     = org.stripe_customer_id
       prorated_credit = 0
       credit_note     = nil
@@ -276,8 +290,8 @@ module Billing
       # Pre-flight: clean up
       expire_open_checkout_sessions(customer_id)
 
-      if org.stripe_subscription_id
-        subscription = Stripe::Subscription.retrieve(org.stripe_subscription_id)
+      if subscription_id
+        subscription = Stripe::Subscription.retrieve(subscription_id)
         old_currency = subscription.currency
 
         # Void pending invoice items in old currency
@@ -607,28 +621,25 @@ module Billing
 
     # Format price for display
     #
-    # @param amount_cents [Integer] Amount in smallest currency unit
+    # @param amount [Integer] Amount in Stripe API units
     # @param currency [String] Currency code
     # @param interval [String] Billing interval ('month' or 'year')
     # @return [String] Formatted price (e.g., "$25.00/mo")
-    def format_price(amount_cents, currency, interval)
-      return '' unless amount_cents
+    def format_price(amount, currency, interval)
+      return '' unless amount
 
-      symbol = currency_symbol(currency)
-      major  = amount_cents / 100.0
       suffix = interval == 'year' ? '/yr' : '/mo'
-      "#{symbol}#{format('%.2f', major)}#{suffix}"
+      "#{format_amount(amount, currency)}#{suffix}"
     end
 
-    # Format amount for display (cents to human-readable)
-    #
-    # @param amount_cents [Integer] Amount in smallest currency unit
+    # @param amount [Integer] Amount in Stripe API units
     # @param currency [String] Currency code
     # @return [String] Formatted amount
-    def format_amount(amount_cents, currency)
+    def format_amount(amount, currency)
       symbol = currency_symbol(currency)
-      major  = amount_cents / 100.0
-      "#{symbol}#{format('%.2f', major)}"
+      return "#{symbol}#{amount}" if STRIPE_ZERO_DECIMAL_CURRENCIES.include?(currency.to_s.downcase)
+
+      "#{symbol}#{format('%.2f', amount / 100.0)}"
     end
 
     # Get currency symbol

@@ -167,6 +167,8 @@ RSpec.describe 'customers sync-auth-accounts', type: :cli do
         expect_left_for_review(account_id, providers: 'google, oidc', reason: 'it has an SSO identity')
       end
 
+      next if external_id == 'ur_gone'
+
       it "links a row without an SSO identity and with #{label}" do
         account_id = account_row(external_id: external_id)
 
@@ -185,6 +187,14 @@ RSpec.describe 'customers sync-auth-accounts', type: :cli do
       account_id = account_row(external_id: 'ur_other')
 
       expect_left_for_review(account_id, providers: 'none', reason: 'its external_id names another customer, ur_other')
+    end
+
+    # The customer the row names was removed while the row stayed, and the one
+    # with the address now can be somebody else.
+    it 'leaves a row that names a customer that is gone for review' do
+      account_id = account_row(external_id: 'ur_gone')
+
+      expect_left_for_review(account_id, providers: 'none', reason: 'its external_id names a customer that is gone, ur_gone')
     end
 
     it 'gives both reasons when both apply' do

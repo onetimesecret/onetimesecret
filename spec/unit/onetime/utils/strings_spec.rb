@@ -378,4 +378,18 @@ RSpec.describe Onetime::Utils::Strings do
       expect(utils.glob_case_insensitive(nil)).to eq('')
     end
   end
+
+  describe '#obscure_email with a domain longer than a DNS name' do
+    let(:utils) { Object.new.extend(described_class) }
+
+    it 'masks the domain up to its last label without PublicSuffix' do
+      expect(PublicSuffix).not_to receive(:parse)
+
+      expect(utils.obscure_email("alice@#{'a.' * 5_000}example.com")).to match(/\A[a-z]+\*+@\*+\.com\z/)
+    end
+
+    it 'masks a domain of exactly 253 characters as before' do
+      expect(utils.obscure_email("alice@#{'a.' * 121}example.com")).to end_with('@a***.com')
+    end
+  end
 end

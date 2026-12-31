@@ -85,8 +85,10 @@ module V1::Logic
               # minted in simple mode and redeemed in full mode skips the
               # stamp and still reveals
               # (SetCustomerVerification.record_mailbox_proof).
-              if owner.mailbox_proof_secret?(secret)
-                Auth::Operations::SetCustomerVerification.record_mailbox_proof(owner, secret)
+              if owner.mailbox_proof_secret?(secret) &&
+                 Auth::Operations::SetCustomerVerification.record_mailbox_proof(owner, secret) == :other_address
+                # Sent to an address that the account no longer has.
+                raise_form_error "Unable to verify account"
               end
               # Skip for stateless auth. The v1 controllers pass no session at
               # all (V1::ControllerBase#authorized), so sess is nil here.

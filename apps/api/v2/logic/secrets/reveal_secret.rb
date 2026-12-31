@@ -63,6 +63,9 @@ module V2::Logic
 
       def raise_concerns
         require_guest_route_enabled!(:reveal)
+        # Without continue this request reveals nothing and answers with the
+        # secret view, so a guest needs the show toggle for it.
+        require_guest_route_enabled!(:show) unless continue
         require_entitlement!('api_access')
         raise OT::MissingSecret if secret.nil? || !secret.viewable?
 
@@ -200,6 +203,9 @@ module V2::Logic
                       action: 'verification',
                       result: :verified,
                     }
+                when :other_address
+                  # Sent to an address that the account no longer has.
+                  raise_form_error I18n.t('web.COMMON.verification_not_valid', locale: @locale, default: 'Verification not valid')
                 when nil
                   secret_logger.info 'Verification link redeemed in full auth mode; revealing without stamping',
                     {

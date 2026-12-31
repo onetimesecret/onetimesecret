@@ -56,21 +56,25 @@ module Rack
     # Returns a redacted copy for logging; never mutates the real headers.
     def redact_headers(headers)
       headers.to_h.each_with_object({}) do |(key, value), acc|
-        acc[key] = REDACTED_HEADERS.include?(key.to_s.downcase) ? '[REDACTED]' : value
+        acc[key] = if REDACTED_HEADERS.include?(key.to_s.downcase)
+          '[REDACTED]'
+        else
+          # A Location header can carry a link key in its path.
+          Onetime::Application::LogPathRedaction.redact_header(value)
+        end
       end
     end
 
     def debug_request(env)
       # Capture request info
       method = env['REQUEST_METHOD']
-      path   = env['PATH_INFO']
       start  = Onetime.now_in_μs
 
       # Log incoming request
       logger.debug 'Session debug start',
         {
           method: method,
-          path: path,
+          path: Onetime::Application::RequestLogger.redacted_path(Rack::Request.new(env)),
           has_cookie: env['HTTP_COOKIE']&.include?('rack.session') || false,
         }
 

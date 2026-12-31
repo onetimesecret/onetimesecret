@@ -268,10 +268,12 @@ module Onetime
           #
           # Publisher.enqueue_email returns true when the message reached
           # email.message.send and false when the publisher's fallback
-          # delivered it instead (jobs disabled, broker unreachable). Both mean
-          # the mail is on its way, so the return value is not consulted. Only
-          # an exception leaves the receipt unmarked, to be retried on the
-          # next scan.
+          # delivered it instead (jobs disabled, broker unreachable) or when
+          # the owner already got the most warnings an address can receive in
+          # the window (Onetime::Security::NoticeEmailLimit). None of these is
+          # tried again, so the return value is not consulted. Only an
+          # exception leaves the receipt unmarked, to be retried on the next
+          # scan.
           #
           # @return [Boolean] true if the email was enqueued, false on failure
           def enqueue_warning_email(receipt, owner)

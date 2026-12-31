@@ -52,6 +52,7 @@
   import SecretSizeCounter from '@/shared/components/forms/SecretSizeCounter.vue';
   import { secretSize } from '@/shared/utils/secretSize';
   import { useTextarea } from '@/shared/composables/useTextarea';
+  import { useOrganizationStore } from '@/shared/stores/organizationStore';
 
   const { t } = useI18n();
 
@@ -77,12 +78,13 @@
   }>();
 
   const localReceiptStore = useLocalReceiptStore();
+  const organizations = useOrganizationStore();
 
   // Get global defaults
   const bootstrapStore = useBootstrapStore();
   const { recipientEnabled, defaultTtl, recipientDomains } = useSharingControls();
 
-  const { currentContext, isContextActive } = useDomainContext();
+  const { currentContext, isContextActive, availableDomains } = useDomainContext();
 
   // Textarea setup with larger dimensions for workspace
   const { content, textareaRef, clearTextarea, adjustHeight } = useTextarea({
@@ -104,6 +106,7 @@
     generatedPassword,
     dismissGeneratedPassword,
   } = useSecretConcealer({
+      draftWorkspaceId: () => organizations.currentOrganization?.objid,
       // Stay mode; useSecretConcealer decides what it covers (staysOnPage).
       stayOnPage: () => localReceiptStore.workspaceMode,
       onSuccess: (response, { hasPassphrase }) => {
@@ -142,6 +145,9 @@
 
         operations.reset();
         clearTextarea();
+        // reset() restores the submitted domain after clearing the fields.
+        // A check may have changed the picker while the request was pending.
+        useCurrentDomain();
 
         // Restore TTL to previous value (sticky across submissions)
         operations.updateField('ttl', preservedTtl as number);
@@ -192,14 +198,39 @@
   const showPreview = computed(() => isMarkdown.value && !size.value.overLimit);
   watch(showPreview, () => nextTick(adjustHeight));
 
-  // Watch for domain context changes and update form
+  // The picker falls back automatically when a refresh retires its selection.
+  // Keep the draft's domain until the sender accepts the replacement or
+  // chooses another available domain. A workspace switch starts a new list.
+  const hasDraft = computed(() => Boolean(content.value || form.recipient || form.passphrase));
+  const needsDomainConfirmation = computed(() => form.share_domain !== currentContext.value.domain);
+  const useCurrentDomain = () => operations.updateField('share_domain', currentContext.value.domain);
+
   watch(
-    () => currentContext.value.domain,
-    (domain) => {
-      operations.updateField('share_domain', domain ?? '');
+    [() => currentContext.value.domain, () => organizations.currentOrganization?.extid],
+    ([, workspace], [previous, previousWorkspace]) => {
+      if (
+        previous &&
+        workspace === previousWorkspace &&
+        hasDraft.value &&
+        !availableDomains.value.includes(previous)
+      ) return;
+      useCurrentDomain();
     },
     { immediate: true, flush: 'sync' }
   );
+  watch(hasDraft, (draft) => {
+    if (!draft) useCurrentDomain();
+  }, { flush: 'sync' });
+
+  const confirmDomain = async (event: MouseEvent) => {
+    const owner = (event.currentTarget as HTMLButtonElement).form;
+    useCurrentDomain();
+    await nextTick();
+    const submitButton = owner?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (submitButton && !submitButton.disabled) submitButton.focus();
+    else if (selectedAction.value === 'create-link') textareaRef.value?.focus();
+    else generatorHeading.value?.focus();
+  };
 
   // Compute whether the form has content
   const hasContent = computed(
@@ -214,12 +245,14 @@
   // The action the submit button runs. This form owns it: the fields shown
   // depend on it. SplitButton displays it and reports a choice from its menu.
   const selectedAction = ref<'create-link' | 'generate-password'>('create-link');
+
   // Create Link needs content. Generate does not run over a typed draft,
   // which it would replace (see handleSubmit).
   const submitDisabled = computed(() =>
-    selectedAction.value === 'create-link'
+    needsDomainConfirmation.value ||
+    (selectedAction.value === 'create-link'
       ? !hasContent.value || size.value.overLimit
-      : hasContent.value
+      : hasContent.value)
   );
 
   // Recipient field shows in both modes unless ui.capabilities.recipient is
@@ -237,6 +270,7 @@
 
   // Form submission handlers
   const handleSubmit = () => {
+    if (needsDomainConfirmation.value) return;
     // Use appropriate submission type based on selected action
     if (selectedAction.value === 'generate-password') {
       if (hasContent.value) return;
@@ -269,17 +303,20 @@
     else generatorHeading.value?.focus();
   };
 
-  // Expose form state and operations for parent component
+  // The options bar sits outside the form. Count choices made there as
+  // edits too, but not restored preferences or automatic lifetime limits.
   const currentTtl = computed(() => form.ttl as number);
   const currentPassphrase = computed(() => form.passphrase as string);
 
   const updateTtl = (value: number) => {
+    organizations.noteDraftEdit();
     operations.updateField('ttl', value);
     // Remember the choice so it is restored on the next page load
     localReceiptStore.setPreferredTtl(value);
   };
 
   const updatePassphrase = (value: string) => {
+    organizations.noteDraftEdit();
     operations.updateField('passphrase', value);
   };
 
@@ -289,6 +326,7 @@
   const offersDisplayType = computed(() => selectedAction.value === 'create-link');
 
   const updateDisplayType = (value: SecretDisplayType) => {
+    organizations.noteDraftEdit();
     operations.updateField('display_type', value);
     // Remember the choice so it is restored on the next page load
     localReceiptStore.setPreferredDisplayType(value);
@@ -317,6 +355,7 @@
       class="sticky top-4 z-[5]" />
 
     <form
+      @input.capture.once="organizations.noteDraftEdit()"
       @submit.prevent="handleSubmit"
       :aria-busy="isSubmitting"
       class="space-y-6">
@@ -516,12 +555,34 @@
         <!-- Actions Footer -->
         <div class="border-t border-gray-200/50 dark:border-gray-700/50">
           <div class="p-4 sm:p-6">
+            <div
+              v-if="needsDomainConfirmation"
+              class="mb-4 rounded-lg bg-amber-50 p-4 text-sm wrap-anywhere text-amber-950
+                dark:bg-amber-950 dark:text-amber-100">
+              <p role="alert">
+                {{ availableDomains.length
+                  ? t('web.dashboard.link_domain_unavailable', { domain: form.share_domain })
+                  : t('web.dashboard.no_link_domain') }}
+              </p>
+              <button
+                v-if="currentContext.domain"
+                :key="currentContext.domain"
+                type="button"
+                data-testid="confirm-link-domain"
+                :disabled="isSubmitting"
+                class="mt-2 rounded border border-current px-3 py-2 font-medium
+                  hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                @click="confirmDomain">
+                {{ t('web.dashboard.use_link_domain', { domain: currentContext.domain }) }}
+              </button>
+            </div>
+
             <!-- Main action row -->
             <div
               class="flex items-center justify-between gap-4">
               <!-- Domain Context Indicator (sm+ only; on mobile it appears in the CTA button) -->
               <div
-                v-if="isContextActive"
+                v-if="isContextActive && currentContext.domain"
                 class="hidden items-center text-base font-brand sm:flex">
                 <div
                   class="inline-flex items-center gap-1.5 rounded-full px-3
@@ -563,8 +624,9 @@
                   :button-text-light="buttonTextLight"
                   :disabled="submitDisabled"
                   :keyboard-shortcut-enabled="true"
+                  @update:action="organizations.noteDraftEdit()"
                   :show-keyboard-hint="false"
-                  :subtitle="isContextActive ? currentContext.displayName : ''" />
+                  :subtitle="isContextActive && currentContext.domain ? currentContext.displayName : ''" />
               </div>
             </div>
 

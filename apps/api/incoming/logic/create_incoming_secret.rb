@@ -6,6 +6,7 @@ require 'onetime/jobs/publisher'
 require 'onetime/logic/passphrase_validation'
 require 'onetime/security/no_client_ip'
 require 'onetime/security/incoming_rate_limiter'
+require 'onetime/utils/email_format'
 
 require_relative 'base'
 
@@ -54,6 +55,10 @@ module Incoming
 
       SCHEMAS = { response: 'incomingSecret' }.freeze
 
+      # Longest part of a submitted recipient hash that is written to the log.
+      # A configured recipient's hash is a 64-character SHA-256 hex digest.
+      LOGGED_HASH_LENGTH = 64
+
       attr_reader :memo, :secret_value, :recipient_email, :recipient_hash, :ttl, :passphrase, :receipt, :secret, :greenlighted
 
       def process_params
@@ -96,26 +101,26 @@ module Incoming
         validate_secret_size(secret_value)
         raise_form_error 'Recipient is required' if @recipient_hash.to_s.empty?
 
-        # AZ9: throttle anonymous submissions BEFORE any resolver I/O, secret
-        # creation, or email enqueue. Keyed per client IP and per client-supplied
-        # recipient hash. Raises Onetime::LimitExceeded (mapped by the controller
-        # like the login path) when a tier is over its window cap.
-        enforce_incoming_rate_limit!(incoming_client_ip, @recipient_hash)
+        # AZ9: throttle anonymous submissions BEFORE the recipient lookup, secret
+        # creation, or email enqueue. Raises Onetime::LimitExceeded (mapped by
+        # the controller like the login path) when a tier is over its window cap.
+        # A submission that gets this far counts against the client IP, also when
+        # it names no configured recipient.
+        enforce_incoming_rate_limit!(incoming_client_ip)
 
-        # Now safe to perform resolver I/O (entitlement verified)
-        resolve_recipient_and_config
+        resolve_recipient
 
-        # Validate recipient hash exists and maps to valid email
-        if @recipient_email.nil?
-          secret_logger.warn '[IncomingSecret] Invalid recipient hash attempted', recipient_hash: @recipient_hash
-          raise_form_error 'Invalid recipient'
-        end
+        # The per-recipient tier builds its key from the submitted hash, so it
+        # runs only for a hash that matched a configured recipient. Any other
+        # value would let the client choose the name and size of the key.
+        enforce_incoming_rate_limit!(nil, @recipient_hash)
 
-        # Corruption guard: email was validated at config time, this catches
-        # data corruption or misconfigured storage. Uses Truemail :regex mode
-        # (no DNS) since this runs on every incoming secret creation.
-        # Flow: POST /api/incoming/secret -> resolve_recipient_and_config -> here
-        unless Truemail.validate(recipient_email.to_s, with: :regex).result.valid?
+        resolve_config
+
+        # A stale lookup can still contain a value Truemail accepts but
+        # delivery refuses. Check both locally before creating the secret.
+        unless Onetime::Utils::EmailFormat.single_mailbox?(recipient_email) &&
+               Truemail.validate(recipient_email.to_s, with: :regex).result.valid?
           secret_logger.error '[IncomingSecret] Lookup returned invalid email for hash', recipient_hash: @recipient_hash
           raise_form_error 'Invalid recipient configuration'
         end
@@ -182,15 +187,23 @@ module Incoming
         match ? match['display_name'].to_s : ''
       end
 
-      # Performs resolver I/O after entitlement check passes.
-      # Resolve the memo and passphrase requirements independently.
-      def resolve_recipient_and_config
-        domain_config = resolver.config_data
-
-        # Look up actual email from hash via domain-aware resolver
+      # Look up the email address for the submitted hash, via the domain-aware
+      # resolver. Refuses a hash that matches no configured recipient.
+      def resolve_recipient
         @recipient_email = resolver.lookup(@recipient_hash)
 
-        Onetime.secret_logger.debug "[IncomingSecret] Recipient hash: #{@recipient_hash} -> #{@recipient_email ? OT::Utils.obscure_email(@recipient_email) : 'not found'}"
+        # Anonymous input until the lookup matches, so the log gets a prefix.
+        logged_hash = @recipient_hash[0, LOGGED_HASH_LENGTH]
+        Onetime.secret_logger.debug "[IncomingSecret] Recipient hash: #{logged_hash} -> #{@recipient_email ? OT::Utils.obscure_email(@recipient_email) : 'not found'}"
+        return unless @recipient_email.nil?
+
+        secret_logger.warn '[IncomingSecret] Invalid recipient hash attempted', recipient_hash: logged_hash
+        raise_form_error 'Invalid recipient'
+      end
+
+      # Resolve the memo and passphrase requirements independently.
+      def resolve_config
+        domain_config = resolver.config_data
 
         resolve_memo(domain_config)
 

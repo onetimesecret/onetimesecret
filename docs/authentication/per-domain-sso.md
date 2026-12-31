@@ -394,7 +394,8 @@ not signed in since. With `--unlink --confirm` it deletes those identity rows
 and nothing else: the account, its credentials and its Customer record stay,
 the address owner can still claim the account through a canonical-host
 password reset, and the tenant identity can no longer sign in to it. A row is
-unlinked only when the account's `signup_domain_id` names this domain,
+unlinked only when the account's `signup_domain_id` names this domain and the
+account is not from a password sign-up (which records the domain too),
 because OIDC and Entra identity keys are shared by every configuration naming
 the same IdP; other rows are reported for manual review. See the
 [audit runbook](../runbooks/sso-tenant-email-domain-audit.md).
@@ -877,12 +878,25 @@ Memberships created by an organization owner's invitation carry no
 passes `can_access_domain?` for every custom domain the organization owns. An
 SSO join that finds a pending invitation for the same email activates that
 invitation and inherits its organization scope rather than the domain scope.
+It leaves the invitation alone when the IdP reported the address as
+unverified (`email_verified: false`, Entra `xms_edov: false`, no GitLab
+`confirmed_at`, or a claim that could not be read), at this sign-in or at the
+one that created the account, and nobody has proven the address since. The
+person then joins as any other SSO member does, with the `member` role and the
+domain scope (or organization scope with `grant_org_scope`), and the
+invitation stays pending. A member cannot accept it. An organization owner
+can change the member's role, which leaves the scope as it is, and then
+revokes the invitation. For the role and the scope of the invitation, the
+owner instead removes the member, an operator verifies the address
+(`bin/ots customers verify`), and the person signs in again while the
+invitation is pending.
 The domain-scoped case in the Acme example arises from SSO joins, not from
 invitations.
 
 Because the IdP a domain's configuration names creates accounts for every
 email domain the organization has proven, activates pending invitations
-(organization-scoped ones included) and, with `grant_org_scope`, admits new
+for addresses it does not report as unverified (organization-scoped ones
+included) and, with `grant_org_scope`, admits new
 members organization-wide, changing that configuration needs an
 organization-scoped membership: `PUT`, `PATCH` and `DELETE
 /api/domains/:extid/sso` refuse a domain-scoped member with 403
@@ -906,6 +920,11 @@ for a new tenant connection; the SSO join path does not.
 ```ruby
 customer.signup_domain_id.to_s == custom_domain.identifier.to_s
 ```
+
+and refuses an account from a password sign-up (`provisioning_origin`
+`domain_signup` or `invite`), because a password sign-up on the domain records
+the same `signup_domain_id`. A blank origin passes: SSO accounts created before
+that field existed have none.
 
 That operation rewrites a legacy identity whose issuer is the empty-string
 sentinel. Membership alone cannot establish whether such an ambiguous row came
@@ -1241,6 +1260,7 @@ previously configured tenant that was pointed at the wrong cloud.
 | Platform SSO used instead of domain SSO | The custom domain has no active tenant SSO configuration and `SSO_ALLOW_PLATFORM_FALLBACK=true` | Configure and enable tenant SSO for the domain, or disable platform fallback. Platform SAML is excluded from this fallback, and so is a domain whose tenant SSO waits only on verification |
 | SSO sign-in lands on `sso_domain_unverified` | The domain's SSO configuration is enabled and permitted, but the domain's ownership is not verified (never verified, or verification lapsed) | Complete domain verification, or have the operator set a verification override. Check the `omniauth_tenant_domain_unverified` log event for the host and domain |
 | SAML sign-in lands on `sso_config_unusable` | The domain's SAML record is unusable: expired certificate, or a field that no longer decrypts | Check the `omniauth_tenant_config_unusable` log event; save a current certificate or re-enter the flagged fields |
+| Entra ID sign-in lands on `sso_config_unusable`, or a save is refused with "Tenant ID must be a valid UUID" | The domain's tenant ID is not a UUID, for example `common` or a domain name | Save the directory (tenant) ID that the Entra admin center shows |
 | SAML save refused: "SAML sign-in cannot complete on this install: site.session.same_site is …" | The install's session cookie is not Secure with SameSite=Lax or None; creation and re-enablement are refused | The operator sets `site.session.same_site: lax` or `none` with `secure: true` (see [per-install-sso.md](per-install-sso.md#saml-20-1)) and restarts; boot logs the same rule as `[OmniAuth] SAML is enabled … but …` only for the tenant placeholder (`ORGS_SSO_ENABLED=true`, no platform `SAML_*` vars) — with platform `SAML_*` vars set the boot line is `[OmniAuth] Skipping SAML provider 'saml': …` instead |
 | SAML save refused: "must have a plain hostname (no spaces, quotes or punctuation in the host)", "must not contain a fragment" or "host must not end with a dot" | The SSO URL's host carries characters the CSP `form-action` directive cannot carry, or a trailing dot that the derived origin would strip (the browser would then POST from an origin that was never admitted) | Enter the IdP's SSO URL with a plain hostname. Private-network IdPs are accepted: the server never fetches this URL |
 | SAML callback returns 403 | The POST's `Origin` is neither the applicable SSO-service origin nor an explicit tenant `callback_origins` entry, or the domain has no active tenant SAML configuration | See [Custom-Domain POST Returns 403](#custom-domain-post-returns-403-httporigin) |

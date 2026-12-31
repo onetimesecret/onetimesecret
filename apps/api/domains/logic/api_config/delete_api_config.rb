@@ -26,6 +26,7 @@ module DomainsAPI
           raise_form_error('Domain ID required', field: :domain_id, error_type: :missing) if @domain_id.to_s.empty?
 
           authorize_domain_api!(@domain_id)
+          require_operator_step_up!(@organization, 'manage_org')
 
           @api_config = Onetime::CustomDomain::ApiConfig.find_by_domain_id(@custom_domain.identifier)
           raise_not_found("API configuration not found for domain: #{@domain_id}") if @api_config.nil?

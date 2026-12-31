@@ -599,16 +599,16 @@ module Core
           #
           # Opaque keyed ref only — never the email, custid, session id or IP.
           # Anonymous requests and unkeyed deployments set no user at all.
-          event_id = nil
+          event = nil
           Sentry.with_scope do |scope|
             block&.call(scope)
             Onetime::ErrorHandler.set_diagnostics_actor(scope, safe_cust)
-            event_id = Sentry.capture_exception(error, level: level)
+            event = Sentry.capture_exception(error, level: level)
           end
 
           http_logger.debug '[sentry] controller capture_error returned',
             {
-              event_id: event_id,
+              event_id: Onetime::ErrorHandler.sentry_event_id(event),
               exception_class: error.class.name,
             }
         rescue NoMethodError => ex

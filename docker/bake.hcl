@@ -108,11 +108,11 @@ group "default" {
 }
 
 group "all" {
-  targets = ["main", "s6", "lite", "caddy"]
+  targets = ["main", "lite", "caddy"]
 }
 
 group "ci" {
-  targets = ["main", "s6", "lite"]
+  targets = ["main", "lite"]
 }
 
 # ---------------------------------------------------------------------------
@@ -158,24 +158,7 @@ target "main" {
   }
 }
 
-# S6 multi-process supervised image
-target "s6" {
-  inherits   = ["_common"]
-  dockerfile = "Dockerfile"
-  context    = "."
-  target     = "final-s6"
-  contexts   = {
-    base = "target:base"
-  }
-  tags      = tags("-s6")
-  platforms = split(",", PLATFORMS)
-  labels = {
-    "org.opencontainers.image.title"       = "Onetime Secret (S6)"
-    "org.opencontainers.image.description"  = "Keep passwords out of your inboxes and chat logs with links that work only one time. Multi-process supervised container."
-  }
-}
-
-# Lite all-in-one image (app + Redis, ephemeral)
+# Lite all-in-one image (app + Redis under s6-overlay, ephemeral)
 target "lite" {
   inherits   = ["_common"]
   dockerfile = "docker/variants/lite.dockerfile"
@@ -187,7 +170,7 @@ target "lite" {
   platforms = split(",", PLATFORMS)
   labels = {
     "org.opencontainers.image.title"       = "Onetime Secret (Lite)"
-    "org.opencontainers.image.description"  = "Self-contained Onetime Secret with embedded Redis. Ephemeral by design."
+    "org.opencontainers.image.description"  = "Self-contained Onetime Secret with embedded Redis. Ephemeral by design, or supervised web, scheduler and worker with your own datastore."
   }
 }
 

@@ -30,6 +30,7 @@ module DomainsAPI
           raise_form_error('Domain ID required', field: :domain_id, error_type: :missing) if @domain_id.to_s.empty?
 
           authorize_domain_homepage!(@domain_id)
+          require_operator_step_up!(@organization, 'manage_org')
 
           @homepage_config = Onetime::CustomDomain::HomepageConfig.find_by_domain_id(@custom_domain.identifier)
           raise_not_found("Homepage configuration not found for domain: #{@domain_id}") if @homepage_config.nil?

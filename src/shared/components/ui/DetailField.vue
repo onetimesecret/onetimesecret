@@ -5,6 +5,7 @@ import CopyButton from './CopyButton.vue';
 
 interface Props {
   label: string;
+  groupLabel: string;
   value: string;
   appendix?: string;
 }
@@ -31,7 +32,9 @@ defineProps<Props>();
         </span>
       </div>
       <div class="shrink-0">
-        <CopyButton :text="value" />
+        <CopyButton
+          :text="value"
+          :label-context="`${groupLabel} ${label}`" />
       </div>
     </div>
   </div>

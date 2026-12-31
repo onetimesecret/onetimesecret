@@ -47,6 +47,7 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
       obscure_email: 'ol***@e***.com',
       organization_instances: [],
       cancel_pending_email_change!: false,
+      revoke_reset_link!: nil,
       pending_email_change: pending_change,
       pending_email_delivery_status: pending_status,
     )
@@ -108,6 +109,9 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
   let(:proof_stamp) { instance_double(Auth::Operations::SetCustomerVerification) }
 
   before do
+    # The keys of links mailed to the old address, on a real schema in
+    # integration/full/address_change_ends_mailed_links_spec.rb.
+    allow(Auth::Operations::RetireMailedKeys).to receive(:call)
     allow(Onetime::ColonelAuditEvent).to receive(:record)
     # The OBSERVATION trail (#4335), which the dry-run preview writes to
     # (#4337). Stubbed alongside `record` so the two can be asserted apart —
@@ -325,6 +329,14 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
           detail: hash_including(reason: 'invalid_email', dry_run: false),
         ),
       )
+    end
+
+    # Folded, both are plausible ASCII addresses that nobody asked for.
+    it 'returns :invalid_email for an address that case folding turns into a different one' do
+      ["new@stra\u00DFe.example.com", "\uFB01rst@example.com"].each do |address|
+        expect(op(new_email: address).call.status).to eq(:invalid_email)
+      end
+      expect(trace).to eq([])
     end
 
     # #4337: nothing moves, but the attempt is recorded — this is the
@@ -704,14 +716,14 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
       allow(org).to receive(:email_hash=)
       allow(org).to receive(:contact_email=) { |value| trace << [:org_contact_assigned, value] }
       allow(org).to receive(:update_in_class_contact_email_index) { |old| trace << [:org_contact_rekey, old] }
-      allow(org).to receive(:save) { trace << [:org_save] }
+      allow(org).to receive(:persist_fields!) { |*fields| trace << [:org_save, *fields] }
       org
     end
 
     let(:shared_org) do
       org = double('shared_org', extid: 'og_s', identifier: 'og_s', is_default: 'false', contact_email: old_email)
       allow(org).to receive(:contact_email=)
-      allow(org).to receive(:save)
+      allow(org).to receive(:persist_fields!)
       org
     end
 
@@ -721,7 +733,7 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
       result = op.call
 
       expect(result.warnings).to include(:org_contact_email_updated)
-      expect(trace).to include([:org_contact_assigned, new_email], [:org_contact_rekey, old_email], [:org_save])
+      expect(trace).to include([:org_contact_assigned, new_email], [:org_contact_rekey, old_email], [:org_save, :contact_email])
     end
 
     it 'NEVER rewrites a shared (non-default) org contact' do
@@ -731,7 +743,7 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
 
       expect(result.warnings).not_to include(:org_contact_email_updated)
       expect(shared_org).not_to have_received(:contact_email=)
-      expect(shared_org).not_to have_received(:save)
+      expect(shared_org).not_to have_received(:persist_fields!)
     end
 
     it 'skips (and warns) when another org already holds the new address as its contact' do

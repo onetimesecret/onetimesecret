@@ -71,7 +71,7 @@ module DomainSsoTestFixtures
     entra_id: {
       provider_type: 'entra_id',
       display_name: 'Contoso Azure AD',
-      tenant_id: 'contoso-tenant-uuid-1234',
+      tenant_id: 'c0a7050c-1234-4321-8765-0123456789ab',
       client_id: 'entra_domain_test_client_id',
       client_secret: 'entra_domain_test_client_secret_value',
       allowed_domains: ['contoso.onmicrosoft.com', 'contoso.com'],
@@ -300,7 +300,7 @@ module DomainSsoTestFixtures
         name: extid,
         client_id: anything,
         client_secret: anything,
-        tenant_id: 'contoso-tenant-uuid-1234',
+        tenant_id: 'c0a7050c-1234-4321-8765-0123456789ab',
         scope: 'openid profile email',
         client_options: { auth_scheme: :request_body },
       }
@@ -419,7 +419,7 @@ RSpec.shared_context 'domain sso fixtures' do
       domain_id: test_domain_with_sso.objid,
       provider_type: 'entra_id',
       display_name: 'Test Domain Entra ID',
-      tenant_id: "tenant-#{test_run_id}",
+      tenant_id: SecureRandom.uuid,
       client_id: "client-#{test_run_id}",
       client_secret: "secret-#{test_run_id}",
       enabled: true

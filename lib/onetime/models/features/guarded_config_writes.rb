@@ -162,6 +162,8 @@ module Onetime
           # deletes, exactly one gets the record.
           #
           # @param domain_id [String]
+          # @yield [config] optional check before deletion, repeated under
+          #   WATCH on every attempt. Raise to abort without writing.
           # @return [Familia::Horreum, nil] the deleted record, nil when there
           #   was none
           # @raise [Familia::OptimisticLockError] still changing after ATTEMPTS
@@ -171,6 +173,7 @@ module Onetime
             guarded_attempts(domain_id) do |config|
               next [nil, nil] unless config
 
+              yield config if block_given?
               [config.destroy!, config]
             end
           end

@@ -20,12 +20,13 @@ require 'open3'
 # Two file sets, both from `git ls-files` (a developer's untracked
 # etc/logging.yaml or .env is not what ships):
 #
-#   runtime files - the Dockerfile's own COPY sources that hold code or
-#                   config a Ruby or shell process reads at run time;
+#   runtime files - the COPY sources of the Dockerfile and the lite image's
+#                   that hold code or config a Ruby or shell process reads at
+#                   run time;
 #   image config  - the Dockerfiles, docker/, the deployment compose files,
 #                   the s6 services and entrypoints, and the env examples.
 #
-# The runtime set is derived from the Dockerfile, so a new COPY source has
+# The runtime set is derived from those two files, so a new COPY source has
 # to be classified here before this passes again.
 #
 # What it does not cover: compose.test.yml and compose.e2e.yml (test
@@ -37,7 +38,8 @@ RSpec.describe 'OCI image log defaults guard' do
   # apps/web/auth/views on its own, for its class names; it is part of apps.
   runtime_sources = %w[
     apps apps/web/auth/views bin config.ru etc lib migrations
-    docker/entrypoints/entrypoint.sh docker/entrypoints/healthcheck.sh docker/s6/services
+    docker/entrypoints/entrypoint.sh docker/entrypoints/healthcheck.sh
+    docker/s6/services docker/s6/scripts
     tools/setup/lib.sh tools/setup/setup.sh
   ].freeze
 
@@ -124,7 +126,9 @@ RSpec.describe 'OCI image log defaults guard' do
   end
 
   def dockerfile_copy_sources
-    text = File.read(File.join(repo_root, 'Dockerfile')).gsub(/\\\n/, ' ')
+    text = %w[Dockerfile docker/variants/lite.dockerfile].map do |path|
+      File.read(File.join(repo_root, path)).gsub(/\\\n/, ' ')
+    end.join("\n")
     text.each_line.grep(/\A\s*(?:COPY|ADD)\s/).reject { |line| line.include?('--from=') }.flat_map do |line|
       line.split.drop(1).reject { |token| token.start_with?('--') }[0..-2]
     end.map { |source| source.chomp('/') }.uniq.sort

@@ -222,6 +222,49 @@ RSpec.describe Auth::Operations::SyncSession, 'recreating a missing Customer at 
       expect(db[:accounts].where(id: account_id).get(:external_id)).to be_nil
     end
 
+    context 'when the account names a record that is gone' do
+      let(:other) { double('Customer', custid: 'cust_other', extid: 'ur_other') }
+      let(:gone) { "ur_gone_#{SecureRandom.hex(4)}" }
+      let(:relinked) { double('Customer', custid: 'cust_new', extid: "ur_new_#{SecureRandom.hex(4)}") }
+
+      before do
+        db[:accounts].where(id: account_id).update(external_id: gone)
+        allow(op).to receive(:find_existing_customer).and_call_original
+        allow(op).to receive(:customer_linked?).and_call_original
+        allow(op).to receive(:sleep)
+        allow(ensure_op).to receive(:call).and_raise(Familia::RecordExistsError.new('exists'))
+        allow(Onetime::Customer).to receive_messages(find_by_extid: nil, find_by_email: other)
+      end
+
+      it 'never links the record at its address', :aggregate_failures do
+        expect { op.send(:ensure_customer_exists) }.to raise_error(OT::Problem)
+        expect(Auth::Operations::EnsureCustomerForAccount).to have_received(:new).with(hash_including(adopt_existing: false))
+        expect(op).not_to have_received(:link_customer_to_account)
+      end
+
+      it 'uses the record that a sign-in at the same moment has linked', :aggregate_failures do
+        allow(ensure_op).to receive(:call) do
+          db[:accounts].where(id: account_id).update(external_id: relinked.extid)
+          raise Familia::RecordExistsError, 'exists'
+        end
+        allow(Onetime::Customer).to receive(:find_by_extid).with(relinked.extid).and_return(relinked)
+
+        expect(op.send(:ensure_customer_exists)).to equal(relinked)
+        expect(op).not_to have_received(:link_customer_to_account)
+      end
+    end
+
+    # The record is there and its entry in the external_id index is not.
+    it 'takes the record at the address when it is the one the account names', :aggregate_failures do
+      own = double('Customer', custid: 'cust_own', extid: "ur_own_#{SecureRandom.hex(4)}")
+      db[:accounts].where(id: account_id).update(external_id: own.extid)
+      allow(op).to receive(:find_existing_customer).and_call_original
+      allow(Onetime::Customer).to receive_messages(find_by_extid: nil, find_by_email: own)
+
+      expect(op.send(:ensure_customer_exists)).to equal(own)
+      expect(described_class.other_customer_at_address(external_id: own.extid, email: email)).to be_nil
+    end
+
     it 'falls back to the index retry (and links) when the email index was merely lagging', :aggregate_failures do
       indexed = double('Customer', custid: 'cust_indexed', extid: 'ur_indexed')
       allow(ensure_op).to receive(:call).and_raise(Familia::RecordExistsError.new('exists'))

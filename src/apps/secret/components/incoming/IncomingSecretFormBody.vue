@@ -18,15 +18,16 @@
    * form tracks the domain's brand color; without them the form renders
    * exactly as the /incoming route page always has.
    */
-  import { computed, ref } from 'vue';
-  import { useI18n } from 'vue-i18n';
   import { useDurationFormat } from '@/shared/composables/useDurationFormat';
   import { useIncomingSecret } from '@/shared/composables/useIncomingSecret';
   import { usePassphraseRules } from '@/shared/composables/usePassphraseRules';
   import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
+  import { refocus } from '@/shared/utils/refocus';
   import IncomingMemoInput from '@/apps/secret/components/incoming/IncomingMemoInput.vue';
   import IncomingRecipientDropdown from '@/apps/secret/components/incoming/IncomingRecipientDropdown.vue';
   import SecretContentInputArea from '@/apps/secret/components/form/SecretContentInputArea.vue';
+  import { computed, ref } from 'vue';
+  import { useI18n } from 'vue-i18n';
 
   interface Props {
     /** Brand color for the submit button (falls back to the brand classes). */
@@ -44,11 +45,14 @@
   const secretContentRef = ref<InstanceType<typeof SecretContentInputArea> | null>(null);
   const clearSecretContent = () => secretContentRef.value?.clearTextarea();
   const formRef = ref<HTMLFormElement | null>(null);
+  const draftRef = ref<HTMLTextAreaElement | null>(null);
   const {
     form,
     errors,
     isSubmitting,
     justSubmitted,
+    recoveringDraft,
+    discardDraft,
     customDomain,
     memoLabel,
     memoPrompt,
@@ -59,6 +63,7 @@
     passphraseRequired,
     defaultTtl,
     recipients,
+    soleRecipient,
     isFormValid,
     validateMemo,
     validateSecret,
@@ -67,8 +72,11 @@
     resetForm,
   } = useIncomingSecret({
     onClear: clearSecretContent,
-    invalidField: () => formRef.value?.querySelector('[aria-invalid="true"]'),
+    invalidField: () => draftRef.value ?? formRef.value?.querySelector('[aria-invalid="true"]'),
   });
+
+  // The host page needs only this flag. The draft stays in the form.
+  defineExpose({ recoveringDraft });
 
   // Ask before the page unloads while secret content is unsubmitted (ADR-046
   // "Forced page load"). Registered only while there is content; a successful
@@ -87,6 +95,12 @@
     markPassphraseInteracted((event.target as HTMLInputElement).value);
   };
 
+  // The settings reply can remove this form. Wait for it before accepting
+  // another draft, even though Clear Form empties the old one immediately.
+  const isResetting = ref(false);
+  const busy = computed(() => isSubmitting.value || isResetting.value);
+  const canSubmit = computed(() => isFormValid.value && !busy.value);
+
   // Place required references first in both the visual and keyboard order.
   const memoProps = computed(() => ({
     customDomain: customDomain.value,
@@ -97,7 +111,7 @@
     maxLength: memoMaxLength.value,
     modelValue: form.value.memo,
     error: errors.value.memo,
-    disabled: isSubmitting.value,
+    disabled: busy.value,
   }));
 
   const handleMemoUpdate = (value: string) => {
@@ -109,6 +123,12 @@
     validateRecipient();
   };
 
+  const confirmRecipient = () => {
+    if (!soleRecipient.value || busy.value) return;
+    form.value.recipientId = soleRecipient.value.digest;
+    validateRecipient();
+  };
+
   const handleSecretUpdate = (content: string) => {
     form.value.secret = content;
     if (errors.value.secret && content.trim()) {
@@ -117,12 +137,24 @@
   };
 
   const handleSubmit = async () => {
+    if (busy.value) return;
     await submit();
   };
 
-  const handleReset = () => {
-    resetForm();
+  const handleReset = async () => {
+    if (busy.value) return;
+    const focused = document.activeElement;
+    const refresh = resetForm();
     clearSecretContent();
+    if (!refresh) return;
+
+    isResetting.value = true;
+    try {
+      await refresh;
+    } finally {
+      isResetting.value = false;
+      await refocus(focused);
+    }
   };
 </script>
 
@@ -139,17 +171,71 @@
       </p>
     </div>
 
+    <div
+      v-if="recoveringDraft"
+      class="space-y-4 p-6 sm:p-10">
+      <p
+        id="incoming-unsent"
+        role="alert"
+        class="font-medium text-gray-900 dark:text-white">
+        {{ t('incoming.unsent_draft') }}
+      </p>
+      <textarea
+        ref="draftRef"
+        readonly
+        dir="auto"
+        rows="8"
+        spellcheck="false"
+        autocomplete="off"
+        :value="form.secret"
+        :aria-label="t('incoming.secret_content_label')"
+        aria-describedby="incoming-unsent"
+        class="block w-full rounded-lg border-gray-300 font-mono text-base text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"></textarea>
+      <button
+        type="button"
+        class="rounded-lg border border-gray-300 px-5 py-3 font-medium text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:text-white dark:hover:bg-gray-700"
+        data-testid="incoming-discard-draft"
+        @click="discardDraft">
+        {{ t('incoming.discard_draft') }}
+      </button>
+    </div>
+
     <form
+      v-else
       ref="formRef"
       @submit.prevent="handleSubmit"
       class="space-y-8 p-8 sm:p-10"
       data-testid="incoming-form">
-      <!-- Recipient Dropdown (First - like e-transfer) -->
+      <div
+        v-if="soleRecipient"
+        class="mb-6 border-b border-gray-200 pb-5 text-[15px] font-medium dark:border-slate-600">
+        <dl class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-gray-900 dark:text-white">
+          <dt class="text-gray-600 dark:text-gray-300">
+            {{ t('incoming.recipient_label') }}
+          </dt>
+          <dd
+            id="incoming-recipient"
+            class="min-w-0 text-[17px]/6 font-bold wrap-anywhere sm:text-lg/6">
+            <bdi>{{ soleRecipient.display_name.trim() || t('incoming.unnamed_recipient') }}</bdi>
+          </dd>
+        </dl>
+        <button
+          v-if="!form.recipientId"
+          type="button"
+          class="mt-2.5 text-brand-700 underline underline-offset-3 dark:text-brand-300"
+          aria-describedby="incoming-recipient"
+          :disabled="busy"
+          data-testid="confirm-recipient"
+          @click="confirmRecipient">
+          {{ t('incoming.confirm_new_recipient') }}
+        </button>
+      </div>
       <IncomingRecipientDropdown
+        v-else
         v-model="form.recipientId"
         :recipients="recipients"
         :error="errors.recipientId"
-        :disabled="isSubmitting"
+        :disabled="busy"
         @blur="handleRecipientBlur" />
 
       <IncomingMemoInput
@@ -173,7 +259,7 @@
         <SecretContentInputArea
           ref="secretContentRef"
           :initial-content="form.secret"
-          :disabled="isSubmitting"
+          :disabled="busy"
           :max-length="secretMaxLength"
           @update:content="handleSecretUpdate" />
 
@@ -193,7 +279,7 @@
           autocomplete="new-password"
           required
           data-testid="incoming-passphrase-input"
-          :disabled="isSubmitting"
+          :disabled="busy"
           :aria-invalid="passphraseError ? 'true' : undefined"
           aria-describedby="incoming-passphrase-hints"
           class="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700"
@@ -227,6 +313,14 @@
         @update:model-value="handleMemoUpdate"
         @blur="validateMemo" />
 
+      <p
+        v-if="errors.submission"
+        role="alert"
+        data-testid="incoming-submission-error"
+        class="text-sm font-medium text-red-700 dark:text-red-300">
+        {{ errors.submission }}
+      </p>
+
       <!-- Action Buttons -->
       <p v-if="defaultTtl" class="text-sm text-gray-600 dark:text-gray-300">
         {{ t('incoming.expires_after_duration', { duration: formatDuration(defaultTtl) }) }}
@@ -235,27 +329,28 @@
         class="flex flex-col gap-4 border-t border-gray-200 pt-8 dark:border-gray-700 sm:flex-row sm:items-center sm:justify-between">
         <button
           type="button"
-          :disabled="isSubmitting"
+          :disabled="busy"
+          aria-live="polite"
           class="order-2 rounded-xl border-2 border-gray-300 bg-white px-6 py-3.5 text-base font-semibold text-gray-700 shadow-sm transition-all duration-200 hover:border-gray-400 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-slate-800 dark:text-gray-300 dark:hover:border-gray-500 dark:hover:bg-slate-700 sm:order-1"
           @click="handleReset"
           data-testid="incoming-form-reset">
-          {{ t('incoming.reset_form') }}
+          {{ isResetting ? t('incoming.loading_config') : t('incoming.reset_form') }}
         </button>
 
         <button
           type="submit"
-          :disabled="isSubmitting || !isFormValid"
+          :disabled="!canSubmit"
           class="order-1 flex items-center justify-center gap-2 rounded-xl px-8 py-3.5 text-base font-semibold text-white shadow-md transition-all duration-300 sm:order-2"
           :class="
-            isFormValid && !isSubmitting
+            canSubmit
               ? [
-                  'hover:scale-105 hover:shadow-lg active:scale-100',
-                  props.primaryColor ? '' : 'bg-brand-500 hover:bg-brand-600',
-                ]
+                'hover:scale-105 hover:shadow-lg active:scale-100',
+                props.primaryColor ? '' : 'bg-brand-500 hover:bg-brand-600',
+              ]
               : 'cursor-not-allowed bg-gray-400 opacity-60 dark:bg-gray-600'
           "
           :style="
-            props.primaryColor && isFormValid && !isSubmitting
+            props.primaryColor && canSubmit
               ? { backgroundColor: props.primaryColor }
               : undefined
           "

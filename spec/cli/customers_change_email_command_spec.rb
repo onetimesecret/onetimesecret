@@ -295,6 +295,15 @@ RSpec.describe 'customers change-email', type: :cli do
       expect(output[:stdout]).to include('Invalid email address')
       expect(last_exit_code).to eq(1)
     end
+
+    it 'rejects an address that case folding turns into a different one' do
+      output = run_cli_command_quietly('customers', 'change-email',
+        'old@example.com', "new@stra\u00DFe.example.com")
+
+      expect(op).not_to have_received(:call)
+      expect(output[:stdout]).to include("Invalid email address: new@stra\u00DFe.example.com")
+      expect(last_exit_code).to eq(1)
+    end
   end
 
   describe '--json' do

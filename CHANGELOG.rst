@@ -22,6 +22,1289 @@ linked release histories provide the underlying contribution records.
 
    <!--scriv-insert-here-->
 
+.. _changelog-0.27.2:
+
+0.27.2 — 2026-12-31
+===================
+
+Changed
+-------
+
+- The ``onetimesecret-lite`` image now runs its processes under s6-overlay,
+  which starts them in order, restarts one that crashes and stops them
+  cleanly. With the bundled Redis it is still ephemeral, and Redis no longer
+  writes snapshots to disk or listens outside the container. The container
+  runs as the non-root user ``appuser`` (uid 1001) instead of root, and a
+  ``SECRET`` you set is no longer replaced at startup. Do not combine the
+  image with ``docker run --init`` or Compose's ``init: true``, which stop it
+  from starting. (!5354)
+- Set ``REDIS_URL`` or ``VALKEY_URL`` to run the ``onetimesecret-lite`` image
+  with your own datastore. The bundled Redis then stays off and the scheduler
+  runs. Any value other than ``redis://localhost:6379/0`` counts as your own,
+  so remove the variable if you copied ``redis://127.0.0.1:6379/0`` from
+  ``.env.example`` and use the bundled Redis. ``JOBS_ENABLED=true`` with
+  ``RABBITMQ_URL`` also starts the job worker. (!5354)
+
+- Incoming Secrets automatically selects the only configured recipient
+  and shows their name as plain text. Senders still choose from a dropdown
+  when more than one recipient is available. (#2525)
+
+- ``bin/ots customers sync-auth-accounts`` leaves an account that names a
+  customer who is gone for review, and prints it. An operator who has looked at
+  it links it with ``--link-account ID --run``. (!5428)
+
+- The SQL log of the auth database (``Sequel`` at trace level) has ``?`` in place
+  of each value. (!5440)
+
+- Help, password reset and magic link confirmations now explain how to find
+  your original region and link directly to other regional sites. (!5457)
+
+- The sign-in page lets you choose a different region and suggests checking
+  the region when the email or password is rejected. (!5458)
+
+Removed
+-------
+
+- The ``onetimesecret-s6`` image is no longer built. Published tags stay
+  available, but ``latest``, ``next`` and ``nightly`` no longer move. Use
+  ``onetimesecret-lite`` with the same settings: keep ``SECRET`` and
+  ``REDIS_URL`` or ``VALKEY_URL`` in the container's environment, and set
+  ``JOBS_ENABLED=true`` there if you run the job worker, which previously
+  started without it. (!5354)
+
+Fixed
+-----
+
+- Reveal notification settings now show the saved choice even when a
+  follow-up account check would fail. Keyboard users can retry a failed
+  change without losing focus. (#3650)
+
+- Incoming settings now flag invalid maximum lifetimes and keep them
+  visible for correction. Saving can no longer apply an earlier value
+  or clear the limit while an invalid value is shown. (#3650)
+
+- Create Link keeps the domain you picked while the domain list loads or
+  when you switch to another workspace that offers it. (#3650)
+
+- Pressing Enter again while saving a billing email no longer sends a
+  second update. The field stays read-only during the save and shows the
+  confirmed address without waiting for a page refresh. If billing details
+  fail to load, you can retry without losing your email draft. (!5318)
+
+- When a receipt memo changes in another tab and the list refreshes,
+  leaving the editor no longer overwrites the newer memo. Choose Save
+  to replace it or Cancel to keep it. Quick edits in the same tab still
+  save when focus moves away. (!5319)
+
+- Recent receipts now show Burned and remove Copy and Open when a burn
+  succeeds, even if you went back before it finished. (#957)
+
+- If the workspace you save as default disappears from the refreshed list,
+  the switcher and Domains now use an available workspace. (#4565)
+
+- Retrying Copy on the dashboard or in Recent Secrets clears the earlier
+  result. If the browser refuses the new copy, the row no longer says
+  “Copied” alongside the error. (#817)
+
+- You can save your previous default workspace again if the confirmation
+  for a change never arrives. (#4565)
+
+- Copy and Open in receipt lists now work on HTTP-only localhost sites.
+  When custom domains are off, both actions use the site host. (#2685)
+
+- Workspace owners can reload missing domain details before removal. The
+  confirmation names the domain, and a pending removal no longer allows a
+  second submission or redirects owners who have left the page. (#3650)
+
+- Organization settings now help admins find the owner to ask for removal.
+  Opening Members keeps an unfinished name change and moves keyboard focus
+  to the member list. (#3650)
+
+- After you switch link domains quickly, reloading the workspace now uses
+  your last saved choice even if the first save was slow. (#4063)
+
+- When you switch workspaces and return to save another name or sharing
+  setting, a slow first save no longer replaces the newer change. (#3650)
+
+- Account settings now link to Notification Settings and Privacy Settings
+  from Profile, and to Available Regions and Why Data Sovereignty Matters
+  from Region. The links wrap on narrow screens and work by keyboard. (#3650)
+
+- Selecting the current region in Available Regions opens Your Region.
+  The link uses the same translated label as the Current badge. (#3650)
+
+- With Stay on page, the dashboard puts the link you just created first
+  and identifies its Copy button, even when another tab creates a link
+  at the same time. (#3650)
+
+- Recent Secrets now checks for new and expired links when opened from
+  the dashboard. If the list cannot load, senders can try again without
+  reloading the page. (#3650)
+
+- Returning to Notification Settings now shows the latest reveal notification
+  choice when a reply from an earlier save arrives after a change in another
+  tab. If the replies disagree and the setting cannot be checked, use Reload
+  to see the current choice. (#6)
+
+- On narrow screens, opening or reloading an account settings page now
+  brings its selected tab into view without scrolling the page. (#3650)
+
+- Dashboard and Recent Secrets now use the same short receipt reference in
+  links and their accessible names, even when rows move between groups. (#3650)
+
+- On narrow screens with enlarged text, the Markdown view buttons now wrap
+  so recipients can reach Source to copy the original text manually.
+  (#3650)
+
+- Incoming now asks before leaving a domain's settings with an unfinished
+  recipient name or email address. Cancel keeps both fields intact. (#2525)
+
+- When you return to Notification Settings during a save, the reveal
+  notification switch waits for the update and checks the saved choice
+  before accepting another change. (#6)
+
+- Brand and Delivery now keep edits made while an update is saving. A message
+  reminds you to select Update again to save the newer edits. (#816)
+
+- Dashboard and Recent Secrets now show receipts created in another tab
+  when you return before the first list finishes loading. (#4455)
+
+- Reopening Incoming settings during a save or deletion now waits for that
+  change before loading the domain again. This keeps an earlier request
+  from undoing the next edit in the same tab. (#2525)
+
+- Profile no longer shows Email Not Verified while account details load or
+  when the check fails. You can retry in place with the keyboard and keep
+  your place when the result appears. (#3650)
+
+- A delayed workspace switch after a reload no longer moves a dashboard
+  draft to another workspace, clears its recipient or shortens its
+  lifetime. (#4565)
+
+- When a page of organization Activity comes back empty despite recorded
+  events, it now retries once. You can try again or go back to the previous
+  page if it stays empty. (#3978)
+
+- Dashboard and Recent Secrets now show receipts created in another tab
+  when you return during a background refresh, even if that refresh
+  fails. (#4455)
+
+- A delayed reply from Clear Form no longer replaces a newer Incoming
+  draft, clears its recipient or shows the wrong lifetime after you
+  return to the form. (#2525)
+
+- Reopening Manage Brand during a save now waits for that save to finish
+  before loading the form. An earlier update could undo changes to the
+  delivery instructions made after returning. (#3550)
+
+- Senders can now read full recipient names in the Incoming list and
+  after selection, even when only the endings differ on a narrow
+  screen. (#2525)
+
+- Saving a new default workspace no longer moves a draft started while the
+  save is pending to another workspace, clears its recipient or shortens
+  its lifetime. (#4676)
+
+- If a language change takes effect but fails to save, Profile now
+  shows the warning beside Language. Press Tab from the picker to
+  reach Retry, even on a small screen. (#3650)
+
+- Leaving a receipt memo or pressing Enter while Recent Secrets refreshes
+  now waits for the latest memo. If it changed or the refresh failed, your
+  draft stays open so you can choose Save or Cancel. Leaving the page
+  asks before discarding a draft that still needs a decision. (#3650)
+
+- After you clear an Incoming form on a custom domain, the form waits
+  for the latest settings before you can type again. This prevents a
+  new draft from disappearing if Incoming has been turned off. (#2525)
+
+- Lite now uses the effective ``redis.uri`` from a mounted configuration
+  and requires a stable secret for external storage. Disabling authentication
+  skips unverified account expiry without stopping other scheduled jobs.
+  The web entrypoint reports whether datastore URLs are set without printing
+  them in debug logs. (!5354)
+
+- Delivery instructions with emoji now keep all 500 characters. If either
+  instruction is longer, Update takes you to the field so you can shorten it
+  without losing the end of your text. (#3550)
+
+- Create Link keeps your saved shared link domain while a workspace loads,
+  even if its domain list fails to load. (#3650)
+
+- When a guest returns to Recent Secrets and a status check fails,
+  affected links show Unknown. Use Try again to check them without
+  reloading the page. Keyboard focus returns to the list heading
+  when the check succeeds. (#3650)
+
+- On phones, the dashboard’s Privacy Options button now shows the selected
+  link lifetime. You can read or hear it without reopening the options,
+  including when you return to the dashboard. (#3650)
+
+- If Incoming becomes unavailable after a missing reference stops your
+  submission, you can copy or discard your unsent text on the page. (#2525)
+
+- Changing Secret Reveal Notifications no longer undoes a default workspace
+  or language change saved in another tab at the same time. (#6)
+
+- When Billing History fails to load, workspace owners can now reload it
+  without leaving the page. The page no longer says there are no invoices
+  or suggests upgrading after a failed request. (#3650)
+
+- If the connection drops while saving Secret Reveal Notifications,
+  Settings checks the saved choice. If the check fails, use Reload to
+  see the current setting without sending the change again. (#6)
+
+- Signing up from an invitation gets one answer when the account cannot
+  be created for a reason other than the password: the general
+  ``signup_unavailable`` message, with the option to sign in. This is
+  the answer for an address that the sign-up policy (for example
+  ``ALLOWED_SIGNUP_DOMAIN``) or the email validation refuses, whether
+  or not the address has an account. Before, such a refusal for an
+  address without an account got a ``validation_error`` on the email or
+  login field, which the invitee does not fill in. (!5368)
+- A password over 1024 bytes, or with a null character, gets the same
+  answer from an invitation sign-up whether or not the invited address
+  has an account, and the answer names the rule. Before, it was
+  reported as too short, and only for an address without an account.
+  (!5368)
+
+- A burn request for a secret that was already revealed, burned or
+  expired now answers ``success: false`` with the receipt, on API v2
+  and v3. Before, it answered ``success: true`` with no receipt, as if
+  the request burned it. The receipt of an expired secret is marked
+  expired by the request, as the receipt view marks it. The
+  ``details.title`` of a burn answer is "Secret not burned" when the
+  request burned nothing. This includes a secret that another request
+  reveals or burns while the burn runs. A guest gets this answer only
+  while the guest receipt route is on; with that route off the answer
+  is the 403 that the receipt view gives. (!5370)
+- A receipt memo can be edited only while its creator is an active
+  member with API access in the organization where the receipt is
+  filed. Before, API access in any other organization of the creator
+  was sufficient, also after removal from that organization. (!5370)
+
+- The colonel system settings response (``GET /api/colonel/config``)
+  masks the credentials in its ``features`` section: the Approximated
+  API key shows its last four characters only, and the incoming default
+  passphrase is hidden whole. Feature flags, hosts, strategies and
+  limits stay readable. A credential that the configuration reads as a
+  number, a date or a symbol is masked too, in the ``emailer`` and
+  ``mail`` sections also. (!5372)
+
+- A plan preview applies only while the account of the session is a
+  mailbox-verified colonel. After an account loses the colonel role,
+  its next request gets the actual plan and the preview is removed
+  from the session. (!5372)
+
+- Visitors are no longer refused (403) or shown an empty error (500) on
+  every page because another site on the same parent domain set a cookie
+  with commas in its value. A repeated session cookie is still refused
+  and cleared, also when the two arrive in separate ``Cookie`` header
+  lines. (!5371)
+- A multipart request with a part header that the parser cannot read,
+  such as a text part labelled ``charset=utf-16``, now gets the same 400
+  answer as other malformed multipart bodies instead of an empty 500.
+  Its log line shows the path with secret identifiers redacted, and
+  the class and the place of the parser error. (!5371)
+
+- Recipients who navigate by landmark now find one main area on the secret
+  viewing page, both before and after revealing a message. (#3650)
+
+- Canceling an invitation in Members clears the email address and resets the
+  role to Team Member. A failed send keeps both fields ready to retry. (#2227)
+
+- After a workspace is renamed, refreshing the workspace list now shows its
+  new name on the dashboard even if another workspace took the old name. (#4676)
+
+- Billing History now shows a ¥500 invoice as ¥500 instead of ¥5 and
+  preserves fractional amounts such as 10.45 HUF. (#2036)
+
+- If Manage Workspaces fails to load, owners can now reload the list
+  by keyboard. Outdated workspace names and Make default buttons stay
+  hidden until the list loads successfully. (#3650)
+
+- After a successful Create Link retry, senders who chose Stay on page
+  see their receipt without the earlier prompt to try again. (#3650)
+
+- When an invitation sign-up cannot be completed, the invitation page now
+  says so above the sign-in form and gives a way back to the sign-up form
+  without a page reload. Before, the page changed to the sign-in form with
+  only "Please sign in to accept this invitation", and the sign-up form came
+  back only after a reload. The notice is the same for every cause and does
+  not say if the invited address has an account. (!5379)
+
+- Copying a second link on the dashboard or in Recent Secrets clears the
+  first row’s “Copied” message. A delayed refusal of the first copy no
+  longer shows an error for the second link. (#3650)
+
+- If a link becomes unavailable while the reveal page is open, the page
+  now explains what happened and moves keyboard focus to the heading.
+  Recipients can still retry after a connection error. (#3650)
+
+- If you switch workspaces while a deletion finishes, you can keep editing
+  an invitation in the new workspace without being sent to Dashboard. (#2227)
+
+- Update now points to an empty or invalid brand color instead of saving
+  an earlier color, even from the Delivery tab. (#3550)
+
+- Create Workspace keeps the submitted name read-only until the request
+  finishes. If creation fails, you can edit the name and try again. (#3650)
+
+- Members keeps edits to the email address or role when an earlier invitation
+  finishes sending. It shows which invitation was sent and leaves the new
+  draft ready to send. (#2227)
+
+- Screen reader users can distinguish the copy buttons for each DNS
+  record by type, host and value during domain setup and in the admin
+  console. The field name stays available after copying. (#3650)
+
+- ``API_ENABLED=false`` no longer takes the web UI down, as it did in 0.27.1.
+  Visitors and signed-in users can create and open secrets again, and account
+  settings and the colonel console work. The setting now turns off API access
+  only: ``/api/v1`` and ``/api/v2`` answer 404, API keys and bearer tokens are
+  refused, and no new ones are issued. The web UI uses ``/api/v3``, so its guest
+  and session routes answer, also for a script that calls them the way a browser
+  does. **If you run 0.27.1 with** ``API_ENABLED=false``, **upgrading opens
+  those routes again:** callers without an account can create and open secrets.
+  To refuse that, set ``API_GUEST_ROUTES_ENABLED=false`` before you upgrade. It
+  applies to the web UI too, so a recipient has to sign in to open a link. The
+  Incoming Secrets form also works again where it is on, and has its own
+  settings. Point an uptime monitor at ``/api/v3/status``. (!5421)
+
+- Workspaces with the same name now have a short identifying code in the switcher,
+  workspace list and default workspace choices. (#4564)
+
+- If domain information fails to load during DNS setup or verification,
+  you can now use Reload to try again without leaving the page. (#3650)
+
+- Guests now see a warning if the browser cannot save recent receipts
+  or memo edits. They can retry with the keyboard without creating
+  another link. (#3650)
+
+- Guest receipt links keep their numbers when older receipts expire or
+  leave the list, including after a page reload. (#3650)
+
+- If you switch tabs while an invitation sends, the next invitation now starts
+  with a blank address and the Team Member role once the send succeeds.
+  Edits made while waiting stay in the form. (#2227)
+
+- When you cancel a plan change and choose a different billing interval,
+  a late reply can no longer replace the new price or enable Confirm
+  before the new price appears. (#2314)
+
+- The Plans page opens on the subscribed billing interval. Current and
+  Reactivate appear on the matching price. The other interval shows
+  your current price for comparison. (#3824)
+
+- After you successfully reload DNS setup or domain verification, the
+  earlier warning to try again disappears. (#3650)
+
+- If Plans cannot load your subscription, you can reload billing details
+  before changing plans. After a successful reactivation, a failed refresh
+  no longer shows the old cancellation date. (#3824, #3650)
+
+- After you refresh Organizations, the dashboard shows and sends the workspace's
+  updated lifetime limit. A shorter lifetime you chose stays selected. (#3)
+
+- Workspace owners can disable recipient email even after starting a
+  domain entry. Switching back before saving brings the draft back.
+  Saving with the list hidden keeps the previously saved domains. (#3650)
+
+- Escape closes the User menu and returns focus to its button. Tabbing
+  out also closes the menu so it no longer covers your draft. (#3650)
+
+- Sharing now marks unsaved changes beside the Save button. Editing a
+  workspace setting clears the previous save confirmation or error. (#3650)
+
+- A late 404 from Brand or Email Sending no longer takes you away from
+  the Dashboard and clears the draft you just started. (#3550)
+
+- Repeated clicks or key presses on Resend or Revoke now send only one request
+  while a workspace invitation is updating. Other invitations remain available. (#3650)
+
+- Starting checkout from Complete Migration or Upgrade prevents a second
+  click or keypress from opening a competing checkout for a different
+  billing interval. (#3650)
+
+- After a plan change, opening Workspaces updates the lifetimes you can
+  choose on the Dashboard. You no longer need to reopen Sharing first. (#3)
+
+- Email Sending now waits for you to confirm or cancel removal before
+  allowing an update, so a pending update cannot undo removal. (#3550)
+
+- If another admin has already removed a member, a delayed reply no longer
+  takes you away from your Dashboard draft. Members refreshes the list
+  after a missing member error. (#3650)
+
+- Leaving Plans while Upgrade or Complete Migration is loading no longer
+  opens checkout over a new Dashboard draft or a later plan choice. (#3650)
+
+- Opening a workspace's settings after a reload now keeps the workspace
+  switcher and Domains on that workspace, even if an earlier switch
+  finishes in the background. (#4565)
+
+- When a member removal reply is lost, Members checks the current list
+  before offering to remove the same person again. If the check fails,
+  Retry reloads the list. (#4568)
+
+- When you reopen the language menu, a delayed response to your previous
+  choice no longer closes the menu or moves focus away from the language
+  you highlighted. (#3650)
+
+- After a duplicate domain warning, editing the address or trying again
+  keeps the earlier redirect from interrupting the correction. (#3650)
+
+- Plans now checks whether cancellation is still scheduled after an interrupted reactivation and offers Reload if the status is unavailable. (#3824)
+
+- After you leave Billing, a delayed response no longer removes the
+  recipient from your Dashboard draft or changes its lifetime. (#3650)
+
+- A late settings response no longer replaces edits to Signup Validation
+  or Email Sending when a domain opens. A second update keeps the
+  previously saved signup domains or Reply-To address. (#3383, #3550)
+
+- Add Domain now asks you to choose a subdomain or the whole domain
+  before continuing with a root address ending in .com.pl or .co.at. (#3542)
+
+- Returning to a dashboard draft after visiting a workspace with stricter
+  sharing settings restores the recipient and lifetime when the original
+  workspace still allows them. (#4565)
+
+- When a role change reply is lost, Members checks the current role
+  before suggesting a retry. If that check fails, Retry reloads the
+  member list. (#4568)
+
+- A delayed sender check no longer brings back a removed sender or replaces a new Reply-To address when you edit the From Name. (#3550)
+
+- Incoming now shows the last confirmed recipients alongside unconfirmed
+  edits, even after you turn Incoming on or off. (#2525)
+
+- Signup Validation now asks you to review the latest list before saving
+  if another tab has already added or removed a domain. (#3383)
+
+- If you change your language in two tabs, reloading the first tab
+  while its save is pending no longer undoes your choice in the
+  second tab. (#177)
+
+- On narrow screens, Incoming settings show the full recipient address
+  and its Remove button without sideways scrolling. Each Remove
+  button now includes the address in its accessible name. (#2525)
+
+- Members shows who each role change or removal affected. If a later
+  change fails, the error replaces the earlier confirmation and stays
+  visible until dismissed or another change starts. (#4568)
+
+- Guests can retry saving new receipts after a temporary browser storage
+  failure without replacing earlier receipts and their memos. (#3650)
+
+- A delayed workspace rename or billing email save could clear the recipient
+  or shorten the expiry on a new Dashboard draft. Create Link now keeps the
+  choices allowed by the refreshed workspace settings. (#3650)
+
+- The Dashboard now uses your saved link domain when tab storage is full.
+  Switching domains still sends your new choice to the server. (#4063)
+
+- If another tab changes a receipt memo while an earlier save is in
+  progress, a refresh now shows the new memo alongside your queued edit.
+  Choose Save to replace it or Cancel to keep it. (#3650)
+
+- Pressing Escape in the footer region picker returns focus to its
+  button. Space reopens the list without switching regions. (#3650)
+
+- Organization Activity now counts events before looking up who performed
+  each action. New events during that lookup no longer cause Next to open
+  an empty page. (#3978)
+
+- A JSON request body with a number out of the range of a double precision
+  float (about 1.8e308) now gets a client error. Before, such a number could
+  give a 500, or keep a request busy for a long time. (!5436)
+
+- Billing Overview now asks before you leave or switch workspaces with
+  an unsaved billing email, including after a failed save. (#4465)
+
+- Guests can retry dismissing receipts with the keyboard when the browser cannot clear the list. A warning explains that receipts and memos may return on reload. (#3650)
+
+- Billing Overview shows when the current period ends without predicting
+  another charge. The countdown updates while the page is open. If a paid
+  workspace reports a canceled or past-due subscription, the badge shows
+  that status. Workspace owners can open Manage Subscription to check or
+  undo a scheduled cancellation. (!5454)
+
+- Pressing Enter on the theme button now switches between light and dark
+  mode once. Previously it switched back immediately and announced both
+  modes. (#3650)
+
+- ``bin/logship`` in ``json`` mode keeps a request log line valid JSON when it
+  cuts an identifier at the end of a path. (!5447)
+
+- Refreshing a favicon during a Brand update could let an earlier save
+  replace newer Delivery instructions. The editor now waits for the save
+  to finish before accepting another update. (#3550)
+
+- Dismissing guest receipts now leaves earlier receipts and memos intact if the browser could not load them. Guests can retry loading the list by keyboard. (#3650)
+
+- Pasting a full From address in Email Sending no longer adds the domain
+  twice. If the domain does not match, the address stays visible for
+  correction. (#3550)
+
+- If you switch workspaces or leave Billing Overview while the billing
+  portal is opening, a late reply no longer redirects you away from
+  your new page or interrupts a billing email edit. (#3650)
+
+- When you return to Members after someone accepts an invitation,
+  you can see them in the workspace member list without reloading
+  the page. (#2888)
+
+- If another editor changes or replaces a domain’s Incoming Secrets
+  settings, an old deletion prompt now asks the owner to reload and
+  review the current settings before deleting. (#2525)
+
+- If an Email Sending save reply is lost, Update and Discard now use
+  the saved sender settings. You can check again without resubmitting
+  your edits. (#3550)
+
+- If you switch to Password or Passkey while waiting for a Magic Link,
+  the confirmation now appears below the form. Your selected tab, email
+  address and keyboard focus stay in place. (#3885)
+
+- You can correct a digit in a long receipt memo without losing it when
+  you leave the field. If a memo is too long, the editor keeps the full
+  text and tells you how many characters you can save. (#3650)
+
+- Browsers that support reload warnings now ask before discarding unsaved
+  Email Sending changes when you reload or close the tab. If the settings fail to
+  load, you can retry before editing. (#4465)
+
+- Switching between light and dark mode now updates the page and the
+  keyboard toggle together, even when the browser cannot save the
+  setting. The page follows the device theme until you choose one. (#3650)
+
+- Email Sending now pauses editing while a custom sender is being
+  removed so the removal reply cannot clear new edits. (#3550)
+
+- Signed-out invitees get feedback while declining an invitation and can check an uncertain result without submitting twice. (#3885)
+
+- When your current price is no longer listed, the plan change dialog
+  compares the recurring prices in the preview. A price increase no
+  longer asks you to confirm a downgrade. (#3824)
+
+- Workspace owners can go back and select a plan again when the currency change
+  details are unavailable. Plans without a current subscription offer immediate
+  checkout without a blank billing date. (#4025)
+
+- If you leave sign-up and start a draft, a delayed signup reply no longer
+  takes you away from it. If you start over with a corrected email address,
+  Resend uses the corrected address. (#3547)
+
+- Markdown previews and revealed secrets now show which checklist items
+  are checked and which are still open. (#596)
+
+- Pricing keeps your monthly or yearly choice when you return from
+  signup or reload the page. The same plan still opens signup with
+  the interval you chose. (#4305)
+
+- You can keep typing in a receipt memo when the list refreshes. A change
+  in row order no longer interrupts the edit or saves unfinished text. (#3650)
+
+- A default workspace save waiting for a switch now keeps a newer choice
+  saved in another tab. You can review it and save again. (#4676)
+
+- When you change billing currency, the confirmation now shows the full plan
+  price in yen, won and other zero-decimal currencies. A ¥5,000 plan used to
+  appear as ¥50. The currency migration API also returns the correct formatted
+  refund amount. (#4048)
+
+- If a Markdown preview fails to load after you create a link, the page
+  now keeps the recipient and message for your next link. (#596)
+
+- In full mode, a password sign-up on a custom domain now records which
+  domain it was made on, as simple mode does. Accounts created that way
+  before stay without it, because the domain cannot be worked out later.
+  Sign-ups on the main site and with an invitation do not record a domain.
+  ``bin/ots sso backfill-issuer`` and ``bin/ots sso audit-email-domains``
+  took a recorded domain as a sign that the domain's SSO created the account.
+  They now leave the SSO identities of accounts from a password sign-up
+  unchanged and report them as "ambiguous origin" for manual review. This
+  includes accounts created in simple mode before a move to full mode. Older
+  SSO accounts with no recorded origin are handled as before. (#4980)
+
+- ``bin/ots customers show`` now prints how an account was created
+  (``provisioning_origin``) and the custom domain it was created on
+  (``signup_domain_id``, with its hostname), also with ``--json``. The runbook
+  for a changed SSO provider needs both. (#4980)
+
+- If a draft's link domain becomes unavailable, the dashboard asks you to
+  choose a replacement before you can send or retry. (#4063)
+
+- If your browser cannot copy a generated password, the receipt now
+  shows how to copy it manually. It selects the password unless you
+  have moved focus elsewhere. (#817)
+
+- Choosing the current region now closes the menu without leaving the
+  page. If a one-time value is loading or visible, switching to another
+  region asks for confirmation. (#3650)
+
+- Subscriptions on the complimentary price and on the paid price of one
+  interval now both resolve to their plan. Before, events for one of them
+  failed because the catalog did not have its price. (!5498)
+
+- A price that is added to a Stripe product now reaches the plan catalog if the
+  plan has no price for that interval and the price is active and in the
+  plan's currency. Before, it was skipped until the product itself changed or
+  the catalog was cleared. (!5498)
+
+- When you start another Incoming secret, a late reply for the earlier one
+  no longer replaces the error on your current draft. (#2018)
+
+- Workspace owners can see when a Sharing change is waiting for an earlier
+  save. Reloading with unsaved changes now asks for confirmation in browsers
+  that support the prompt. (#4465)
+
+- A change to an organization's settings no longer undoes a plan change that
+  arrives at the same time. Before, a new name, description or billing email
+  wrote back the whole organization as it was when the request started. If
+  Stripe reported a cancellation in that moment, the organization kept its paid
+  plan. The same correction applies to an owner transfer, an email change, a
+  change of billing currency, a billing email that comes from Stripe, and the
+  related operator commands. This affects installations with billing enabled.
+  (!5516)
+
+- A browser that opens a page with a query string that cannot be parsed,
+  for example a link with a stray ``%`` at the end, now gets the ``400``
+  answer as a short HTML page. Before, it got a line of JSON. The page
+  tells the person to copy the full link and try again. It shows no part
+  of the request, and it tells the browser to send no referrer. A request
+  under ``/api/`` gets the JSON answer as before. So does each client whose
+  ``Accept`` header does not name ``text/html``, or does not prefer it to
+  ``application/json``. (!5518)
+
+- When a plan preview ends because the account of the session is not a
+  mailbox-verified colonel any more, the audit log now records it as
+  ``entitlement_preview.end``, with the account, the plan of the preview and
+  the reason (``role_removed``, ``mailbox_unverified`` or
+  ``account_missing``). Before, only a log line recorded it. The event is in
+  the operator trail of the audit log, with the set and clear events, and the
+  ``entitlement_preview`` filter of the admin console shows the three
+  together. (!5521)
+
+- Incoming skips configured addresses that do not name a single mailbox
+  and refuses to create a secret for a stale invalid recipient. The email
+  CLI reports these addresses as invalid before testing delivery, and the
+  scheduled worker skips replay of raw mail to invalid recipients. (!5550)
+
+- A sign-up no longer fails when the plan selection or the page to return to
+  cannot be stored, or when the plan lookup fails. Before, the person got an
+  error, and the address could not sign up again until the leftover record
+  expired or an operator removed it. In simple authentication mode, a sign-up
+  with an unreadable invitation token now completes, and a password that cannot
+  be hashed no longer leaves a record. (!5556)
+
+- A change to a plan, back, and to the same plan again within a few minutes is
+  now applied to the Stripe subscription each time. Before, the last change
+  could show in the organization while the subscription stayed on the earlier
+  price. (!5558)
+
+Security
+--------
+
+- Unlocking an account after too many failed sign-ins no longer signs the
+  person in. The emailed unlock key lifts the lockout, and the person then
+  signs in with their own method. Before, the key alone opened a session:
+  without the passkey on an account that has no password, and on a custom
+  domain restricted to a single sign-in method. Concerns installs with
+  ``AUTHENTICATION_MODE=full``, where the lockout is on by default. (!5360)
+
+- Linking an SSO sign-in to an existing account by entering the account's
+  password now has to be finished in the browser that made the SSO sign-in.
+  Before, the linking page worked in any browser that had its address, so a
+  person who signed in with an identity that has somebody else's email
+  address could pass the page on, and the account's owner would link that
+  identity by entering their own password. Concerns installs with
+  ``AUTHENTICATION_MODE=full`` and install-wide SSO. A linking page opened in
+  another browser, or opened before the upgrade and submitted after it,
+  reports the request as expired. Starting the SSO sign-in again in that
+  browser works. (!5364)
+
+- A sign-in that is still waiting for its second factor now ends once its
+  challenge has expired (15 minutes after the session's last request), on
+  every account. Before, on an account whose only sign-in method is a
+  passkey (no password, no linked SSO identity, no magic links and no
+  recovery codes), the unfinished sign-in stayed open. The account's own
+  settings routes then accepted it without the passkey, up to removing the
+  passkey, adding another one and closing the account. Concerns installs
+  with ``AUTHENTICATION_MODE=full`` that have SSO together with passkeys
+  (``AUTH_WEBAUTHN_ENABLED``) or authenticator apps (``AUTH_MFA_ENABLED``).
+  (!5366)
+
+- A request whose query string cannot be parsed, for example a link with
+  a stray ``%`` at the end, now gets a ``400`` answer on every route.
+  Before, only ``/api/v2``, ``/api/v3`` and ``/api/incoming`` answered
+  that way. On the other routes the request failed with an empty ``500``
+  and the web server wrote the full request line to its error log. That
+  line could contain a password reset or verification key, or API v1
+  parameters sent in the query string. A ``POST`` with no
+  ``Content-Type`` and a body that cannot be parsed as form data failed
+  in the same way, and now gets a ``400`` on every route too. On
+  ``/api/v2``, ``/api/v3`` and ``/api/incoming``, some form bodies with
+  a ``Content-Type`` also gave a ``500``, and now get a ``400``. (!5410)
+
+- A custom domain can no longer be registered under a spelling that DNS
+  reads as one of the install's own hosts, or as a name under the base
+  domain of ``site.host`` or ``features.domains.default``. The check on a
+  new domain compared the name as typed. A name spelled with fullwidth
+  letters or an invisible character passed it and was registered under
+  the host's own name, so a lookup of that host found the domain, with
+  its sign-in and SSO settings. The Unicode and A-label spellings of an
+  internationalised host are compared the same way. Concerns installs
+  with custom domains enabled (``DOMAINS_ENABLED``). A domain registered
+  that way before the upgrade is not removed, and it answers for the
+  host's name until an operator removes it. ``bin/ots domains doctor
+  --all`` reports it as an ``ascii_index_conflict``, and the operator
+  commands no longer adopt one that has no organization or enter it into
+  the ASCII name index. The same goes for a domain stored under the plain
+  name of such a host, or as the ``www`` name of the base domain of
+  ``site.host`` or ``features.domains.default``. (!5374)
+
+- Changing or resetting a password now removes the account's API key, as it
+  already ends the account's other sessions and its API bearer tokens.
+  Before, a key that was read or made while someone else had access to the
+  account kept working after the password was changed. An account that uses
+  the API makes a new key in the account settings after a password change or
+  reset (``bin/ots apitoken`` on a self-hosted install). Requests with the old
+  key are refused like any unknown key: ``401``, or ``404`` from API v1. An
+  organization deletion now writes only the default workspace pointer of its
+  members, so it cannot write the old key back when it began before the
+  password changed. (!5376)
+
+- Removing a custom mail sender, or the custom domain it belongs to, no
+  longer deletes the mail provider identity that the installation's own
+  mail is sent with. A provider has one identity per sender domain. Before,
+  when a custom mail sender's address was on the domain of the
+  installation's sender address (``emailer.from``), removing the sender
+  deleted the identity for the installation as well. The same went for a
+  sender on a parent of that domain where the installation's mail depends on
+  the parent's identity (SES lets a verified domain cover its subdomains).
+  Removing a sender on the installation's sender domain, or on any parent of
+  it, now leaves the identity at the provider and reports ``kept``. Concerns
+  installs with custom mail senders
+  (``features.organizations.custom_mail_enabled``) on SES, SendGrid,
+  Lettermint or SMTP2GO. (!5381)
+
+- SSO on a custom domain uses a pending invitation only when the address is
+  not in doubt. When the identity provider reports the address as unverified
+  and nobody has proven it since, the person joins the organization with the
+  ``member`` role, as without an invitation, and the invitation stays
+  pending. They used to get the role and the scope of the invitation. An
+  organization owner can change the role in the member list. The access stays
+  limited to that domain unless its SSO settings grant organization-wide
+  access. (!5414)
+
+- A first SSO sign-in through a custom domain's provider now always gets an
+  identity row of its own. Before, when it created an account, it could
+  attach itself to a row that was stored without an issuer (before v0.26.2)
+  and belongs to another account, if that row had the same provider name and
+  user id. Later sign-ins of that person then opened the other account.
+  Concerns installs in full mode with SSO on custom domains and with rows
+  from before v0.26.2 that still have no issuer. ``bin/ots sso`` prints how
+  many rows have no issuer; its count includes GitHub, GitLab and Google
+  rows, which never have one. The upgrade does not change a row that got an
+  issuer this way before: sign-ins with it keep opening the other account
+  until an operator sets the row's ``account_id`` to the account of the
+  person who signs in with it. Sign-ins through the install's own provider
+  still add the issuer to an old row. (!5417)
+
+- A request in a language the app ships only in regional variants, such as
+  French, now gets one of those variants from the server. Before, the server
+  could use a language code that has no translations. A request that needed a
+  translated message or mail could then end with an error, or its mail was not
+  sent. In simple mode a sign-up ended with an error. So did a password reset
+  request without background jobs, but only for an address that has an
+  account. The app's own forms send a full language code and were not
+  affected. Concerns installs with ``I18N_ENABLED=true`` and Catalan, Danish,
+  French, Greek, Italian, Māori, Portuguese, Slovenian or Swedish among their
+  locales. (!5426)
+
+- An account stays with the customer record it names. When that record is gone
+  and another customer has the address, a sign-in no longer connects the two. It
+  is refused with a message to contact an administrator, also for the customer
+  who has the address now, until an operator has looked at the account. In the
+  same way, the password from simple mode is accepted only from the customer the
+  account names. Concerns installs in full mode that ran in simple mode for a
+  time after they had accounts in full mode. (!5428)
+
+- With ``AUTH_ENABLED=false``, a session from before accounts were turned off
+  now counts as signed out everywhere. Before, an administrator who was
+  already signed in kept access to the admin API until the session expired,
+  and secrets created through the v3 guest routes still belonged to the
+  signed-in customer. An administrator who was impersonating a customer could
+  not create or open secrets for up to 30 minutes. Concerns installs that
+  turned accounts off while people were signed in. The sessions are not ended:
+  they work again, within their normal lifetime, if accounts are turned back
+  on. To end them for good, run ``bin/ots session revoke-all EMAIL --force``
+  for each account or set a new ``SESSION_SECRET``. (!5430)
+
+- A request body sent as ``application/json`` now gets a 400 when it nests
+  deeper than 32 levels, the limit that form and query parameters already had.
+  Malformed JSON gets the same answer. Before, a small body that nested very
+  deep could keep a web process busy for seconds, also without a session.
+  Concerns every install. An API client is affected only if it sends JSON that
+  nests deeper than 32 levels. (!5431)
+
+- A domain name longer than the 253 characters that DNS allows is now refused
+  before it is parsed. This covers the share domain of a new secret, a custom
+  domain that is added, the signup and SSO allowlists of a custom domain, and
+  the domain of an email address that is masked for a log line. Before, a very
+  long name could keep a web process busy for seconds, also without a session.
+  Concerns every install. (!5438)
+
+- A statement that fails on the auth database is now logged without its values,
+  which can be credentials such as recovery codes, or email addresses. The
+  database's error message no longer repeats the statement, the conflicting key
+  or the row. Concerns installs in full authentication mode. After the upgrade,
+  check the application logs that you keep or forward, and Sentry if you use it,
+  for older auth database errors and SQL statements, and delete them.
+  PostgreSQL's own server log is not affected by this change: by default it
+  still records failed statements with their values. (!5440)
+
+- Full authentication mode on PostgreSQL: when the database server is in UTC, the
+  pause between two password reset, unlock or sign-in link emails, and the end of
+  an account lockout, no longer depend on the time zone of the application's
+  host. On a host in another zone, the pause was skipped or lasted for hours, and
+  a lockout ended early or late. On such a host, stop the old version before you
+  start the new one, and keep the host's zone the same. A database server that is
+  not in UTC is not changed: the application logs a warning when its zone differs
+  from the host's. To end that difference, stop the application, run ``UPDATE
+  account_otp_keys SET last_use = LOCALTIMESTAMP`` on the auth database as the
+  application's user, and start the application with the server's zone in ``TZ``.
+  (!5443)
+
+- A slow mail server no longer keeps other people from signing in while it
+  answers requests for a sign-up, password reset, unlock, sign-in or repeated
+  verification link. Concerns installs in full authentication mode that send
+  email without the job queue. With SQLite as the auth database, one slow answer
+  was enough. (!5445)
+
+- The identifier in a link is now cut from logged paths in more cases: on the
+  admin pages for a single secret, and when the route name in the path is in
+  upper case or percent-encoded. This applies to the request log, to
+  ``bin/logship`` and to the example Caddyfile. In the example, a logged path
+  now also ends at its first percent sign or backslash. Installs with a
+  Caddyfile of their own that is based on the example keep the earlier filter
+  until it is copied over. (!5447)
+
+- The log lines for admin requests that the host or network allowlist refuses no
+  longer contain the identifier of a secret. (!5447)
+
+- An account whose password is still stored from simple mode is now asked for
+  it before its password is changed, a passkey is added or removed or the
+  account is closed, also when MFA is off. Before, an install in full mode
+  with MFA off, the default, did not ask such an account for its password, so
+  a session was enough for these changes. The account settings now treat such
+  an account as one that has a password. Concerns installs that moved from
+  simple to full mode, for people who have not signed in with their password
+  since and are signed in by an emailed link, SSO or a passkey. An account
+  without any password is not asked, as before. (!5450)
+
+- The admin pages for failed emails and failed session clean-ups no longer
+  show a value that is enough to act as somebody. The list and the details of
+  failed emails showed the sign-in, reset, verification, invitation and secret
+  links or the tokens they are made from. A rule that hides the body of a
+  sign-in or reset email in the details existed, but it had no effect on the
+  messages that the application queues. Failed session clean-ups showed the
+  id of a live session. All of these are now replaced by a note. Recipient,
+  sender, template and subject are still shown, and a replay still sends the
+  original message. ``bin/ots queue dlq list`` shows the same shortened text;
+  ``bin/ots queue dlq show`` still prints the whole message. (!5451)
+
+- The admin page for a session no longer shows a value that is enough to act
+  as the person the session belongs to. The raw data listed the value of every
+  entry but the CSRF token. That included stored key names that contain the
+  session id, the state of an SSO sign-in that is under way, and return paths
+  that can contain a token.
+  Only the values that support work needs are shown now, and every other one is
+  replaced by ``[redacted]``. The name of each entry is still shown. The same
+  applies to ``details.data`` in ``GET /api/colonel/sessions/:session_handle``.
+  ``bin/ots session inspect`` still prints the values, with long ones
+  shortened. (!5453)
+
+- The admin allowlists now also decide where the colonel role counts. A colonel
+  can act in any organization without being a member, and that worked on the
+  organization and domain APIs from any hostname and network, also where
+  ``ADMIN_ALLOWED_HOSTS`` or ``ADMIN_ALLOWED_CIDRS`` refused the admin pages.
+  On such a request a colonel now reaches only the organizations they are a
+  member of, with their role there, and an impersonation ends. Nobody is
+  signed out, and ``bin/ots`` is not affected.
+  The host list is active without configuration on an install with a public
+  hostname, so a colonel who works in other people's organizations on a custom
+  domain has to do that on the main hostname. With
+  ``ADMIN_ALLOWED_HOSTS=*`` and no network list nothing changes. (!5455)
+
+- Updated nokogiri to 1.19.8, which fixes GHSA-gqcm-cgjr-rj43,
+  GHSA-6hw9-9f4r-6qjx and GHSA-m2m9-x8hc-cr69. (!5462)
+- Updated omniauth_openid_connect to 0.8.2, which fixes GHSA-f933-58j6-h68w
+  and GHSA-v3c3-mm3g-r46r. (!5462)
+- Updated axios to 1.22.0, which fixes GHSA-26pv-57r2-4g6r, and the build and
+  test tools that have open advisories. (!5462)
+
+- A colonel now has to confirm the password (step-up) for the same actions on
+  the organization and domain APIs as in the Admin area: changing or removing a
+  member, inviting one or resending the invitation, deleting an organization,
+  removing a domain and deleting a domain config. The colonel role permits these in any organization, and those
+  routes did not ask. Open the step-up window in the Admin area first. A colonel
+  whose own role there permits the action is not asked, and customers see no
+  change. A colonel's API token can no longer delete another organization's
+  domain config. (!5460)
+- Adding a member to an organization in the Admin area now asks for step-up, as
+  changing a role does. A script that calls
+  ``POST /api/colonel/organizations/:org_id/members`` needs a live window from
+  ``POST /api/colonel/elevation`` first. With
+  ``COLONEL_ELEVATION_ENABLED=false`` nothing asks for step-up. (!5460)
+
+- The network lists of a custom domain's homepage are checked for size before
+  they are parsed. A list with more than 1,000 entries, repeats included, or an
+  entry longer than 100 characters is refused right away. The limit of 100
+  distinct ranges per list has not changed. (!5461)
+
+- The server no longer waits for a pass phrase when it reads an encrypted
+  certificate or key. OpenSSL asked for one on the terminal, and the server
+  process stopped answering until somebody typed it. Such a value now gets the
+  error of an unreadable one. This applies to SAML and passkeys, on installs
+  where the application runs with a terminal or an open stdin, as in the Docker
+  Compose files. A private key in the configuration has to be stored without a
+  pass phrase: starting the server on a terminal and typing it no longer works.
+  (!5464)
+- A SAML IdP certificate longer than 16 KB is refused before it is read. An RSA
+  certificate is 1 to 3 KB. (!5464)
+
+- The Microsoft Entra ID tenant ID of a custom domain has to be a UUID, the
+  directory ID that the Entra admin center shows. Saving SSO settings accepted
+  any text, although the connection test did not. A saved config with another
+  value, such as ``common``, can no longer be used to sign in: visitors return
+  to the sign-in page with a message, and the domain's owner has to save the
+  directory ID instead. Sign-in then works for the accounts of that one
+  directory. Install-wide Entra sign-in (``ENTRA_TENANT_ID``) has not
+  changed. (!5467)
+
+- Before HTML parsing, the plain-text sanitizer keeps the first 4,096
+  characters and the email sanitizer rejects input over 512 characters.
+  If the parser raises ``ArgumentError``, both sanitizers return empty text
+  by default. Secret sharing rejects an oversized or unparseable recipient
+  without selecting a later address. A failed memo parse leaves the saved
+  memo unchanged. An explicit empty memo still clears it. (!5468)
+
+- With frontend diagnostics on, the browser sends a sample of page loads and
+  navigations to Sentry as performance events. Two parts of such an event had
+  the address of the page as it was: the route and query parameters attached to
+  it, and the names of the page load steps. They are now redacted like the
+  event's URL. Route parameters always show ``[REDACTED]``, so a Sentry search
+  on ``params.*`` or ``url.path.parameter.*`` finds no values. Events that
+  Sentry already stored do not change; delete them there if you do not want to
+  wait for the retention period. (!5471)
+
+- The full Docker Compose stack now tells the app that the bundled Caddy is in
+  front of it. Before, the app saw Caddy's address for every visitor, so each
+  limit per IP address was one limit for the whole site and one visitor could
+  use it up for everyone. ``TRUSTED_PROXY_ENABLED`` now defaults to ``true`` in
+  that stack. A ``false`` in ``.env`` still wins, so remove that line. Visitors
+  on private addresses do not change: the app still sees Caddy's
+  address for all of them. (!5473)
+- Network lists such as ``ADMIN_ALLOWED_CIDRS`` in the full Docker Compose stack
+  are now compared with the visitor's own address, except for visitors on
+  private addresses, who still appear as Caddy. Tailscale IPv4 addresses
+  (``100.64.0.0/10``) are compared as they are: list that range if you use it.
+  An entry for the Docker network admits every visitor on a private address, and
+  also outside visitors whom Docker shows as its gateway (see
+  ``docker/README.md``). Do you need the Admin area from a LAN or VPN with
+  private addresses? Then keep that entry. Otherwise replace it with the ranges
+  you do use. Do not leave the list empty: an empty list turns the network check
+  off. (!5473)
+- The rate limits in ``etc/examples/Caddyfile-example`` now count per client.
+  Their key was not a placeholder that Caddy knows, so all clients shared one
+  limit. If you copied that file, change ``key {remote_ip}`` to
+  ``key {client_ip}``. (!5473)
+- ``etc/examples/Caddyfile-example`` no longer lets a client on a private
+  address choose its own IP address. Only loopback may name the client by
+  default. If a load balancer, CDN or tunnel is in front of Caddy, set
+  ``CADDY_TRUSTED_PROXIES`` to its address ranges; without that, Caddy reports
+  that proxy as the client. The proxy has to send ``X-Forwarded-For``, because
+  ``X-Real-IP`` is no longer read. Country headers are accepted from those proxies
+  only, and request headers with an underscore in the name are dropped. (!5473)
+- ``/health`` through ``etc/examples/Caddyfile-example`` answers 403 to clients on
+  private addresses. Point a load balancer or monitor that used it at the app
+  directly, or at ``/api/v2/status``. (!5473)
+
+- A custom domain with characters that no domain name has (quotes, spaces,
+  slashes, colons, ``@``) is refused, with the reason. A share domain with such
+  characters is ignored, and the link is made on the domain the visitor is on.
+  Before, such a name could become part of a secret link and of the email that
+  carries the link. Letters of any script, digits, hyphens, underscores and
+  dots work as before. (!5476)
+
+- HTML emails escape every link address and the product name. (!5476)
+
+- A member who is removed from an organization stays removed when a role
+  change or a plan change runs at the same moment. Before, that change could
+  store the membership again, and the person kept access without being in the
+  member list. A plan change can also no longer undo a role change that is
+  made while it runs. (!5480)
+
+- The request path in log lines no longer shows the key of a secret, receipt
+  or invitation link, or the token of a link that connects an SSO identity to
+  an account. These lines still wrote the path as it came in: the ``Auth``
+  logger, unhandled errors on web pages, and debug lines of the identity check
+  and API v1. They now show ``[REDACTED]`` in place of the key. (!5481)
+
+- When error reporting is on, debug lines name a reported error by its event
+  id. Before, they printed the whole report, with the request in it. (!5481)
+
+- The incoming secrets rate limit counts per recipient only for a configured
+  recipient. Before, any recipient value in a request, of any length, got its
+  own counter in the datastore. Submissions with an unknown recipient still
+  count against the client address. (!5483)
+
+- In simple authentication mode, the sign-in rate limit uses at most the first
+  320 characters of the submitted login for its counters and log lines. Before,
+  there was no limit on the length. (!5483)
+
+- An invitation that is accepted and revoked at the same moment is now
+  either accepted or revoked. Before, the person could stay in the
+  organization as a member that the member list did not show and nobody
+  could remove. An administrator who revokes too late is told so. (!5485)
+
+- With diagnostics on, errors and performance events go to Sentry with the
+  tokens in links redacted. This missed an address that has another path in its
+  query with encoded slashes, as in the sign-in link on the invitation page. It
+  also missed the pages that connect an SSO identity to an account. The browser
+  and the server now redact both. Events that Sentry already stored do not
+  change; delete them there if you do not want to wait for the retention
+  period. (!5487)
+
+- A sign-in link sent by email now signs a person in directly only in the
+  browser that requested it. In any other browser the page shows the address
+  of the account and waits for the person to confirm. A link that was
+  requested on a custom domain and opens on the main site asks for this
+  confirmation too. Before, the link signed
+  in every browser that opened it, so a person who followed someone else's
+  link could be signed in to an account that is not theirs without notice.
+  The sign-in request also needs the CSRF token now. Concerns installs with
+  ``AUTH_EMAIL_AUTH_ENABLED=true``. (!5492)
+
+- Signing up from an invitation now follows the sign-in setting of the site it
+  is opened on. Before, a custom domain with sign-in off refused password
+  sign-in but still created a password account and signed the person in when
+  they signed up from an invitation there. Sign-in is off on a custom domain
+  until its owner turns it on. The invitation stays valid, and the invitation
+  page offers SSO if the domain has it, or says that sign-in is not available.
+  With ``AUTH_SIGNIN=false``, the main site also refuses sign-up from an
+  invitation, and the page offers the platform's SSO if it is set up and the
+  site's method restriction permits it. The sign-up setting does not affect
+  invitations. (!5491)
+
+- Only an organization's owners and admins can invite a person as an admin,
+  or resend such an invitation. A member with an individual
+  ``manage_members`` grant could do both, although the invite form did not
+  offer the role. That member can still invite members. (!5495)
+
+- Checkout no longer sells a plan at its complimentary $0 price. When a Stripe
+  product had a $0 price and a paid price for the same interval, the plan
+  catalog kept only one of them, and it could be the $0 one. Checkout and the
+  plans page now use only the paid price, and plan changes and currency
+  migrations refuse the $0 price. An operator can still put it on a
+  subscription in the Stripe Dashboard. A price is complimentary when its
+  amount is zero or its metadata has ``complimentary`` set to ``true``.
+  (!5498)
+
+- In full authentication mode, requests for an account unlock email are limited
+  to 10 per hour for each client network and 30 per hour for each submitted
+  address. Before, there was a limit only on the emails to one account, so one
+  client could have unlock emails sent to many accounts. A request over the
+  limit gets a 429 response for one hour. The new
+  ``UNLOCK_ACCOUNT_REQUEST_RATE_LIMIT_*`` variables change the limits or turn
+  them off. (!5500)
+
+- One address now receives at most 10 notices of each kind per hour about a
+  password change, a new sign-in, two-factor authentication, a role change or a
+  removal from an organization. It receives at most 30 per hour about revealed
+  secrets, and 30 about secrets that are about to expire. Before, these notices
+  had no limit, so a person could fill the inbox of an address that is not
+  theirs. The action itself is never refused, but the owner of many secrets gets
+  no notice for those above the limit. The new ``NOTICE_EMAIL_LIMIT_*`` variables
+  change the limits or turn them off. (!5502)
+
+- When a session gets a new ID, it now also gets a new CSRF token. This applies
+  to a password change, two-factor sign-in and setup, re-authentication, the
+  admin step-up and sign-up from an invitation. Before, a token from the earlier
+  session ID continued to work. If another tab is open, or another request is
+  in progress, at that moment, the next change can fail one time with a "403"
+  error. The second attempt works. (!5505)
+
+- The ``participation_gc`` maintenance job no longer removes live invitations
+  from an organization's list. Before, with ``auto_repair`` on, the owner could
+  not see or revoke such an invitation, but its link continued to work until it
+  expired. The job now also finds expired invitations and, with ``auto_repair``
+  on, deletes them. It and the ``phantom_cleanup`` job also no longer remove
+  live members, domains and receipts that an earlier version stored in a
+  different form. These jobs are off by default. (!5508)
+
+- When the server fetches an SSO discovery document, SAML identity provider
+  metadata or a custom domain's icon, the status line and headers of the
+  response now have a size limit (64 KiB). Before, only the body had a limit, so
+  a remote server could make the application use much memory with a header that
+  did not end. The body limit now also applies to data after the end of a gzip
+  stream and to the body of a redirect. These requests now ask for an
+  uncompressed response. (!5511)
+
+- An email address must now be one single mailbox. Before, sign-up and other
+  forms accepted some addresses that mail software reads as several addresses
+  or as a different one, so the server could send mail to an address that it
+  had not checked. This affects installations and custom domains that limit
+  sign-up to certain email domains. Such an address is now refused, and no
+  mail is sent to one that is already stored. (!5513)
+
+- Added defensive request-size limits. The V2 and V3 secret API now bounds the
+  number of recipient entries it examines (up to 10) when creating a secret; a request
+  whose only usable address falls beyond the bound is rejected with a recipient
+  validation error rather than creating a secret with no recipient. A new
+  app-wide maximum request body size is enforced with a 413
+  (``site.middleware.max_request_bytes``, a positive byte count that defaults to
+  a value derived from the configured secret size). The bundled Caddyfile
+  example also raises its request header limit to 64 KiB for SSO. Ordinary
+  requests are unaffected. (!5520)
+
+- Two request forms let a caller without credentials (a guest) pass a guest
+  route setting (``site.interface.api.guest_routes``) that was off. ``GET
+  .../secret/:identifier`` with ``continue=true`` revealed a secret while
+  ``reveal`` was off, and ``POST .../secret/:identifier/reveal`` without
+  ``continue`` showed the secret view while ``show`` was off. On the V2 and
+  V3 routes, these requests now need the two settings, and get ``403`` with
+  the ``GUEST_..._DISABLED`` code of the setting that is off. ``PATCH
+  /api/v2/receipt/:identifier`` gives a guest the same ``403`` while
+  ``receipt`` is off; a guest could not update a receipt before, and cannot
+  now. A request with credentials that the route reads does not change, and
+  nothing changes while the settings are on, which is the default. (!5574)
+
+- The secret status routes (``GET .../secret/:identifier/status`` and ``POST
+  .../secret/status``, V2 and V3) answered a guest while ``show`` or all
+  guest routes were off. A status answer is the secret view without the
+  value, so these routes now need ``show`` and give a guest the same ``403``
+  while it is off. The V3 status routes read a session only: with ``show``
+  or all guest routes off, a request with an API key or with a bearer token
+  is refused there too. With a bearer token, read ``GET
+  /api/v3/secret/:identifier``. With an API key, use the V2 status routes.
+  (!5574)
+
+- An SSO sign-in now limits the length of the email address and the identity
+  that it stores. A new account needs an address of at most 255 bytes, which is
+  the limit that a password sign-up already has. A longer one gets the message
+  about an invalid email address. A new SSO identity needs a user identifier of
+  at most 1024 bytes and an issuer of at most 1280 bytes. A longer one is
+  refused, also when a signed-in user connects it in the account settings.
+  Before, one sign-in could write megabytes to the auth database, and on SQLite
+  other sign-ins waited for that write. Concerns installs with
+  ``AUTHENTICATION_MODE=full`` and SSO, mainly those where organizations
+  configure their own provider. Identities that are already connected keep
+  working, whatever their length. One exception: a domain with a list of allowed
+  email domains also refuses an address of more than 255 bytes from an identity
+  that is already connected. (!5540)
+
+- The request that starts an SSO sign-in no longer leaves its parameters or the
+  address of the previous page in the session. Before, the session stored them
+  whatever their length, so a visitor without an account could make a stored
+  session very large. With Google, the ``state`` value that protects the sign-in
+  is now always random; before, a ``state`` parameter in the request replaced
+  it. Concerns installs with ``AUTHENTICATION_MODE=full`` and SSO. The sign-in
+  works as before. (!5545)
+
+- The refusal of a request that carries the session cookie more than once now
+  has a limit on its size. The refusal tells the browser to delete the repeated
+  cookies, for each cookie name, domain and path in the request. Before, one
+  request with many names and a long path could make a response large enough to
+  use up the memory of a web worker, without an account. Each such request is
+  still refused, and one refusal still clears the repeated cookies of an ordinary
+  browser. Concerns installs where ``site.middleware.cookie_tossing`` is on,
+  which is the default. (!5547)
+
+- The single sign-on and incoming secrets settings of a custom domain now have
+  length limits. An organization administrator could save very long values, and
+  the server loaded them for each visitor of that domain. A request to save
+  or test SSO settings is refused when a value is too long: 100 characters for
+  the display name, 255 bytes for the tenant ID, 1024 for the client ID, 4096
+  for the client secret, 1280 for the OIDC issuer, 1024 for the SAML EntityID,
+  2048 for the SAML sign-in and metadata URLs, 32 KB for the list of allowed
+  email domains and 8 KB for the list of callback origins. The display name of
+  an incoming secrets recipient is cut at 100 characters, also on the page when
+  it was saved before. Saved SSO settings with a longer value keep working and
+  can be switched off. Any other change to them, and switching them on again,
+  needs a shorter value. (!5555)
+
+- The plan selection that a sign-up in full authentication mode keeps until the
+  first sign-in now has a limit on its size. A plan or billing interval of more
+  than 1,024 bytes is ignored, and the query string of the request is not
+  stored. (!5556)
+
+- A session that ended by a logout or a revoke now stays ended when another
+  request of the same session is still in progress. Before, a copy of the old
+  session cookie could be accepted for a short time after the logout, and a
+  request that changes the session ID, such as a password change, could continue
+  the ended session under a new ID. (!5561)
+
+- ``bin/ots customers sync-auth-accounts`` now gives an account in full mode the
+  current address of its customer. Before, an address that was changed while the
+  install ran in simple mode stayed the old one in the auth database, and whoever
+  has the old mailbox could still reset the password of the account. Emailed
+  links that were sent to the old address stop working. Concerns installs that
+  ran in full mode, then in simple mode, and then in full mode again: run the
+  command once more after the upgrade. (!5562)
+
+- When the email address of an account changes, the links that were emailed to
+  the old address now stop working: password reset and account verification,
+  and in full mode also sign-in and unlock. Before, a link that was still open
+  could be used after the change. This is so when the owner changes the address,
+  when an operator does it with ``bin/ots customers change-email`` or in the
+  admin console, and when ``bin/ots customers doctor --repair`` corrects the
+  address in the auth database. Ask for a new link at the new address. (!5564)
+- In simple mode, a verification link that was emailed before the site ``SECRET``
+  was changed no longer verifies the account. Signing in, or signing up again
+  with the same address, sends a new link. (!5564)
+
+- A change of email address, and an invitation to an organization, now refuse an
+  address that would be stored as a different one. This is the case for a few
+  letters outside ASCII, such as ``ß``, which is stored as ``ss``, and the Greek
+  ``ς``, which is stored as ``σ``. Before, the link was mailed to the address as
+  it was typed, and the account got the other address. A confirmation link for
+  such an address that is still open no longer works. An invitation that was
+  sent before the upgrade still works until it expires: revoke it if it went to
+  such an address. ``bin/ots customers change-email`` refuses these addresses
+  too. (!5576)
+
+- In full authentication mode, a completed password reset now also ends the lock
+  that follows too many wrong passwords, and starts their count again. Before,
+  the new password was refused until the lock ended, up to a day later, or was
+  removed with the emailed unlock link. The length of the lock and the number of
+  wrong passwords that start it are the same as before. (!5580)
+
+Documentation
+-------------
+
+- The generated OpenAPI documents now list the ``429`` answer of the V2 and
+  V3 burn routes. A burn with a passphrase counts wrong attempts, as a
+  reveal does, and answers ``429`` when the limit is reached. (!5574)
+
+AI Assistance
+-------------
+
+- Claude and Codex helped implement, test and review much of this release.
+  Claude assisted with the ``onetimesecret-lite`` image, the API and guest
+  route settings, sign-in, sign-up, sessions and SSO, invitations and member
+  roles, account address changes, custom domain and sender checks, the admin
+  area, plan changes and prices, request and rate limits, and what logs and
+  error reports show, and prepared these notes. Codex assisted with
+  the dashboard, receipt lists and memos, workspaces and their settings,
+  Incoming Secrets, billing pages, regional sign-in, and keyboard and small
+  screen use. The contributing commits record the details.
+
+`Contribution records <https://gitlab.com/onetimesecret/onetimesecret/-/compare/v0.27.1...v0.27.2>`__.
+
 .. _changelog-0.27.1:
 
 0.27.1 — 2026-12-25
@@ -960,9 +2243,11 @@ Security
 - The v1 API refuses Basic auth from a suspended account, with the response
   a wrong token gets; unsuspending restores access with the same token. The
   development-only ``dev_`` Basic auth strategy refuses one too.
+  (GHSA-7266-mq6v-gjjm)
 - In full mode, a suspended account can no longer use a session that Rodauth
   signed in without the app's own sign-in step: one started by an email
   verification link, or one waiting for its second factor.
+  (GHSA-7266-mq6v-gjjm)
 - Suspending an account revokes the tokens it granted through the OAuth/OIDC
   provider, and suspending it again reruns the revocation. Unsuspending does
   not restore them: the relying party asks for consent again. The CLI, the
@@ -974,32 +2259,33 @@ Security
   export ``AUTHENTICATION_MODE=simple``), and exits non-zero when it could
   not check the grants. The grant revocation and the Rodauth session check
   above find an account without an ``external_id`` by its email, as sign-in
-  does.
+  does. (GHSA-7266-mq6v-gjjm)
 - In full mode, the simple-mode sign-in, sign-up and password reset handlers
   under ``/auth`` answer 404 and the simple-mode reset logic refuses. A path
   that reached them only after decoding skipped full mode's second factor,
   lockout and session revocation. A signed-in session without a Rodauth
   account is refused (see the upgrade note above).
+  (GHSA-75xm-v358-9rw4)
 - A request whose decoded path (``%2f``, ``%2e``, backslashes, ``..``
   segments) belongs to a different mounted application than the path as sent
   gets 400, as does a path over 4096 bytes or one whose decoded forms keep
-  changing or grow far beyond its own size.
+  changing or grow far beyond its own size. (GHSA-75xm-v358-9rw4)
 - CSRF exemptions, the ``/health`` private-address check, the colonel host
   and network allowlists and the read-only guard on an impersonating session
-  apply to every decoded form of the path.
+  apply to every decoded form of the path. (GHSA-75xm-v358-9rw4)
 - A member scoped to one custom domain sees and can choose only that domain
   as the domain context, in the bootstrap data and through
   ``update-domain-context``. The DNS widget token gives such a member the
   install's answer for a sibling domain, and adding a domain needs an
   org-wide membership (403). Domains of archived organizations are no longer
-  listed or accepted as the domain context.
+  listed or accepted as the domain context. (GHSA-76f4-cqvj-7mvh)
 - A domain's SSO settings list only the verified email domains the member
   can access. Creating, changing or deleting them needs an organization-wide
   membership (403); reading them, testing the connection and running
   diagnostics stay available, and diagnostics report activation as
   ``not_permitted`` for a domain-scoped member. A site operator acting
   without a membership is not refused. Settings saved before the upgrade
-  stay in effect (see the upgrade note above).
+  stay in effect (see the upgrade note above). (GHSA-76f4-cqvj-7mvh)
 - SSO token exchanges now reject cross-origin redirects after the ``oauth2``
   2.1.0 update (GHSA-h4fh-g8xf-8255). ``webauthn`` 3.4.5 fixes passkey origin
   validation and unsafe CBOR decoding (GHSA-97v8-p42x-qfhv,

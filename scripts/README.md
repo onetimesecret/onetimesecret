@@ -13,7 +13,7 @@ Utility and operational scripts for Onetime Secret.
 
 CI workflows run scripts from both `scripts/` and `.github/scripts/`.
 The `tools/testsuite/` suite tests CI scripts via `bin/testsuite run`.
-The container's s6 service definitions are in `docker/s6/`.
+The lite image's s6 service definitions are in `docker/s6/`.
 
 ## Build server hook
 

@@ -123,33 +123,39 @@ module AccountAPI::Logic
           # Use existing customer attributes
           @customer_role = @cust.role || 'customer'
         else
-          # New account creation proceeds normally
+          # Read and compute all that a request can make fail before the
+          # record is written. A step that raises after that leaves the record
+          # of a sign-up that was answered with an error: it has no password,
+          # and every later sign-up for the address is taken as a duplicate.
+          credentials         = Onetime::Customer.new.update_passphrase(password)
+          custom_domain       = if display_domain
+                                  Onetime::CustomDomain.load_by_display_domain(display_domain)
+                                end
+          # The provisioning origin is lifecycle/audit metadata only:
+          # capabilities are governed by org role.
+          provisioning_origin = if invite_token_given?
+                                  'invite'
+                                elsif custom_domain
+                                  'domain_signup'
+                                else
+                                  'canonical_signup'
+                                end
+
           @cust = Onetime::Customer.create!(email: email)
 
-          cust.update_passphrase password
+          cust.passphrase            = credentials.passphrase
+          cust.passphrase_encryption = credentials.passphrase_encryption
 
           # New accounts default to 'customer' role. Colonel promotion
           # is handled exclusively via CLI: bin/ots customers role promote user@example.com
           @customer_role = 'customer'
 
-          cust.verified    = @autoverify
-          cust.verified_by = 'autoverify' if @autoverify  # Track verification method
-          cust.role        = @customer_role
-
-          # Capture the signup domain for re-verification and background jobs,
-          # and record the provisioning origin as lifecycle/audit metadata.
-          # Origin is metadata only — capabilities are governed by org role.
-          custom_domain            = if display_domain
-                            Onetime::CustomDomain.load_by_display_domain(display_domain)
-                          end
+          cust.verified            = @autoverify
+          cust.verified_by         = 'autoverify' if @autoverify  # Track verification method
+          cust.role                = @customer_role
+          # The signup domain is kept for re-verification and background jobs.
           cust.signup_domain_id    = custom_domain.identifier if custom_domain
-          cust.provisioning_origin = if params['invite_token'].to_s.strip != ''
-                                       'invite'
-                                     elsif custom_domain
-                                       'domain_signup'
-                                     else
-                                       'canonical_signup'
-                                     end
+          cust.provisioning_origin = provisioning_origin
 
           cust.save
 
@@ -199,6 +205,12 @@ module AccountAPI::Logic
       end
 
       private
+
+      # Whether the request names an invitation. The value is not validated
+      # here, so a String that is not valid UTF-8 must not raise.
+      def invite_token_given?
+        params['invite_token'].to_s.scrub('').strip != ''
+      end
 
       def form_fields
         { email: email }

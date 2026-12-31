@@ -78,6 +78,16 @@ RSpec.describe V1::Logic::Secrets::BaseSecretAction do
     end
   end
 
+  describe '#process_recipient' do
+    it 'rejects an oversized address instead of selecting a prefix or the next entry' do
+      address = 'user@example.co'.rjust(512) + '.uk'
+      base_params['recipient'] = [address, 'next@example.com']
+      expect { subject.process_params }.to raise_error(OT::FormError) do |error|
+        expect(error.field).to eq('recipient')
+      end
+    end
+  end
+
   describe '#validate_recipient' do
     context 'with valid recipient' do
       it 'passes validation for valid email' do
@@ -337,6 +347,28 @@ RSpec.describe 'V1 BaseSecretAction process_share_domain' do
     V1ShareDomainTestAction.new(sess, cust, { 'share_domain' => payload_share_domain, 'recipient' => [] })
   end
 
+  # The pool lookup compares the host without a port, so a name with text
+  # after a colon must be refused before it.
+  context 'a link-pool host followed by more text' do
+    include V1LinkPoolConfigHelper
+
+    around { |example| with_link_domains(%w[short.example.com]) { example.run } }
+
+    it 'records the pool host itself (control)' do
+      subject = build_v1_ingest_subject(payload_share_domain: 'short.example.com', anonymous: true)
+      subject.send(:process_share_domain)
+      expect(subject.share_domain).to eq('short.example.com')
+    end
+
+    ['short.example.com:@other.example.net', 'short.example.com:x" y.example.net'].each do |name|
+      it "does not record #{name}" do
+        subject = build_v1_ingest_subject(payload_share_domain: name, anonymous: true)
+        subject.send(:process_share_domain)
+        expect(subject.share_domain).to be_nil
+      end
+    end
+  end
+
   context 'a valid, non-default custom domain in the payload' do
     before do
       allow(Onetime::CustomDomain).to receive(:valid?).with('secrets.acme.com').and_return(true)
@@ -353,6 +385,16 @@ RSpec.describe 'V1 BaseSecretAction process_share_domain' do
       subject = build_v1_ingest_subject(payload_share_domain: 'secrets.acme.com', anonymous: true)
       subject.send(:process_share_domain)
       expect(subject.share_domain).to eq('secrets.acme.com')
+    end
+  end
+
+  context 'a share_domain longer than a DNS name' do
+    it 'leaves @share_domain nil without reading the name with PublicSuffix' do
+      subject = build_v1_ingest_subject(payload_share_domain: "#{'a.' * 5_000}example.com", anonymous: true)
+      expect(PublicSuffix).not_to receive(:valid?)
+
+      subject.send(:process_share_domain)
+      expect(subject.share_domain).to be_nil
     end
   end
 

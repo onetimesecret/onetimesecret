@@ -10,6 +10,8 @@ import { SCOPE_PRESETS } from '@/types/router';
 import type { LayoutProps } from '@/types/ui/layouts';
 import { RouteRecordRaw, type RouteLocationNormalized } from 'vue-router';
 
+import { pricingInterval } from './pricingInterval';
+
 // Extend RouteRecordRaw meta to include our custom componentMode
 declare module 'vue-router' {
   interface RouteMeta {
@@ -127,18 +129,12 @@ export function redirectAuthenticatedToPlans(to: RouteLocationNormalized) {
   if (!authStore.isAuthenticated) return true;
 
   const query: Record<string, string> = {};
-  // Route params are scalar, but query params can arrive as arrays
-  // (?interval=a&interval=b). Collapse to the first value so the
-  // string ops below never see an array and throw mid-navigation.
+  // As with the interval, prefer the path and take the first repeated query value.
   const rawProduct = to.params.product ?? to.query.product;
   const product = Array.isArray(rawProduct) ? rawProduct[0] : rawProduct;
-  const rawInterval = to.params.interval ?? to.query.interval;
-  const interval = Array.isArray(rawInterval) ? rawInterval[0] : rawInterval;
+  const interval = pricingInterval(to);
   if (product) query.product = product;
-  if (interval) {
-    const yearAliases = ['year', 'yearly', 'annual'];
-    query.interval = yearAliases.includes(interval.toLowerCase()) ? 'yearly' : 'monthly';
-  }
+  if (interval) query.interval = interval;
 
   return { path: '/billing/plans', query };
 }
@@ -196,7 +192,6 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.TITLES.help',
       requiresAuth: false,
-      availableWithoutApi: true,
       layout: TransactionalLayout,
       layoutProps: {
         displayMasthead: true,
@@ -213,8 +208,8 @@ const routes: Array<RouteRecordRaw> = [
     beforeEnter: redirectAuthenticatedToPlans,
     meta: {
       title: 'web.TITLES.pricing',
+      viewKeyQuery: [],
       requiresAuth: false,
-      availableWithoutApi: true,
       excludeSsoOnly: true,
       layout: TransactionalLayout,
       layoutProps: {
@@ -236,8 +231,8 @@ const routes: Array<RouteRecordRaw> = [
     beforeEnter: redirectAuthenticatedToPlans,
     meta: {
       title: 'web.TITLES.pricing',
+      viewKeyQuery: [],
       requiresAuth: false,
-      availableWithoutApi: true,
       excludeSsoOnly: true,
       layout: TransactionalLayout,
       layoutProps: {
@@ -255,8 +250,9 @@ const routes: Array<RouteRecordRaw> = [
     beforeEnter: redirectAuthenticatedToPlans,
     meta: {
       title: 'web.TITLES.pricing',
+      keepMountedAcrossParams: ['interval'],
+      viewKeyQuery: [],
       requiresAuth: false,
-      availableWithoutApi: true,
       excludeSsoOnly: true,
       layout: TransactionalLayout,
       layoutProps: {
@@ -275,7 +271,6 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'Icon Gallery',
       requiresAuth: false,
-      availableWithoutApi: true,
       layout: TransactionalLayout,
       layoutProps: {
         displayMasthead: false,
@@ -306,7 +301,6 @@ const routes: Array<RouteRecordRaw> = [
     meta: {
       title: 'web.COMMON.title_home',
       requiresAuth: false,
-      availableWithoutApi: true,
       layout: TransactionalLayout,
       layoutProps: {
         // Mirror the real disabled-homepage layout: the dispatcher owns

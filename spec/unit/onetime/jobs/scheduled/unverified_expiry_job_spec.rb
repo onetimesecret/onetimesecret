@@ -10,6 +10,7 @@
 
 require 'spec_helper'
 require 'rufus-scheduler'
+require 'onetime/jobs/scheduled/heartbeat_job'
 require 'onetime/jobs/scheduled/unverified_expiry_job'
 require 'auth/operations/customers/expire_unverified'
 
@@ -18,13 +19,14 @@ RSpec.describe Onetime::Jobs::Scheduled::UnverifiedExpiryJob do
   let(:operation_class) { Auth::Operations::Customers::ExpireUnverified }
   let(:job_config) { {} }
   let(:account_ttl) { 604_800 }
+  let(:authentication) { { 'enabled' => true, 'unverified_signups' => { 'account_ttl' => account_ttl } } }
 
   before do
     allow(OT).to receive(:conf).and_return(
       OT::Config.wrap(
         {
-          'jobs' => { 'unverified_expiry' => job_config },
-          'site' => { 'authentication' => { 'unverified_signups' => { 'account_ttl' => account_ttl } } },
+          'jobs' => { 'unverified_expiry' => job_config, 'heartbeat_enabled' => true },
+          'site' => { 'authentication' => authentication },
         },
       ),
     )
@@ -36,6 +38,27 @@ RSpec.describe Onetime::Jobs::Scheduled::UnverifiedExpiryJob do
       adopted: adopted,
       results: statuses.map { |status| { objid: 'objid', extid: 'ur_x', status: status } },
     )
+  end
+
+  context 'when authentication is disabled' do
+    # Config.after_load sets each authentication child to false.
+    let(:authentication) { { 'enabled' => false, 'unverified_signups' => false } }
+
+    it 'skips expiry and lets the next job register' do
+      allow(scheduler).to receive(:every).with('1m', first_in: '5s')
+
+      described_class.schedule(scheduler)
+      Onetime::Jobs::Scheduled::HeartbeatJob.schedule(scheduler)
+
+      expect(scheduler).to have_received(:every).once
+    end
+
+    it 'skips direct execution without starting a purge', :aggregate_failures do
+      allow(operation_class).to receive(:new)
+
+      expect(described_class.perform).to eq(skipped: true)
+      expect(operation_class).not_to have_received(:new)
+    end
   end
 
   describe '.schedule' do

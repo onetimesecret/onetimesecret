@@ -63,6 +63,22 @@
     "text": "Passkey",
     "content_hash": "904c9aa9"
   },
+  "web.login.current_region": {
+    "text": "You’re on the {region} site.",
+    "content_hash": "463191db"
+  },
+  "web.login.separate_accounts": {
+    "text": "Sign in where you created your account.",
+    "content_hash": "68e65ffe"
+  },
+  "web.login.change_region": {
+    "text": "Change region",
+    "content_hash": "1a676e15"
+  },
+  "web.login.check_region": {
+    "text": "Signed in before? Check your region.",
+    "content_hash": "a7a92e00"
+  },
   "web.login.need_help": {
     "text": "Need help?",
     "content_hash": "c225cdfb"
@@ -417,8 +433,8 @@
     "content_hash": "456d421c"
   },
   "web.auth.password_reset_request.description": {
-    "text": "Enter your email address below and we'll send you a link to reset your password",
-    "content_hash": "31c5f80f"
+    "text": "Enter your email address to request a password reset link.",
+    "content_hash": "27d4231a"
   },
   "web.auth.password_reset_request.button": {
     "text": "Send Reset Link",
@@ -496,6 +512,14 @@
     "text": "Email Not Verified",
     "content_hash": "53955e0e"
   },
+  "web.auth.account.checking_verification": {
+    "text": "Checking email verification…",
+    "content_hash": "d85cb60b"
+  },
+  "web.auth.account.verification_unavailable": {
+    "text": "Email verification status is unavailable.",
+    "content_hash": "a471dd70"
+  },
   "web.auth.account.verify_email": {
     "text": "Verify Email Address",
     "content_hash": "d261b9df"
@@ -539,6 +563,66 @@
   "web.auth.account.close_account": {
     "text": "Close Account",
     "content_hash": "e1513814"
+  },
+  "web.help.sign_in_address": {
+    "text": "Use the email address you signed up with.",
+    "content_hash": "761b9034"
+  },
+  "web.help.regions.title": {
+    "text": "Are you on the right site?",
+    "content_hash": "a17921b8"
+  },
+  "web.help.regions.current": {
+    "text": "You’re on the {region} site.",
+    "content_hash": "463191db"
+  },
+  "web.help.regions.elsewhere": {
+    "text": "Your account may be in another region.",
+    "content_hash": "456937ee"
+  },
+  "web.help.regions.automatic": {
+    "text": "Our main website may have chosen a region for you when you signed up.",
+    "content_hash": "3c4fa5e5"
+  },
+  "web.help.regions.separate": {
+    "text": "Each region has separate accounts.",
+    "content_hash": "ccd46af5"
+  },
+  "web.help.regions.explanation": {
+    "text": "Each region has separate accounts, even if you use the same email address.",
+    "content_hash": "d54ef20c"
+  },
+  "web.help.regions.find_site": {
+    "text": "Check the subject of an earlier sign-in or password reset email for the site address.",
+    "content_hash": "1cb2bb94"
+  },
+  "web.help.regions.no_signup": {
+    "text": "You don’t need to create a new account.",
+    "content_hash": "49cd6eb6"
+  },
+  "web.help.regions.missing_email": {
+    "text": "Didn’t receive an email?",
+    "content_hash": "3b6a1e28"
+  },
+  "web.help.regions.sign_in": {
+    "text": "Sign in on another site",
+    "content_hash": "a3f465fc"
+  },
+  "web.help.regions.reset": {
+    "text": "Reset your password on another site",
+    "content_hash": "f0ba0040"
+  },
+  "web.help.magic_link_expiry": {
+    "text": "Sign-in links are valid for up to 15 minutes.",
+    "content_hash": "c24f6390"
+  },
+  "web.help.reset_confirmation": {
+    "text": "If you have an account on this site, check your inbox for a password reset link.",
+    "content_hash": "9fc1a4ac"
+  },
+  "web.help.magic_confirmation": {
+    "text": "If you have an account on this site, check {email} for a sign-in link.",
+    "content_hash": "8ad0c494"
   },
   "web.help.title": {
     "text": "Help & Support",

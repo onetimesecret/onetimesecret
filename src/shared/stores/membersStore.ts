@@ -10,6 +10,8 @@ import {
   memberResponseSchema,
   membersResponseSchema,
 } from '@/schemas/api/organizations';
+import { useApi } from '@/shared/composables/useApi';
+import { readCoordinatorDisposition } from '@/shared/stores/authStore';
 import type {
   OrganizationMember,
   OrganizationRole,
@@ -17,9 +19,15 @@ import type {
 } from '@/types/organization';
 import { updateMemberRolePayloadSchema } from '@/types/organization';
 import { gracefulParse } from '@/utils/schemaValidation';
-import { useApi } from '@/shared/composables/useApi';
+import { isAxiosError, isCancel } from 'axios';
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, shallowReactive } from 'vue';
+
+function memberChangeOutcomeUnknown(error: unknown): boolean {
+  if (!isAxiosError(error) || isCancel(error) || readCoordinatorDisposition(error)) return false;
+  const status = error.response?.status;
+  return status === undefined || status === 408 || status >= 500;
+}
 
 /* eslint-disable max-lines-per-function */
 export const useMembersStore = defineStore('members', () => {
@@ -29,11 +37,17 @@ export const useMembersStore = defineStore('members', () => {
   const members = ref<OrganizationMember[]>([]);
   const currentOrgExtid = ref<string | null>(null);
   const _initialized = ref(false);
-  const loading = ref(false);
+  const reading = ref(false);
+  const pendingChanges = shallowReactive(new Set<{ orgExtid: string }>());
   const loadFailed = ref(false);
   let abortController: AbortController | null = null;
 
   // Getters
+  // A verification read finishes before the change has checked its result.
+  // Keep this workspace busy until that check can use the returned rows.
+  const loading = computed(() =>
+    reading.value || [...pendingChanges].some(change => change.orgExtid === currentOrgExtid.value)
+  );
   const memberCount = computed(() => members.value.length);
 
   const isInitialized = computed(() => _initialized.value);
@@ -62,7 +76,7 @@ export const useMembersStore = defineStore('members', () => {
     if (abortController) {
       abortController.abort();
       abortController = null;
-      loading.value = false;
+      reading.value = false;
     }
   }
 
@@ -75,14 +89,18 @@ export const useMembersStore = defineStore('members', () => {
     abortController = new AbortController();
     const { signal } = abortController;
     currentOrgExtid.value = orgExtid;
-    loading.value = true;
+    reading.value = true;
 
     try {
       const response = await $api.get(`/api/organizations/${orgExtid}/members`, { signal });
       if (signal.aborted) return [];
 
       const result = gracefulParse(membersResponseSchema, response.data, 'MembersResponse');
-      if (!result.ok) {
+      if (
+        !result.ok ||
+        result.data.count !== result.data.records.length ||
+        (response.data.organization_id !== undefined && response.data.organization_id !== orgExtid)
+      ) {
         loadFailed.value = true;
         return [];
       }
@@ -97,8 +115,39 @@ export const useMembersStore = defineStore('members', () => {
     } finally {
       if (!signal.aborted) {
         abortController = null;
-        loading.value = false;
+        reading.value = false;
       }
+    }
+  }
+
+  async function refreshCurrentRoster(orgExtid: string) {
+    if (currentOrgExtid.value !== orgExtid) return;
+    try {
+      return await fetchMembers(orgExtid);
+    } catch {
+      // Keep the write's outcome. The Members panel offers a retry for the read.
+    }
+  }
+
+  async function changeMember<T>(
+    orgExtid: string,
+    change: (roster: OrganizationMember[]) => Promise<T>
+  ): Promise<T> {
+    const roster = members.value;
+    const pending = { orgExtid };
+    pendingChanges.add(pending);
+
+    try {
+      return await change(roster);
+    } catch (error) {
+      // Another admin may have removed this member. Only a fresh list can
+      // tell us which rows are still valid. Never replay the write.
+      if (isAxiosError(error) && error.response?.status === 404) {
+        await refreshCurrentRoster(orgExtid);
+      }
+      throw error;
+    } finally {
+      pendingChanges.delete(pending);
     }
   }
 
@@ -111,14 +160,7 @@ export const useMembersStore = defineStore('members', () => {
     updated?: OrganizationMember
   ) {
     if (members.value !== roster) {
-      if (currentOrgExtid.value === orgExtid) {
-        try {
-          await fetchMembers(orgExtid);
-        } catch {
-          // The write succeeded. The Members panel offers a retry for the read.
-        }
-      }
-      return;
+      return refreshCurrentRoster(orgExtid);
     }
 
     const index = roster.findIndex((m) => m.extid === memberExtid);
@@ -135,30 +177,59 @@ export const useMembersStore = defineStore('members', () => {
     memberExtid: string,
     payload: UpdateMemberRolePayload
   ): Promise<OrganizationMember> {
-    const roster = members.value;
-    loading.value = true;
-
-    try {
+    return changeMember(orgExtid, async (roster) => {
       const payloadResult = gracefulParse(updateMemberRolePayloadSchema, payload, 'UpdateMemberRolePayload');
       if (!payloadResult.ok) {
         throw new Error('Invalid member role update data.');
       }
 
-      const response = await $api.patch(
-        `/api/organizations/${orgExtid}/members/${memberExtid}/role`,
-        payloadResult.data
-      );
+      const { role } = payloadResult.data;
+
+      // Only the list returned by this check can confirm the role. Another
+      // workspace or a newer request may have replaced it during the read.
+      const verifyRoleChange = async (error: unknown) => {
+        const refreshed = await refreshCurrentRoster(orgExtid);
+        if (refreshed === members.value) {
+          const member = refreshed.find((row) => row.extid === memberExtid);
+          if (member?.role === role) return member;
+        }
+        throw error;
+      };
+
+      let response;
+      try {
+        response = await $api.patch(
+          `/api/organizations/${orgExtid}/members/${memberExtid}/role`,
+          payloadResult.data
+        );
+      } catch (error) {
+        if (!memberChangeOutcomeUnknown(error)) throw error;
+        return verifyRoleChange(error);
+      }
 
       const memberResult = gracefulParse(memberResponseSchema, response.data, 'MemberResponse');
-      if (!memberResult.ok) {
-        throw new Error('Unable to update member role. Please try again.');
+      if (
+        !memberResult.ok ||
+        memberResult.data.record.extid !== memberExtid ||
+        memberResult.data.record.role !== role ||
+        (response.data.organization_id !== undefined && response.data.organization_id !== orgExtid)
+      ) {
+        return verifyRoleChange(new Error('Unable to confirm member role.'));
       }
 
       await applyMemberChange(orgExtid, roster, memberExtid, memberResult.data.record);
 
       return memberResult.data.record;
-    } finally {
-      if (members.value === roster) loading.value = false;
+    });
+  }
+
+  // A lost reply does not tell us whether the removal took effect. Only
+  // accept absence on the list this request loaded, never a reset or a
+  // different workspace's list. A failed read leaves the panel retryable.
+  async function verifyRemoval(orgExtid: string, memberExtid: string, error: unknown) {
+    const refreshed = await refreshCurrentRoster(orgExtid);
+    if (refreshed !== members.value || refreshed.some((member) => member.extid === memberExtid)) {
+      throw error;
     }
   }
 
@@ -166,23 +237,22 @@ export const useMembersStore = defineStore('members', () => {
    * Remove a member from the organization
    */
   async function removeMember(orgExtid: string, memberExtid: string): Promise<void> {
-    const roster = members.value;
-    loading.value = true;
+    return changeMember(orgExtid, async (roster) => {
+      let response;
+      try {
+        response = await $api.delete(`/api/organizations/${orgExtid}/members/${memberExtid}`);
+      } catch (error) {
+        if (!memberChangeOutcomeUnknown(error)) throw error;
+        return verifyRemoval(orgExtid, memberExtid, error);
+      }
 
-    try {
-      const response = await $api.delete(
-        `/api/organizations/${orgExtid}/members/${memberExtid}`
-      );
-
-      const deleteResult = gracefulParse(memberDeleteResponseSchema, response.data, 'MemberDeleteResponse');
-      if (!deleteResult.ok) {
-        throw new Error('Unable to remove member. Please try again.');
+      const result = gracefulParse(memberDeleteResponseSchema, response.data, 'MemberDeleteResponse');
+      if (!result.ok || !result.data.deleted || result.data.member_extid !== memberExtid) {
+        return verifyRemoval(orgExtid, memberExtid, new Error('Unable to confirm member removal.'));
       }
 
       await applyMemberChange(orgExtid, roster, memberExtid);
-    } finally {
-      if (members.value === roster) loading.value = false;
-    }
+    });
   }
 
   /**
@@ -194,7 +264,7 @@ export const useMembersStore = defineStore('members', () => {
     currentOrgExtid.value = null;
     loadFailed.value = false;
     _initialized.value = false;
-    loading.value = false;
+    reading.value = false;
   }
 
   return {
@@ -202,10 +272,10 @@ export const useMembersStore = defineStore('members', () => {
     members,
     currentOrgExtid,
     loadFailed,
-    loading,
     _initialized,
 
     // Getters
+    loading,
     memberCount,
     isInitialized,
     getMemberById,

@@ -178,6 +178,13 @@ module Onetime
           with_error_correlation(error.to_h, req, error)
         end
 
+        # Issuing an API credential while API_ENABLED=false: an operator
+        # setting too.
+        router.register_error_handler(Onetime::ApiAccessDisabled, status: 403, log_level: :info) do |error, req|
+          Onetime::Application::ErrorResolver.resolve!(error, req)
+          with_error_correlation(error.to_h, req, error)
+        end
+
         # Unauthorized errors return 401. Onetime::Unauthorized is a marker
         # class (no #to_h); messages are caller-supplied and verified
         # non-sensitive across call sites ('Invalid credentials',
@@ -264,7 +271,8 @@ module Onetime
         # in the datastore.
         # Raised by Core::Controllers::Base#restrict_to_allows? (simple-mode
         # POST /auth/login and the pre-auth password surfaces) and by
-        # Auth::RestrictTo on the invite API's host-policy paths.
+        # Auth::RestrictTo and Auth::SigninGate on the invite API's host-policy
+        # paths.
         #
         # 503, and deliberately NOT the gate's own 404: that reject shape is
         # built to be indistinguishable from an undefined route, so wearing it

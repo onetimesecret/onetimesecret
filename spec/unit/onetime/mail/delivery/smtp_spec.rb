@@ -482,4 +482,53 @@ RSpec.describe Onetime::Mail::Delivery::SMTP do
       expect { described_class.new({}) }.not_to raise_error
     end
   end
+
+  # The mail gem splits a recipient at commas and decodes encoded words in it,
+  # so one string can address several people.
+  describe '#deliver with a recipient that is not one mailbox' do
+    let(:sent) { [] }
+
+    before do
+      allow(smtp).to receive(:deliver_with_settings) { |message, _| sent << message.smtp_envelope_to }
+    end
+
+    {
+      'a list' => 'first,second@example.com',
+      'a list of full addresses' => 'first@example.org, second@example.com',
+      'a group' => 'team:first@example.org;',
+      'an encoded address' => 'first=?utf-8?q?=40example.org=2cx?=@example.com',
+      'an encoded address in base64' => 'first=?utf-8?b?QGV4YW1wbGUub3JnLHg=?=@example.com',
+      'an encoded address inside a list' => 'a,=?utf-8?q?first=40example.org?=,b@example.com',
+      'an encoded display name' => '=?utf-8?q?first=40example.org=2c?= <second@example.com>',
+      'a display name with an address before it' => 'first@example.org, Name <second@example.com>',
+      'an open comment in a display name' => '( <first@example.com>',
+      'a comment' => 'first(note)@example.com',
+      'a line break' => "first@example.com\r\nBcc: second@example.org",
+      'invalid bytes' => "fir\xFFst@example.com",
+      'no domain' => 'first',
+    }.each do |label, to|
+      it "refuses #{label}" do
+        expect { smtp.deliver(email.merge(to: to)) }
+          .to raise_error(Onetime::Mail::DeliveryError, /not a single email address/) { |err|
+            expect(err.transient?).to be false
+          }
+        expect(sent).to be_empty
+      end
+    end
+
+    {
+      'recipient@example.com' => 'recipient@example.com',
+      ' recipient@example.com ' => 'recipient@example.com',
+      "o'brien+tag@example.com" => "o'brien+tag@example.com",
+      'josé@example.com' => 'josé@example.com',
+      'dev@localhost' => 'dev@localhost',
+      'Jane Doe <jane@example.com>' => 'jane@example.com',
+      '"Doe, Jane" <jane@example.com>' => 'jane@example.com',
+    }.each do |to, mailbox|
+      it "sends to #{to.inspect}" do
+        smtp.deliver(email.merge(to: to))
+        expect(sent).to eq([[mailbox]])
+      end
+    end
+  end
 end

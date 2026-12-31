@@ -41,7 +41,7 @@ RSpec.describe 'Entra ID native claim shapes through the mounted strategy', :sha
 
   let(:run_id) { SecureRandom.hex(8) }
   let(:tenant_host) { "entra-#{run_id}.tenant-example.com" }
-  let(:tenant_id) { "tenant-#{run_id}" }
+  let(:tenant_id) { SecureRandom.uuid }
   let(:client_id) { "client-#{run_id}" }
   # Contains `+` and `%` on purpose (#4764): a Basic header built from the
   # raw `id:secret` string would carry these bytes altered, the form body
@@ -287,6 +287,37 @@ RSpec.describe 'Entra ID native claim shapes through the mounted strategy', :sha
       expect(a_request(:post, token_url)).to have_been_made.once
       expect_no_account
       expect(output.string).not_to include(client_secret, client_id, tenant_id, "code-#{run_id}")
+    end
+  end
+
+  # A record saved before the UUID rule. The strategy would put the value into
+  # its URLs as it is.
+  describe 'a stored tenant_id that is not a UUID' do
+    def store_tenant_id(value)
+      config = Onetime::CustomDomain::SsoConfig.find_by_domain_id(tenant[:domain].identifier)
+      Familia.dbclient.hset(config.dbkey, 'tenant_id', value.to_json)
+    end
+
+    ['common', 'common/../adfs'].each do |value|
+      it "refuses to start a sign-in with #{value.inspect}" do
+        store_tenant_id(value)
+        tenant_headers
+        post '/auth/sso/entra', {}, 'REMOTE_ADDR' => '127.0.0.1'
+
+        expect(last_response.status).to eq(302), last_response.body
+        expect(last_response.location).to include('/signin?auth_error=sso_config_unusable')
+      end
+    end
+
+    it 'refuses the callback of a sign-in already started and sends no request' do
+      flow = start_login
+      store_tenant_id('common/../adfs')
+      requests = stub_request(:any, %r{\Ahttps://login\.microsoftonline\.com/})
+      callback(flow)
+
+      expect(last_response.location).to include('/signin?auth_error=sso_config_unusable')
+      expect(requests).not_to have_been_requested
+      expect_no_account
     end
   end
 

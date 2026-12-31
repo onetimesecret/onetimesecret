@@ -182,9 +182,8 @@ module Billing
         # reusing a key with different parameters (e.g. the org switches plans
         # within the window) raises Stripe::IdempotencyError.
         #
-        # Deterministic keys remain correct for MUTATION calls where retries
-        # must dedupe to one applied change — see change_plan below, which
-        # keeps its 5-minute-window SHA256 key.
+        # change_plan below also uses a fresh key per attempt, because a
+        # repeated key gets the saved response there too.
         #
         # @see apps/web/billing/docs/adr-checkout-idempotency-keys.md
         idempotency_key = SecureRandom.uuid
@@ -666,12 +665,19 @@ module Billing
         valid, error_response = validate_target_plan(new_price_id)
         return error_response unless valid
 
-        # Generate idempotency key to prevent duplicate plan changes from
-        # network retries. Uses 5-minute windows (300 seconds) so repeated
-        # identical requests within the same window are deduplicated by Stripe.
-        idempotency_key = Digest::SHA256.hexdigest(
-          "plan_change:#{org.stripe_subscription_id}:#{new_price_id}:#{Time.now.to_i / 300}",
-        )
+        # A fresh key per attempt. If the stripe gem retries this one call, it
+        # sends the same key again, so the change is applied once. The key must
+        # not be derived from the subscription and price: Stripe answers a
+        # repeated key with the saved response and changes nothing, so a change
+        # to a plan, back, and to it again would record the plan here while the
+        # subscription stays on the other price.
+        #
+        # Two requests that arrive together do not change the price twice: the
+        # update sets the price to a value, and the guard above refuses the
+        # current price.
+        #
+        # @see apps/web/billing/docs/adr-checkout-idempotency-keys.md
+        idempotency_key = SecureRandom.uuid
 
         # ==========================================================================
         # PLAN CHANGE DATA FLOW
@@ -799,7 +805,7 @@ module Billing
         org = load_organization(req.params['extid'])
 
         org.dismiss_federation_notification!
-        org.save
+        org.persist_fields!(:federation_notification_dismissed_at)
 
         billing_logger.info 'Federation notification dismissed',
           {
@@ -1018,7 +1024,7 @@ module Billing
       # POST /billing/api/org/:extid/migrate-currency
       #
       # @param [String] new_price_id Stripe price ID for the target plan
-      # @param [String] mode 'graceful' or 'immediate'
+      # @param [String] mode 'graceful', 'immediate' or 'checkout_only' (no cancellation)
       #
       # @return [Hash] Migration result
       def migrate_currency
@@ -1031,17 +1037,17 @@ module Billing
           return json_error('Missing new_price_id or mode', status: 400)
         end
 
-        unless %w[graceful immediate].include?(mode)
-          return json_error('mode must be "graceful" or "immediate"', status: 400)
+        unless %w[graceful immediate checkout_only].include?(mode)
+          return json_error('mode must be "graceful", "immediate" or "checkout_only"', status: 400)
         end
 
         unless org.stripe_customer_id
           return json_error('No Stripe customer linked to this organization', status: 400)
         end
 
-        # Validate target plan exists in catalog
+        # Validate target plan exists in catalog, at a price that is for sale
         target_plan = ::Billing::Plan.find_by_stripe_price_id(new_price_id)
-        unless target_plan
+        unless target_plan&.for_sale?(new_price_id)
           return json_error('Invalid price ID — plan not found in catalog', status: 400)
         end
 
@@ -1068,7 +1074,7 @@ module Billing
           end
 
           Billing::CurrencyMigrationService.execute_graceful_migration(org, new_price_id)
-        when 'immediate'
+        when 'immediate', 'checkout_only'
           success_url = "#{billing_base_url}/billing/welcome?session_id={CHECKOUT_SESSION_ID}"
           cancel_url  = "#{billing_base_url}/billing/#{org.extid}/plans"
 
@@ -1077,6 +1083,7 @@ module Billing
             new_price_id,
             success_url: success_url,
             cancel_url: cancel_url,
+            checkout_only: mode == 'checkout_only',
           )
         end
 
@@ -1089,6 +1096,15 @@ module Billing
           }
 
         json_response(result)
+      rescue Billing::CurrencyMigrationService::SubscriptionChanged
+        json_response(
+          {
+            error: true,
+            code: 'subscription_changed',
+            message: 'Your subscription changed. Reload Plans to review it before continuing.',
+          },
+          status: 409,
+        )
       rescue Stripe::InvalidRequestError => ex
         # ADR-033: a missing payment_method_configuration must be loud and
         # operator-actionable, same as the other checkout-creation paths.
@@ -1128,6 +1144,10 @@ module Billing
         def plan_page_records(plan, plan_names_by_id)
           # prices_hash uses STRING keys from JSON parse
           prices = plan.prices_hash
+
+          # Every price of the plan is complimentary, so there is nothing to buy.
+          # The free tier can have a $0 price in Stripe and is still listed.
+          return [] if prices.empty? && plan.tier != 'free' && plan.all_stripe_price_ids.any?
 
           return [plan_page_record(plan, plan_names_by_id, 'month', nil)] if prices.empty?
 
@@ -1308,7 +1328,7 @@ module Billing
           [true, nil]
         end
 
-        # Validate target plan is valid (in catalog and not legacy)
+        # Validate target plan is valid (in catalog, for sale and not legacy)
         #
         # Called AFTER same-plan check to maintain proper error ordering.
         #
@@ -1316,6 +1336,7 @@ module Billing
         # @return [Array<(Boolean, Object)>] [valid?, error_response_or_nil]
         def validate_target_plan(new_price_id)
           # Guard: unknown price ID (not in our plan catalog)
+          # or a complimentary price, which only an operator can assign
           target_plan_id = price_id_to_plan_id(new_price_id)
           if target_plan_id.nil?
             return [false, json_error('Invalid price ID', status: 400)]
@@ -1329,14 +1350,15 @@ module Billing
           [true, nil]
         end
 
-        # Convert Stripe price ID to plan ID
+        # Convert the Stripe price ID of a price that is for sale to a plan ID
         #
         # Looks up the plan associated with a Stripe price ID using cached lookup.
         #
         # @param price_id [String] Stripe price ID
-        # @return [String, nil] Plan ID or nil if not found
+        # @return [String, nil] Plan ID or nil if not found or not for sale
         def price_id_to_plan_id(price_id)
-          ::Billing::Plan.find_by_stripe_price_id(price_id)&.plan_id
+          plan = ::Billing::Plan.find_by_stripe_price_id(price_id)
+          plan.plan_id if plan&.for_sale?(price_id)
         end
 
         # Calculate proration amounts from invoice preview

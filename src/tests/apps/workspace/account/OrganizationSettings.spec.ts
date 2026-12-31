@@ -20,6 +20,7 @@ const mockRouteParams = reactive<Record<string, string | undefined>>({
   orgid: 'on1abc123',
 });
 const mockRoute = {
+  name: 'Organization Settings',
   path: '/org/on1abc123',
   params: mockRouteParams,
   query: {},
@@ -145,6 +146,7 @@ vi.mock('@/schemas/errors', () => ({
   classifyError: (err: unknown) => ({
     message: err instanceof Error ? err.message : 'Unknown error',
     code: (err as { response?: { status?: number } })?.response?.status,
+    details: (err as { response?: { data?: Record<string, unknown> } })?.response?.data,
   }),
 }));
 
@@ -167,11 +169,14 @@ const mockOrganization = {
   current_user_role: 'admin',
 };
 
+const currentWorkspace = ref<typeof mockOrganization | null>(null);
+const lastSettingsSave = ref<typeof mockOrganization | null>(null);
 const mockFetchOrganization = vi.fn();
 const mockUpdateOrganization = vi.fn();
 const mockUpdateSharingPolicy = vi.fn();
 const mockFetchInvitations = vi.fn();
 const mockCreateInvitation = vi.fn();
+const mockResendInvitation = vi.fn();
 const mockRevokeInvitation = vi.fn();
 const mockGetPermissions = vi.fn();
 const mockSsoStatus = vi.fn().mockResolvedValue({ record: null });
@@ -204,29 +209,40 @@ const mockDeleteOrganization = vi.fn();
 vi.mock('@/shared/stores/organizationStore', () => ({
   useOrganizationStore: () => ({
     organizations: [],
-    setCurrentOrganization: vi.fn(),
+    get currentOrganization() { return currentWorkspace.value; },
+    get lastSettingsSave() { return lastSettingsSave.value; },
+    enterOrganizationSettings: vi.fn(),
     fetchOrganization: mockFetchOrganization,
     updateOrganization: mockUpdateOrganization,
     updateSharingPolicy: mockUpdateSharingPolicy,
+    hasQueuedSharingSave: () => false,
     deleteOrganization: mockDeleteOrganization,
     fetchInvitations: mockFetchInvitations,
     createInvitation: mockCreateInvitation,
-    resendInvitation: vi.fn(),
+    resendInvitation: mockResendInvitation,
     revokeInvitation: mockRevokeInvitation,
   }),
 }));
 
-const mockMembers: { extid: string; is_current_user: boolean }[] = [];
+const ownerRow = { extid: 'owner-1', role: 'owner', email: 'owner@example.com', is_current_user: false };
+const mockMembers = reactive<(typeof ownerRow)[]>([]);
 const mockRemoveMember = vi.fn();
+const mockRoster = reactive({
+  loading: false,
+  isInitialized: true,
+  loadFailed: false,
+  fetchMembers: vi.fn().mockResolvedValue([]),
+});
 vi.mock('@/shared/stores/membersStore', () => ({
   useMembersStore: () => ({
     members: mockMembers,
     removeMember: mockRemoveMember,
-    memberCount: 0,
-    loading: false,
-    isInitialized: true,
+    get memberCount() { return mockMembers.length; },
+    get loading() { return mockRoster.loading; },
+    get isInitialized() { return mockRoster.isInitialized; },
+    get loadFailed() { return mockRoster.loadFailed; },
     currentOrgExtid: mockRouteParams.extid,
-    fetchMembers: vi.fn().mockResolvedValue([]),
+    fetchMembers: mockRoster.fetchMembers,
   }),
 }));
 
@@ -269,11 +285,15 @@ describe('OrganizationSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
+    currentWorkspace.value = null;
+    lastSettingsSave.value = null;
     // Default mock implementations
     mockFetchOrganization.mockResolvedValue(mockOrganization);
     mockUpdateOrganization.mockResolvedValue(mockOrganization);
     mockDeleteOrganization.mockResolvedValue(undefined);
     mockMembers.length = 0;
+    mockRoster.fetchMembers.mockReset();
+    Object.assign(mockRoster, { loading: false, isInitialized: true, loadFailed: false });
     mockFetchInvitations.mockResolvedValue([]);
     mockGetPermissions.mockResolvedValue({ data: { organizations: [permissionRecord(true)] } });
     mockEntitlements.value = ['manage_members'];
@@ -281,6 +301,7 @@ describe('OrganizationSettings', () => {
     mockCanCreateDomain.value = true;
     mockOrgsSsoEnabled.value = false;
     mockOrgsAuditLogsEnabled.value = true;
+    mockRoute.name = 'Organization Settings';
     mockRoute.query = {};
     mockRoute.hash = '';
     delete mockRouteParams.tab;
@@ -362,6 +383,41 @@ describe('OrganizationSettings', () => {
    */
   const findEditLink = (w: VueWrapper) => w.find('[data-testid="org-billing-email-edit-link"]');
 
+  it('keeps the pending member action mounted while the roster is rechecked', async () => {
+    mockRouteParams.tab = 'members';
+    mockMembers.push(ownerRow);
+    await mountComponent({ attachTo: document.body });
+    const table = wrapper.getComponent({ name: 'MembersTable' });
+    expect(table.isVisible()).toBe(true);
+
+    // A 404 or an uncertain write resets the roster before the verification GET.
+    mockMembers.length = 0;
+    Object.assign(mockRoster, { loading: true, isInitialized: false });
+    await nextTick();
+    expect(table.isVisible()).toBe(false);
+
+    mockMembers.push(ownerRow);
+    Object.assign(mockRoster, { loading: false, isInitialized: true });
+    await nextTick();
+    expect(wrapper.getComponent({ name: 'MembersTable' }).vm).toBe(table.vm);
+    expect(table.isVisible()).toBe(true);
+  });
+
+  it('leaves member action feedback in the table instead of duplicating it in the page banner', async () => {
+    mockRouteParams.tab = 'members';
+    const member = { extid: 'member-1', role: 'admin', email: 'admin@example.com', is_current_user: false };
+    mockMembers.push(ownerRow, member);
+    await mountComponent();
+    const table = wrapper.getComponent({ name: 'MembersTable' });
+
+    table.vm.$emit('member-updated', { ...member, role: 'member' });
+    await nextTick();
+    expect(wrapper.text()).not.toContain('web.organizations.members.role_updated');
+    table.vm.$emit('member-removed', 'member-1');
+    await nextTick();
+    expect(wrapper.text()).not.toContain('web.organizations.members.member_removed');
+  });
+
   describe('unsaved organization name', () => {
     const canLeave = () => mockBeforeLeave.mock.calls[0]?.[0]() ?? true;
     const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
@@ -410,22 +466,92 @@ describe('OrganizationSettings', () => {
       expect(canReload()).toBe(true);
     });
 
-    it.each(['delete', 'leave'])('allows the dashboard redirect after a confirmed %s', async action => {
+    it.each([true, false])('helps admins find the owner with a current member row present = %s', async hasRow => {
+      if (hasRow) {
+        mockMembers.push({ extid: 'member-1', role: 'admin', email: 'admin@example.com', is_current_user: true });
+      }
+      mockMembers.push(ownerRow);
+      await mountComponent({ attachTo: document.body });
+      await wrapper.get('#display-name').setValue('Renamed');
+
+      expect(wrapper.find('[data-testid="org-leave-button"]').exists()).toBe(false);
+      expect(wrapper.text()).toContain('web.organizations.leave_organization_ask_owner');
+      const viewMembers = wrapper.get<HTMLButtonElement>('[data-testid="org-view-members"]');
+      viewMembers.element.focus();
+      await viewMembers.trigger('click');
+      await flushPromises();
+
+      expect(mockRouter.replace).toHaveBeenCalledWith(tabNavigation('members'));
+      expect(document.activeElement).toBe(wrapper.get('#org-panel-members h3').element);
+      expect(wrapper.getComponent({ name: 'MembersTable' }).props('members')).toEqual(mockMembers);
+      expect(wrapper.findComponent({ name: 'ConfirmDialog' }).exists()).toBe(false);
+      expect(mockRemoveMember).not.toHaveBeenCalled();
+      expect(mockRouter.push).not.toHaveBeenCalled();
+      expect(canReload()).toBe(false);
+
+      await wrapper.get('#org-tab-general').trigger('click');
+      expect(wrapper.get<HTMLInputElement>('#display-name').element.value).toBe('Renamed');
+    });
+
+    it('names the same role as the roster when the instruction falls back to English', async () => {
+      const en = JSON.parse(readFileSync(resolve(process.cwd(), 'generated/locales/en.json'), 'utf-8'));
+      en.web.organizations.members.roles.owner = 'Inhaber';
+      await mountComponent({ i18nPlugin: createRealI18n({ en }) });
+
+      expect(wrapper.text()).toContain('Inhaber');
+    });
+
+    it('lets an admin open a pending roster and retry a failed read', async () => {
+      mockRoster.fetchMembers.mockImplementationOnce(async () => {
+        Object.assign(mockRoster, { loading: true, isInitialized: false });
+      });
+      await mountComponent({ attachTo: document.body });
+      expect(mockRoster.fetchMembers).not.toHaveBeenCalled();
+      await wrapper.get('[data-testid="org-view-members"]').trigger('click');
+      expect(mockRoster.fetchMembers).toHaveBeenCalledTimes(1);
+      expect(wrapper.find('#org-panel-members').exists()).toBe(true);
+
+      Object.assign(mockRoster, { loading: false, loadFailed: true });
+      await nextTick();
+      const retry = wrapper.get<HTMLButtonElement>('#org-panel-members [role="alert"] + button');
+      mockRoster.fetchMembers.mockImplementationOnce(async () => {
+        mockMembers.push(ownerRow);
+        Object.assign(mockRoster, { loadFailed: false, isInitialized: true });
+      });
+      retry.element.focus();
+      await retry.trigger('click');
+      await flushPromises();
+
+      expect(mockRoster.fetchMembers).toHaveBeenNthCalledWith(2, mockOrganization.extid);
+      expect(wrapper.getComponent({ name: 'MembersTable' }).props('members')).toEqual([ownerRow]);
+      expect(document.activeElement).toBe(wrapper.get('#org-panel-members h3').element);
+      expect(mockRemoveMember).not.toHaveBeenCalled();
+    });
+
+    it('keeps ordinary members on the Members tab without admin actions', async () => {
+      mockGetPermissions.mockResolvedValue({ data: { organizations: [permissionRecord(false, 'member')] } });
+      await mountComponent();
+      expect(wrapper.find('#org-panel-members').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="org-view-members"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="org-delete-button"]').exists()).toBe(false);
+    });
+
+    it('allows the dashboard redirect after a confirmed owner deletion', async () => {
       mockFetchOrganization.mockResolvedValue({
         ...mockOrganization,
         is_default: false,
-        current_user_role: action === 'delete' ? 'owner' : 'admin',
+        current_user_role: 'owner',
       });
-      mockMembers.push({ extid: 'member-1', is_current_user: true });
       await mountComponent();
+      expect(wrapper.find('[data-testid="org-view-members"]').exists()).toBe(false);
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       await wrapper.get('#display-name').setValue('Renamed');
-      await wrapper.get(`[data-testid="org-${action}-button"]`).trigger('click');
+      await wrapper.get('[data-testid="org-delete-button"]').trigger('click');
       expect(canReload()).toBe(false);
       wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm');
       await flushPromises();
 
-      expect(action === 'delete' ? mockDeleteOrganization : mockRemoveMember).toHaveBeenCalledOnce();
+      expect(mockDeleteOrganization).toHaveBeenCalledOnce();
       expect(mockRouter.push).toHaveBeenCalledWith('/dashboard');
       expect(canLeave()).toBe(true);
       expect(canReload()).toBe(true);
@@ -463,6 +589,42 @@ describe('OrganizationSettings', () => {
       }
     );
 
+    it('ignores older switcher records after a successful rename', async () => {
+      await mountComponent();
+      mockUpdateOrganization.mockResolvedValueOnce({ ...mockOrganization, display_name: 'Latest' });
+      const name = wrapper.get<HTMLInputElement>('#display-name');
+      await name.setValue('Latest');
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+
+      currentWorkspace.value = { ...mockOrganization };
+      await nextTick();
+      expect(wrapper.get('h1').text()).toBe('Latest');
+      expect(name.element.value).toBe('Latest');
+      expect(canReload()).toBe(true);
+    });
+
+    it('cancels a rejected rename back to the name confirmed during this visit', async () => {
+      await mountComponent();
+      const errors = captureConsole('error');
+      const name = wrapper.get<HTMLInputElement>('#display-name');
+      await name.setValue('Second');
+      mockUpdateOrganization.mockImplementationOnce(async () => {
+        lastSettingsSave.value = { ...mockOrganization, display_name: 'First' };
+        throw new Error('Rejected');
+      });
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+      expect(errors).toHaveBeenCalledOnce();
+      expect(name.element.value).toBe('Second');
+      expect(wrapper.get('h1').text()).toBe('First');
+      const cancel = wrapper.findAll('#org-panel-general form button')
+        .find(button => button.text() === 'web.COMMON.word_cancel')!;
+      await cancel.trigger('click');
+      expect(name.element.value).toBe('First');
+      expect(canReload()).toBe(true);
+    });
+
     it('keeps the draft if a save returns a different workspace', async () => {
       await mountComponent();
       mockUpdateOrganization.mockResolvedValueOnce({
@@ -499,19 +661,365 @@ describe('OrganizationSettings', () => {
     });
   });
 
-  describe('invitation permissions', () => {
-    const pending = {
-      id: 'invitation-1', email: 'pending@example.com', token: 'pending-token',
-      status: 'pending', invited_at: 1700000000, expires_at: 2000000000,
+  const pending = {
+    id: 'invitation-1', email: 'pending@example.com', token: 'pending-token',
+    status: 'pending', invited_at: 1700000000, expires_at: 2000000000,
+  };
+  const invite = 'web.organizations.invitations.invite_member';
+  const guidance = 'web.organizations.invitations.permission_required';
+  const panel = () => wrapper.get('[data-testid="org-section-members"]');
+
+  const singlePermission = (allowed: boolean) => {
+    const { membership, permissions, extid, display_name } = permissionRecord(allowed);
+    return { data: {
+      resource_type: 'organization', resource_id: extid,
+      organization: { extid, display_name }, membership, permissions,
+    } };
+  };
+
+  describe('accepted invitations', () => {
+    const joined = { ...ownerRow, extid: 'member-2', email: pending.email, role: 'member' };
+    const expectJoined = () => {
+      expect(panel().find('[data-testid="org-invitation-row"]').exists()).toBe(false);
+      expect(panel().getComponent({ name: 'MembersTable' }).props('members')).toEqual([ownerRow, joined]);
     };
-    const invite = 'web.organizations.invitations.invite_member';
-    const guidance = 'web.organizations.invitations.permission_required';
+
+    beforeEach(async () => {
+      mockRouteParams.tab = 'members';
+      mockMembers.push(ownerRow);
+      mockFetchInvitations.mockResolvedValueOnce([pending]);
+      await mountComponent();
+      expect(panel().get('[data-testid="org-invitation-row"]').text()).toContain(pending.email);
+      mockRoster.fetchMembers.mockImplementationOnce(async () => {
+        mockMembers.push(joined);
+      });
+    });
+
+    it('shows the new member when returning from Settings without reloading the workspace', async () => {
+      await switchToSettingsTab(wrapper);
+      mockGetPermissions.mockResolvedValueOnce(singlePermission(true));
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
+
+      expectJoined();
+      expect(mockFetchOrganization).toHaveBeenCalledOnce();
+      expect(mockRoster.fetchMembers).toHaveBeenNthCalledWith(2, mockOrganization.extid);
+    });
+
+    it('waits for a pending member change before refreshing the roster on return', async () => {
+      mockRoster.loading = true;
+      await switchToSettingsTab(wrapper);
+      mockGetPermissions.mockResolvedValueOnce(singlePermission(true));
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
+      expect(mockRoster.fetchMembers).toHaveBeenCalledOnce();
+
+      mockRoster.loading = false;
+      await flushPromises();
+      expectJoined();
+      expect(mockRoster.fetchMembers).toHaveBeenCalledTimes(2);
+    });
+
+    it('refreshes both lists after an existing-member error without resending or clearing the form', async () => {
+      mockCreateInvitation.mockRejectedValueOnce(Object.assign(new Error('Already joined'), {
+        response: { status: 422, data: { error_key: 'api.organizations.invitations.errors.user_already_member' } },
+      }));
+      await panel().findAll('button').find(button => button.text() === invite)!.trigger('click');
+      const email = panel().get<HTMLInputElement>('#invite-email');
+      await email.setValue(pending.email);
+      await panel().get('form').trigger('submit');
+      await flushPromises();
+
+      expectJoined();
+      expect(mockCreateInvitation).toHaveBeenCalledOnce();
+      expect(panel().text()).toContain('Already joined');
+      expect(email.element.value).toBe(pending.email);
+    });
+  });
+
+  describe('switching tabs during an invitation', () => {
+    const open = () => panel().findAll('button').find(button => button.text() === invite)!.trigger('click');
+    const email = () => panel().get<HTMLInputElement>('#invite-email');
+    const role = () => panel().get<HTMLSelectElement>('#invite-role');
+    let finish: () => void;
+
+    beforeEach(async () => {
+      mockRouteParams.tab = 'members';
+      const owner = { ...permissionRecord(true, 'owner'), assignable_roles: ['admin', 'member'] };
+      mockGetPermissions.mockResolvedValueOnce({ data: { organizations: [owner] } });
+      mockCreateInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      mockFetchInvitations.mockResolvedValue([]);
+      await mountComponent({ attachTo: document.body });
+      await open();
+      await email().setValue(pending.email);
+      await role().setValue('admin');
+      await panel().get('form').trigger('submit');
+      await switchToSettingsTab(wrapper);
+    });
+
+    const returnToMembers = async (allowed = true) => {
+      mockGetPermissions.mockResolvedValueOnce(singlePermission(allowed));
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
+    };
+
+    it('starts the next invitation as Team Member after success on Settings', async () => {
+      const name = wrapper.get<HTMLInputElement>('#display-name').element;
+      name.focus();
+      finish();
+      await flushPromises();
+      expect(document.activeElement).toBe(name);
+      expect(wrapper.text()).not.toContain('web.organizations.invitations.invite_sent');
+      expect(mockFetchInvitations).toHaveBeenCalledOnce();
+
+      await returnToMembers();
+      await open();
+      expect(email().element.value).toBe('');
+      expect(role().element.value).toBe('member');
+      expect(panel().get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
+      await email().setValue('next@example.com');
+      await panel().get('form').trigger('submit');
+      await flushPromises();
+      expect(mockCreateInvitation).toHaveBeenLastCalledWith(mockOrganization.extid, {
+        email: 'next@example.com', role: 'member',
+      });
+    });
+
+    it.each([false, true])('refreshes the list without closing the reopened form (edited=%s)', async (edited) => {
+      let finishOldList!: (rows: typeof pending[]) => void;
+      mockFetchInvitations.mockReturnValueOnce(new Promise(resolve => { finishOldList = resolve; }));
+      await returnToMembers();
+      await open();
+      if (edited) await email().setValue('next@example.com');
+      email().element.focus();
+      mockFetchInvitations.mockResolvedValue([pending]);
+      finish();
+      await flushPromises();
+      finishOldList([]);
+      await flushPromises();
+
+      expect(document.activeElement).toBe(email().element);
+      expect(email().element.value).toBe(edited ? 'next@example.com' : '');
+      expect(role().element.value).toBe(edited ? 'admin' : 'member');
+      expect(panel().get('[data-testid="org-invitation-row"]').text()).toContain(pending.email);
+      expect(mockCreateInvitation).toHaveBeenCalledOnce();
+    });
+
+    it('does not fetch or display invitations after access changes', async () => {
+      await returnToMembers(false);
+      finish();
+      await flushPromises();
+      expect(mockFetchInvitations).toHaveBeenCalledOnce();
+      expect(panel().text()).toContain(guidance);
+      expect(panel().text()).not.toContain(invite);
+    });
+  });
+
+  describe('pending invitation actions', () => {
+    const second = { ...pending, id: 'invitation-2', email: 'second@example.com' };
+    const actionButton = (action: 'resend' | 'revoke', index = 0) => {
+      const row = panel().findAll('[data-testid="org-invitation-row"]')[index];
+      const label = `web.organizations.invitations.${action}`;
+      return row.findAll('button').find(button => button.text() === label)!.element;
+    };
+
+    beforeEach(async () => {
+      mockRouteParams.tab = 'members';
+      mockFetchInvitations.mockResolvedValue([pending, second]);
+      await mountComponent({ attachTo: document.body });
+    });
+
+    it.each(['resend', 'revoke'] as const)('blocks both actions on the same row through the %s refresh', async (action) => {
+      let finish!: () => void;
+      let refresh!: (rows: typeof pending[]) => void;
+      const request = action === 'resend' ? mockResendInvitation : mockRevokeInvitation;
+      const opposite = action === 'resend' ? 'revoke' : 'resend';
+      request.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      mockFetchInvitations.mockReturnValueOnce(new Promise(resolve => { refresh = resolve; }));
+
+      // Repeat the action before Vue renders the disabled buttons.
+      actionButton(action).focus();
+      actionButton(action).click();
+      actionButton(action).click();
+      actionButton(opposite).click();
+      await flushPromises();
+      expect(mockResendInvitation).toHaveBeenCalledTimes(action === 'resend' ? 1 : 0);
+      expect(mockRevokeInvitation).toHaveBeenCalledTimes(action === 'revoke' ? 1 : 0);
+      expect(request).toHaveBeenCalledWith(mockOrganization.extid, pending.id);
+      expect(actionButton(action).getAttribute('aria-disabled')).toBe('true');
+      expect(actionButton(opposite).getAttribute('aria-disabled')).toBe('true');
+
+      expect(document.activeElement).toBe(actionButton(action));
+      actionButton(opposite).click();
+      finish();
+      await flushPromises();
+      expect(action === 'resend' ? mockRevokeInvitation : mockResendInvitation).not.toHaveBeenCalled();
+      expect(actionButton(action).getAttribute('aria-disabled')).toBe('true');
+      expect(actionButton(opposite).getAttribute('aria-disabled')).toBe('true');
+      refresh(action === 'revoke' ? [second] : [pending, second]);
+      await flushPromises();
+      if (action === 'resend') expect(document.activeElement).toBe(actionButton(action));
+      expect(actionButton(action).getAttribute('aria-disabled')).toBe('false');
+      expect(panel().text()).toContain(`web.organizations.invitations.${action}_success`);
+      expect(panel().text()).not.toContain(`web.organizations.invitations.${action}_error`);
+    });
+
+    it('allows a different row to finish and releases the failed row for retry', async () => {
+      let fail!: () => void;
+      mockResendInvitation.mockReturnValueOnce(new Promise((_, reject) => {
+        fail = () => reject({ response: { status: 503 } });
+      }));
+      actionButton('resend').click();
+      await flushPromises();
+      actionButton('resend', 1).click();
+      await flushPromises();
+      expect(mockResendInvitation).toHaveBeenLastCalledWith(mockOrganization.extid, second.id);
+      expect(actionButton('resend', 1).getAttribute('aria-disabled')).toBe('false');
+      expect(actionButton('revoke').getAttribute('aria-disabled')).toBe('true');
+
+      fail();
+      await flushPromises();
+      expect(panel().text()).toContain('web.organizations.invitations.resend_error');
+      actionButton('resend').click();
+      await flushPromises();
+      expect(mockResendInvitation).toHaveBeenCalledTimes(3);
+      expect(panel().text()).not.toContain('web.organizations.invitations.resend_error');
+    });
+
+    it('removes a revoked row when another revoke supersedes its list refresh', async () => {
+      let firstRead!: (rows: typeof pending[]) => void;
+      let secondRead!: (rows: typeof pending[]) => void;
+      mockFetchInvitations
+        .mockReturnValueOnce(new Promise(resolve => { firstRead = resolve; }))
+        .mockReturnValueOnce(new Promise(resolve => { secondRead = resolve; }));
+
+      actionButton('revoke').click();
+      await flushPromises();
+      actionButton('revoke', 1).click();
+      await flushPromises();
+      expect(mockRevokeInvitation).toHaveBeenCalledTimes(2);
+
+      firstRead([second]);
+      await flushPromises();
+      expect(panel().text()).not.toContain(pending.email);
+      expect(panel().text()).toContain(second.email);
+      expect(actionButton('revoke').getAttribute('aria-disabled')).toBe('true');
+
+      secondRead([]);
+      await flushPromises();
+      expect(panel().find('[data-testid="org-invitation-row"]').exists()).toBe(false);
+    });
+
+    it('keeps a revoke pending across tab switches and refreshes the reopened list', async () => {
+      let finish!: () => void;
+      mockRevokeInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      actionButton('revoke').click();
+      await switchToSettingsTab(wrapper);
+      mockGetPermissions.mockResolvedValueOnce(singlePermission(true));
+      await wrapper.get('#org-tab-members').trigger('click');
+      await flushPromises();
+      expect(actionButton('revoke').getAttribute('aria-disabled')).toBe('true');
+
+      mockFetchInvitations.mockResolvedValueOnce([second]);
+      finish();
+      await flushPromises();
+      expect(panel().text()).not.toContain(pending.email);
+      expect(panel().text()).toContain(second.email);
+      expect(panel().text()).not.toContain('web.organizations.invitations.revoke_success');
+    });
+  });
+
+  describe('invitation permissions', () => {
     const unconfirmed = 'web.organizations.access_unconfirmed_notice';
-    const panel = () => wrapper.get('[data-testid="org-section-members"]');
 
     beforeEach(() => {
       mockRouteParams.tab = 'members';
       mockFetchInvitations.mockResolvedValue([pending]);
+    });
+
+    it.each([
+      { email: 'next@example.com', role: 'admin' },
+      { email: 'first@example.com', role: 'member' },
+      { email: '', role: 'admin' },
+    ])('keeps the unsent draft ($email, $role) when an earlier invitation succeeds', async (draft) => {
+      const owner = { ...permissionRecord(true, 'owner'), assignable_roles: ['admin', 'member'] };
+      mockGetPermissions.mockResolvedValue({ data: { organizations: [owner] } });
+      let finish!: () => void;
+      mockCreateInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      await mountComponent({ attachTo: document.body });
+      await panel().findAll('button').find(button => button.text() === invite)!.trigger('click');
+      const email = panel().get<HTMLInputElement>('#invite-email');
+      const role = panel().get<HTMLSelectElement>('#invite-role');
+      await email.setValue('first@example.com');
+      await role.setValue('admin');
+      await panel().get('form').trigger('submit');
+
+      await email.setValue(draft.email);
+      await role.setValue(draft.role);
+      role.element.focus();
+      mockFetchInvitations.mockResolvedValueOnce([{ ...pending, email: 'first@example.com' }]);
+      finish();
+      await flushPromises();
+
+      expect(panel().find('#invite-email').exists()).toBe(true);
+      expect(email.element.value).toBe(draft.email);
+      expect(role.element.value).toBe(draft.role);
+      expect(document.activeElement).toBe(role.element);
+      expect(panel().get('[data-testid="org-invitation-row"]').text()).toContain('first@example.com');
+      expect(panel().get('[role="status"]').text()).toContain('web.organizations.invitations.sent_with_draft');
+      expect(mockCreateInvitation).toHaveBeenCalledTimes(1);
+      expect(mockCreateInvitation).toHaveBeenCalledWith(mockOrganization.extid, {
+        email: 'first@example.com', role: 'admin',
+      });
+
+      await email.setValue('second@example.com');
+      mockCreateInvitation.mockRejectedValueOnce(new Error('Check the address'));
+      await panel().get('form').trigger('submit');
+      await flushPromises();
+      expect(mockCreateInvitation).toHaveBeenLastCalledWith(mockOrganization.extid, {
+        email: 'second@example.com', role: draft.role,
+      });
+      expect(panel().get('#invite-error').text()).toContain('Check the address');
+      expect(panel().text()).not.toContain('web.organizations.invitations.sent_with_draft');
+    });
+
+    it.each([
+      { when: 'before sending', rejected: false },
+      { when: 'after a failed send', rejected: true },
+    ])('discards the address and role on Cancel $when', async ({ rejected }) => {
+      const owner = { ...permissionRecord(true, 'owner'), assignable_roles: ['admin', 'member'] };
+      mockGetPermissions.mockResolvedValue({ data: { organizations: [owner] } });
+      await mountComponent();
+      const open = () => panel().findAll('button').find(button => button.text() === invite)!.trigger('click');
+      const email = () => panel().get<HTMLInputElement>('#invite-email');
+      const role = () => panel().get<HTMLSelectElement>('#invite-role');
+
+      await open();
+      await email().setValue('first@example.com');
+      await role().setValue('admin');
+      if (rejected) {
+        mockCreateInvitation.mockRejectedValueOnce(new Error('Check the address'));
+        await panel().get('form').trigger('submit');
+        await flushPromises();
+        expect(panel().get('#invite-error').text()).toContain('Check the address');
+        expect(email().element.value).toBe('first@example.com');
+        expect(role().element.value).toBe('admin');
+      }
+
+      await panel().get('form button[type="button"]').trigger('click');
+      expect(mockCreateInvitation).toHaveBeenCalledTimes(rejected ? 1 : 0);
+      await open();
+      expect(email().element.value).toBe('');
+      expect(role().element.value).toBe('member');
+      expect(panel().get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
+      expect(panel().find('#invite-error').exists()).toBe(false);
+
+      await email().setValue('next@example.com');
+      await panel().get('form').trigger('submit');
+      await flushPromises();
+      expect(mockCreateInvitation).toHaveBeenLastCalledWith(mockOrganization.extid, {
+        email: 'next@example.com', role: 'member',
+      });
     });
 
     describe.each([true, false])('with billing_enabled=%s', (billingEnabled) => {
@@ -597,14 +1105,6 @@ describe('OrganizationSettings', () => {
       expect(panel().text()).not.toContain('web.organizations.members.pending_suffix');
       expect(panel().text()).not.toContain(invite);
     });
-
-    const singlePermission = (allowed: boolean) => {
-      const { membership, permissions, extid, display_name } = permissionRecord(allowed);
-      return { data: {
-        resource_type: 'organization', resource_id: extid,
-        organization: { extid, display_name }, membership, permissions,
-      } };
-    };
 
     it('rechecks a revoked permission when returning to Members and picks up a new grant', async () => {
       mockRevokeInvitation.mockRejectedValueOnce({ response: { status: 403 } });
@@ -1123,6 +1623,27 @@ describe('OrganizationSettings', () => {
       expect(panel.get('button').attributes('disabled')).toBeDefined();
     });
 
+    it('keeps a rejected lifetime draft relative to the most recent confirmed save', async () => {
+      const org = signInAs('owner');
+      mockRouteParams.tab = 'sharing';
+      await mountComponent();
+      const form = wrapper.getComponent({ name: 'SharingPolicyForm' });
+      const ttl = form.get<HTMLInputElement>('input[type="number"]');
+      await ttl.setValue('7200');
+      mockUpdateSharingPolicy.mockImplementationOnce(async () => {
+        const saved = { ...org, sharing_policy: { ...initial, max_ttl: 3600 } };
+        lastSettingsSave.value = saved;
+        throw new Error('Rejected');
+      });
+      await form.get('form').trigger('submit');
+      await flushPromises();
+      expect(ttl.element.value).toBe('7200');
+      await ttl.setValue('');
+      expect(form.get('button[type="submit"]').attributes('disabled')).toBeUndefined();
+      await ttl.setValue('3600');
+      expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined();
+    });
+
     it('lets the owner save all controls for the displayed organization', async () => {
       const org = signInAs('owner');
       mockUpdateSharingPolicy.mockImplementation(async (_extid, value) => ({ ...org, sharing_policy: value }));
@@ -1572,6 +2093,55 @@ describe('OrganizationSettings', () => {
       expect(button.exists()).toBe(true);
       expect(button.attributes('disabled')).toBeUndefined();
       expect(findSubscriptionNotice(wrapper).exists()).toBe(false);
+    });
+
+    const startDeletion = async () => {
+      mockFetchOrganization.mockResolvedValue(ownedOrg());
+      let finish!: () => void;
+      mockDeleteOrganization.mockReturnValueOnce(
+        new Promise<void>(resolve => { finish = resolve; })
+      );
+      mockRouteParams.tab = 'settings';
+      await mountComponent();
+      await findDeleteButton(wrapper).trigger('click');
+      wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm');
+      await flushPromises();
+      expect(mockDeleteOrganization).toHaveBeenCalledWith(mockOrganization.extid);
+      return finish;
+    };
+
+    it('keeps the next workspace open when deletion finishes late', async () => {
+      const finish = await startDeletion();
+      mockRouteParams.extid = 'next-org';
+      finish();
+      await flushPromises();
+
+      expect(mockRouter.push).not.toHaveBeenCalled();
+    });
+
+    it('leaves another page with the same workspace ID alone', async () => {
+      const finish = await startDeletion();
+      wrapper.unmount();
+      mockRoute.name = 'Billing Overview';
+      finish();
+      await flushPromises();
+
+      expect(mockRouter.push).not.toHaveBeenCalled();
+    });
+
+    it('redirects after returning to the deleted workspace before the reply', async () => {
+      const finish = await startDeletion();
+      wrapper.unmount();
+      mockRouteParams.extid = 'next-org';
+      await nextTick();
+      mockRouteParams.extid = mockOrganization.extid;
+      await mountComponent();
+      expect(findDeleteButton(wrapper).exists()).toBe(true);
+
+      finish();
+      await flushPromises();
+
+      expect(mockRouter.push).toHaveBeenCalledWith('/dashboard');
     });
 
     it('disables the button when the organization has an active subscription', async () => {

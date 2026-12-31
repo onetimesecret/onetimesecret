@@ -85,7 +85,8 @@ class Onetime::CustomDomain::HomepageConfig < Familia::Horreum
   end
 
   # Refusal from {#allowed_cidrs=} / {#denied_cidrs=} for a list with more
-  # than MAX_CIDRS distinct ranges.
+  # than MAX_CIDRS distinct ranges, or too many entries to parse
+  # (CidrList::MAX_SUBMITTED).
   class TooManyCidrs < Onetime::Problem
     ERROR_KEY = 'api.domains.errors.homepage_cidrs_max_exceeded'
 

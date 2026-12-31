@@ -43,6 +43,39 @@ module SsoLinkFlowHelper
     csrf_json_post('/auth/link-sso', token: token, password: password)
   end
 
+  # Read the display context the SPA renders on the interstitial.
+  def get_link_context(token)
+    clear_body_headers
+    header 'Accept', 'application/json'
+    get "/auth/link-sso/#{token}"
+    last_response
+  end
+
+  # The id of the session the current test browser has, starting an
+  # anonymous one when it has none. Inside `with_session(name)` this is that
+  # browser's session.
+  def browser_session_id
+    fetch_csrf_token unless current_session.cookie_jar['onetime.session']
+    current_session.cookie_jar['onetime.session']
+  end
+
+  # Mint the challenge an SSO callback would, skipping the round-trip. A
+  # challenge answers only to the session whose callback minted it, so it is
+  # minted for the current test browser unless `sid` names another session.
+  # account_id is caller-supplied so a spec can snapshot an account other than
+  # the one the email re-locates (link_conflict).
+  def mint_link_challenge(email:, uid:, account_id:, provider: 'oidc',
+                          issuer: 'https://issuer.example.com', sid: browser_session_id)
+    Onetime::SsoLinkChallenge.issue(
+      provider: provider,
+      issuer: issuer,
+      uid: uid,
+      email: OT::Utils.normalize_email(email),
+      account_id: account_id,
+      sid: sid,
+    )
+  end
+
   # ==========================================================================
   # /auth/sso-link-confirm — mailbox-proof confirmation
   # ==========================================================================

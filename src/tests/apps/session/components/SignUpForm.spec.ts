@@ -6,6 +6,7 @@
 // the consent sentence still reads correctly — the agreement still binds.
 
 import SignUpForm from '@/apps/session/components/SignUpForm.vue';
+import { useAuthStore } from '@/shared/stores/authStore';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -71,6 +72,31 @@ const mountComponent = (
       stubs: { OIcon: true, RouterLink: RouterLinkStub },
     },
   });
+
+describe('SignUpForm — leaving during submission', () => {
+  it('does not start signup when the form closes during the refresh', async () => {
+    mockSignup.mockClear();
+    const wrapper = mountComponent({}, true);
+    let finish!: (value: 'applied') => void;
+    const refresh = vi.mocked(useAuthStore().refresh);
+    refresh.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+
+    await wrapper.get('[data-testid="signup-email-input"]').setValue('first@example.com');
+    await wrapper.get('[data-testid="signup-terms-checkbox"]').setValue(true);
+    await wrapper.get('form').trigger('submit');
+    expect(refresh).toHaveBeenCalledWith({ kind: 'ordinary', reason: 'csrf' });
+
+    wrapper.unmount();
+    finish('applied');
+    await flushPromises();
+
+    expect(mockSignup).not.toHaveBeenCalled();
+  });
+});
 
 describe('SignUpForm — consent links (#4278)', () => {
   it('asks for the email and consent before password selection at verification', () => {

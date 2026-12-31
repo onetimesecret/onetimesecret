@@ -59,3 +59,44 @@ test('a sender can retry the receipt list by keyboard without losing a draft', a
     await closeContexts(opened);
   }
 });
+
+test('Recent Secrets checks again on entry and keeps keyboard focus through retry', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  const empty = {
+    count: 0,
+    records: [],
+    details: { type: 'list', since: 0, now: 1, has_items: false },
+  };
+  let reads = 0;
+  await page.route('**/api/v3/receipt/recent*', (route) => {
+    reads++;
+    // A known empty dashboard, then two unreadable replies before recovery.
+    if (reads === 2 || reads === 3) {
+      return route.fulfill({ json: { records: [{ invalid: true }] } });
+    }
+    return route.fulfill({ json: empty });
+  });
+
+  await page.goto('/dashboard');
+  await expect(page.getByText('No recent secrets', { exact: true })).toBeVisible();
+  const footer = page.locator('nav[data-viewport-bottom-bar]');
+  await footer.getByRole('link', { name: 'Recent Secrets' }).press('Enter');
+
+  const recent = page.getByRole('region', { name: 'Recent Secrets', exact: true });
+  const retry = recent.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  await expect(recent.getByText('No recent secrets')).toHaveCount(0);
+  await retry.press('Enter');
+  await expect.poll(() => reads).toBe(3);
+  await expect(retry).toBeEnabled();
+  await expect(retry).toBeFocused();
+  await expect(retry).toBeInViewport({ ratio: 1 });
+
+  await page.keyboard.press('Space');
+  await expect(recent.getByText('No recent secrets')).toBeVisible();
+  await expect(recent).toBeFocused();
+  await expect(retry).toHaveCount(0);
+  expect(reads).toBe(4);
+});

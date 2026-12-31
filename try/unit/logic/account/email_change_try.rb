@@ -50,6 +50,20 @@ def build_test_sqlite_db
     DateTime :updated_at, default: Sequel::CURRENT_TIMESTAMP
   end
 
+  # The keys of emailed links (Auth::Operations::RetireMailedKeys).
+  [
+    :account_password_reset_keys,
+    :account_email_auth_keys,
+    :account_login_change_keys,
+    :account_verification_keys,
+    :account_lockouts,
+  ].each do |table|
+    db.create_table(table) do
+      Integer :id, primary_key: true
+      String :key, null: false
+    end
+  end
+
   db.create_table(:account_active_session_keys) do
     Integer :account_id, null: false
     String :session_id

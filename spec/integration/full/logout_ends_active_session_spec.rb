@@ -41,7 +41,11 @@ RSpec.describe 'Logout ends the active session (#4451)', type: :integration do
     { sid: current_session_id, key: key, raw: db.get(key), ttl: db.ttl(key) }
   end
 
-  def write_back!(captured)
+  #
+  # @param marker [Boolean] false also removes the ended-marker, so that only
+  #   the missing active-session row can refuse the copy
+  def write_back!(captured, marker: true)
+    Familia.dbclient.del(Onetime::Session::Ended.key_for(captured.fetch(:sid))) unless marker
     Familia.dbclient.set(captured.fetch(:key), captured.fetch(:raw), ex: captured.fetch(:ttl))
     clear_cookies
     set_cookie "onetime.session=#{captured.fetch(:sid)}"
@@ -70,7 +74,7 @@ RSpec.describe 'Logout ends the active session (#4451)', type: :integration do
       expect(request_surface(:bootstrap, request_id: 'before-logout')[:auth_status]).to eq('authenticated')
 
       sign_out(path)
-      write_back!(captured)
+      write_back!(captured, marker: false)
 
       # The copy is complete — without the row it would be a valid session.
       expect(session_blob).to include('authenticated' => true, 'external_id' => @matrix_customer.extid)
@@ -81,10 +85,22 @@ RSpec.describe 'Logout ends the active session (#4451)', type: :integration do
       expect(polled[:customer_exposed]).to be(false)
       expect(polled[:snapshot_keys]).to be_empty
 
-      write_back!(captured)
+      write_back!(captured, marker: false)
       refused = request_surface(:protected_api, request_id: 'after-logout-api')
       expect(refused[:status]).to eq(401)
       expect(refused[:refusal_code]).to eq('active_session_revoked')
+    end
+
+    it "#{verb.upcase} #{path}: the ended-marker refuses the copy before it is read", :aggregate_failures do
+      captured = capture_session
+
+      sign_out(path)
+      write_back!(captured)
+
+      refused = request_surface(:protected_api, request_id: 'after-logout-marked')
+      expect(refused[:status]).to eq(401)
+      expect(refused[:refusal_code]).to eq('not_authenticated')
+      expect(session_store.find_key(Familia.dbclient, captured.fetch(:sid))).to be_nil
     end
   end
 
@@ -116,6 +132,64 @@ RSpec.describe 'Logout ends the active session (#4451)', type: :integration do
     clear_cookies
     set_cookie "onetime.session=#{sid}"
     expect(request_surface(:protected_api, request_id: 'after-revoke-api')[:status]).to eq(401)
+  end
+
+  # A password change moves the session to a new id. The active-session row
+  # does not follow the id, so an end that arrives in between must reach the
+  # new id through the marker of the old one.
+  describe 'an end that arrives while a password change renews the id' do
+    let(:new_password) { 'Renewal-New5678!' }
+
+    def change_password_and_then(sid)
+      fired = false
+      allow(Onetime::Session::Ended).to receive(:mark).and_wrap_original do |original, id, **kwargs|
+        result = original.call(id, **kwargs)
+        if !fired && kwargs[:renewal] && id == sid
+          fired = true
+          Thread.new { yield }.join
+        end
+        result
+      end
+      post_json '/auth/change-password',
+        { 'password' => matrix_password, 'new-password' => new_password, 'password-confirm' => new_password }
+      expect(last_response.status).to eq(200), last_response.body
+      expect(fired).to be(true)
+    end
+
+    def live_sessions
+      db = Familia.dbclient
+      session_store.scan_keys(db).select do |key|
+        session_store.load_data(db, key, codec: session_codec)&.fetch('external_id', nil) == @matrix_customer.extid
+      end
+    end
+
+    it 'a logout with the same cookie ends it' do
+      sid = current_session_id
+      change_password_and_then(sid) do
+        other = Rack::Test::Session.new(Rack::MockSession.new(app))
+        other.set_cookie "onetime.session=#{sid}"
+        other.get '/logout'
+      end
+
+      expect(live_sessions).to be_empty
+    end
+
+    it 'a revoke of the session ends it' do
+      sid = current_session_id
+      change_password_and_then(sid) do
+        Onetime::Operations::Sessions::RevokeForCustomer.new(
+          custid: @matrix_customer.extid, session_id: sid, actor: @matrix_customer,
+        ).call
+      end
+
+      expect(live_sessions).to be_empty
+    end
+
+    it 'keeps the session when nothing ends it' do
+      change_password_and_then(current_session_id) { nil }
+
+      expect(live_sessions.size).to eq(1)
+    end
   end
 
   it "leaves the account's other sessions signed in", :aggregate_failures do

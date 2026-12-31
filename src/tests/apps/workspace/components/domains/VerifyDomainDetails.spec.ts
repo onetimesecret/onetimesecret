@@ -1025,17 +1025,40 @@ describe('VerifyDomainDetails', () => {
       }
     });
 
-    it('every record row keeps a labelled copy button', () => {
+    it('names each copy button by record and field, including after a successful copy', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      const navigatorSpy = vi.spyOn(window, 'navigator', 'get').mockReturnValue({
+        clipboard: { writeText },
+      } as unknown as Navigator);
       const wrapper = mountComponent();
-      const rows = wrapper.findAllComponents({ name: 'DetailField' });
 
-      // TXT type/host/value + address type/host/value.
-      expect(rows).toHaveLength(6);
-      for (const row of rows) {
-        const copy = row.find('button');
-        expect(copy.exists()).toBe(true);
-        expect(copy.attributes('aria-label')).toBe('web.LABELS.copy_to_clipboard');
+      try {
+        const rows = wrapper.findAllComponents({ name: 'DetailField' });
+        const buttons = rows.map((row) => row.get('button'));
+        const contexts = ['TXT', 'CNAME'].flatMap((record) =>
+          ['type', 'host', 'value'].map((field) => `${record} web.COMMON.${field}`)
+        );
+        expect(buttons.map((button) => button.attributes('aria-label'))).toEqual(
+          contexts.map((context) => `web.LABELS.copy_to_clipboard – ${context}`)
+        );
+
+        await buttons[1].trigger('click');
+        await flushPromises();
+        expect(writeText).toHaveBeenCalledExactlyOnceWith('_onetime-challenge-abc123.test');
+        expect(buttons[1].attributes('aria-label')).toBe('web.STATUS.copied – TXT web.COMMON.host');
+      } finally {
+        wrapper.unmount();
+        navigatorSpy.mockRestore();
       }
+    });
+
+    it('uses the current address record type when the domain changes', async () => {
+      const wrapper = mountComponent();
+      await wrapper.setProps({ domain: createDomain({ is_apex: true, trd: '' }) } as never);
+      const step = wrapper.get('[data-testid="verify-address-record"]');
+      expect(step.get('button').attributes('aria-label')).toBe(
+        'web.LABELS.copy_to_clipboard – ALIAS / ANAME web.COMMON.type'
+      );
     });
 
     it('the TXT value copy button copies the challenge value', () => {

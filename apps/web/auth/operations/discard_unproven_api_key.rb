@@ -55,20 +55,12 @@ module Auth
 
       private
 
-      # The stamp retires the bearer tokens minted up to now
-      # (Customer#bearer_token_watermark). It does not end any session. It is
-      # written without looking for a key first: a call that removed the key
-      # and then failed is finished by the next one.
+      # Customer#discard_apitoken! also retires the bearer tokens minted up to
+      # now, and ends no session.
       def discard(customer)
         customer.cancel_email_change_for_credentials!(db: @db)
 
-        had_key = !customer.apitoken.to_s.empty?
-
-        customer.remove_field(:apitoken)
-        customer.apitoken             = nil
-        customer.last_apitoken_update = customer.next_apitoken_update
-        customer.save_fields(:last_apitoken_update, update_expiration: false)
-        return unless had_key
+        return unless customer.discard_apitoken!
 
         auth_logger.info '[discard-unproven-api-key] API key made before the address was proven removed',
           customer_id: customer.extid

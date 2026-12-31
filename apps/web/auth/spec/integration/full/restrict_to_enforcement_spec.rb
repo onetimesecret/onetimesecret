@@ -278,6 +278,28 @@ RSpec.describe 'restrict_to enforcement — full mode (ADR-034#restrict-to-is-an
       expect(response.status).not_to eq(404),
         'link-sso is gated on sso, not password: it must work on an sso-restricted host'
     end
+
+    include UnlockAccountHelper
+
+    # The unlock routes are lockout recovery, not a sign-in method, so this
+    # gate leaves them alone (UNGATED_ROUTES). That is sound only while
+    # redeeming an unlock key opens no session: an autologin there would be a
+    # sign-in by mailbox on a host that permits SSO alone
+    # (unlock_account_autologin? false, config/features/lockout.rb).
+    it 'lets an unlock key lift the lockout without opening a session' do
+      skip 'lockout feature not enabled in this lane' unless route_mounted?('/unlock-account')
+
+      capture_auth_emails
+      email      = unique_test_email('restrict-unlock')
+      account_id = seed_account_with_password(email)
+      lock_account(account_id)
+
+      response = post_as(host, '/auth/unlock-account', key: emailed_unlock_key(email, host: host))
+
+      expect(response.status).to eq(200), response.body
+      expect(locked_out?(account_id)).to be(false)
+      expect(last_request.env['rack.session'].to_h['account_id']).to be_nil
+    end
   end
 
   # ==========================================================================

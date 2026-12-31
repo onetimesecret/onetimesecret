@@ -76,7 +76,7 @@ loggers:
   Rhales: error   # Rhales template rendering (suppress unescaped HTML warnings)  # Since v0.24.0
   Scheduler: info # Scheduled/recurring background jobs  # Since v0.24.0
   Secret: info    # Secret lifecycle (create, view, burn)  # Since v0.24.0
-  Sequel: warn    # Database queries and operations (SQL logged at :trace level)  # Since v0.24.0
+  Sequel: warn    # Database queries and operations (SQL logged at :trace level, values as "?")  # Since v0.24.0
   Session: info   # Session lifecycle (create, update, destroy)  # Since v0.24.0
   Workers: info   # RabbitMQ worker message processing and orchestration  # Since v0.24.0
 

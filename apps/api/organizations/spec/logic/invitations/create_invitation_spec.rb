@@ -220,6 +220,25 @@ RSpec.describe OrganizationAPI::Logic::Invitations::CreateInvitation do
       end
     end
 
+    # The invitation stores the normalized address and opens an account for
+    # it, so the mail has to go to the same characters.
+    context 'when normalization changes the email' do
+      it 'refuses an address that case folding turns into a different one' do
+        params['email'] = "invitee@stra\u00DFe.example.com"
+
+        expect { logic.raise_concerns }.to raise_error(Onetime::FormError) do |error|
+          expect(error.error_key).to eq('api.organizations.invitations.errors.invalid_email_format')
+        end
+      end
+
+      it 'takes a decomposed address in its stored form' do
+        params['email'] = "Jose\u0301@example.com"
+
+        expect(logic.email).to eq("jos\u00E9@example.com")
+        expect(OT::Utils.normalize_email(logic.email)).to eq(logic.email)
+      end
+    end
+
     context 'when role is invalid' do
       let(:params) { { 'extid' => 'ext-org-123', 'email' => 'test@example.com', 'role' => 'superuser' } }
 
@@ -495,7 +514,7 @@ RSpec.describe OrganizationAPI::Logic::Invitations::CreateInvitation do
     let(:entitlements) { double('SortedSet', any?: has_entitlements) }
     let(:has_entitlements) { false }
     let(:owner_membership) do
-      instance_double(Onetime::OrganizationMembership, active?: true, domain_scoped?: false)
+      instance_double(Onetime::OrganizationMembership, active?: true, admin?: true, domain_scoped?: false)
     end
 
     before do

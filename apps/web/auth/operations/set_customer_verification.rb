@@ -195,20 +195,21 @@ module Auth
       # through #call also keeps a stored mailbox-proof stamp on a repeat
       # (#mailbox_proof_reaffirmed?) and still retries the claim.
       #
+      # A link on record as sent to another address than the customer's current
+      # one (Secret#delivered_to?) records nothing. A link is tied to the
+      # account, not to an address, and an email change leaves the links that
+      # it cannot find alive: Customer#reset_secret names the last one only,
+      # and for a day. Such a link proves the earlier mailbox. The callers
+      # refuse it. A new site secret has the same effect on links made before
+      # it, because the record is keyed with that secret; the next sign-in
+      # mails a new one.
+      #
       # The claim the link runs has two limits that the stamp does not.
       #
-      # It runs only for a link on record as sent to the customer's current
-      # address (Secret#delivered_to?). A link is tied to the account, not to
-      # an address. An operator email change (`bin/ots customers
-      # change-email` or the colonel endpoint, without --keep-verified)
-      # resets verification and rewrites the default workspace's contact
-      # email, which the claim hashes, to the new address, but leaves the
-      # links already sent to the earlier address live. Such a link proves
-      # only the earlier mailbox. It still stamps, as the direct stamp did,
-      # and runs no claim (claim_pending_federation: false), so it cannot
-      # apply the new address's pending subscription. A link minted before
-      # the delivery address was recorded runs no claim either. The pending
-      # record stays for an operator verification.
+      # It runs only for a link on record as sent to the current address. One
+      # minted before the delivery address was recorded still stamps, and runs
+      # no claim (claim_pending_federation: false). The pending record stays
+      # for an operator verification.
       #
       # And the claim is held to the customer's own address
       # (claim_own_address_only:, EnsureDefaultWorkspace's own_address_only).
@@ -247,9 +248,11 @@ module Auth
       #   (caller ensures non-nil, non-anonymous, and that the secret is
       #   mailbox proof for this customer: Customer#mailbox_proof_secret?)
       # @param secret [Onetime::Secret] the verification secret being
-      #   redeemed; its delivery address decides whether the claim runs
+      #   redeemed; its delivery address decides whether it is recorded and
+      #   whether the claim runs
       # @return [Symbol, nil] :success or :no_change from #call; nil when the
-      #   install runs full auth mode and the link recorded nothing
+      #   install runs full auth mode and the link recorded nothing;
+      #   :other_address when the link went to another address
       def self.record_mailbox_proof(customer, secret)
         if full_auth_mode?
           auth_logger.info '[set-customer-verification] Verification link redeemed in full auth mode; ' \
@@ -259,10 +262,17 @@ module Auth
         end
 
         current_address = secret.delivered_to?(customer.email)
+        unless current_address || secret.delivery_digest.to_s.empty?
+          auth_logger.info '[set-customer-verification] Verification link was sent to another address than the ' \
+                           "account's current one; it records no mailbox proof",
+            { customer: customer.extid }
+          return :other_address
+        end
+
         unless current_address
           auth_logger.info '[set-customer-verification] Verification link is not on record as sent to the ' \
                            "account's current address; stamping without the federation claim",
-            { customer: customer.extid, delivery_recorded: !secret.delivery_digest.to_s.empty? }
+            { customer: customer.extid }
         end
 
         # An API key made before the address was proven stops working (review

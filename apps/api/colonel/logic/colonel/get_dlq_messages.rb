@@ -17,7 +17,8 @@ module ColonelAPI
       # nack-requeued when the scan ends) of up to `limit` dead-letter payloads
       # for inspection via JsonViewer.
       #
-      # Read-only: no ColonelAuditEvent (CONTRACT 4).
+      # Read-only: no ColonelAuditEvent (CONTRACT 4). The previews come with their
+      # credentials replaced ({Onetime::Operations::Dlq::Redaction}).
       #
       # Security invariant (epic #20): BOTH the router (role=colonel) AND this
       # logic (verify_one_of_roles!(colonel: true)) enforce the colonel role. The

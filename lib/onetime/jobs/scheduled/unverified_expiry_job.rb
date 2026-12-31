@@ -19,8 +19,7 @@ module Onetime
       #   jobs.unverified_expiry.check_interval: '1h'
       #   jobs.unverified_expiry.batch_size: 100
       #
-      # Not scheduled when site.authentication.unverified_signups.account_ttl
-      # is 0, which turns expiry off.
+      # Disabled when authentication is off or the account TTL is zero.
       class UnverifiedExpiryJob < ScheduledJob
         DEFAULT_INTERVAL   = '1h'
         DEFAULT_BATCH_SIZE = 100
@@ -60,7 +59,9 @@ module Onetime
           private
 
           def enabled?
-            OT.conf.get('jobs.unverified_expiry.enabled', nil) != false &&
+            # Disabled authentication replaces unverified_signups with false.
+            OT.conf.get('site.authentication.enabled', nil) == true &&
+              OT.conf.get('jobs.unverified_expiry.enabled', nil) != false &&
               Onetime::Customer.unverified_account_ttl.positive?
           end
 

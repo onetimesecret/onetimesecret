@@ -10,6 +10,7 @@ require_relative '../base'
 require_relative 'account_identifier'
 require 'onetime/operations/sessions/store'
 require 'onetime/operations/sessions/inspect_session'
+require 'onetime/operations/sessions/redaction'
 
 module ColonelAPI
   module Logic
@@ -29,6 +30,9 @@ module ColonelAPI
       # replayable credential. The handle is resolved back to a sid server-side by
       # {Onetime::Operations::Sessions::Store.resolve_handle} and the sid never
       # crosses the HTTP boundary — not in `record`, not in `details.data`.
+      # {Onetime::Operations::Sessions::Redaction} sees to the latter: some
+      # session entries name Redis keys that contain the sid, and others are
+      # credentials of their own.
       #
       # ## Audited as an OBSERVATION (#4335)
       #
@@ -47,11 +51,6 @@ module ColonelAPI
         include AccountIdentifier
 
         AUDIT_VERB = 'session.inspect'
-
-        # Session payload keys the raw inspector must never render: the drawer
-        # prints `details.data` verbatim through JsonViewer and `csrf` is a live
-        # token. Redaction is server-side so no client can regress it.
-        REDACTED_PAYLOAD_KEYS = %w[csrf].freeze
 
         attr_reader :session_handle, :result, :scan_capped
 
@@ -118,7 +117,7 @@ module ColonelAPI
         end
 
         def success_data
-          data = redacted_payload(result.data || {})
+          data = result.data || {}
           {
             record: {
               # The non-bearer handle the caller sent — NEVER the raw sid, and
@@ -147,10 +146,11 @@ module ColonelAPI
               active_session_id: data['active_session_id'],
             },
             details: {
-              # Full parsed session payload for the raw inspector (colonel-only;
-              # parity with `bin/ots session inspect`, which prints every key),
-              # minus the credential keys.
-              data: data,
+              # The session payload for the raw inspector, which prints it as it
+              # is. Every key is there; a value that is not listed as safe to
+              # show is replaced. `bin/ots session inspect` prints the values,
+              # long ones shortened.
+              data: Onetime::Operations::Sessions::Redaction.payload(data),
               # True when the bounded scan hit its cap during resolution: a 404
               # from this endpoint then means "not among the keys sampled", not
               # "does not exist". The console says so rather than lying.
@@ -160,13 +160,6 @@ module ColonelAPI
         end
 
         private
-
-        # Strip live credential material from the payload the drawer renders
-        # verbatim. Note `elevated_until` (#4327) is deliberately NOT redacted —
-        # it is elevation state, not a credential.
-        def redacted_payload(data)
-          data.reject { |key, _| REDACTED_PAYLOAD_KEYS.include?(key.to_s) }
-        end
 
         # The objid of the organization the session explicitly selected
         # (session['organization_id'], written by the update-organization-

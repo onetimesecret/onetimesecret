@@ -31,7 +31,7 @@ import type {
 } from '@/schemas/shapes/domains/signup-config';
 import { SignupConfigService } from '@/services/signup-config.service';
 import { useNotificationsStore } from '@/shared/stores';
-import { computed, ref } from 'vue';
+import { computed, onScopeDispose, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -77,6 +77,24 @@ function arraysEqual(a: string[], b: string[]): boolean {
   return sortedA.every((val, idx) => val === sortedB[idx]);
 }
 
+function sameSettings(a: SignupConfigFormState, b: SignupConfigFormState): boolean {
+  return (
+    a.validation_strategy === b.validation_strategy &&
+    a.allow_base_domain === b.allow_base_domain &&
+    a.enabled === b.enabled &&
+    a.signup_enabled === b.signup_enabled &&
+    a.autoverify === b.autoverify
+  );
+}
+
+// Carry only this editor's additions and removals onto the latest list.
+// A union would bring back domains removed in the other editor.
+function reviewDomains(saved: string[], draft: string[], latest: string[]): string[] {
+  const removed = new Set(saved.filter((domain) => !draft.includes(domain)));
+  const added = draft.filter((domain) => !saved.includes(domain) && !latest.includes(domain));
+  return [...latest.filter((domain) => !removed.has(domain)), ...added];
+}
+
 /**
  * Convert API response to form state.
  */
@@ -104,6 +122,11 @@ export function useSignupConfig(domainExtId: string) {
   const isLoading = ref(true);
   const isInitialized = ref(false);
   const isSaving = ref(false);
+  const saveNotice = ref<'review' | 'conflict' | 'unavailable' | null>(null);
+  let disposed = false;
+  onScopeDispose(() => {
+    disposed = true;
+  }, true);
   const isDeleting = ref(false);
   const error = ref<ApplicationError | null>(null);
 
@@ -164,11 +187,7 @@ export function useSignupConfig(domainExtId: string) {
     const current = formState.value;
     const saved = savedFormState.value;
     return (
-      current.validation_strategy !== saved.validation_strategy ||
-      current.allow_base_domain !== saved.allow_base_domain ||
-      current.enabled !== saved.enabled ||
-      current.signup_enabled !== saved.signup_enabled ||
-      current.autoverify !== saved.autoverify ||
+      !sameSettings(current, saved) ||
       !arraysEqual(current.allowed_signup_domains, saved.allowed_signup_domains)
     );
   });
@@ -199,14 +218,17 @@ export function useSignupConfig(domainExtId: string) {
    * materialize that guess as an explicit override (PR #3817, mirroring
    * useSigninConfig).
    */
+  const readConfig = async () => {
+    const response = await SignupConfigService.getConfigForDomain(domainExtId);
+    if (response.record ? response.record.domain_id !== domainExtId : !response.details) {
+      throw createError(t('web.COMMON.unexpected_error'), 'technical', 'error');
+    }
+    return response;
+  };
+
   const initialize = () =>
     wrap(async () => {
-      const response = await SignupConfigService.getConfigForDomain(domainExtId);
-
-      if (!response.record && !response.details) {
-        throw createError(t('web.COMMON.unexpected_error'), 'technical', 'error');
-      }
-
+      const response = await readConfig();
       signupConfig.value = response.record;
       details.value = response.details;
 
@@ -219,6 +241,51 @@ export function useSignupConfig(domainExtId: string) {
       isInitialized.value = true;
     });
 
+  // A failed check must leave the form mounted and retryable.
+  const { wrap: check } = useAsyncHandler({ notify: false });
+
+  // This catches edits already saved in another tab. The API has no
+  // conditional PUT, so a write between this read and the PUT can still race.
+  const canReplaceConfig = async () => {
+    const saved = savedFormState.value;
+    if (!saved) return false;
+    const latest = await check(readConfig);
+    if (disposed) return false;
+    if (!latest) {
+      saveNotice.value = 'unavailable';
+      return false;
+    }
+
+    const next = latest.record
+      ? configToFormState(latest.record)
+      : createSeededFormState(latest.details);
+    const samePolicy = Boolean(latest.record) === isConfigured.value && sameSettings(saved, next);
+    if (samePolicy && arraysEqual(saved.allowed_signup_domains, next.allowed_signup_domains)) {
+      return true;
+    }
+
+    signupConfig.value = latest.record;
+    details.value = latest.details;
+    savedFormState.value = next;
+    const draft = formState.value;
+    if (
+      samePolicy &&
+      next.validation_strategy === 'domain_allowlist' &&
+      draft.validation_strategy === 'domain_allowlist'
+    ) {
+      draft.allowed_signup_domains = reviewDomains(
+        saved.allowed_signup_domains,
+        draft.allowed_signup_domains,
+        next.allowed_signup_domains
+      );
+      saveNotice.value = 'review';
+    } else {
+      // Do not carry edits across a reset, strategy change or changed flags.
+      saveNotice.value = 'conflict';
+    }
+    return false;
+  };
+
   /**
    * Save the current form state (PUT — full replacement).
    *
@@ -226,10 +293,13 @@ export function useSignupConfig(domainExtId: string) {
    * (asExplicitOverride), never at individual call sites (ADR-024).
    */
   const saveConfig = async () => {
+    if (isSaving.value || isDeleting.value || saveNotice.value === 'conflict') return;
     isSaving.value = true;
     error.value = null;
 
     try {
+      if (!(await canReplaceConfig())) return;
+      saveNotice.value = null;
       const result = await wrapAction(async () => {
         const payload: PutSignupConfigRequest = asExplicitOverride({
           validation_strategy: formState.value.validation_strategy,
@@ -268,12 +338,16 @@ export function useSignupConfig(domainExtId: string) {
    * the now-inherited state without a refetch.
    */
   const deleteConfig = async () => {
+    if (!isConfigured.value || isSaving.value || isDeleting.value || saveNotice.value === 'conflict') {
+      return;
+    }
     isDeleting.value = true;
     error.value = null;
 
     try {
       await wrapAction(async () => {
         const result = await SignupConfigService.deleteConfigForDomain(domainExtId);
+        saveNotice.value = null;
         signupConfig.value = null;
         if (result.details) details.value = result.details;
         seedFormState();
@@ -289,6 +363,7 @@ export function useSignupConfig(domainExtId: string) {
    * Reset form to last-saved state.
    */
   const discardChanges = () => {
+    saveNotice.value = null;
     if (savedFormState.value) {
       formState.value = {
         ...savedFormState.value,
@@ -302,6 +377,7 @@ export function useSignupConfig(domainExtId: string) {
     isLoading,
     isInitialized,
     isSaving,
+    saveNotice,
     isDeleting,
     error,
     signupConfig,

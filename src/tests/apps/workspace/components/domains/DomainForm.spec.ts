@@ -224,7 +224,21 @@ describe('DomainForm', () => {
       await typeDomain(wrapper, 'example.c');
       await submitForm(wrapper);
 
-      expect(wrapper.find('[data-testid="domain-error"]').exists()).toBe(true);
+      expect(wrapper.get('[data-testid="domain-error"]').text()).toContain(
+        'web.domains.add.error_unrecognized_suffix'
+      );
+      expect(wrapper.emitted('submit')).toBeFalsy();
+    });
+
+    it.each(['co.uk', 'com.pl', 'co.at'])('asks for a domain name on bare %s', async (suffix) => {
+      wrapper = mountComponent();
+
+      await typeDomain(wrapper, suffix);
+      await submitForm(wrapper);
+
+      expect(wrapper.get('[data-testid="domain-error"]').text()).toContain(
+        'web.domains.please_enter_a_domain_name'
+      );
       expect(wrapper.emitted('submit')).toBeFalsy();
     });
 
@@ -348,6 +362,24 @@ describe('DomainForm', () => {
 
       expect(wrapper.emitted('submit')![0]).toEqual(['links.acme.co.uk']);
     });
+
+    it.each(['acme.com.pl', 'acme.co.at'])(
+      'requires a choice even when submitting %s before the reveal delay',
+      async (domain) => {
+        wrapper = mountComponent();
+
+        await typeWithoutSettling(wrapper, domain);
+        await submitForm(wrapper);
+
+        expect(wrapper.emitted('submit')).toBeUndefined();
+        expect(wrapper.get('[data-testid="domain-root-option"]').text()).toContain(domain);
+
+        await chooseAddress(wrapper, 'links');
+        await submitForm(wrapper);
+
+        expect(wrapper.emitted('submit')).toEqual([[`links.${domain}`]]);
+      }
+    );
 
     it('treats www.<registrable> as apex and emits the bare registrable for root', async () => {
       wrapper = mountComponent();

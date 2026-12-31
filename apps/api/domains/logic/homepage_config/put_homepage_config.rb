@@ -206,7 +206,8 @@ module DomainsAPI
         # else must be an Array of strings (rejecting a bare string here
         # rather than letting Array() wrap it keeps the request shape strict),
         # every entry must parse as an IPv4/IPv6 address or range, and the
-        # de-duplicated list must fit HomepageConfig::MAX_CIDRS. Returns the
+        # de-duplicated list must fit HomepageConfig::MAX_CIDRS. CidrList
+        # refuses an oversized list or entry before parsing it. Returns the
         # normalized list so the write stores exactly what was validated; the
         # model setter re-normalizes (idempotent) as the last line of defence.
         #

@@ -108,15 +108,20 @@ def colonel_get_headers
   { 'rack.session' => @colonel_session, 'HTTP_ACCEPT' => 'application/json' }
 end
 
-# Server-side destructive-action confirmation (#4326): AddMembership is TIER 2
+# Server-side destructive-action confirmation (#4326): AddMembership is TIER 1
 # (privilege-granting — it hands an account access to the org's data), so it
-# requires the organization's NAME, percent-encoded, in X-OTS-Confirm.
+# requires the organization's NAME, percent-encoded, in X-OTS-Confirm, and a
+# live step-up window (elevated_until in the session).
 #
 # Rack::Utils.escape (form encoding, space -> '+') is one of the encodings the
 # server's form decoder accepts (auth_strategies.rb #4326); '%20' and a raw space
 # work too.
 def confirming_org_headers(org)
-  colonel_headers.merge('HTTP_X_OTS_CONFIRM' => Rack::Utils.escape(org.display_name))
+  window = { 'elevated_until' => { 'extid' => @colonel.extid, 'exp' => Familia.now.to_i + 600 } }
+  colonel_headers.merge(
+    'rack.session' => @colonel_session.merge(window),
+    'HTTP_X_OTS_CONFIRM' => Rack::Utils.escape(org.display_name),
+  )
 end
 
 # ----------------------------------------------------------------

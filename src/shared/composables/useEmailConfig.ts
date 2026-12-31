@@ -14,21 +14,19 @@
  * @param domainExtId - Domain external ID for API calls
  */
 
-import type {
-  PatchEmailConfigRequest,
-  PutEmailConfigRequest,
-} from '@/schemas/api/domains/requests/email-config';
 import type { TestEmailConfigResponse } from '@/schemas/api/domains/responses/test-email-config';
 import type { ApplicationError } from '@/schemas/errors';
 import type { CustomDomainEmailConfig } from '@/schemas/shapes/domains/email-config';
 import { useNotificationsStore } from '@/shared/stores';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useDomainsStore } from '@/shared/stores/domainsStore';
+import { until } from '@vueuse/core';
 import { storeToRefs } from 'pinia';
 import { computed, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
+
 import { useAsyncHandler, type AsyncHandlerOptions } from './useAsyncHandler';
+import { useDomainNotFoundRedirect } from './useDomainNotFoundRedirect';
 
 export interface EmailConfigFormState {
   from_name: string;
@@ -111,6 +109,32 @@ function configToFormState(config: CustomDomainEmailConfig): EmailConfigFormStat
   };
 }
 
+function senderPayload(draft: EmailConfigFormState): EmailConfigFormState {
+  return {
+    from_name: draft.from_name.trim(),
+    from_address: draft.from_address.trim(),
+    reply_to: draft.reply_to.trim(),
+    enabled: draft.enabled,
+  };
+}
+
+function sameSender(a: EmailConfigFormState, b: EmailConfigFormState): boolean {
+  return (
+    a.from_name === b.from_name &&
+    a.from_address === b.from_address &&
+    a.reply_to === b.reply_to &&
+    a.enabled === b.enabled
+  );
+}
+
+// Preserve explicit client errors, including the missing-domain redirect.
+// Timeouts, server errors and unreadable responses leave the outcome uncertain.
+function isSaveRejected(error: unknown): boolean {
+  const failure = error as { response?: { status?: number }; status?: number; code?: unknown };
+  const status = failure?.response?.status ?? failure?.status ?? failure?.code;
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408;
+}
+
 /* eslint max-lines-per-function: off */
 export function useEmailConfig(domainExtId: string) {
   const domainsStore = useDomainsStore();
@@ -118,7 +142,7 @@ export function useEmailConfig(domainExtId: string) {
   const { cust } = storeToRefs(bootstrapStore);
   const notifications = useNotificationsStore();
   const { t } = useI18n();
-  const router = useRouter();
+  const redirectToNotFound = useDomainNotFoundRedirect();
 
   /** Whether the email validation endpoint is deployed and stable. */
   const isValidateEndpointStable = computed(
@@ -129,10 +153,13 @@ export function useEmailConfig(domainExtId: string) {
   const isLoading = ref(false);
   /** Whether `initialize` has completed at least once. */
   const isInitialized = ref(false);
-  /** Whether a save (PUT/PATCH) request is in flight. */
+  /** Keep writes serialized through any follow-up read. */
   const isSaving = ref(false);
+  const unconfirmedDraft = ref<EmailConfigFormState>();
+  const needsSaveCheck = computed(() => unconfirmedDraft.value !== undefined);
   /** Whether a DNS validation request is in flight. */
-  const isValidating = ref(false);
+  const activeValidation = ref<symbol>();
+  const isValidating = computed(() => activeValidation.value !== undefined);
   /** Whether a delete request is in flight. */
   const isDeleting = ref(false);
   /** Whether a test email request is in flight. */
@@ -143,11 +170,9 @@ export function useEmailConfig(domainExtId: string) {
   const testError = ref<string>('');
   /** The most recent API error, or null. */
   const error = ref<ApplicationError | null>(null);
-  /** Set on unmount to cancel any in-flight polling loop. */
-  const pollingCancelled = ref(false);
 
   onUnmounted(() => {
-    pollingCancelled.value = true;
+    activeValidation.value = undefined;
   });
 
   /** The full config object from the API. Null = unconfigured (404). */
@@ -167,9 +192,7 @@ export function useEmailConfig(domainExtId: string) {
     notify: (message, severity) => notifications.show(message, severity, 'top'),
     setLoading: (loading) => (isLoading.value = loading),
     onError: (err) => {
-      if (err.code === 404) {
-        return router.push({ name: 'NotFound' });
-      }
+      if (err.code === 404) return redirectToNotFound();
       error.value = err;
     },
   };
@@ -224,18 +247,13 @@ export function useEmailConfig(domainExtId: string) {
     () => emailConfig.value?.last_check_inconclusive ?? false
   );
 
-  /** Whether the form has been modified since last save/load. */
-  const hasUnsavedChanges = computed(() => {
-    if (!savedFormState.value) return false;
-    const current = formState.value;
-    const saved = savedFormState.value;
-    return (
-      current.from_name !== saved.from_name ||
-      current.from_address !== saved.from_address ||
-      current.reply_to !== saved.reply_to ||
-      current.enabled !== saved.enabled
-    );
-  });
+  // Reverting the draft during a save can still leave a change to submit.
+  const hasUnsavedChanges = computed(
+    () =>
+      isSaving.value ||
+      needsSaveCheck.value ||
+      (savedFormState.value !== null && !sameSender(formState.value, savedFormState.value))
+  );
 
   // ---------------------------------------------------------------------------
   // Actions
@@ -247,6 +265,7 @@ export function useEmailConfig(domainExtId: string) {
    */
   const initialize = (defaults: EmailConfigDefaults = {}) =>
     wrap(async () => {
+      error.value = null;
       senderDefaults.value = defaults;
       const config = await domainsStore.getEmailConfig(domainExtId);
       emailConfig.value = config;
@@ -260,37 +279,79 @@ export function useEmailConfig(domainExtId: string) {
       isInitialized.value = true;
     });
 
-  /**
-   * Save the current form state.
-   * Auto-selects PUT (new config) vs PATCH (update existing).
-   */
+  // Update the comparison and Discard target independently of the editable draft.
+  const recordSender = (config: CustomDomainEmailConfig | null) => {
+    if (config?.from_address !== emailConfig.value?.from_address) {
+      activeValidation.value = undefined;
+    }
+    emailConfig.value = config;
+    savedFormState.value = config
+      ? configToFormState(config)
+      : createDefaultFormState(senderDefaults.value);
+  };
+
+  const finishSave = (submitted: EmailConfigFormState) => {
+    if (!savedFormState.value || !sameSender(formState.value, submitted)) return;
+    formState.value = { ...savedFormState.value };
+    notifications.show(t('web.domains.email.update_success'), 'success', 'top');
+  };
+
+  // A missing reply can follow a committed write. Never repeat the write to check it.
+  const checkSavedSender = async (submitted: EmailConfigFormState) => {
+    let config: CustomDomainEmailConfig | null;
+    try {
+      config = await domainsStore.getEmailConfig(domainExtId, { strict: true });
+    } catch {
+      unconfirmedDraft.value = submitted;
+      return undefined;
+    }
+
+    recordSender(config);
+    unconfirmedDraft.value = undefined;
+    // Both sender endpoints collapse ASCII whitespace in the display name.
+    // Only normalize the comparison with the server, never the current draft.
+    const expected = senderPayload(submitted);
+    expected.from_name = expected.from_name.replace(/[ \t\n\r\f\v]+/g, ' ');
+    return config !== null && sameSender(configToFormState(config), expected);
+  };
+
+  const retrySaveCheck = async () => {
+    const submitted = unconfirmedDraft.value;
+    if (!submitted || isSaving.value) return;
+    isSaving.value = true;
+    try {
+      if (await checkSavedSender(submitted)) finishSave(submitted);
+    } finally {
+      isSaving.value = false;
+    }
+  };
+
+  const writeSender = async (submitted: EmailConfigFormState) => {
+    const payload = senderPayload(submitted);
+    try {
+      const config = isConfigured.value
+        ? await domainsStore.patchEmailConfig(domainExtId, payload)
+        : await domainsStore.putEmailConfig(domainExtId, payload);
+      recordSender(config);
+    } catch (err) {
+      if (isSaveRejected(err)) throw err;
+
+      const confirmed = await checkSavedSender(submitted);
+      if (confirmed === undefined) return false;
+      if (!confirmed) throw err;
+    }
+    return true;
+  };
+
   const saveConfig = async () => {
+    if (isSaving.value || isDeleting.value || needsSaveCheck.value) return;
     isSaving.value = true;
     error.value = null;
 
+    const submitted = { ...formState.value };
     try {
-      const result = await wrapAction(async () => {
-        // Sender identity payload (no provider or api_key - uses installation defaults)
-        const payload: PatchEmailConfigRequest = {
-          from_name: formState.value.from_name.trim(),
-          from_address: formState.value.from_address.trim(),
-          reply_to: formState.value.reply_to.trim(),
-          enabled: formState.value.enabled,
-        };
-
-        if (isConfigured.value) {
-          return await domainsStore.patchEmailConfig(domainExtId, payload);
-        } else {
-          return await domainsStore.putEmailConfig(domainExtId, payload as PutEmailConfigRequest);
-        }
-      });
-
-      if (result) {
-        emailConfig.value = result;
-        formState.value = configToFormState(result);
-        savedFormState.value = { ...formState.value };
-        notifications.show(t('web.domains.email.update_success'), 'success', 'top');
-      }
+      const saved = await wrapAction(() => writeSender(submitted));
+      if (saved) finishSave(submitted);
     } finally {
       isSaving.value = false;
     }
@@ -300,12 +361,14 @@ export function useEmailConfig(domainExtId: string) {
    * Delete the email config, reverting to the global sender.
    */
   const deleteConfig = async () => {
+    if (isSaving.value || isDeleting.value || needsSaveCheck.value) return;
     isDeleting.value = true;
     error.value = null;
 
     try {
       await wrapAction(async () => {
         await domainsStore.deleteEmailConfig(domainExtId);
+        activeValidation.value = undefined;
         emailConfig.value = null;
         formState.value = createDefaultFormState(senderDefaults.value);
         savedFormState.value = { ...formState.value };
@@ -316,53 +379,50 @@ export function useEmailConfig(domainExtId: string) {
     }
   };
 
-  /**
-   * Trigger DNS record validation for the domain's email config.
-   * Updates the local config with refreshed validation status.
-   *
-   * When the `email_validate_endpoint` feature flag is enabled, uses the
-   * standard `wrap` error handler. Otherwise falls back to direct error
-   * handling because the validate endpoint may not exist yet (backend #2803)
-   * and a 404 here means "endpoint missing", not "domain not found".
-   */
+  // A save can replace a completed check with an earlier snapshot. Wait
+  // for it to settle and only apply a response for the current sender.
+  const canApplyValidation = (sender: CustomDomainEmailConfig | null) =>
+    !isSaving.value && emailConfig.value === sender;
+
+  // A check may update a clean form, but the owner can edit the sender while
+  // either the initial request or a follow-up read is in flight.
+  const applyValidation = (config: CustomDomainEmailConfig) => {
+    emailConfig.value = config;
+    if (!hasUnsavedChanges.value) {
+      formState.value = configToFormState(config);
+      savedFormState.value = { ...formState.value };
+    }
+  };
+
   const validateDomain = async () => {
     if (isValidating.value) return;
-    isValidating.value = true;
-    pollingCancelled.value = false;
+    const check = Symbol();
+    activeValidation.value = check;
+    const isCurrent = () => activeValidation.value === check;
+    const sender = emailConfig.value;
     error.value = null;
 
-    const applyResult = (response: { record?: CustomDomainEmailConfig | null }) => {
-      if (response.record) {
-        emailConfig.value = response.record;
-        formState.value = configToFormState(response.record);
-        savedFormState.value = { ...formState.value };
+    // Without the feature flag a 404 can mean the endpoint is missing.
+    // Only the stable endpoint uses the standard domain error handler.
+    const stable = isValidateEndpointStable.value;
+    const request = async () => {
+      try {
+        return await domainsStore.validateEmailConfig(domainExtId);
+      } catch (err) {
+        if (!isCurrent()) return;
+        if (stable) throw err;
+        notifications.show(t('web.domains.email.validation_failed'), 'error', 'top');
       }
     };
 
-    if (isValidateEndpointStable.value) {
-      try {
-        const response = await wrap(
-          async () => await domainsStore.validateEmailConfig(domainExtId)
-        );
-        if (response) applyResult(response);
-      } finally {
-        // Poll for result — the POST returns immediately, without completion
-        // timestamps, while a background worker performs DNS lookups. Without
-        // polling the UI stays stuck on 'pending' until the user manually
-        // refreshes.
-        await pollForValidationResult();
-        isValidating.value = false;
-      }
-    } else {
-      try {
-        const response = await domainsStore.validateEmailConfig(domainExtId);
-        applyResult(response);
-      } catch {
-        notifications.show(t('web.domains.email.validation_failed'), 'error', 'top');
-      } finally {
-        await pollForValidationResult();
-        isValidating.value = false;
-      }
+    try {
+      const response = stable ? await wrap(request) : await request();
+      if (!isCurrent()) return;
+      if (response?.record && canApplyValidation(sender)) applyValidation(response.record);
+      // The POST queues the DNS and provider checks. Read their results separately.
+      await pollForValidationResult(isCurrent);
+    } finally {
+      if (isCurrent()) activeValidation.value = undefined;
     }
   };
 
@@ -375,39 +435,34 @@ export function useEmailConfig(domainExtId: string) {
       && config.dns_check_completed_at != null
       && config.provider_check_completed_at != null;
 
-  /**
-   * Fetch and update email config from the store.
-   */
-  const updateEmailConfig = async (): Promise<boolean> => {
-    try {
-      const config = await domainsStore.getEmailConfig(domainExtId);
-      if (!config) return false;
-      emailConfig.value = config;
-      if (!hasUnsavedChanges.value) {
-        formState.value = configToFormState(config);
-        savedFormState.value = { ...formState.value };
-      }
-      return isValidationComplete(config);
-    } catch (err: unknown) {
-      // Break on non-retriable auth errors; retry transient failures
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      if (status === 401 || status === 403) return true; // Signal to stop polling
-      return false;
-    }
+  const readValidation = async (isCurrent: () => boolean) => {
+    const sender = emailConfig.value;
+    const config = await domainsStore.getEmailConfig(domainExtId);
+    // A save or its confirmation read can supersede this snapshot.
+    if (isSaving.value) await until(isSaving).toBe(false);
+    if (!isCurrent()) return 'done';
+    if (!canApplyValidation(sender)) return 'superseded';
+    if (!config) return 'pending';
+    applyValidation(config);
+    return isValidationComplete(config) ? 'done' : 'pending';
   };
 
-  /**
-   * Poll the GET email-config endpoint until the validation has completed
-   * or the maximum number of attempts is reached. The background
-   * worker typically completes within 1-3 seconds, so 3s intervals for
-   * up to 30s covers even degraded-DNS scenarios.
-   */
-  const pollForValidationResult = async (intervalMs = 3000, maxAttempts = 10): Promise<void> => {
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, intervalMs));
-      if (pollingCancelled.value) return;
-      const shouldStop = await updateEmailConfig();
-      if (shouldStop) return;
+  /** Poll ten times, allowing one replacement if a save overtakes the last read. */
+  const pollForValidationResult = async (isCurrent: () => boolean) => {
+    const maxAttempts = 10;
+    let limit = maxAttempts;
+    for (let attempt = 1; attempt <= limit; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      if (!isCurrent()) return;
+      try {
+        const result = await readValidation(isCurrent);
+        if (result === 'done') return;
+        if (result === 'superseded' && attempt === maxAttempts) limit += 1;
+      } catch (err: unknown) {
+        // Stop on auth errors and retry transient failures.
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        if (!isCurrent() || status === 401 || status === 403) return;
+      }
     }
   };
 
@@ -463,7 +518,7 @@ export function useEmailConfig(domainExtId: string) {
    * Reset form to last-saved state.
    */
   const discardChanges = () => {
-    if (savedFormState.value) {
+    if (!isSaving.value && !needsSaveCheck.value && savedFormState.value) {
       formState.value = { ...savedFormState.value };
     }
   };
@@ -473,6 +528,7 @@ export function useEmailConfig(domainExtId: string) {
     isLoading,
     isInitialized,
     isSaving,
+    needsSaveCheck,
     isValidating,
     isDeleting,
     isTesting,
@@ -498,6 +554,7 @@ export function useEmailConfig(domainExtId: string) {
     // Actions
     initialize,
     saveConfig,
+    retrySaveCheck,
     deleteConfig,
     validateDomain,
     sendTestEmail,

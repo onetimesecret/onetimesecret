@@ -69,6 +69,11 @@ module AccountAPI::Logic
           raise_form_error('Unable to determine new email address', error_type: :system_error)
         end
 
+        # ConfirmEmailChange refuses this link, so do not mail it again.
+        unless OT::Utils.normalized_email?(new_email)
+          raise_form_error('Email change request has expired', error_type: :expired)
+        end
+
         increment_resend_count
 
         OT.info "[resend-email-change] Resending confirmation cid/#{cust.objid} new_email/#{OT::Utils.obscure_email(new_email)} (count: #{resend_count})"

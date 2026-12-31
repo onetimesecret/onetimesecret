@@ -128,8 +128,6 @@ module DomainsAPI
 
         SKIPPED_MESSAGE = 'Fix the stored configuration first'
 
-        TENANT_ID_FORMAT_ERROR = 'tenant_id must be a valid UUID for Entra ID provider'
-
         CREDENTIAL_PASSED_MESSAGE = 'Microsoft Entra ID accepted the saved client secret.'
         CREDENTIAL_PASSED_NOTE    = 'This check does not complete a user sign-in. Sign in through the custom domain once ' \
                                     'to verify the redirect URI, user assignment, Conditional Access policies, and claims.'
@@ -428,13 +426,10 @@ module DomainsAPI
         # decrypt is reported here as unreadable instead. No error carries a
         # value.
         #
-        # SsoConfig#validation_errors only requires tenant_id to be non-empty
-        # for entra_id; the UUID shape is enforced on the write path
-        # (TestConnection#validate_entra_id_fields). Both later checks
-        # interpolate the stored tenant_id into a login.microsoftonline.com
-        # path, so it is checked here, before either runs, and a non-UUID
-        # value fails this check and skips the rest rather than sending an
-        # unvalidated path segment to discovery while the probe refuses it.
+        # Both later checks put the stored tenant_id into a
+        # login.microsoftonline.com path. validation_errors refuses one that
+        # is not a UUID, so a record older than that rule fails here and the
+        # rest is skipped.
         #
         # A saml record's idp_metadata_url is left out: it is where the trio
         # was imported from, not a login input
@@ -446,7 +441,6 @@ module DomainsAPI
           errors     = @sso_config.validation_errors.map(&:to_s) - unreadable.map { "#{it} is required" }
           errors    -= @sso_config.idp_metadata_url_errors if @provider_type == 'saml'
           errors.concat(unreadable.map { "#{it} cannot be read (re-enter the value)" })
-          errors << TENANT_ID_FORMAT_ERROR if @provider_type == 'entra_id' && !tenant_id_uuid?
           if errors.empty?
             check('stored_configuration', 'passed', 'The saved configuration is complete and readable.')
           else
@@ -629,10 +623,6 @@ module DomainsAPI
 
         def secret_shape(client_secret)
           'uuid' if Onetime::SsoProvider::Entra::TENANT_ID_FORMAT.match?(client_secret)
-        end
-
-        def tenant_id_uuid?
-          Onetime::SsoProvider::Entra::TENANT_ID_FORMAT.match?(@tenant_id)
         end
       end
     end

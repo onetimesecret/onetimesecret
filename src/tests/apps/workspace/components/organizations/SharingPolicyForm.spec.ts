@@ -5,9 +5,11 @@ import type { SharingPolicy } from '@/schemas/contracts/sharing-policy';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { createTestingPinia } from '@pinia/testing';
-import { flushPromises, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createTestI18n } from '@tests/setup';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+enableAutoUnmount(afterEach);
 
 // The server substitutes this policy when the stored one cannot be read.
 const strictest: SharingPolicy = {
@@ -32,6 +34,7 @@ describe('SharingPolicyForm with an unreadable stored policy', () => {
   it('shows the invalid-policy notice and lets the owner save the shown policy', async () => {
     const { wrapper, store } = mountForm(true);
     expect(wrapper.find('[data-testid="sharing-policy-invalid"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('web.organizations.sharing_policy.unsaved_changes');
 
     await wrapper.find('form').trigger('submit');
     await flushPromises();
@@ -47,6 +50,159 @@ describe('SharingPolicyForm with an unreadable stored policy', () => {
     await flushPromises();
 
     expect(store.updateSharingPolicy).not.toHaveBeenCalled();
+  });
+});
+
+describe('SharingPolicyForm save feedback', () => {
+  const success = 'web.organizations.update_success';
+  const unsaved = 'web.organizations.sharing_policy.unsaved_changes';
+
+  it('confirms the normalized result until the next edit, even if that edit is undone', async () => {
+    const { wrapper, store } = mountForm();
+    const policy: SharingPolicy = {
+      ...strictest,
+      recipient_email_mode: 'restricted',
+      recipient_email_domains: ['sample.test'],
+    };
+    vi.mocked(store.updateSharingPolicy).mockResolvedValueOnce({ sharing_policy: policy } as never);
+    await wrapper.get('select').setValue('restricted');
+    const domains = wrapper.get<HTMLTextAreaElement>('textarea');
+    await domains.setValue('SAMPLE.TEST');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    await wrapper.setProps({ policy });
+    expect(domains.element.value).toBe('sample.test');
+    expect(wrapper.text()).toContain(success);
+    expect(wrapper.text()).not.toContain(unsaved);
+
+    await domains.setValue('sample.test\nnew.test');
+    expect(wrapper.text()).not.toContain(success);
+    expect(wrapper.get('[role="status"]').text()).toBe(unsaved);
+    await domains.setValue('sample.test');
+    expect(wrapper.text()).not.toContain(success);
+    expect(wrapper.text()).not.toContain(unsaved);
+    expect(store.updateSharingPolicy).toHaveBeenCalledOnce();
+  });
+
+  it('announces the wait separately from sending the save', async () => {
+    const { wrapper, store } = mountForm();
+    let finish!: () => void;
+    vi.mocked(store.updateSharingPolicy).mockReturnValueOnce(
+      new Promise(resolve => { finish = () => resolve({ extid: 'on1abc' } as never); })
+    );
+    vi.mocked(store.hasQueuedSharingSave).mockReturnValue(true);
+    await wrapper.get('input[type="number"]').setValue('300');
+    await wrapper.get('form').trigger('submit');
+    const button = wrapper.get<HTMLButtonElement>('button[type="submit"]');
+    expect(button.element.disabled).toBe(true);
+    expect(button.text()).toBe('web.COMMON.save_changes');
+    expect(wrapper.get('[role="status"]').text()).toBe('web.organizations.sharing_policy.waiting_for_save');
+    expect(store.hasQueuedSharingSave).toHaveBeenCalledWith('on1abc');
+    finish();
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('web.organizations.sharing_policy.waiting_for_save');
+  });
+
+  it('warns before reloading a rejected lifetime edit until it is undone', async () => {
+    const { wrapper, store } = mountForm();
+    const canReload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    vi.mocked(store.updateSharingPolicy).mockRejectedValueOnce(new Error('Rejected'));
+    const lifetime = wrapper.get('input[type="number"]');
+    expect(canReload()).toBe(true);
+    await lifetime.setValue('300');
+    expect(canReload()).toBe(false);
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(canReload()).toBe(false);
+    await lifetime.setValue('60');
+    expect(canReload()).toBe(true);
+  });
+
+  it('clears a failure if a later refresh confirms the same draft', async () => {
+    const { wrapper, store } = mountForm();
+    vi.mocked(store.updateSharingPolicy).mockRejectedValueOnce(new Error('Rejected'));
+    await wrapper.get('input[type="number"]').setValue('900');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.text()).toContain('web.COMMON.error');
+
+    await wrapper.setProps({ policy: { ...strictest, max_ttl: 900 } });
+    expect(wrapper.text()).not.toContain('web.COMMON.error');
+    expect(wrapper.text()).not.toContain(unsaved);
+  });
+
+  it.each(['60', '1200'])('clears a failed save after changing the lifetime to %s', async (value) => {
+    const { wrapper, store } = mountForm();
+    vi.mocked(store.updateSharingPolicy).mockRejectedValueOnce(new Error('Rejected'));
+    const lifetime = wrapper.get('input[type="number"]');
+    await lifetime.setValue('900');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.text()).toContain('web.COMMON.error');
+
+    await lifetime.setValue(value);
+    expect(wrapper.text()).not.toContain('web.COMMON.error');
+    expect(wrapper.text().includes(unsaved)).toBe(value !== '60');
+    const save = wrapper.get<HTMLButtonElement>('button[type="submit"]');
+    expect(save.element.disabled).toBe(value === '60');
+    expect(store.updateSharingPolicy).toHaveBeenCalledOnce();
+  });
+});
+
+describe('SharingPolicyForm recipient domains', () => {
+  const listed: SharingPolicy = {
+    ...strictest,
+    recipient_email_mode: 'restricted',
+    recipient_email_domains: ['sample.test'],
+  };
+
+  it.each(['disabled', 'unrestricted'] as const)(
+    'saves %s with the confirmed list even after an unfinished edit',
+    async (mode) => {
+      const { wrapper, store } = mountForm();
+      await wrapper.setProps({ policy: listed });
+      await wrapper.get('textarea').setValue('sample.test\nnot-finished');
+      await wrapper.get('select').setValue(mode);
+      expect(wrapper.find('textarea').exists()).toBe(false);
+
+      await wrapper.get('form').trigger('submit');
+      await flushPromises();
+
+      expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', {
+        ...listed,
+        recipient_email_mode: mode,
+      });
+    }
+  );
+
+  it('keeps a hidden edit for a return to listed mode without enabling Save', async () => {
+    const { wrapper, store } = mountForm();
+    const select = wrapper.get('select');
+    await select.setValue('restricted');
+    await wrapper.get('textarea').setValue('new.test');
+    await select.setValue('disabled');
+
+    expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
+    await wrapper.get('form').trigger('submit');
+    expect(store.updateSharingPolicy).not.toHaveBeenCalled();
+
+    await select.setValue('restricted');
+    expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('new.test');
+    await wrapper.get('form').trigger('submit');
+    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', {
+      ...listed,
+      recipient_email_domains: ['new.test'],
+    });
+  });
+
+  it('uses the latest confirmed list when another field is being edited', async () => {
+    const { wrapper, store } = mountForm();
+    await wrapper.get('input[type="number"]').setValue('900');
+    const updated = { ...strictest, recipient_email_domains: ['updated.test'] };
+    await wrapper.setProps({ policy: updated });
+
+    await wrapper.get('form').trigger('submit');
+    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', { ...updated, max_ttl: 900 });
   });
 });
 

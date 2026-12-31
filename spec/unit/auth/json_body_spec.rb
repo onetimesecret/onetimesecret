@@ -59,6 +59,25 @@ RSpec.describe Auth::Routes::JsonBody do
     expect(parse(request, :token, :other)).to eq(token: 'from-query', other: 'x')
   end
 
+  # A value that is sent and is not text is empty. It does not fall back.
+  [[['x']], { 'a' => 'b' }, []].each do |value|
+    it "treats a JSON #{value.class} #{value.inspect} as empty, not as text" do
+      request = request_for(JSON.generate(token: value), query: '?token=from-query')
+      expect(parse(request, :token)).to eq(token: '')
+    end
+  end
+
+  it 'treats an array in the query as empty too' do
+    request = request_for(JSON.generate({}), query: '?token[]=from-query')
+    expect(parse(request, :token)).to eq(token: '')
+  end
+
+  it 'reads nothing from a body that nests deeper than the limit' do
+    limit = Onetime::JsonRequestBody::MAX_NESTING
+    body  = %({"token":"from-body","other":#{'[' * limit}1#{']' * limit}})
+    expect(parse(request_for(body), :token)).to eq(token: '')
+  end
+
   it 'returns empty strings for keys present nowhere' do
     request = request_for(JSON.generate({}))
     expect(parse(request, :token)).to eq(token: '')

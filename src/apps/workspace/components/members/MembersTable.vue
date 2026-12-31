@@ -9,7 +9,7 @@ import { useDomainsStore } from '@/shared/stores';
 import type { OrganizationMember, OrganizationRole } from '@/types/organization';
 import { formatDisplayDate } from '@/utils/format';
 import { useConfirmDialog } from '@vueuse/core';
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const domainsStore = useDomainsStore();
@@ -51,11 +51,30 @@ const {
 const { isRevealed, reveal, confirm, cancel } = useConfirmDialog();
 
 const memberToRemove = ref<OrganizationMember | null>(null);
+const feedback = ref<{ email: string; message: string; success: boolean } | null>(null);
+
+// On narrow screens the row controls can pan the result out of view.
+const notice = ref<HTMLElement | null>(null);
+watch(notice, (element) => {
+  if (!element) return;
+  const { left, right } = element.getBoundingClientRect();
+  if (!feedback.value?.success || left < 0 || right > window.innerWidth) {
+    element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+}, { flush: 'post' });
 
 const handleRoleChange = async (member: OrganizationMember, newRole: OrganizationRole) => {
   if (newRole === member.role) return;
 
+  feedback.value = null;
   const result = await updateMemberRole(props.orgExtid, member.extid, newRole);
+  feedback.value = {
+    email: member.email,
+    success: !!result,
+    message: result
+      ? t('web.organizations.members.role_updated')
+      : t('web.organizations.members.role_update_error'),
+  };
   if (result) {
     emit('member-updated', result);
   }
@@ -66,7 +85,15 @@ const handleRemoveClick = async (member: OrganizationMember) => {
   const { isCanceled } = await reveal();
 
   if (!isCanceled) {
+    feedback.value = null;
     const success = await removeMember(props.orgExtid, member.extid);
+    feedback.value = {
+      email: member.email,
+      success: !!success,
+      message: success
+        ? t('web.organizations.members.member_removed')
+        : t('web.organizations.members.member_remove_error'),
+    };
     if (success) {
       emit('member-removed', member.extid);
     }
@@ -114,6 +141,25 @@ const getRoleBadgeClasses = (role: OrganizationRole): string => {
             {{ t('web.organizations.members.description') }}
           </p>
         </div>
+      </div>
+
+      <div
+        v-if="feedback"
+        ref="notice"
+        class="mb-4 flex scroll-my-20 items-start justify-between gap-3 rounded-md p-4 text-sm"
+        :class="feedback.success
+          ? 'bg-green-50 text-green-800 dark:bg-green-900 dark:text-green-100'
+          : 'bg-red-50 text-red-800 dark:bg-red-900 dark:text-red-100'">
+        <p :role="feedback.success ? 'status' : 'alert'">
+          <bdi class="block font-medium wrap-anywhere">{{ feedback.email }}</bdi>
+          {{ feedback.message }}
+        </p>
+        <button
+          type="button"
+          class="shrink-0 underline"
+          @click="feedback = null">
+          {{ t('web.LABELS.dismiss') }}
+        </button>
       </div>
 
       <!-- Members Table -->

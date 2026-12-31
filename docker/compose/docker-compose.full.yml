@@ -34,6 +34,11 @@ services:
       - DOMAIN=${DOMAIN:-localhost}
       - CERTIFICATE_EMAIL=${CERTIFICATE_EMAIL:-admin@example.com}
       - PUBLIC_DIR=/var/www/public
+      # Address ranges of a load balancer, CDN or tunnel in front of this
+      # proxy, separated by spaces. Only these may name the client's address.
+      # The default is loopback: this proxy is the edge. See the notes at
+      # trusted_proxies in the Caddyfile before you list private_ranges.
+      - CADDY_TRUSTED_PROXIES=${CADDY_TRUSTED_PROXIES:-127.0.0.1/32 ::1/128}
     logging:
       driver: 'json-file'
       options:
@@ -56,7 +61,7 @@ services:
   app:
     # Default tag is kept in lockstep with the README quick-start pin.
     # Bump both together at release time (see docker/README.md).
-    image: onetimesecret/onetimesecret:${OTS_IMAGE_TAG:-v0.27.1}
+    image: onetimesecret/onetimesecret:${OTS_IMAGE_TAG:-v0.27.2}
     container_name: onetime-app
     depends_on:
       maindb:
@@ -87,6 +92,12 @@ services:
       # synchronously from the web process. true: the app publishes jobs
       # to RabbitMQ and worker-email consumes them. See docker/README.md.
       - JOBS_ENABLED=${JOBS_ENABLED:-false}
+      # Every request comes through the proxy service, which overwrites
+      # X-Forwarded-For with the client address. Without this the app sees
+      # the proxy's address for all visitors, and each limit per IP address
+      # is one limit for the whole site. Do not publish the app's port 3000
+      # while this is on: a direct client could then choose its address.
+      - TRUSTED_PROXY_ENABLED=${TRUSTED_PROXY_ENABLED:-true}
     entrypoint: ['./bin/entrypoint.sh']
     stdin_open: true
     tty: true
@@ -191,7 +202,7 @@ services:
       start_period: 30s
 
   worker-email:
-    image: onetimesecret/onetimesecret:${OTS_IMAGE_TAG:-v0.27.1}
+    image: onetimesecret/onetimesecret:${OTS_IMAGE_TAG:-v0.27.2}
     container_name: onetime-worker-email
     depends_on:
       maindb:
@@ -238,7 +249,7 @@ services:
       - app-data:/app/data
 
   scheduler:
-    image: onetimesecret/onetimesecret:${OTS_IMAGE_TAG:-v0.27.1}
+    image: onetimesecret/onetimesecret:${OTS_IMAGE_TAG:-v0.27.2}
     container_name: onetime-scheduler
     depends_on:
       maindb:

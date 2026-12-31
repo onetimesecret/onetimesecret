@@ -146,10 +146,14 @@ RSpec.describe 'MembershipMaterializedEntitlements', billing: true do
         end.new
       end
 
-      def save_with_collections(update_expiration: true)
-        yield if block_given?
-        true
+      # The role that counts is the stored one: store this fixture's first.
+      def materialize_for_role!(...)
+        dbclient.hset(dbkey, 'role', serialize_value(role))
+        super
       end
+
+      def deserialize_value(value) = entitlement_store.deserialize_value(value)
+      def clear_dirty!(*) = nil
     end
   end
 

@@ -9,14 +9,14 @@
   <p><%= h(t('email.sso_link_verification.request_notice', provider: provider, email_address: email_address, product_name: product_name)) %></p>
 
   <div style="margin: 24px 0;">
-    <a href="<%= confirm_url %>" style="display: inline-block; padding: 12px 24px; background-color: <%= brand_color %>; color: #ffffff; text-decoration: none; border-radius: 4px; font-weight: bold;" rel="noopener noreferrer">
+    <a href="<%= h(confirm_url) %>" style="display: inline-block; padding: 12px 24px; background-color: <%= brand_color %>; color: #ffffff; text-decoration: none; border-radius: 4px; font-weight: bold;" rel="noopener noreferrer">
       <%= h(t('email.sso_link_verification.confirm_button', provider: provider)) %>
     </a>
   </div>
 
   <p style="color: #666666; font-size: 12px;">
     <%= t('email.sso_link_verification.copy_link_prompt') %><br />
-    <a href="<%= confirm_url %>" style="color: <%= brand_color %>; word-break: break-all;"><%= confirm_url %></a>
+    <a href="<%= h(confirm_url) %>" style="color: <%= brand_color %>; word-break: break-all;"><%= h(confirm_url) %></a>
   </p>
 
   <p style="color: #666666; background-color: #f5f5f5; padding: 12px; border-radius: 4px; margin-top: 24px;">

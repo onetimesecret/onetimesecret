@@ -40,9 +40,13 @@ module Auth
 
       # @param email [String] The account email address
       # @param password [String] The plaintext password from login form
-      def initialize(email:, password:)
-        @email    = email
-        @password = password
+      # @param external_id [String, nil] The customer the accounts row names.
+      #   The password of another customer at the address is not one of the
+      #   account. Blank when the row names none.
+      def initialize(email:, password:, external_id: nil)
+        @email       = email
+        @password    = password
+        @external_id = external_id.to_s
       end
 
       # Attempts to verify the password against the Redis Customer record.
@@ -51,6 +55,7 @@ module Auth
       def call
         customer = find_customer
         return failure(:customer_not_found) unless customer
+        return failure(:other_customer) unless @external_id.empty? || customer.extid == @external_id
         return failure(:no_passphrase) unless customer.has_passphrase?
 
         if customer.passphrase?(@password)
@@ -80,7 +85,7 @@ module Auth
           {
             email: OT::Utils.obscure_email(@email),
             error: ex.message,
-            backtrace: ex.backtrace&.first(10)&.join("\n"),
+            backtrace: ex.backtrace&.first(10),
           }
 
         failure(:error)

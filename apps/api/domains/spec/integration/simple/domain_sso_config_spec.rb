@@ -771,7 +771,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           display_name: 'Existing Config',
           client_id: 'existing-client-id',
           client_secret: 'existing-secret-value',
-          tenant_id: 'existing-tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           allowed_domains: ['acme.com'],
           enabled: true,
         )
@@ -793,7 +793,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
         expect(record['provider_type']).to eq('entra_id')
         expect(record['display_name']).to eq('Existing Config')
         expect(record['client_id']).to eq('existing-client-id')
-        expect(record['tenant_id']).to eq('existing-tenant-id')
+        expect(record['tenant_id']).to eq('12345678-1234-1234-1234-123456789abc')
         expect(record['enabled']).to be true
         expect(record['allowed_domains']).to eq(['acme.com'])
 
@@ -844,7 +844,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           provider_type: 'entra_id',
           client_id: 'client-id',
           client_secret: 'secret',
-          tenant_id: 'tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enabled: true,
         )
       end
@@ -880,7 +880,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
         display_name: 'Original Name',
         client_id: 'original-client-id',
         client_secret: 'original-secret',
-        tenant_id: 'original-tenant-id',
+        tenant_id: '12345678-1234-1234-1234-123456789abc',
         allowed_domains: ['original.com'],
         enabled: false,
       )
@@ -909,7 +909,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
         # Preserved fields
         expect(record['provider_type']).to eq('entra_id')
         expect(record['client_id']).to eq('original-client-id')
-        expect(record['tenant_id']).to eq('original-tenant-id')
+        expect(record['tenant_id']).to eq('12345678-1234-1234-1234-123456789abc')
       end
 
       it 'preserves client_secret when not provided' do
@@ -978,6 +978,101 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
         # Provider switch clears the outgoing provider's field — an oidc
         # record must not carry the entra fixture's stale tenant_id.
         expect(record['tenant_id'].to_s).to eq('')
+      end
+    end
+
+    # The sign-in strategy puts tenant_id into the authorize and token URLs as
+    # it is, so a save takes a UUID only, as Test Connection does.
+    context 'with an Entra tenant_id that is not a UUID' do
+      let(:not_a_uuid) { 'common/../organizations?x=' }
+
+      before { login_as(test_owner) }
+
+      def stored_config
+        Onetime::CustomDomain::SsoConfig.find_by_domain_id(test_custom_domain.identifier)
+      end
+
+      def expect_tenant_id_refused
+        expect(last_response.status).to eq(422), last_response.body
+        expect(json_body).to include('error_type' => 'invalid', 'field' => 'tenant_id')
+        expect(json_body['error']).to include('Tenant ID must be a valid UUID')
+      end
+
+      # Writes around the model, as for a record saved before the rule.
+      def store_tenant_id(value)
+        Familia.dbclient.hset(stored_config.dbkey, 'tenant_id', value.to_json)
+        expect(stored_config.tenant_id).to eq(value)
+      end
+
+      [
+        'common', 'organizations', 'contoso.onmicrosoft.com', 'common/../organizations?x=',
+        "12345678-1234-1234-1234-123456789abc/x", "x\n12345678-1234-1234-1234-123456789abc"
+      ].each do |value|
+        it "refuses #{value.inspect} in a PATCH and keeps the stored value" do
+          csrf_patch api_path(test_custom_domain.extid), { tenant_id: value }
+
+          expect_tenant_id_refused
+          expect(stored_config.tenant_id).to eq('12345678-1234-1234-1234-123456789abc')
+        end
+      end
+
+      it 'refuses it in a PUT over a stored record' do
+        csrf_put api_path(test_custom_domain.extid), {
+          provider_type: 'entra_id', client_id: 'client', client_secret: 'secret', tenant_id: not_a_uuid
+        }
+
+        expect_tenant_id_refused
+        expect(stored_config.tenant_id).to eq('12345678-1234-1234-1234-123456789abc')
+      end
+
+      %i[csrf_put csrf_patch].each do |verb|
+        it "refuses it in a #{verb.to_s.delete_prefix('csrf_').upcase} that creates the record" do
+          Onetime::CustomDomain::SsoConfig.delete_for_domain!(test_custom_domain.identifier)
+
+          public_send(verb, api_path(test_custom_domain.extid), {
+            provider_type: 'entra_id', client_id: 'client', client_secret: 'secret', tenant_id: not_a_uuid
+          })
+
+          expect_tenant_id_refused
+          expect(stored_config).to be_nil
+        end
+      end
+
+      it 'refuses to switch an oidc record to entra_id on a tenant_id nothing checked' do
+        csrf_put api_path(test_custom_domain.extid), {
+          provider_type: 'oidc', client_id: 'client', client_secret: 'secret',
+          issuer: 'https://auth.example.com', tenant_id: not_a_uuid
+        }
+        expect(last_response.status).to eq(200), last_response.body
+
+        csrf_patch api_path(test_custom_domain.extid), { provider_type: 'entra_id' }
+
+        expect_tenant_id_refused
+        expect(stored_config.provider_type).to eq('oidc')
+      end
+
+      context 'when it is already stored' do
+        before { store_tenant_id(not_a_uuid) }
+
+        it 'refuses to enable the record' do
+          csrf_patch api_path(test_custom_domain.extid), { enabled: true }
+
+          expect_tenant_id_refused
+          expect(stored_config.enabled?).to be(false)
+        end
+
+        it 'can still be disabled' do
+          csrf_patch api_path(test_custom_domain.extid), { enabled: false }
+
+          expect(last_response.status).to eq(200), last_response.body
+        end
+
+        it 'is repaired by a PATCH that sends a UUID' do
+          csrf_patch api_path(test_custom_domain.extid), { tenant_id: '12345678-1234-1234-1234-123456789abc' }
+
+          expect(last_response.status).to eq(200), last_response.body
+          expect(stored_config.valid?).to be(true)
+        end
       end
     end
 
@@ -1164,7 +1259,8 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
                 idp_cert: DomainSsoTestFixtures.saml_cert_pem,
               }
             else
-              { client_id: 'client', client_secret: 'secret', issuer: 'https://auth.example.com', tenant_id: 'tenant' }
+              { client_id: 'client', client_secret: 'secret', issuer: 'https://auth.example.com',
+                tenant_id: '12345678-1234-1234-1234-123456789abc' }
             end
             config = Onetime::CustomDomain::SsoConfig.create!(
               **attributes, domain_id: test_custom_domain.identifier, provider_type: provider,
@@ -1442,7 +1538,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           provider_type: 'entra_id',
           client_id: 'delete-test-client',
           client_secret: 'delete-test-secret',
-          tenant_id: 'delete-test-tenant',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enabled: true,
         )
         login_as(test_owner)
@@ -1534,7 +1630,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           provider_type: 'entra_id',
           client_id: 'auth-test-client',
           client_secret: 'auth-test-secret',
-          tenant_id: 'auth-test-tenant',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enabled: true,
         )
       end
@@ -1748,7 +1844,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           display_name: 'Original Config',
           client_id: 'original-client-id',
           client_secret: 'original-secret',
-          tenant_id: 'original-tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enabled: true,
         )
       end
@@ -1809,7 +1905,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           display_name: 'Test Config',
           client_id: 'test-client-id',
           client_secret: 'test-secret',
-          tenant_id: 'test-tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enforce_sso_only: true,
           enabled: true,
         )
@@ -1895,7 +1991,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           display_name: 'Original Config',
           client_id: 'original-client-id',
           client_secret: 'original-secret',
-          tenant_id: 'original-tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enabled: true,
         )
       end
@@ -1942,7 +2038,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           display_name: 'Test Config',
           client_id: 'test-client-id',
           client_secret: 'test-secret',
-          tenant_id: 'test-tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
           enabled: true,
         )
       end
@@ -2517,6 +2613,30 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
 
           expect(last_response.status).to eq(422)
           expect(json_body['field']).to eq('provider_type')
+        end
+      end
+    end
+
+    describe 'length of the submitted values' do
+      {
+        idp_sso_service_url: "https://idp.example.com/#{'s' * 2025}",
+        idp_entity_id: "https://idp.example.com/#{'e' * 1001}",
+        idp_metadata_url: "https://idp.example.com/#{'m' * 2025}",
+        # Sixteen origins, the number that is allowed, each with a long host.
+        callback_origins: Array.new(16) { |i| "https://#{Array.new(12) { "a#{i}" + ('b' * 50) }.join('.')}.example.com" },
+      }.each do |field, value|
+        it "refuses a PUT and a PATCH with a #{field} above the limit" do
+          csrf_put api_path(test_custom_domain.extid), valid_saml_params.merge(field => value)
+          expect(last_response.status).to eq(422), last_response.body[0, 500]
+          expect(json_body['error']).to include("#{field} is longer than")
+          expect(stored_config).to be_nil
+
+          csrf_put api_path(test_custom_domain.extid), valid_saml_params
+          expect(last_response.status).to eq(200), last_response.body[0, 500]
+
+          csrf_patch api_path(test_custom_domain.extid), { field => value }
+          expect(last_response.status).to eq(422), last_response.body[0, 500]
+          expect(json_body['error']).to include("#{field} is longer than")
         end
       end
     end
@@ -3551,7 +3671,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
         display_name: 'Full Config Test',
         client_id: 'full-client-id',
         client_secret: 'full-secret-value-here',
-        tenant_id: 'full-tenant-id',
+        tenant_id: '12345678-1234-1234-1234-123456789abc',
         allowed_domains: ['domain1.com', 'domain2.com'],
         enabled: true,
       )
@@ -3934,6 +4054,150 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
   # Model-level Validation (SsoConfig.create!)
   # ==========================================================================
 
+  describe 'length of the submitted values' do
+    let(:model) { Onetime::CustomDomain::SsoConfig }
+
+    before do
+      enable_sso_feature_flag
+      login_as(test_owner)
+    end
+
+    def stored
+      model.find_by_domain_id(test_custom_domain.identifier)
+    end
+
+    def raw_record
+      Familia.dbclient.hgetall(model.dbkey(test_custom_domain.identifier))
+    end
+
+    # The key of a list or text field, and a value one step above its limit.
+    too_long = {
+      display_name: 'n' * 101,
+      client_id: 'c' * 1025,
+      client_secret: 's' * 4097,
+      tenant_id: 't' * 256,
+      issuer: "https://auth.example.com/#{'i' * 1256}",
+      allowed_domains: Array.new(1_500) { |i| "tenant-#{i}.example.com" },
+    }
+
+    too_long.each do |field, value|
+      it "refuses a PUT with a #{field} above the limit and stores nothing" do
+        csrf_put api_path(test_custom_domain.extid), valid_oidc_params.merge(field => value)
+
+        expect(last_response.status).to eq(422), last_response.body[0, 500]
+        expect(json_body['error']).to include("#{field} is longer than")
+        expect(stored).to be_nil
+      end
+
+      it "refuses a PATCH with a #{field} above the limit and keeps the record" do
+        csrf_put api_path(test_custom_domain.extid), valid_oidc_params
+        before = raw_record
+
+        csrf_patch api_path(test_custom_domain.extid), { field => value }
+
+        expect(last_response.status).to eq(422), last_response.body[0, 500]
+        expect(json_body['error']).to include("#{field} is longer than")
+        expect(raw_record).to eq(before)
+      end
+    end
+
+    it 'does not resolve the host of an issuer above the limit' do
+      expect(Resolv).not_to receive(:getaddresses)
+
+      csrf_put api_path(test_custom_domain.extid), valid_oidc_params.merge(issuer: too_long[:issuer])
+
+      expect(last_response.status).to eq(422)
+    end
+
+    it 'refuses the same values in a connection test' do
+      csrf_post "#{api_path(test_custom_domain.extid)}/test", valid_oidc_params.merge(client_id: too_long[:client_id])
+
+      expect(last_response.status).to eq(422), last_response.body[0, 500]
+      expect(json_body['error']).to include('client_id is longer than')
+    end
+
+    it 'accepts each value at its limit' do
+      issuer = 'https://auth.example.com/'
+      issuer += 'i' * (1280 - issuer.bytesize)
+
+      csrf_put api_path(test_custom_domain.extid), valid_oidc_params.merge(
+        display_name: 'ü' * 100,
+        client_id: 'c' * 1024,
+        client_secret: 's' * 4096,
+        issuer: issuer,
+        allowed_domains: Array.new(1_000) { |i| "tenant-#{i}.example.com" },
+      )
+
+      expect(last_response.status).to eq(200), last_response.body[0, 500]
+      expect(stored.display_name).to eq('ü' * 100)
+      expect(stored.allowed_domains.size).to eq(1_000)
+    end
+
+    context 'with a record that was saved before the limits' do
+      before do
+        csrf_put api_path(test_custom_domain.extid), valid_oidc_params.merge(enabled: true)
+        stored.update_stored!(client_id: 'c' * 5_000)
+      end
+
+      it 'accepts a PATCH that only disables it' do
+        csrf_patch api_path(test_custom_domain.extid), { enabled: false }
+
+        expect(last_response.status).to eq(200), last_response.body[0, 500]
+        expect(stored.enabled?).to be false
+      end
+
+      it 'accepts an edit only with a value that fits' do
+        csrf_patch api_path(test_custom_domain.extid), { display_name: 'Renamed' }
+        expect(last_response.status).to eq(422)
+        expect(json_body['error']).to include('client_id is longer than')
+
+        csrf_patch api_path(test_custom_domain.extid), { display_name: 'Renamed', client_id: 'short' }
+        expect(last_response.status).to eq(200), last_response.body[0, 500]
+        expect(stored.display_name).to eq('Renamed')
+      end
+    end
+  end
+
+  describe 'SsoConfig length limits' do
+    let(:model) { Onetime::CustomDomain::SsoConfig }
+    let(:oidc_attributes) do
+      { provider_type: 'oidc', client_id: 'client', client_secret: 'secret', issuer: 'https://auth.example.com' }
+    end
+    let(:saml_attributes) do
+      {
+        provider_type: 'saml',
+        idp_sso_service_url: 'https://idp.example.com/sso',
+        idp_entity_id: 'https://idp.example.com/metadata',
+        idp_cert: DomainSsoTestFixtures.saml_cert_pem,
+      }
+    end
+
+    {
+      oidc_attributes: {
+        display_name: 'n' * 101,
+        client_id: 'c' * 1025,
+        client_secret: 's' * 4097,
+        tenant_id: 't' * 256,
+        issuer: "https://auth.example.com/#{'i' * 1256}",
+        allowed_domains: Array.new(1_500) { |i| "tenant-#{i}.example.com" },
+      },
+      saml_attributes: {
+        idp_sso_service_url: "https://idp.example.com/#{'s' * 2025}",
+        idp_entity_id: "https://idp.example.com/#{'e' * 1001}",
+        idp_metadata_url: "https://idp.example.com/#{'m' * 2025}",
+        callback_origins: Array.new(16) { |i| "https://#{Array.new(12) { "a#{i}" + ('b' * 50) }.join('.')}.example.com" },
+      },
+    }.each do |attributes, too_long|
+      too_long.each do |field, value|
+        it "refuses to create a record with a #{field} above the limit" do
+          expect { model.create!(domain_id: test_custom_domain.identifier, **public_send(attributes), field => value) }
+            .to raise_error(Onetime::Problem, /#{field} is longer than/)
+          expect(model.exists_for_domain?(test_custom_domain.identifier)).to be false
+        end
+      end
+    end
+  end
+
   describe 'SsoConfig.create! validation' do
     it 'raises Onetime::Problem when required provider fields are missing' do
       expect do
@@ -3950,7 +4214,7 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
           domain_id: test_custom_domain.identifier,
           provider_type: 'entra_id',
           client_id: 'entra-client-id',
-          tenant_id: 'entra-tenant-id',
+          tenant_id: '12345678-1234-1234-1234-123456789abc',
         )
       end.to raise_error(Onetime::Problem, /client_secret is required/)
     end

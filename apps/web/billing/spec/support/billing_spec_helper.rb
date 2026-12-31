@@ -183,6 +183,7 @@ module BillingSpecHelper
       prices: mock_prices,
       prices_hash: mock_prices_hash,
       available_intervals: %w[month year],
+      for_sale?: true,
     )
     allow(mock_plan).to receive(:destroy!).and_return(true)
     allow(mock_plan).to receive(:exists?).and_return(true)
@@ -228,6 +229,7 @@ module BillingSpecHelper
       prices: mock_prices,
       prices_hash: mock_prices_hash,
       available_intervals: %w[month year],
+      for_sale?: true,
     )
     allow(identity_plus_plan).to receive(:destroy!).and_return(true)
     allow(identity_plus_plan).to receive(:exists?).and_return(true)
@@ -256,6 +258,15 @@ module BillingSpecHelper
     allow(Billing::Plan).to receive(:load)
       .with('identity_plus_v1')
       .and_return(identity_plus_plan)
+  end
+
+  # Build a stand-in for a CAD catalog plan at a price that is for sale
+  #
+  # @param plan_id [String] Family ID (e.g., 'single_team_v1')
+  # @param tier [String] Defaults to the plan ID without its version
+  # @return [RSpec::Mocks::Double]
+  def plan_double(plan_id, tier: plan_id.delete_suffix('_v1'))
+    double('Plan', legacy?: false, for_sale?: true, plan_id: plan_id, tier: tier, currency: 'cad')
   end
 
   # Generate valid Stripe webhook signature

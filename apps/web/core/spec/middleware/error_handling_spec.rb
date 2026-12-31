@@ -135,5 +135,17 @@ RSpec.describe Core::Middleware::ErrorHandling do
       expect(serialized).not_to include('api_key')
       expect(serialized).not_to include('super-secret-value')
     end
+
+    it 'logs the id of the captured event, not the event', :aggregate_failures do
+      event = Struct.new(:event_id, :request).new('0123abcd', '/secret/l1nkk3y')
+      lines = []
+      allow(Sentry).to receive(:capture_exception).and_return(event)
+      allow(logger_double).to receive(:debug) { |*args| lines << args }
+
+      middleware.send(:capture_error, ex, env)
+
+      expect(lines.to_s).to include('0123abcd')
+      expect(lines.to_s).not_to include('l1nkk3y')
+    end
   end
 end

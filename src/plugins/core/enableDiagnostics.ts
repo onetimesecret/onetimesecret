@@ -27,6 +27,7 @@ import {
   type ErrorEvent,
   type EventHint,
   type Integration,
+  type SpanJSON,
   type TransactionEvent,
 } from '@sentry/core';
 import * as SentryVue from '@sentry/vue';
@@ -45,6 +46,7 @@ import {
   applyRequestCorrelation,
   readBreadcrumbRequestId,
 } from './diagnostics/requestCorrelation';
+import { scrubSpanData, scrubText } from './diagnostics/spanScrubbing';
 import { collectValuesToRedact, scrubUrlWithValues } from './diagnostics/urlScrubbing';
 // Re-export scrubbing utilities from dependency-free module for backward compatibility
 export {
@@ -130,11 +132,7 @@ export const THIRD_PARTY_DENY_URLS: RegExp[] = [
 export const FIRST_PARTY_ALLOW_URLS: RegExp[] = [/\/dist\//];
 
 // Import functions for local use (patterns are re-exported above for external consumers)
-import {
-  scrubQueryStringValues,
-  scrubSensitiveStrings,
-  scrubUrlWithPatterns,
-} from './diagnostics/scrubbers';
+import { scrubSensitiveStrings, scrubUrlWithPatterns } from './diagnostics/scrubbers';
 
 /**
  * Two-layer URL scrubbing for a single URL string:
@@ -287,6 +285,9 @@ function scrubRefererHeader(
  *     match is scrubbed.
  *   - transaction — parameterized route names (`/secret/:secretKey`) pass
  *     through untouched; raw pageload names get the net.
+ *   - contexts.trace.data — the attributes of the transaction's ROOT span,
+ *     which is not in `event.spans`. The router instrumentation writes the raw
+ *     route params and query params there.
  *   - user — final-gate whitelist to `{ id, ip_address: null }`, where `id` is
  *     kept only when it matches DIAGNOSTICS_REF_PATTERN (16 lowercase hex, the
  *     server's derivation shape) and the whole context is dropped otherwise.
@@ -318,6 +319,8 @@ function scrubCommonEventFields(
   if (event.transaction) {
     event.transaction = scrubUrlValuesThenPatterns(event.transaction, sortedValues);
   }
+
+  scrubSpanData(event.contexts?.trace?.data);
 }
 
 /**
@@ -535,6 +538,8 @@ function createBeforeSendHandler(router: Router) {
  * same as createBeforeSendHandler.
  */
 function createBeforeSendTransactionHandler(router: Router) {
+  const scrubSpan = createBeforeSendSpanHandler(router);
+
   return (event: TransactionEvent): TransactionEvent | null => {
     const sortedValues = collectTransactionRouteValues(router, event);
 
@@ -545,33 +550,52 @@ function createBeforeSendTransactionHandler(router: Router) {
       return event;
     }
     for (const span of event.spans) {
-      // Descriptions are free text ("GET /api/v2/secret/<id>"), not URLs —
-      // scrubUrlWithPatterns would route them through the URL parser and
-      // mangle the method prefix, so use the string scrubber.
-      if (span.description) {
-        span.description = scrubSensitiveStrings(span.description);
-      }
-      if (!span.data) {
-        continue;
-      }
-      for (const key of ['url', 'http.url', 'url.full'] as const) {
-        const value = span.data[key];
-        if (typeof value === 'string') {
-          span.data[key] = scrubUrlWithPatterns(value);
-        }
-      }
-      // http.query is stored as `parsedUrl.search`, which INCLUDES the
-      // leading `?` (@sentry/core fetch instrumentation) — scrub it as a
-      // query string (sensitive param values by name, then the ID/email
-      // nets); the scrubber handles the leading `?` itself.
-      const query = span.data['http.query'];
-      if (typeof query === 'string') {
-        span.data['http.query'] = scrubQueryStringValues(query);
-      }
+      scrubSpan(span);
     }
 
     return event;
   };
+}
+
+/**
+ * Creates a Sentry beforeSendSpan handler.
+ *
+ * Web-vital spans (INP) are sent in an envelope of their own, so neither
+ * `beforeSend` nor `beforeSendTransaction` sees them; their `transaction`
+ * attribute can be the raw path of the page.
+ *
+ * The SDK also calls this for the spans of a transaction, before
+ * `beforeSendTransaction`. Scrubbing is idempotent, so that is harmless. One
+ * side effect of having this callback: the SDK rebuilds the root span from its
+ * JSON and leaves out `links`. The previous trace is still named in the
+ * `sentry.previous_trace` attribute.
+ */
+function createBeforeSendSpanHandler(router: Router) {
+  return (span: SpanJSON): SpanJSON => {
+    if (span.description) {
+      span.description = scrubSpanDescription(router, span.description, span.op);
+    }
+    scrubSpanData(span.data);
+    return span;
+  };
+}
+
+/**
+ * Descriptions are free text ("GET /api/v2/secret/<id>"), not URLs —
+ * scrubUrlWithPatterns would route them through the URL parser and mangle the
+ * method prefix, so they get the text scrubber.
+ *
+ * The exception: the SDK names the `browser.*` spans of a page load
+ * (`browser.request`, `browser.loadEvent`, ...) after the navigation timing
+ * entry, whose name is the full URL of the document. That URL gets the same two
+ * layers as `request.url`, with the param values of its own route.
+ */
+function scrubSpanDescription(router: Router, description: string, op?: string): string {
+  if (op?.startsWith('browser.') && /^https?:\/\//i.test(description)) {
+    const values = resolveRouteValuesFromPath(router, description) ?? [];
+    return scrubUrlValuesThenPatterns(description, values);
+  }
+  return scrubText(description);
 }
 
 /**
@@ -773,6 +797,9 @@ export function createDiagnostics(options: EnableDiagnosticsOptions): Plugin {
 
     // Scrub URLs from performance events (beforeSend does not run for these)
     beforeSendTransaction: createBeforeSendTransactionHandler(router),
+
+    // Scrub spans that are sent without a transaction (INP web vitals)
+    beforeSendSpan: createBeforeSendSpanHandler(router),
 
     // Scrub sensitive URLs from breadcrumbs at capture time
     beforeBreadcrumb: createBeforeBreadcrumbHandler(router),

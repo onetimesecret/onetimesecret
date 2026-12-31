@@ -42,6 +42,7 @@
 
 <template>
   <button
+    type="button"
     @click="handleToggle"
     data-testid="theme-toggle"
     :aria-label="t('web.layout.toggle_dark_mode')"
@@ -54,9 +55,7 @@
           focus:ring-brand-500 focus:ring-offset-2 focus:ring-offset-white
           dark:text-gray-100 dark:ring-offset-gray-900 dark:hover:bg-gray-700
           dark:focus:ring-brand-400 dark:focus:ring-offset-gray-900"
-    :title="isDarkMode ? t('web.layout.switch_to_blank_mode', ['light']) : t('web.layout.switch_to_blank_mode', ['dark'])"
-    @keydown.enter="handleToggle"
-    @keydown.space.prevent="handleToggle">
+    :title="isDarkMode ? t('web.layout.switch_to_blank_mode', ['light']) : t('web.layout.switch_to_blank_mode', ['dark'])">
     <!-- Moon icon -->
     <OIcon
       v-if="isDarkMode"

@@ -26,6 +26,8 @@ import { TLDS } from './tlds';
 const MULTI_PART_SUFFIXES = new Set<string>([
   // United Kingdom
   'co.uk', 'org.uk', 'gov.uk', 'ac.uk', 'me.uk', 'ltd.uk', 'plc.uk', 'net.uk', 'sch.uk',
+  // Austria and Poland
+  'co.at', 'com.pl',
   // Australia
   'com.au', 'net.au', 'org.au', 'edu.au', 'gov.au', 'id.au',
   // New Zealand

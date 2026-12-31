@@ -15,7 +15,7 @@ function plainText(value: string): string {
     const next = DOMPurify.sanitize(text, {
       ALLOWED_TAGS: [],
       RETURN_DOM_FRAGMENT: true,
-    }).textContent ?? '';
+    })?.textContent ?? '';
     if (next === text) break;
     text = next;
   }

@@ -7,7 +7,6 @@
   import { acceptInviteResponseSchema } from '@/schemas/api/invite/responses/accept-invite';
   import {
     showInviteResponseSchema,
-    type AuthMethod,
     type ShowInviteResponse,
   } from '@/schemas/api/invite/responses/show-invite';
   import type { SigninRestrictTo } from '@/schemas/contracts/custom-domain/signin-config';
@@ -22,9 +21,11 @@
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useCsrfStore } from '@/shared/stores/csrfStore';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
+  import { getSsoProviders } from '@/utils/features';
   import { formatDisplayDate } from '@/utils/format';
   import { hardNavigate } from '@/utils/navigation';
-  import { onMounted, ref, computed } from 'vue';
+  import { isAxiosError } from 'axios';
+  import { onMounted, ref, computed, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
 
@@ -53,6 +54,24 @@
   const error = ref('');
   const success = ref('');
   const isProcessing = ref(false);
+  const declineUnconfirmed = ref(false);
+  // On short screens the action row can be the last visible row.
+  const declineFeedback = ref<HTMLElement | null>(null);
+  watch(
+    [isProcessing, error],
+    () => {
+      if (isProcessing.value || error.value) {
+        declineFeedback.value?.scrollIntoView?.({ block: 'nearest' });
+      }
+    },
+    { flush: 'post' }
+  );
+
+  const statusCheck = ref<HTMLButtonElement | null>(null);
+  watch(statusCheck, (button) => button?.scrollIntoView?.({ block: 'nearest' }));
+
+  const resultHeading = ref<HTMLElement | null>(null);
+  watch(resultHeading, (heading) => heading?.focus());
 
   /**
    * Invite state machine
@@ -63,20 +82,22 @@
    *   reveal whether an account exists — see show-invite schema note)
    * - signin_required: Unauthenticated, signup reported unavailable for this
    *   invitation (generic signup_unavailable error, #3856) — signin is the
-   *   fallback path
+   *   fallback path. A notice says the signup was not completed and gives
+   *   a way back to signup_required
    * - direct_accept: Authenticated with correct email, can accept immediately
    * - wrong_email: Authenticated but with different email than invitation
    * - already_accepted: Invitation was already accepted (status: active)
    * - accepted: User just accepted in this session (terminal, redirect pending)
    * - declined: User just declined in this session (terminal, redirect pending)
    * - invalid: Invitation is expired, declined, revoked, or doesn't exist
-   * - restricted_host: This host restricts sign-in to a method that is not
-   *   password (ADR-034#invite-signup-is-gated), so the signup form here
-   *   would 404. Offers the
-   *   host's actual method instead.
-   * - signin_unavailable: The host's restriction cannot be honoured at all
-   *   (resolution `unavailable`, including `source: conflict`), so no
-   *   sign-in method works here.
+   * - restricted_host: This host does not take a password sign-in
+   *   (ADR-034#invite-signup-is-gated), so the signup form here would 404,
+   *   but it does have another method. Either it restricts sign-in to that
+   *   method, or sign-in is off here and SSO is available. Offers the host's
+   *   actual method instead.
+   * - signin_unavailable: No sign-in method works here. Either the host's
+   *   restriction cannot be honoured at all (resolution `unavailable`,
+   *   including `source: conflict`), or sign-in is off and there is no SSO.
    */
   type InviteState =
     | 'loading'
@@ -96,11 +117,19 @@
   // the action row from re-rendering during the redirect delay window.
   const actionResult = ref<'accepted' | 'declined' | null>(null);
 
-  // Whether a signup attempt came back signup_unavailable, meaning signin is
-  // the remaining path. Neither the show endpoint nor the signup endpoint
-  // confirms account existence (AZ7 / #3856), so signup is the default entry
-  // path and this flag only flips on that generic backend signal.
+  // Whether a signup attempt came back signup_unavailable, so the page offers
+  // signin. Neither the show endpoint nor the signup endpoint confirms
+  // account existence (AZ7 / #3856), so signup is the default entry path and
+  // this flag is set only by that generic backend signal (onSigninRequired).
+  // It is the only way into signin_required, and it is cleared when the user
+  // returns to the signup form (onRetrySignup).
   const signinFallback = ref(false);
+
+  // The signin form is unmounted by onRetrySignup, and an unmounted form cannot
+  // report mfa_required to this view. The way back is disabled while a signin
+  // request is pending. The ref is null when the form is not mounted.
+  const signInForm = ref<InstanceType<typeof InviteSignInForm> | null>(null);
+  const isSigninBusy = computed(() => signInForm.value?.isBusy ?? false);
 
   const inviteState = computed<InviteState>(() => {
     if (isLoading.value) return 'loading';
@@ -149,24 +178,41 @@
   const restrictToResolution = computed(() => invitation.value?.effective_restrict_to ?? null);
 
   /**
-   * The restriction stands but nothing can satisfy it, so this host offers no
-   * way to sign in at all.
+   * Whether password and email sign-in are off on this host (ADR-024). The
+   * signup endpoint makes the same check, so the signup form would 404.
+   *
+   * Only an explicit false counts. An older backend does not send the field,
+   * and the page then behaves as it did before the field existed.
+   */
+  const signinOff = computed(() => invitation.value?.signin_allowed === false);
+
+  /** The restriction stands but nothing on this host can satisfy it. */
+  const restrictionUnavailable = computed(
+    () => restrictToResolution.value?.state === 'unavailable'
+  );
+
+  /**
+   * This host offers no way to sign in at all: its restriction cannot be
+   * satisfied, or sign-in is off and there is no SSO to use instead.
    *
    * `source: 'conflict'` (global and domain naming different methods, which
    * has no intersection under ADR-034#resolution-intersects-never-widens)
-   * always resolves `unavailable`, so this one
-   * check covers both; only the COPY branches on source.
+   * always resolves `unavailable`, so restrictionUnavailable covers both; only
+   * the COPY branches on source.
    */
-  const signinUnavailable = computed(() => restrictToResolution.value?.state === 'unavailable');
+  const signinUnavailable = computed(
+    () => restrictionUnavailable.value || (signinOff.value && !ssoOffered.value)
+  );
 
   /**
-   * This host permits a single method and it is NOT password — i.e. the case
+   * This host has a method to offer and it is NOT password — i.e. the case
    * where the signup form below would POST into the
    * ADR-034#invite-signup-is-gated gate and 404.
    *
-   * False when unrestricted, when restricted to password (nothing changes),
-   * and when the resolution is unavailable (that is signinUnavailable's
-   * state, and it must not also read as "use this other method").
+   * False when nothing works here (that is signinUnavailable's state, and it
+   * must not also read as "use this other method"). With sign-in off, what is
+   * left after that check is SSO. Otherwise false when unrestricted and when
+   * restricted to password (nothing changes).
    *
    * TRUE when `state` is `restricted` but `restrict_to` parsed to null: the
    * schema degrades an unrecognized method to null while `state` keeps
@@ -176,6 +222,8 @@
    * exists to close. The copy falls back to an unnamed variant.
    */
   const restrictedAway = computed(() => {
+    if (signinUnavailable.value) return false;
+    if (signinOff.value) return true;
     const resolution = restrictToResolution.value;
     if (resolution?.state !== 'restricted') return false;
     return resolution.restrict_to !== 'password';
@@ -195,17 +243,47 @@
     return method ? t(METHOD_LABEL_KEYS[method]) : null;
   });
 
-  type RoutableSsoMethod = Extract<AuthMethod, { type: 'sso' }> & {
-    platform_route_name: string;
-  };
+  interface SsoOption {
+    routeName: string;
+    displayName?: string;
+  }
 
-  /** Routable tenant or platform-fallback SSO methods reported for this host. */
-  const ssoMethods = computed(() =>
-    (invitation.value?.auth_methods ?? []).filter(
-      (entry): entry is RoutableSsoMethod =>
-        entry.type === 'sso' && Boolean(entry.platform_route_name)
-    )
-  );
+  /**
+   * SSO providers this host can use, tenant or platform.
+   *
+   * The API lists auth_methods for custom domains only, and that list is final
+   * there: an empty one means no provider. On the main site the key is absent,
+   * so the providers come from the bootstrap payload, which the server
+   * resolves for the request host.
+   */
+  const ssoMethods = computed<SsoOption[]>(() => {
+    const methods = invitation.value?.auth_methods;
+    if (!methods) {
+      // Bootstrap lists configured providers. The host's resolved method
+      // restriction still decides whether SSO may be offered (ADR-034).
+      const resolution = restrictToResolution.value;
+      if (
+        resolution?.state === 'unavailable' ||
+        (resolution?.state === 'restricted' && resolution.restrict_to !== 'sso')
+      ) {
+        return [];
+      }
+      return getSsoProviders().map((provider) => ({
+        routeName: provider.route_name,
+        displayName: provider.display_name,
+      }));
+    }
+    return methods.flatMap((entry) =>
+      entry.type === 'sso' && entry.platform_route_name
+        ? [
+            {
+              routeName: entry.platform_route_name,
+              displayName: entry.display_name ?? undefined,
+            },
+          ]
+        : []
+    );
+  });
 
   /**
    * Whether the host's single permitted method is SSO — the one restricted
@@ -215,6 +293,15 @@
    * they return here authenticated and accept).
    */
   const ssoRestricted = computed(() => restrictToResolution.value?.restrict_to === 'sso');
+
+  /**
+   * Whether SSO is the method to offer in place of the signup form: the host
+   * is restricted to it, or sign-in is off and the host still has an SSO
+   * provider. SSO does not depend on the sign-in setting.
+   */
+  const ssoOffered = computed(
+    () => ssoRestricted.value || (signinOff.value && ssoMethods.value.length > 0)
+  );
 
   /**
    * Sign-in page, returning here afterwards. A string rather than a location
@@ -234,7 +321,7 @@
    * creates nothing, so it is still pending.
    */
   const restrictedNotice = computed(() => {
-    if (ssoRestricted.value) {
+    if (ssoOffered.value) {
       return t('web.organizations.invitations.restricted_sso_body');
     }
     const method = restrictedMethodLabel.value;
@@ -250,8 +337,14 @@
    * A conflict is named AS a conflict — `restrict_to` carries the global
    * method, the one still in force, and presenting it as the winner would
    * misdescribe a state where neither side applies.
+   *
+   * With sign-in off and no unavailable restriction, there is no restricted
+   * method to name. The text is the one the sign-in page shows on such a host.
    */
   const unavailableNotice = computed(() => {
+    if (!restrictionUnavailable.value) {
+      return t('web.login.signin_disabled_message');
+    }
     const resolution = restrictToResolution.value;
     const method = restrictedMethodLabel.value;
     if (resolution?.source === 'conflict' && method) {
@@ -261,6 +354,15 @@
       ? t('web.organizations.invitations.signin_unavailable_body', { method })
       : t('web.organizations.invitations.signin_unavailable_unknown_body');
   });
+
+  /**
+   * Whether to point at the invitation email, whose link opens the main site.
+   * Not when sign-in is off on the main site itself: the invitee is already
+   * there, and the link would bring them back to this page.
+   */
+  const showEmailLinkHint = computed(
+    () => !(signinOff.value && bootstrapStore.domain_strategy === 'canonical')
+  );
 
   /**
    * Detects if the currently logged-in user has a different email
@@ -293,27 +395,22 @@
     await logout(`/invite/${token}`);
   }
 
-  onMounted(async () => {
-    const result = await wrap(async () => {
-      const response = await $api.get(`/api/invite/${invitationToken.value}`);
-      return showInviteResponseSchema.parse(response.data.record);
-    });
+  async function fetchInvitation() {
+    const response = await $api.get(`/api/invite/${invitationToken.value}`);
+    return showInviteResponseSchema.parse(response.data.record);
+  }
 
-    if (result) {
-      invitation.value = result;
-
-      // Set error messages for non-actionable states
-      if (!result.actionable) {
-        if (result.status === 'expired') {
-          error.value = t('web.organizations.invitations.expired_message');
-        } else if (result.status !== 'active') {
-          error.value = t('web.organizations.invitations.invalid_token');
-        }
-      }
-    } else {
+  function showInvitation(result: ShowInviteResponse | null) {
+    invitation.value = result;
+    if (result?.status === 'expired') {
+      error.value = t('web.organizations.invitations.expired_message');
+    } else if (!result?.actionable && result?.status !== 'active') {
       error.value = t('web.organizations.invitations.invalid_token');
     }
+  }
 
+  onMounted(async () => {
+    showInvitation((await wrap(fetchInvitation)) ?? null);
     isLoading.value = false;
   });
 
@@ -428,25 +525,58 @@
     }
   };
 
-  const handleDecline = async () => {
+  // A lost reply can mean the invitation is already gone. Only a confirmed
+  // decline warrants a success message. A missing link alone cannot tell us why.
+  async function checkDeclineStatus() {
+    try {
+      const current = await fetchInvitation();
+      declineUnconfirmed.value = false;
+      showInvitation(current);
+      if (current.actionable) {
+        error.value = t('web.organizations.invitations.decline_error');
+      }
+    } catch (err) {
+      if (isAxiosError(err) && err.response?.status === 404) {
+        declineUnconfirmed.value = false;
+        showInvitation(null);
+      } else {
+        declineUnconfirmed.value = true;
+        error.value = t('web.organizations.invitations.decline_unconfirmed');
+      }
+    }
+  }
+
+  // The view may be gone by the time the response arrives.
+  watch(actionResult, (result, _, onCleanup) => {
+    if (result !== 'declined') return;
+    const redirect = setTimeout(() => router.push('/'), DIRECT_ACTION_REDIRECT_DELAY_MS);
+    onCleanup(() => clearTimeout(redirect));
+  });
+
+  // Keep the read-only check on a separate control. A fast pending reply
+  // must never turn a second activation of that control into a decline.
+  async function handleDecline(action: 'decline' | 'check') {
+    if (isProcessing.value || actionResult.value) return;
+    if ((action === 'check') !== declineUnconfirmed.value) return;
     isProcessing.value = true;
     error.value = '';
+    success.value = '';
 
     try {
-      await $api.post(`/api/invite/${invitationToken.value}/decline`);
-
-      actionResult.value = 'declined';
-
-      setTimeout(() => {
-        router.push('/');
-      }, DIRECT_ACTION_REDIRECT_DELAY_MS);
-    } catch (err) {
-      const classified = classifyError(err);
-      error.value = classified.message || t('web.organizations.invitations.decline_error');
+      if (action === 'decline') {
+        const response = await $api
+          .post(`/api/invite/${invitationToken.value}/decline`)
+          .catch(() => null);
+        if (response?.data?.declined === true) {
+          actionResult.value = 'declined';
+          return;
+        }
+      }
+      await checkDeclineStatus();
     } finally {
       isProcessing.value = false;
     }
-  };
+  }
 
   const formatDate = (timestamp: number): string => formatDisplayDate(new Date(timestamp * 1000));
 
@@ -463,13 +593,6 @@
   }
 
   /**
-   * Handler for auth/accept errors from inline forms.
-   */
-  function onFormError(message: string) {
-    error.value = message;
-  }
-
-  /**
    * Handler for MFA requirement during signin.
    * Redirects to MFA verification with return path to invitation.
    */
@@ -482,7 +605,21 @@
    * invitation. Updates invitation state to offer the signin flow instead.
    */
   function onSigninRequired() {
+    error.value = '';
     signinFallback.value = true;
+  }
+
+  /**
+   * Handler for the "try again" control in the signup-refused notice.
+   * Returns to the signup form without a page reload.
+   *
+   * The signup_unavailable answer is the same for every cause, so the client
+   * cannot tell if signin is the only path or if a second signup attempt can
+   * pass. The way back is offered every time for that reason.
+   */
+  function onRetrySignup() {
+    error.value = '';
+    signinFallback.value = false;
   }
 </script>
 
@@ -541,9 +678,11 @@
         </h1>
       </div>
 
-      <BasicFormAlerts
-        v-if="error"
-        :error="error" />
+      <div role="alert">
+        <BasicFormAlerts
+          v-if="error"
+          :error="error" />
+      </div>
 
       <div class="mt-6 text-center">
         <router-link
@@ -600,6 +739,8 @@
     <!-- Terminal Action State (just accepted or declined in this session) -->
     <div
       v-else-if="inviteState === 'accepted' || inviteState === 'declined'"
+      role="region"
+      aria-labelledby="invite-outcome"
       :data-testid="inviteState === 'accepted' ? 'invite-accepted' : 'invite-declined'"
       :style="{ '--brand-primary': primaryColor }"
       class="rounded-lg border border-gray-200 bg-white p-8 shadow-sm dark:border-gray-700 dark:bg-gray-800">
@@ -614,23 +755,27 @@
               : 'text-gray-400 dark:text-gray-500',
           ]"
           aria-hidden="true" />
-        <p class="mt-4 text-lg font-semibold text-gray-900 dark:text-white">
+        <h1
+          id="invite-outcome"
+          ref="resultHeading"
+          tabindex="-1"
+          class="mt-4 text-lg font-semibold text-gray-900 dark:text-white">
           {{
             inviteState === 'accepted'
               ? t('web.organizations.invitations.accept_success')
               : t('web.organizations.invitations.decline_success')
           }}
-        </p>
+        </h1>
         <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
           {{ t('web.COMMON.redirecting') }}
         </p>
       </div>
     </div>
 
-    <!-- Signup Required State (new user, no account) -->
+    <!-- Both signed-out forms share the same pending action and feedback. -->
     <div
-      v-else-if="inviteState === 'signup_required'"
-      data-testid="invite-signup-required"
+      v-else-if="inviteState === 'signup_required' || inviteState === 'signin_required'"
+      :data-testid="inviteState === 'signup_required' ? 'invite-signup-required' : 'invite-signin-required'"
       :style="{ '--brand-primary': primaryColor }"
       class="rounded-lg border border-gray-200 bg-white p-8 shadow-sm dark:border-gray-700 dark:bg-gray-800">
       <!-- Header -->
@@ -675,106 +820,89 @@
         </div>
       </div>
 
-      <!-- Inline Signup Form (handles its own error display) -->
-      <InviteSignUpForm
+      <fieldset
         v-if="invitation"
-        :invited-email="invitation.email"
-        :invite-token="invitationToken"
-        :org-name="invitation.organization_name"
-        :auth-methods="invitation.auth_methods || []"
-        @success="onAuthSuccess"
-        @error="onFormError"
-        @decline="handleDecline"
-        @signin-required="onSigninRequired" />
-
-      <p
-        v-if="invitation"
-        class="mt-4 text-center text-sm text-gray-500 dark:text-gray-400">
-        {{ t('web.organizations.invitations.expires_at') }}
-        <span class="font-medium text-gray-900 dark:text-white">{{
-          formatDate(invitation.expires_at)
-        }}</span>
-      </p>
-    </div>
-
-    <!-- Signin Required State (existing user, must authenticate) -->
-    <div
-      v-else-if="inviteState === 'signin_required'"
-      data-testid="invite-signin-required"
-      :style="{ '--brand-primary': primaryColor }"
-      class="rounded-lg border border-gray-200 bg-white p-8 shadow-sm dark:border-gray-700 dark:bg-gray-800">
-      <!-- Header -->
-      <div class="mb-6 text-center">
-        <OIcon
-          collection="heroicons"
-          name="envelope"
-          class="mx-auto size-12 text-brand-600 dark:text-brand-400"
-          aria-hidden="true" />
-        <h1 class="mt-4 text-2xl font-bold text-gray-900 dark:text-white">
-          {{ t('web.organizations.invitations.accept_invitation') }}
-        </h1>
-      </div>
-
-      <BasicFormAlerts
-        v-if="success"
-        :success="success" />
-
-      <!-- Invite Context (org name, role, inviter) -->
-      <div
-        v-if="invitation"
-        data-testid="invitation-context"
-        class="space-y-4">
-        <div class="rounded-lg bg-gray-50 p-4 dark:bg-gray-700/50">
-          <p class="mb-1 text-sm text-gray-600 dark:text-gray-400">
-            {{ t('web.organizations.invitations.you_are_invited') }}
-          </p>
-          <p class="text-lg font-semibold text-gray-900 dark:text-white">
-            {{ invitation.organization_name }}
-          </p>
-          <p
-            v-if="invitation.invited_by"
-            class="mt-1 text-sm text-gray-400 dark:text-gray-500">
-            by <span class="text-gray-600 dark:text-gray-300">{{ invitation.invited_by }}</span>
-          </p>
-          <p class="text-sm text-gray-400 dark:text-gray-500">
-            as a
-            <span class="text-gray-600 dark:text-gray-300">{{
-              t(`web.organizations.invitations.roles.${invitation.role}`)
-            }}</span>.
-          </p>
-        </div>
-      </div>
-
-      <!-- Sign-in Notice -->
-      <div class="mt-6">
-        <div
-          data-testid="sign-in-notice"
-          class="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-900/20">
-          <div class="flex">
-            <OIcon
-              collection="heroicons"
-              name="information-circle"
-              class="size-5 text-blue-400"
-              aria-hidden="true" />
-            <div class="ml-3">
-              <p class="text-sm text-blue-800 dark:text-blue-400">
-                {{ t('web.organizations.invitations.must_sign_in') }}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Inline Sign-in Form -->
-        <InviteSignInForm
-          v-if="invitation"
+        class="min-w-0"
+        :disabled="isProcessing || declineUnconfirmed">
+        <InviteSignUpForm
+          v-if="inviteState === 'signup_required'"
           :invited-email="invitation.email"
           :invite-token="invitationToken"
           :org-name="invitation.organization_name"
           :auth-methods="invitation.auth_methods || []"
           @success="onAuthSuccess"
-          @error="onFormError"
-          @mfa-required="onMfaRequired"
-          @decline="handleDecline" />
+          @decline="handleDecline('decline')"
+          @signin-required="onSigninRequired" />
+        <div
+          v-else
+          class="mt-6">
+          <!-- Signup refusal does not confirm that the address has an account. -->
+          <div
+            data-testid="sign-in-notice"
+            class="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-900/20">
+            <div class="flex">
+              <OIcon
+                collection="heroicons"
+                name="information-circle"
+                class="size-5 shrink-0 text-blue-400"
+                aria-hidden="true" />
+              <div class="ml-3">
+                <p
+                  role="alert"
+                  data-testid="signup-refused-message"
+                  class="text-sm text-blue-800 dark:text-blue-400">
+                  {{ t('web.organizations.invitations.signup_unavailable_notice') }}
+                </p>
+                <button
+                  type="button"
+                  data-testid="invite-signup-retry"
+                  :disabled="isSigninBusy"
+                  class="mt-2 text-sm font-medium text-blue-800 underline hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-blue-400 dark:hover:text-blue-300"
+                  @click="onRetrySignup">
+                  {{ t('web.organizations.invitations.signup_try_again') }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Inline Sign-in Form -->
+          <InviteSignInForm
+            ref="signInForm"
+            :invited-email="invitation.email"
+            :invite-token="invitationToken"
+            :org-name="invitation.organization_name"
+            :auth-methods="invitation.auth_methods || []"
+            @success="onAuthSuccess"
+            @mfa-required="onMfaRequired"
+            @decline="handleDecline('decline')" />
+        </div>
+      </fieldset>
+
+      <div
+        ref="declineFeedback"
+        :class="{ 'mt-3': isProcessing || error }">
+        <p
+          role="status"
+          class="text-center text-sm text-gray-700 dark:text-gray-200">
+          {{ isProcessing ? t('web.COMMON.processing') : '' }}
+        </p>
+        <p
+          v-if="error"
+          role="alert"
+          data-testid="decline-error"
+          class="text-center text-sm text-red-700 dark:text-red-300">
+          {{ error }}
+        </p>
+        <button
+          v-if="declineUnconfirmed"
+          type="button"
+          :disabled="isProcessing"
+          data-testid="check-invitation"
+          class="mx-auto mt-2 block cursor-pointer text-sm font-medium text-brand-600 underline
+                 disabled:cursor-not-allowed disabled:opacity-50 dark:text-brand-400"
+          @click="handleDecline('check')">
+          {{ t('web.organizations.invitations.check_status') }}
+        </button>
       </div>
 
       <p
@@ -790,9 +918,11 @@
     <!--
       Restricted Host State (ADR-034#invite-signup-is-gated, #4139)
 
-      This host restricts sign-in to a single method that is not password, so
-      POST /api/invite/:token/signup 404s and creates nothing. Render the
-      method the host actually offers instead of a form that cannot submit.
+      This host does not take a password sign-in but has another method: it
+      restricts sign-in to that method, or sign-in is off and SSO is
+      available. POST /api/invite/:token/signup 404s and creates nothing.
+      Render the method the host actually offers instead of a form that cannot
+      submit.
     -->
     <div
       v-else-if="inviteState === 'restricted_host'"
@@ -875,22 +1005,22 @@
         </div>
       </div>
 
-      <!-- SSO: route directly when the API supplied usable provider metadata. -->
+      <!-- SSO: go straight to the provider when this host has a usable one. -->
       <div
-        v-if="ssoRestricted && ssoMethods.length > 0"
+        v-if="ssoOffered && ssoMethods.length > 0"
         class="mt-6 space-y-3">
         <SsoButton
           v-for="method in ssoMethods"
-          :key="method.platform_route_name"
-          :route-name="method.platform_route_name!"
-          :display-name="method.display_name ?? undefined"
+          :key="method.routeName"
+          :route-name="method.routeName"
+          :display-name="method.displayName"
           :redirect="`/invite/${invitationToken}`" />
       </div>
 
       <!--
-        Canonical SSO and restricted email-auth/webauthn are completed by the
-        sign-in page. Preserve the invite return path so this handoff cannot
-        loop back to the same unauthenticated static invite state.
+        Restricted email-auth/webauthn, and SSO without provider metadata, are
+        completed by the sign-in page. Preserve the invite return path so this
+        handoff cannot loop back to the same unauthenticated static invite state.
       -->
       <router-link
         v-else
@@ -898,7 +1028,7 @@
         data-testid="restricted-signin-link"
         class="mt-6 inline-flex w-full justify-center rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:bg-brand-500 dark:hover:bg-brand-400">
         {{
-          ssoRestricted
+          ssoOffered
             ? t('web.organizations.invitations.restricted_sso_cta')
             : t('web.login.button_sign_in')
         }}
@@ -920,7 +1050,8 @@
 
       The host's restriction stands but cannot be honoured — its method cannot
       run here, or global and domain name different methods and neither
-      applies. No sign-in method works, so offer none and say why.
+      applies. Or sign-in is off on this host and it has no SSO. No sign-in
+      method works, so offer none and say why.
     -->
     <div
       v-else-if="inviteState === 'signin_unavailable'"
@@ -996,6 +1127,7 @@
       </div>
 
       <p
+        v-if="showEmailLinkHint"
         data-testid="restricted-use-email-link"
         class="mt-6 text-center text-sm text-gray-600 dark:text-gray-300">
         {{ t('web.organizations.invitations.restricted_use_email_link') }}
@@ -1066,7 +1198,7 @@
           <button
             type="button"
             @click="handleAccept"
-            :disabled="isProcessing"
+            :disabled="isProcessing || declineUnconfirmed"
             data-testid="accept-invitation-btn"
             class="inline-flex w-full justify-center rounded-md bg-brand-600 px-4 py-2 font-brand text-sm font-semibold text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto dark:bg-brand-500 dark:hover:bg-brand-400">
             <span v-if="!isProcessing">
@@ -1076,8 +1208,8 @@
           </button>
           <button
             type="button"
-            @click="handleDecline"
-            :disabled="isProcessing"
+            @click="handleDecline('decline')"
+            :disabled="isProcessing || declineUnconfirmed"
             data-testid="decline-invitation-btn"
             class="inline-flex w-full justify-center rounded-md bg-white px-4 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-gray-300 ring-inset hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto dark:bg-gray-700 dark:text-gray-100 dark:ring-gray-600 dark:hover:bg-gray-600">
             {{ t('web.organizations.invitations.decline_invitation') }}
@@ -1169,7 +1301,7 @@
                 <button
                   type="button"
                   @click="handleContinueAs"
-                  :disabled="isProcessing"
+                  :disabled="isProcessing || declineUnconfirmed"
                   data-testid="continue-as-btn"
                   class="inline-flex items-center rounded-md bg-amber-100 px-3 py-1.5 text-sm font-medium text-amber-800 hover:bg-amber-200 focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:bg-amber-800 dark:text-amber-100 dark:hover:bg-amber-700">
                   {{
@@ -1186,8 +1318,8 @@
         <div class="mt-6 text-center">
           <button
             type="button"
-            @click="handleDecline"
-            :disabled="isProcessing"
+            @click="handleDecline('decline')"
+            :disabled="isProcessing || declineUnconfirmed"
             data-testid="decline-invitation-btn"
             class="text-sm font-medium text-gray-500 underline hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">
             {{ t('web.organizations.invitations.decline_invitation') }}
@@ -1202,5 +1334,17 @@
         </p>
       </div>
     </div>
+
+    <button
+      v-if="declineUnconfirmed && (inviteState === 'direct_accept' || inviteState === 'wrong_email')"
+      ref="statusCheck"
+      type="button"
+      :disabled="isProcessing"
+      data-testid="check-invitation"
+      class="mx-auto mt-4 block cursor-pointer rounded-md bg-brand-600 px-4 py-2 text-sm
+             font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+      @click="handleDecline('check')">
+      {{ t('web.organizations.invitations.check_status') }}
+    </button>
   </div>
 </template>

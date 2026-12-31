@@ -55,7 +55,7 @@ RSpec.describe Onetime::SsoProvider::EntraCredentialProbe do
       # build_entra_id_options is private (to_omniauth_options is the public
       # face) and names the strategy after the owning CustomDomain, which a
       # record without one cannot load; neither matters for the auth scheme.
-      config = Onetime::CustomDomain::SsoConfig.new
+      config = Onetime::CustomDomain::SsoConfig.new(tenant_id: tenant_id)
       allow(config).to receive(:strategy_name).and_return('ext-domain123')
       options = config.send(:build_entra_id_options)
 

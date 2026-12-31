@@ -55,6 +55,19 @@
     "text": "{name} is now your default workspace",
     "content_hash": "6c0e3cb6"
   },
+  "web.organizations.make_default_unavailable": {
+    "text": "{name} is no longer available in your workspace list.",
+    "content_hash": "9fb33a9a"
+  },
+  "web.organizations.make_default_changed": {
+    "text": "Your default workspace changed elsewhere. We kept that change.",
+    "context": "Shown instead of saving over a newer default while waiting for a workspace switch.",
+    "content_hash": "c305ce1c"
+  },
+  "web.organizations.make_default_unconfirmed": {
+    "text": "We couldn’t confirm your default workspace. Choose the one you want and save it again.",
+    "content_hash": "dd1f0e26"
+  },
   "web.organizations.make_default_error": {
     "text": "Could not make {name} your default workspace. Please try again.",
     "content_hash": "fb61d78e"
@@ -325,6 +338,14 @@
     "text": "Leave this organization",
     "content_hash": "d534cff9"
   },
+  "web.organizations.leave_organization_ask_owner": {
+    "text": "Ask the organization owner to remove you. Look for the {role} role in the members list.",
+    "content_hash": "e9e0298c"
+  },
+  "web.organizations.view_members": {
+    "text": "View members",
+    "content_hash": "3961c563"
+  },
   "web.organizations.leave_organization_warning": {
     "text": "You will lose access to this organization and its resources.",
     "content_hash": "e9daab07"
@@ -505,6 +526,10 @@
     "text": "Invitation sent successfully",
     "content_hash": "81facbe6"
   },
+  "web.organizations.invitations.sent_with_draft": {
+    "text": "Invitation sent to {email} as {role}. Your edits have not been sent.",
+    "content_hash": "27196c62"
+  },
   "web.organizations.invitations.invite_error": {
     "text": "Failed to send invitation",
     "content_hash": "cedbf507"
@@ -626,6 +651,16 @@
   "web.organizations.invitations.decline_error": {
     "text": "Failed to decline invitation",
     "content_hash": "2bccbd56"
+  },
+  "web.organizations.invitations.decline_unconfirmed": {
+    "text": "We couldn’t confirm whether this invitation was declined.",
+    "context": "Shown when the decline reply and a follow-up status check both failed.",
+    "content_hash": "6823437f"
+  },
+  "web.organizations.invitations.check_status": {
+    "text": "Check invitation status",
+    "context": "Checks whether the invitation is still available without declining again.",
+    "content_hash": "f765c245"
   },
   "web.organizations.invitations.expired_message": {
     "text": "This invitation has expired",
@@ -795,6 +830,10 @@
   "web.organizations.audit.empty_description": {
     "text": "Secret creation and access events will appear here as your team shares secrets.",
     "content_hash": "62fb14c2"
+  },
+  "web.organizations.audit.empty_page": {
+    "text": "This page is empty, but the organization has activity.",
+    "content_hash": "e00d93ad"
   },
   "web.organizations.audit.capped_notice": {
     "text": "Only the newest {max} member events and {guest_max} guest events are retained; older activity has been trimmed.",
@@ -1795,6 +1834,16 @@
     "context": "Shown when a domain's sign-in restriction and the site-wide restriction name different methods, so neither can apply. {method} is the site-wide method name.",
     "content_hash": "54cdfd61"
   },
+  "web.organizations.invitations.signup_unavailable_notice": {
+    "text": "We could not complete the sign-up for this invitation. If you already have an account, sign in to continue. If you do not, you can try the sign-up again.",
+    "context": "Notice above the sign-in form on the invitation page, shown after an account could not be created. Security-sensitive: keep the text conditional. Do not state or imply that an account exists for the invited email address, and do not give a reason for the failure.",
+    "content_hash": "ae90a8f4"
+  },
+  "web.organizations.invitations.signup_try_again": {
+    "text": "Try the sign-up again",
+    "context": "Control inside the notice shown on the invitation page after an account could not be created. It returns the user to the account creation form.",
+    "content_hash": "14a96bba"
+  },
   "web.organizations.invitations.join_organization": {
     "text": "Join {orgName}",
     "context": "Dynamic page title for signup flow",
@@ -1984,6 +2033,14 @@
   "web.organizations.sharing_policy.ttl_hint": {
     "text": "Enter 60 seconds or more. Seven days is 604800 seconds. Leave blank to set no limit for this organization. Plan limits still apply.",
     "content_hash": "746a0fc9"
+  },
+  "web.organizations.sharing_policy.unsaved_changes": {
+    "text": "Unsaved changes",
+    "content_hash": "a710c2b9"
+  },
+  "web.organizations.sharing_policy.waiting_for_save": {
+    "text": "Waiting for the previous save to finish.",
+    "content_hash": "43d9a3d4"
   },
   "web.organizations.sharing_policy.invalid_notice": {
     "text": "The saved sharing controls could not be read. The strictest controls apply until you save new ones.",

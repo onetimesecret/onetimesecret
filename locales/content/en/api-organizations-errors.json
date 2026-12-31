@@ -83,6 +83,11 @@
     "context": "Returned when the requested role is not one of the allowed values",
     "content_hash": "650ea5f6"
   },
+  "api.organizations.invitations.errors.admin_role_required": {
+    "text": "Only organization owners and admins can invite an admin",
+    "context": "Returned when a member who is not an owner or admin sends or resends an invitation with the admin role",
+    "content_hash": "900283bd"
+  },
   "api.organizations.invitations.errors.cannot_invite_as_owner": {
     "text": "Cannot invite as owner",
     "context": "Returned when an invitation tries to grant owner role",

@@ -101,6 +101,18 @@ RSpec.describe Onetime::Jobs::Scheduled::DlqEmailConsumerJob, :rabbitmq, type: :
     end
   end
 
+  it 'discards an invalid raw recipient and replays the valid messages on either side' do
+    dead_letter("#{message_id}-invalid", JSON.generate(raw: true, email: { to: ['a,b@example.com'] }))
+    dead_letter("#{message_id}-last")
+    await_dlq(3)
+
+    run_batch
+
+    expect(dlq_depth(0)).to eq(0)
+    expect(depth(target, 2)).to eq(2)
+    expect(2.times.map { target.pop[1].message_id }).to eq([message_id, "#{message_id}-last"])
+  end
+
   it 'leaves one copy after an interrupted ack: the next run acks the delivery without publishing' do
     allow(channel).to receive(:ack) do
       # The publish is committed and its copy is live. Closing the channel

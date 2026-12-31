@@ -40,6 +40,9 @@ test('a refused reset request leaves the address ready for a keyboard correction
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('password-reset-success')).toBeInViewport({ ratio: 1 });
   await expect(error).toBeHidden();
+  await expect(email).toBeHidden();
+  await page.getByTestId('try-different-email').press('Enter');
+  await expect(email).toBeFocused();
   await expect(email).toHaveValue('');
   expect(attempts).toEqual([initial, corrected]);
 });

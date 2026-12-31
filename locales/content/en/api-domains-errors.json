@@ -24,6 +24,10 @@
     "context": "Returned when the owning organization lacks the incoming_secrets entitlement (apps/api/domains/logic/incoming_config/base.rb)",
     "content_hash": "1af54ec2"
   },
+  "api.domains.errors.incoming_config_changed": {
+    "text": "Incoming settings changed. Review the current settings before deleting.",
+    "content_hash": "94a6f178"
+  },
   "api.domains.errors.incoming_config_not_found": {
     "text": "Incoming configuration not found for domain: %{extid}",
     "context": "Returned by DELETE /api/domains/:extid/incoming-config when no IncomingConfig record exists for the domain",

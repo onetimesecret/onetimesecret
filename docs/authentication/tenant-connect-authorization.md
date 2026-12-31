@@ -296,6 +296,10 @@ That is the same scope model already used by
 customer.signup_domain_id == custom_domain.identifier
 ```
 
+and that `customer.provisioning_origin` is not a password sign-up
+(`domain_signup` or `invite`), because a password sign-up on the domain records
+the same `signup_domain_id`.
+
 That is needed when rewriting a **legacy issuerless identity row**: without
 provenance, the migration cannot tell whether the old row came from the tenant
 IdP or the platform IdP.

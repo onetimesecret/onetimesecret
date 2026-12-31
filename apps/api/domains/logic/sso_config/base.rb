@@ -123,6 +123,21 @@ module DomainsAPI
           url
         end
 
+        # The Entra tenant ID rule for a test and for every save, so "test
+        # passes" and "save accepts" agree.
+        #
+        # @param value [String, nil] the tenant ID the config will use
+        # @raise [Onetime::FormError] when blank or not a UUID
+        def validate_entra_tenant_id!(value)
+          if value.to_s.empty?
+            raise_form_error('Tenant ID is required for Entra ID provider', field: :tenant_id, error_type: :missing)
+          end
+
+          return if Onetime::SsoProvider::Entra.tenant_id?(value)
+
+          raise_form_error('Tenant ID must be a valid UUID', field: :tenant_id, error_type: :invalid)
+        end
+
         # token_endpoint_auth_method as it will be stored (#4764): stripped,
         # '' when blank. Exact-case: the accepted names are the RFC spellings.
         #
@@ -143,6 +158,25 @@ module DomainsAPI
             field: :token_endpoint_auth_method,
             error_type: :invalid,
           )
+        end
+
+        # Refuses a submitted value that is longer than its field allows
+        # (SsoConfig::FIELD_MAX_BYTES), for a test and for every save. Runs
+        # before the checks that resolve a host, parse a value or fill in a
+        # stored one. A field that the request did not send is blank here.
+        #
+        # @raise [Onetime::FormError] on the first field that is too long
+        def validate_field_lengths!
+          model    = Onetime::CustomDomain::SsoConfig
+          problems = [:display_name, *model::FIELD_MAX_BYTES.keys].lazy.map do |name|
+            [name, model.length_problem(name, instance_variable_get(:"@#{name}"))]
+          end
+          lists    = model::LIST_MAX_BYTES.keys.lazy.map do |name|
+            [name, model.list_length_problem(name, instance_variable_get(:"@#{name}"))]
+          end
+
+          field, problem = (problems + lists).find { |_name, found| found }
+          raise_form_error(problem, field: field, error_type: :invalid) if problem
         end
 
         # Validate that enforce_sso_only is not enabled when SSO is disabled.

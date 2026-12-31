@@ -477,6 +477,14 @@ RSpec.describe Core::Views::AuthenticationSerializer do
       expect(serialize_for(cust_with(colonel: true, mailbox_verified: false))['colonel_authority']).to be(false)
     end
 
+    it 'is false where the admin pages refuse the host or network' do
+      cust = cust_with(colonel: true, mailbox_verified: true)
+
+      Onetime::AdminReach.without_system_roles(:host_not_allowed) do
+        expect(serialize_for(cust)['colonel_authority']).to be(false)
+      end
+    end
+
     it 'is false for a customer who is not a colonel' do
       expect(serialize_for(cust_with(colonel: false, mailbox_verified: true))['colonel_authority']).to be(false)
     end

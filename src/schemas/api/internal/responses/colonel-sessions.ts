@@ -146,9 +146,10 @@ export const colonelSessionDetailRecordSchema = z.object({
 });
 
 /**
- * GetSessionDetail `details`: the full parsed session payload for the raw
- * inspector. Keys are arbitrary (colonel-only, parity with `ots session
- * inspect`), so this is an open record.
+ * GetSessionDetail `details`: the parsed session payload for the raw inspector.
+ * Every key of the session is there; the server replaces a value that is not
+ * listed as safe to show with `[redacted]`. Keys are arbitrary, so this is an
+ * open record.
  */
 export const colonelSessionDetailDetailsSchema = z.object({
   data: z.record(z.string(), z.unknown()),

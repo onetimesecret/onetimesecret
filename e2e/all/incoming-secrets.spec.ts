@@ -1,6 +1,6 @@
 // e2e/all/incoming-secrets.spec.ts
 
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, type Locator, Page } from '@playwright/test';
 
 /**
  * E2E Tests for Incoming Secrets Feature
@@ -231,6 +231,31 @@ test.describe('Incoming Secrets - Form Loading', () => {
 test.describe('Incoming Secrets - Recipients Dropdown', () => {
   test.beforeEach(async ({ page }) => {
     page.setDefaultTimeout(15000);
+  });
+
+  test('shows a single recipient as text and submits to them after a reset', async ({ page }) => {
+    const recipient = MOCK_RECIPIENTS[1];
+    await mockIncomingSecretCreate(page, MOCK_SUCCESS_RESPONSE);
+    await navigateToIncoming(page, {
+      config: { ...MOCK_CONFIG_ENABLED.config, recipients: [recipient] },
+    });
+    await expectFormReady(page);
+
+    const name = page.locator('dd#incoming-recipient');
+    await expect(name).toHaveText(recipient.display_name);
+    await expect(page.getByTestId('incoming-recipient-trigger')).toHaveCount(0);
+    const content = page.locator('textarea');
+    const submit = page.getByTestId('incoming-form-submit');
+    await expect(submit).toBeDisabled();
+    await content.fill('First draft');
+    await expect(submit).toBeEnabled();
+    await page.getByTestId('incoming-form-reset').click();
+    await expect(content).toHaveValue('');
+    await expect(name).toHaveText(recipient.display_name);
+    await content.fill('Second draft');
+    const submitted = page.waitForRequest('**/api/incoming/secret');
+    await submit.click();
+    expect((await submitted).postDataJSON().secret.recipient).toBe(recipient.digest);
   });
 
   test('populates recipients dropdown with configured recipients', async ({ page }) => {
@@ -798,6 +823,46 @@ test.describe('Incoming Secrets - Accessibility', () => {
 });
 
 test.describe('Incoming Secrets - Mobile Responsiveness', () => {
+  test('shows distinct long recipient names in the list and selected button on mobile', async ({
+    page,
+  }) => {
+    const prefix = 'RegionalCustomerSupportServicesBillingDepartment';
+    const recipients = ['North', 'South'].map((region) => ({
+      digest: region.toLowerCase(),
+      display_name: prefix + region,
+    }));
+    await page.setViewportSize({ width: 375, height: 667 });
+    await navigateToIncoming(page, { config: { ...MOCK_CONFIG_ENABLED.config, recipients } });
+    await expectFormReady(page);
+
+    // An accessible name still includes text clipped by the control.
+    const nameFits = (control: Locator) =>
+      control.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element.querySelector('span')!);
+        const text = range.getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        return text.left >= box.left && text.right <= box.right;
+      });
+
+    const trigger = page.getByTestId('incoming-recipient-trigger');
+    const options = page.getByRole('listbox').getByRole('option');
+    await trigger.press('ArrowDown');
+    await expect(options.first()).toBeFocused();
+    expect.soft(await nameFits(options.first())).toBe(true);
+    await page.keyboard.press('ArrowDown');
+    await expect(options.last()).toBeFocused();
+    expect.soft(await nameFits(options.last())).toBe(true);
+    await page.keyboard.press('Enter');
+    await expect(trigger).toHaveText(recipients[1].display_name);
+    expect.soft(await nameFits(trigger)).toBe(true);
+
+    await trigger.press('Enter');
+    await expect(options.last()).toBeFocused();
+    await expect(options.last().locator('svg')).toBeVisible();
+    expect(await nameFits(options.last())).toBe(true);
+  });
+
   test('form renders correctly on mobile viewport', async ({ page }) => {
     // Set mobile viewport before navigation
     await page.setViewportSize({ width: 375, height: 667 });

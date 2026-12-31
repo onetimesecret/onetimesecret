@@ -4,7 +4,7 @@ import { ApplicationError } from '@/schemas';
 import { useReceiptListStore } from '@/shared/stores/receiptListStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { storeToRefs } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, getCurrentScope, ref } from 'vue';
 
 import { AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
 
@@ -15,9 +15,10 @@ import { AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
 export function useReceiptList() {
   const store = useReceiptListStore();
   const notifications = useNotificationsStore();
+  const pageScope = getCurrentScope();
 
   // Extract store refs
-  const { records, details, count } = storeToRefs(store);
+  const { records, details, count, listLoadFailed } = storeToRefs(store);
 
   // Access recordCount directly from store
   const recordCount = computed(() => store.recordCount());
@@ -27,18 +28,16 @@ export function useReceiptList() {
   const error = ref<ApplicationError | null>(null);
 
   const defaultAsyncHandlerOptions: AsyncHandlerOptions = {
-    notify: (message, severity) => notifications.show(message, severity, 'top'),
+    notify: (message, severity) => {
+      // A late failure still gets logged, but belongs to the view that requested it.
+      if (pageScope?.active !== false) notifications.show(message, severity, 'top');
+    },
     setLoading: (loading) => (isLoading.value = loading),
     onError: (err) => (error.value = err),
   };
 
   // Composable async handler
   const { wrap } = useAsyncHandler(defaultAsyncHandlerOptions);
-
-  // Background handler: no toast, no loading flag (the list must not flip to
-  // its skeleton every few minutes) and no error state (a failed background
-  // refresh leaves the list the person was looking at in place).
-  const { wrap: wrapBackground } = useAsyncHandler({ notify: false });
 
   // A view shows its error panel in place of the list for as long as `error`
   // is set, so an error from an earlier attempt must not outlive a later
@@ -69,24 +68,12 @@ export function useReceiptList() {
   const refreshOnWorkspaceEntry = () =>
     wrap(() => {
       clearError();
-      return store.refreshOnWorkspaceEntry();
+      // The dashboard may have populated the cache before this navigation.
+      // Share the layout's read for this entry, even when rows are cached.
+      return store.refreshOnWorkspaceEntry(true);
     });
 
-  /**
-   * Reload the list for a timer or a tab-visibility change: nobody asked for
-   * it, so it is declared passive (it does not count as session activity) and
-   * it fails silently. Never call this from a click or from navigation; use
-   * {@link refreshRecords}.
-   *
-   * A failed background refresh changes nothing, including an error that is
-   * already shown. One that returns a valid list clears that error: the list
-   * is loaded now.
-   */
-  const refreshInBackground = () =>
-    wrapBackground(async () => {
-      const list = await store.fetchList({ passive: true, silent: true });
-      if (list) clearError();
-    });
+  const { retry, retrying, refreshInBackground } = useListRecovery(store, clearError);
 
   /**
    * Reset the receipt list store
@@ -106,6 +93,8 @@ export function useReceiptList() {
     details,
     count,
     isLoading,
+    listLoadFailed,
+    retrying,
     error,
 
     // Computed
@@ -115,7 +104,44 @@ export function useReceiptList() {
     fetch,
     refreshRecords,
     refreshOnWorkspaceEntry,
+    retry,
     refreshInBackground,
     reset,
   };
+}
+
+function useListRecovery(store: ReturnType<typeof useReceiptListStore>, clearError: () => void) {
+  // Keep the current list or retry panel in place during these reads.
+  const { wrap: wrapSilent } = useAsyncHandler({ notify: false });
+
+  // Keep the button mounted while the user waits, even if a background
+  // read started before the click returns a valid but older snapshot.
+  const retrying = ref(false);
+  let retryRevision = 0;
+  const retry = async () => {
+    if (retrying.value) return;
+    const revision = ++retryRevision;
+    retrying.value = true;
+    clearError();
+    try {
+      // Active request. The panel reports a failure without a second toast.
+      await wrapSilent(() => store.fetchList());
+    } finally {
+      if (revision === retryRevision) retrying.value = false;
+    }
+  };
+
+  // Timer and visibility reads are passive. Only a valid response from a
+  // read started since the last click can end the retry early.
+  const refreshInBackground = () =>
+    wrapSilent(async () => {
+      const revision = retryRevision;
+      const list = await store.fetchList({ passive: true, silent: true });
+      if (list && revision === retryRevision) {
+        clearError();
+        retrying.value = false;
+      }
+    });
+
+  return { retry, retrying, refreshInBackground };
 }

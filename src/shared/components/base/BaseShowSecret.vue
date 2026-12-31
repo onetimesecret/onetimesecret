@@ -21,7 +21,7 @@
   import { useSecret } from '@/shared/composables/useSecret';
   import { useSecretContext } from '@/shared/composables/useSecretContext';
   import { useUnrecoverableContent } from '@/shared/composables/useUnrecoverableContent';
-  import { computed, onMounted } from 'vue';
+  import { computed, onMounted, ref, watch } from 'vue';
   import { onBeforeRouteUpdate } from 'vue-router';
 
   const { t } = useI18n();
@@ -55,6 +55,21 @@
     () => !state.isLoading && !record.value && !!state.error && !isNotFound.value
   );
 
+  // A reveal keeps its preview mounted while waiting. A 404 supersedes
+  // that preview, but must never hide a value already shown to the recipient.
+  const previewGone = computed(() => isNotFound.value && !!record.value && !details.value?.show_secret);
+  const content = ref<HTMLElement>();
+  watch(
+    previewGone,
+    (gone) => {
+      // The submit button disappeared. Respect focus moved elsewhere while waiting.
+      if (gone && document.activeElement === document.body) {
+        content.value?.querySelector<HTMLElement>('h1, h2')?.focus();
+      }
+    },
+    { flush: 'post' }
+  );
+
   // Actor-based UI configuration derived from auth state and ownership
   const { uiConfig, actorRole } = useSecretContext({
     isOwner: () => details.value?.is_owner ?? false,
@@ -75,10 +90,7 @@
 </script>
 
 <template>
-  <main
-    class="grid min-h-screen grid-rows-[auto_minmax(0,max-content)_auto] gap-4"
-    role="main"
-    :aria-label="t('web.secrets.secret_viewing_page')">
+  <div class="grid min-h-screen grid-rows-[auto_minmax(0,max-content)_auto] gap-4">
     <header
       v-if="$slots.header"
       class="w-full">
@@ -91,7 +103,9 @@
     </header>
 
     <!-- Content wrapper  -->
-    <div class="mx-auto w-full max-w-4xl px-4">
+    <div
+      ref="content"
+      class="mx-auto w-full max-w-4xl px-4">
       <!-- Global Loading State: the secret fetch only. A reveal keeps the
            confirmation form mounted so it can show its submitting state. -->
       <div
@@ -125,7 +139,7 @@
       </template>
 
       <!-- Unknown Secret State -->
-      <template v-else-if="!record">
+      <template v-else-if="!record || previewGone">
         <slot
           name="unknown"
           :branded="branded"
@@ -187,7 +201,7 @@
           :site-host="props.siteHost"></slot>
       </div>
     </footer>
-  </main>
+  </div>
 </template>
 
 <style scoped>

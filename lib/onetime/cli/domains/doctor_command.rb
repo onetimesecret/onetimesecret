@@ -22,6 +22,7 @@
 #  11. ascii_display_domain_index agrees with the records (report-only):
 #      missing entries, collisions, conflicts and unreadable records (HIGH),
 #      stale entries (MEDIUM). From Operations::Domains::AsciiIndexAudit.
+#      A record whose name is the install's own in DNS is a conflict.
 #  12. no key of the former ASCII index is left (HIGH, report-only): the
 #      old index key or its backup. The rename migration removes them.
 #  13. a removal of the domain started and did not finish (HIGH,
@@ -141,8 +142,12 @@ module Onetime
         },
         conflict: {
           severity: :high,
-          message: 'records or ascii_display_domain_index entries name a different live record',
-          repair_action: 'Manual decision required: compare the records the entry and the name point at',
+          message: 'records or ascii_display_domain_index entries name a different live record, ' \
+                   "or have a name that is this install's own in DNS",
+          repair_action: 'Manual decision required: compare the records the entry and the name point at. ' \
+                         "Remove a record whose name is this install's own in DNS with " \
+                         'bin/ots domains remove <extid> --apply, unless the host setting is the mistake. ' \
+                         'Removal also deletes the virtual host the proxy provider has for the name',
         },
         stale: {
           severity: :medium,

@@ -12,9 +12,9 @@ import { shouldUseLightText } from '@/utils';
 import { AxiosError } from 'axios';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
 
 import { AsyncHandlerOptions, useAsyncHandler, createError } from './useAsyncHandler';
+import { useDomainNotFoundRedirect } from './useDomainNotFoundRedirect';
 
 /**
  * Composable for displaying domain-specific branding settings
@@ -37,8 +37,11 @@ export function useBranding(domainId?: string) {
   const domainsStore = useDomainsStore();
   const notifications = useNotificationsStore();
   const { t } = useI18n();
-  const router = useRouter(); // Must be called at setup time, not in callbacks
-  const isLoading = ref(false);
+  const redirectToNotFound = useDomainNotFoundRedirect();
+  // A favicon refresh can finish before a settings save (or inside removeFavicon).
+  // Keep the editor busy until every wrapped operation has finished.
+  const pendingOperations = ref(0);
+  const isLoading = computed(() => pendingOperations.value > 0);
   const isInitialized = ref(false);
   const error = ref<ApplicationError | null>(null);
 
@@ -90,12 +93,12 @@ export function useBranding(domainId?: string) {
 
   const defaultAsyncHandlerOptions: AsyncHandlerOptions = {
     notify: (message, severity) => notifications.show(message, severity, 'top'),
-    setLoading: (loading) => (isLoading.value = loading),
+    setLoading: (loading) => {
+      pendingOperations.value += loading ? 1 : -1;
+    },
     onError: (err) => {
       // 404 → domain not found, redirect to NotFound page
-      if (err.code === 404) {
-        return router.push({ name: 'NotFound' });
-      }
+      if (err.code === 404) return redirectToNotFound();
 
       // 403 → entitlement missing (e.g., custom_branding). Set error state
       // so the component can render its upgrade banner instead of redirecting.
@@ -124,10 +127,7 @@ export function useBranding(domainId?: string) {
 
       const settings = await store.fetchSettings(extid);
 
-      if (!settings) {
-        // Redirect to 404 if settings not found
-        return router.push('NotFound');
-      }
+      if (!settings) return redirectToNotFound();
 
       // Set locale immediately after getting settings
       if (settings.locale) {
@@ -209,6 +209,11 @@ export function useBranding(domainId?: string) {
       const effectiveDomain = targetDomain || domainId;
       if (!effectiveDomain) return;
 
+      // Snapshot the form and the possibly partial request before any await.
+      // The editor stays mounted while saving.
+      const draftAtSubmit = { ...brandSettings.value };
+      const submitted = { ...updates };
+
       // Ensure domains are loaded before resolving
       if (!domainsStore.domains?.length) {
         await domainsStore.fetchList();
@@ -223,13 +228,27 @@ export function useBranding(domainId?: string) {
 
       const isLocalDomain = !targetDomain || targetDomain === domainId;
       try {
-        const updated = await store.updateSettings(extid, updates);
-        // Only update local state if we're saving to the composable's domain
+        const updated = await store.updateSettings(extid, submitted);
         if (isLocalDomain) {
-          brandSettings.value = updated;
-          originalSettings.value = { ...brandSettings.value };
+          // Keep server normalization for untouched fields. Only the editor
+          // gets later edits, so Update and the navigation guards stay active.
+          const edits = Object.fromEntries(
+            Object.entries(brandSettings.value).filter(
+              ([key, value]) => value !== draftAtSubmit[key as keyof BrandSettings]
+            )
+          );
+          originalSettings.value = { ...updated };
+          brandSettings.value = { ...updated, ...edits };
         }
-        notifications.show(t('web.branding.saved_successfully'), 'success', 'top');
+        if (isLocalDomain && hasUnsavedChanges.value) {
+          notifications.show(
+            t('web.branding.saved_with_newer_edits', { action: t('web.LABELS.update') }),
+            'info',
+            'top'
+          );
+        } else {
+          notifications.show(t('web.branding.saved_successfully'), 'success', 'top');
+        }
       } catch (err) {
         // Save failed: roll the live preview (and the bound form controls) back
         // to the last-saved snapshot so a failed save can't masquerade as a

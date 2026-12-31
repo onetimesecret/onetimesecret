@@ -20,10 +20,10 @@ module Onetime
     #   1. Per-IP tier (the primary gate): keyed on the edge-masked client IP and
     #      capped at MAX_PER_IP. Stops a given origin after a handful of
     #      submissions per window without punishing other clients.
-    #   2. Per-recipient tier (backstop): keyed on the client-supplied recipient
-    #      HASH and capped at the higher MAX_PER_RECIPIENT. Bounds an IP-rotating
-    #      attacker spamming one recipient, and also caps nil-IP callers, who all
-    #      share this bucket by recipient.
+    #   2. Per-recipient tier (backstop): keyed on the recipient HASH and capped
+    #      at the higher MAX_PER_RECIPIENT. Bounds an IP-rotating attacker
+    #      spamming one recipient, and also caps nil-IP callers, who all share
+    #      this bucket by recipient.
     #
     # A missing client_ip skips the IP tier entirely (it never builds an
     # "ip:" key with a blank suffix); the per-recipient backstop still applies.
@@ -33,6 +33,10 @@ module Onetime
     # Request-bound call sites pass Onetime::Security::NoClientIp.subject_for(ip),
     # so a request with no client IP (otto 2.13) keys the shared no-client-ip
     # IP tier rather than reaching this fallback; see NoClientIp for why.
+    #
+    # The recipient becomes part of the key as passed. Pass only a hash that
+    # matched a configured recipient, never the value a client sent: an unknown
+    # one would create a key of the client's choice and length.
     #
     # Fail semantics mirror LoginRateLimiter: Redis errors propagate (the caller
     # runs this inside raise_concerns, where a surfaced error rejects the request
@@ -50,8 +54,9 @@ module Onetime
     #
     # Usage:
     #   include Onetime::Security::IncomingRateLimiter
-    #   enforce_incoming_rate_limit!(client_ip, recipient_hash) # in raise_concerns,
-    #                                                            # before any write
+    #   # in raise_concerns, before any write:
+    #   enforce_incoming_rate_limit!(client_ip)           # before the lookup
+    #   enforce_incoming_rate_limit!(nil, recipient_hash) # once it matched
     module IncomingRateLimiter
       # Default per-IP submissions permitted per window (~10/hour per IP).
       DEFAULT_MAX_PER_IP = 10
@@ -106,7 +111,7 @@ module Onetime
       # against its IP. No-op when the limiter is disabled by config.
       #
       # @param client_ip [String, nil] The caller's edge-masked client IP.
-      # @param recipient [String, nil] The client-supplied recipient hash.
+      # @param recipient [String, nil] The hash of a configured recipient.
       # @raise [Onetime::LimitExceeded] If either tier's limit is exceeded.
       # @return [void]
       def enforce_incoming_rate_limit!(client_ip, recipient = nil)

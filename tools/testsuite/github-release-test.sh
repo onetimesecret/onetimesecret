@@ -195,7 +195,7 @@ SHA=0123456789abcdef0123456789abcdef01234567
 OTHER_SHA=89abcdef0123456789abcdef0123456789abcdef
 PROJECT=4242
 
-IMAGES=(onetimesecret/onetimesecret onetimesecret/onetimesecret-s6 onetimesecret/onetimesecret-lite)
+IMAGES=(onetimesecret/onetimesecret onetimesecret/onetimesecret-lite)
 # Where visual-archive.yml pushes, for the GH_REPO of these runs.
 ARCHIVE=owner/repo/visual-baselines
 
@@ -218,7 +218,7 @@ description() { # <tag> <text>
     > "$WORK/run/release.json"
 }
 
-# Starts a scenario: empty logs, the three images of <tag> in the registry
+# Starts a scenario: empty logs, the two images of <tag> in the registry
 # and no archive, no merge request on GitLab, and the GitLab release of <tag>
 # with a two-line description as the only queued response.
 scenario() { # <tag>
@@ -488,7 +488,7 @@ assert_eq "the notes link to the changelog at the tag" "$without_release" "$NOTE
 assert_not_contains "the notes name no GitLab release" "/-/releases/" "$NOTES"
 assert_contains "the run warns" "::warning::GitLab has no release for v1.2.3" "$OUT"
 assert_not_contains "and reports no error" "::error::" "$OUT"
-assert_contains "the warning says how to get the release's text" "bin/ci gitlab-release --tag v1.2.3" "$OUT"
+assert_contains "the warning says how to get the release's text" "bin/ci gitlab-release --tag v1.2.3 --run" "$OUT"
 assert_eq "the visual archive is dispatched" "dispatch_archive=true" "$OUTPUT"
 
 scenario v1.2.3

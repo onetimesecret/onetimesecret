@@ -349,6 +349,7 @@ RSpec.describe 'ProcessWebhookEvent: catalog updates', :integration, :process_we
           instance_double(
             Billing::Plan,
             plan_id: 'deleted_plan',
+            for_sale?: true,
             'active=': nil,
             'last_synced_at=': nil,
             save: true

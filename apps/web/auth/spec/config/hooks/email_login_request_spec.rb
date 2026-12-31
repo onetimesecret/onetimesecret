@@ -27,14 +27,18 @@ RSpec.describe Auth::Config::Hooks::EmailLoginRequest, :aggregate_failures do
     end
   end
   let(:auth) { auth_class.allocate }
+  let(:session) { {} }
+  let(:marker) { Auth::Config::Hooks::EmailAuth::REQUESTED_LOGIN_KEY }
   let(:request) { instance_double(Rack::Request, post?: true, env: { 'otto.client_ip' => '203.0.113.0' }) }
 
   describe 'registered POST preflight' do
     before do
       allow(auth).to receive_messages(
         request: request,
+        session: session,
         login_param: 'login',
         param_or_nil: 'target@example.org',
+        normalize_login: 'target@example.org',
       )
       allow(auth).to receive(:enforce_email_login_request_rate_limit!).and_return(nil)
       allow(Auth::PublicHost).to receive(:required_base_url!).and_return('https://operator.example.org')
@@ -46,6 +50,12 @@ RSpec.describe Auth::Config::Hooks::EmailLoginRequest, :aggregate_failures do
       expect(auth).to have_received(:enforce_email_login_request_rate_limit!)
         .with('203.0.113.0', 'target@example.org').ordered
       expect(Auth::PublicHost).to have_received(:required_base_url!).with(request.env).ordered
+    end
+
+    it 'notes the requested login in the session' do
+      auth.send(:before_email_auth_request_route)
+
+      expect(session).to eq(marker => 'target@example.org')
     end
 
     it 'charges the email_login_request scope, never the reset-request buckets' do
@@ -97,6 +107,7 @@ RSpec.describe Auth::Config::Hooks::EmailLoginRequest, :aggregate_failures do
 
       expect { auth.send(:before_email_auth_request_route) }.to raise_error(Onetime::LimitExceeded)
       expect(Auth::PublicHost).not_to have_received(:required_base_url!)
+      expect(session).to be_empty
     end
 
     it 'does not run either POST check for a GET' do
@@ -124,8 +135,10 @@ RSpec.describe Auth::Config::Hooks::EmailLoginRequest, :aggregate_failures do
     before do
       allow(auth).to receive_messages(
         request: request,
+        session: session,
         login_param: 'login',
         param_or_nil: 'target@example.org',
+        normalize_login: 'target@example.org',
         current_route: :login,
       )
       allow(auth).to receive(:enforce_email_login_request_rate_limit!).and_return(nil)
@@ -136,6 +149,12 @@ RSpec.describe Auth::Config::Hooks::EmailLoginRequest, :aggregate_failures do
 
       expect(auth).to have_received(:enforce_email_login_request_rate_limit!)
         .with('203.0.113.0', 'target@example.org')
+    end
+
+    it 'notes the requested login in the session' do
+      described_class.charge_login_dispatch!(auth)
+
+      expect(session).to eq(marker => 'target@example.org')
     end
 
     it 'falls back to request.ip when otto.client_ip is absent' do
@@ -161,6 +180,7 @@ RSpec.describe Auth::Config::Hooks::EmailLoginRequest, :aggregate_failures do
       allow(auth).to receive(:enforce_email_login_request_rate_limit!).and_raise(Onetime::LimitExceeded.new('throttled'))
 
       expect { described_class.charge_login_dispatch!(auth) }.to raise_error(Onetime::LimitExceeded)
+      expect(session).to be_empty
     end
 
     it 'does not charge the dedicated route a second time' do

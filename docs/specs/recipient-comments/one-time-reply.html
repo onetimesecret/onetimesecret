@@ -1,0 +1,791 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'" />
+    <title>One-time replies · OneTime Secret design proposal</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+      }
+      body {
+        margin: 0;
+        background: light-dark(#fcfbfd, #151419);
+        color: light-dark(#24202c, #f7f5fa);
+      }
+      main {
+        max-width: 720px;
+        margin: auto;
+        padding: clamp(10px, 4vw, 36px);
+      }
+      h1 {
+        font-size: 22px;
+        letter-spacing: -0.4px;
+        margin: 0;
+      }
+      .context {
+        margin: 4px 0 18px;
+        font-size: 14px;
+      }
+      .views,
+      .options {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .views button,
+      .options button,
+      .options select {
+        font: inherit;
+        color: inherit;
+        background: light-dark(#fff, #201f25);
+        border: 1px solid light-dark(#d1cfd9, #595564);
+        border-radius: 9px;
+        padding: 8px 10px;
+        min-height: 44px;
+      }
+      .views button {
+        font-size: 14px;
+        flex: 1 1 auto;
+      }
+      .views button[aria-pressed='true'] {
+        font-weight: 600;
+        background: light-dark(#292432, #f4f3fa);
+        color: light-dark(#fff, #292432);
+      }
+      .options {
+        font-size: 14px;
+        margin: 10px 0;
+      }
+      .options label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button:disabled {
+        cursor: default;
+      }
+      #ots-stage {
+        background: radial-gradient(light-dark(#d9d6e0, #47424e) 0.8px, transparent 1px) 0 0/14px 14px
+          light-dark(#f4f3f7, #19181e);
+      }
+      .example {
+        font-size: 13px;
+        color: light-dark(#595365, #d0cad8);
+        text-align: center;
+      }
+      #ots-panel .link-name {
+        margin-top: 14px;
+      }
+      #ots-panel .link-name + .key {
+        margin-top: 6px;
+      }
+      #ots-panel .link-name + .key code {
+        font-size: 14px;
+      }
+      #ots-panel .private {
+        background: var(--blush);
+        padding: 14px;
+        border-radius: 9px;
+        margin-top: 14px;
+      }
+      #ots-panel .private h3 {
+        color: var(--berry);
+      }
+    </style>
+  </head>
+  <body>
+    <main id="ots-return">
+      <h1>One-time replies</h1>
+      <p class="context">
+        Design proposal · Use sample text only. Switch views to play both sides of the same exchange.
+      </p>
+      <div
+        class="views"
+        role="group"
+        aria-label="Example views">
+        <button
+          type="button"
+          class="btn"
+          data-view="create"
+          aria-pressed="false">
+          Create link
+        </button>
+        <button
+          type="button"
+          class="btn"
+          data-view="recipient"
+          aria-pressed="true">
+          Recipient
+        </button>
+        <button
+          type="button"
+          class="btn"
+          data-view="receipt"
+          aria-pressed="false">
+          Receipt
+        </button>
+      </div>
+      <div id="ots-stage">
+        <section
+          id="ots-panel"
+          aria-label="OneTime Secret reply concept">
+          <header>
+            <div class="ots-word">
+              <svg
+                width="26"
+                height="28"
+                viewBox="0 0 26 28"
+                fill="none"
+                aria-hidden="true">
+                <path
+                  d="M6.7 12V9a6.3 6.3 0 1 1 12.6 0v3"
+                  stroke="currentColor"
+                  stroke-width="3" />
+                <rect
+                  x="2"
+                  y="10"
+                  width="22"
+                  height="16"
+                  rx="4"
+                  fill="currentColor" />
+                <path
+                  d="m8 16 5 4 5-4"
+                  fill="none"
+                  stroke="var(--paper)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round" />
+              </svg>
+              OneTime Secret
+            </div>
+            <span id="ots-who">Recipient</span>
+          </header>
+          <div
+            id="ots-content"
+            aria-live="polite"></div>
+        </section>
+        <div
+          class="example"
+          id="example-status"></div>
+      </div>
+      <div
+        class="options"
+        aria-label="Simulate time passing">
+        <button
+          type="button"
+          data-do="expire"
+          hidden></button>
+      </div>
+      <details>
+        <summary>Example settings</summary>
+        <div class="options">
+          <label
+            >Reply window
+            <select id="minutes">
+              <option value="5">5 min</option>
+              <option
+                value="10"
+                selected>
+                10 min
+              </option>
+              <option value="30">30 min</option>
+            </select></label
+          >
+          <label
+            >Unread reply
+            <select id="duration">
+              <option>1 hour</option>
+              <option selected>24 hours</option>
+              <option>3 days</option>
+            </select></label
+          >
+          <label
+            ><input
+              id="showExample"
+              type="checkbox"
+              checked />
+            Sample reply shortcut</label
+          >
+        </div>
+      </details>
+    </main>
+    <style>
+      #ots-stage {
+        margin-top: 12px;
+        padding: clamp(12px, 4%, 28px) clamp(6px, 3%, 24px) 12px;
+        display: grid;
+        justify-items: center;
+        gap: 14px;
+        border-radius: 14px;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      #ots-panel {
+        --paper: light-dark(#fff, #201f25);
+        --ink: light-dark(#24202c, #f7f5fa);
+        --quiet: light-dark(#635f6c, #c2beca);
+        --line: light-dark(#e6e2e8, #45414f);
+        --wash: light-dark(#f7f6f9, #2a2932);
+        --berry: light-dark(#b5224f, #ff91af);
+        --action: light-dark(#b21e4a, #ad1d49);
+        --white: light-dark(#fff, #fff9fb);
+        --blush: light-dark(#fff3f6, #38202d);
+        --ok: light-dark(#137853, #81dfb3);
+        --shadow: light-dark(#31233512, #0003);
+        --pad: clamp(16px, 5%, 32px);
+        color: var(--ink);
+        background: var(--paper);
+        width: min(100%, 506px);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        box-shadow: 0 5px 20px var(--shadow);
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        overflow-wrap: anywhere;
+        text-align: left;
+        min-width: 0;
+      }
+      #ots-panel,
+      #ots-panel * {
+        box-sizing: border-box;
+      }
+      #ots-panel header,
+      #ots-panel .line,
+      #ots-panel .ots-word,
+      #ots-panel .actions,
+      #ots-panel .key,
+      #ots-panel .status {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      #ots-panel header,
+      #ots-panel .line,
+      #ots-panel .key {
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      #ots-panel header {
+        padding: 16px var(--pad);
+        border-bottom: 1px solid var(--line);
+        color: var(--quiet);
+        font-size: 13px;
+      }
+      #ots-panel .ots-word {
+        font-weight: 700;
+        color: var(--ink);
+        letter-spacing: -0.55px;
+        font-size: 17px;
+      }
+      #ots-panel .ots-word svg {
+        color: var(--berry);
+      }
+      #ots-panel #ots-content {
+        padding: var(--pad);
+      }
+      #ots-panel h2 {
+        font:
+          650 23px/1.24 system-ui,
+          sans-serif;
+        letter-spacing: -0.7px;
+        color: var(--ink);
+        margin: 0 0 6px;
+      }
+      #ots-panel h3,
+      #ots-panel label {
+        font:
+          600 15px/1.4 system-ui,
+          sans-serif;
+        color: var(--ink);
+        margin: 0;
+        display: block;
+      }
+      #ots-panel p {
+        font: inherit;
+        color: var(--quiet);
+        margin: 4px 0 0;
+      }
+      #ots-panel .small {
+        font-size: 13px;
+        color: var(--quiet);
+      }
+      #ots-panel .key {
+        background: var(--wash);
+        border-radius: 10px;
+        padding: 12px 14px;
+        margin: 18px 0 10px;
+      }
+      #ots-panel code {
+        color: var(--ink);
+        background: transparent;
+        font:
+          500 18px/1.5 ui-monospace,
+          monospace;
+        padding: 0;
+        white-space: normal;
+        user-select: all;
+      }
+      #ots-panel button,
+      #ots-panel textarea,
+      #ots-panel select {
+        font: inherit;
+        color: var(--ink);
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 9px;
+      }
+      #ots-panel button {
+        display: inline-flex;
+        gap: 7px;
+        align-items: center;
+        justify-content: center;
+        padding: 9px 14px;
+        min-height: 41px;
+        font-weight: 600;
+        line-height: 1.4;
+      }
+      #ots-panel button:enabled:hover {
+        filter: brightness(0.94);
+        border-color: var(--berry);
+      }
+      #ots-panel .main {
+        background: var(--action);
+        color: var(--white);
+        border-color: var(--action);
+      }
+      #ots-panel button:disabled {
+        opacity: 0.5;
+      }
+      #ots-panel .return {
+        color: var(--berry);
+        background: var(--blush);
+        border-color: transparent;
+      }
+      #ots-panel .actions {
+        flex-wrap: wrap;
+        margin-top: 14px;
+      }
+      #ots-panel .actions .main {
+        flex: 1 1 auto;
+      }
+      #ots-panel .section {
+        border-top: 1px solid var(--line);
+        padding-top: 20px;
+        margin-top: 22px;
+      }
+      #ots-panel .status {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--ok);
+      }
+      #ots-panel svg {
+        flex-shrink: 0;
+      }
+      #ots-panel textarea,
+      #ots-panel select {
+        width: 100%;
+        padding: 10px 12px;
+        display: block;
+        margin: 10px 0 6px;
+        font-size: 16px;
+        border-color: color-mix(in srgb, var(--quiet) 54%, var(--paper));
+      }
+      #ots-panel textarea {
+        resize: vertical;
+        min-height: 88px;
+        line-height: 1.45;
+      }
+      #ots-panel .message {
+        background: var(--blush);
+        border-left: 3px solid var(--berry);
+        border-radius: 0 9px 9px 0;
+        margin: 14px 0 10px;
+        padding: 14px 16px;
+        white-space: pre-wrap;
+        font-size: 16px;
+      }
+      #ots-panel .choice {
+        flex: 1 1 auto;
+      }
+      #ots-panel .choice[aria-pressed='true'] {
+        background: var(--blush);
+        border-color: var(--berry);
+        color: var(--berry);
+      }
+      #ots-panel .hint {
+        margin-top: 10px;
+      }
+      #ots-panel .sample {
+        color: var(--berry);
+        background: transparent;
+        border: 0;
+        padding: 0 2px;
+        font-size: 13px;
+        min-height: 32px;
+      }
+      @media (pointer: coarse) {
+        #ots-panel button,
+        #ots-panel .sample,
+        #ots-panel select {
+          min-height: 44px;
+        }
+      }
+    </style>
+    <script>
+      (() => {
+        const root = document.getElementById('ots-return'),
+          content = document.getElementById('ots-content');
+        const modes = { off: 'Off', note: 'One message', quick: 'Quick answer' };
+        const tips = {
+          off: 'The recipient can reveal the secret and finish.',
+          note: 'The recipient can send one short message after revealing the secret.',
+          quick: 'The recipient can answer “Did it work?” with one of two choices.',
+        };
+        const sample = 'That worked! Could you send the staging login too?';
+        const settings = { minutes: '10', duration: '24 hours', showExample: true };
+        let guest = false,
+          nextGuest = false;
+        let view = 'recipient',
+          mode = 'note',
+          nextMode = 'off',
+          phase = 'revealed',
+          draft = '',
+          answer = '',
+          editing = false,
+          hidden = false;
+        const paths = {
+          reply: 'M9 5 3 11l6 6M3 11h10a7 7 0 0 1 7 7v1',
+          copy: 'M8 8h12v13H8zM4 16H3V3h12v1',
+          check: 'm4 12 5 5L20 6',
+          lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3',
+          send: 'M21 3 3 10l8 3 3 8 7-18ZM11 13 21 3',
+        };
+        function icon(name) {
+          return (
+            '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="' +
+            paths[name] +
+            '"/></svg>'
+          );
+        }
+        function button(id, label, style = '', symbol = '') {
+          return (
+            '<button type="button" class="cursor-interaction ' +
+            style +
+            '" data-do="' +
+            id +
+            '">' +
+            (symbol ? icon(symbol) : '') +
+            label +
+            '</button>'
+          );
+        }
+        function actions(html) {
+          return '<div class="actions">' + html + '</div>';
+        }
+        function section(html) {
+          return '<div class="section">' + html + '</div>';
+        }
+        function status(label) {
+          return '<div class="status">' + icon('check') + label + '</div>';
+        }
+        const key = (copy) =>
+          '<div class="key"><code>juniper-4826</code>' +
+          (copy ? button('copy', 'Copy', 'main', 'copy') : '') +
+          '</div>';
+        function create() {
+          return (
+            '<h2>Create a one-time link</h2><p>Example secret</p>' +
+            key(false) +
+            '<label for="creator">Example creator</label><select id="creator"><option value="account">Signed in</option><option value="guest" ' +
+            (nextGuest ? 'selected' : '') +
+            '>Anonymous</option></select>' +
+            section(
+              '<label for="ots-mode">Allow a reply</label><select class="cursor-interaction" id="ots-mode">' +
+                Object.entries(modes)
+                  .map(
+                    ([v, label]) =>
+                      '<option value="' +
+                      v +
+                      '" ' +
+                      (v === nextMode ? 'selected' : '') +
+                      '>' +
+                      label +
+                      '</option>'
+                  )
+                  .join('') +
+                '</select><p id="ots-help">' +
+                tips[nextMode] +
+                '</p><p id="ots-access" class="small hint"></p>'
+            ) +
+            actions(button('create', 'Create example link', 'main')) +
+            '<p class="small hint">Replaces the current example.</p>'
+          );
+        }
+        function guestLinks() {
+          return section(
+            '<h3 class="link-name">Share this link</h3><div class="key"><code>example.invalid/secret/demo</code>' +
+              button('copy', 'Copy', '', 'copy') +
+              '</div>' +
+              '<h3 class="link-name">Keep this receipt private</h3><div class="key"><code>example.invalid/receipt/demo#private</code>' +
+              button('copy', 'Copy', '', 'copy') +
+              '</div>' +
+              '<div class="private"><h3>Save your receipt</h3><p>Anyone with this link can open or burn a secret that is still unopened, and the first person to open a reply uses it up. If you lose the link, we can’t recover your reply.</p></div>' +
+              actions(button('visit', 'View as recipient', 'main'))
+          );
+        }
+        function reply() {
+          if (mode === 'off') return '';
+          if (phase === 'closed')
+            return section(
+              '<h3>Reply window closed</h3><p>You can’t send a reply from this link anymore.</p>'
+            );
+          if (['sent', 'read', 'expired'].includes(phase))
+            return section(
+              status('Reply sent') +
+                '<p>Your reply went to the original link creator’s receipt. You can close this page.</p>'
+            );
+          if (!editing)
+            return section(
+              button(
+                'reply',
+                mode === 'note' ? 'Reply to link creator' : 'Answer the link creator',
+                'return',
+                'reply'
+              ) +
+                '<p class="small hint">Optional · ' +
+                (mode === 'note' ? 'One message' : 'One quick answer') +
+                ' within ' +
+                settings.minutes +
+                ' minutes of reveal. Closing this page ends the opportunity to reply.</p>'
+            );
+          const choices =
+            mode === 'quick'
+              ? '<h3>Did it work?</h3>' +
+                actions(button('yes', 'It worked', 'choice') + button('no', 'I need help', 'choice'))
+              : '<label for="ots-note">Reply to link creator</label><textarea id="ots-note" rows="2" maxlength="280" placeholder="Write a short message…"></textarea><div class="line">' +
+                (settings.showExample ? button('sample', 'Use sample reply', 'sample') : '') +
+                '<span id="ots-count" class="small"></span></div>';
+          const audience = guest
+            ? 'Anyone with the creator’s private receipt link'
+            : 'Only the signed-in link creator';
+          return section(
+            choices +
+              '<p class="small hint">' +
+              audience +
+              ' can open your reply, once within ' +
+              settings.duration +
+              '. The secret won’t be included automatically.</p>' +
+              actions(button('cancel', 'Cancel') + button('send', 'Send one reply', 'main', 'send'))
+          );
+        }
+        function recipient() {
+          if (phase === 'sealed')
+            return (
+              '<h2>You received a secret</h2><p>You can reveal it once.</p>' +
+              actions(button('reveal', 'Reveal secret', 'main', 'lock')) +
+              (mode === 'off'
+                ? ''
+                : '<p class="small hint">After revealing, you can reply once to the link creator.</p>')
+            );
+          if (hidden)
+            return (
+              '<h2>Secret closed</h2><p>This link can’t reveal the secret again.</p>' +
+              (mode === 'off'
+                ? ''
+                : phase === 'closed' || phase === 'revealed'
+                  ? '<p>No reply was sent.</p>'
+                  : status('Reply sent'))
+            );
+          return (
+            '<h2>Your secret</h2><p>Copy it before leaving this page.</p>' +
+            key(true) +
+            '<div class="line"><span class="small">This link has been used.</span>' +
+            button('close', 'Close secret', 'sample') +
+            '</div>' +
+            reply()
+          );
+        }
+        function receipt() {
+          const intro =
+            '<h2>Secret receipt</h2><div class="line"><p>Example link · #B42</p>' +
+            (phase === 'sealed' ? '<span class="small">Awaiting reveal</span>' : status('Revealed')) +
+            '</div>';
+          if (mode === 'off') return intro + section('<h3>Replies off</h3>');
+          if (phase === 'sealed' && guest) return intro + guestLinks();
+          if (phase === 'expired')
+            return (
+              intro + section('<h3>Reply expired</h3><p>The reply expired before it was opened.</p>')
+            );
+          if (phase === 'closed')
+            return intro + section('<h3>Reply window closed</h3><p>No reply was received.</p>');
+          if (phase === 'sent')
+            return (
+              intro +
+              section(
+                '<h3>One reply waiting</h3><p>From whoever revealed the secret. Their identity is unverified.</p>' +
+                  actions(button('open', 'Reveal reply once', 'main', 'lock')) +
+                  '<p class="small hint">Expires ' +
+                  settings.duration +
+                  ' after sending. Opening this receipt leaves the reply unread.</p>'
+              )
+            );
+          if (phase === 'read')
+            return intro + section('<h3>Reply opened</h3><p>This reply can’t be opened again.</p>');
+          return (
+            intro +
+            section(
+              '<h3>No reply yet</h3><p>A reply is optional. ' +
+                (phase === 'sealed'
+                  ? 'The reply window starts when someone reveals the secret.'
+                  : 'A reveal alone doesn’t tell you whether the secret worked.') +
+                '</p>'
+            )
+          );
+        }
+        function syncDraft() {
+          const note = content.querySelector('textarea');
+          if (note) {
+            if (note.value !== draft) note.value = draft;
+            content.querySelector('#ots-count').textContent = draft.length + ' / 280';
+          }
+          for (const el of content.querySelectorAll('.choice'))
+            el.setAttribute('aria-pressed', String(el.textContent === draft));
+          const submit = content.querySelector('[data-do="send"]');
+          if (submit) submit.disabled = !draft.trim();
+        }
+        function access() {
+          content.querySelector('#ots-help').textContent = tips[nextMode];
+          const who = nextGuest
+            ? 'Save the private receipt link. The first person to open a reply with it uses it up.'
+            : 'Only you can open it, once, from your receipt while signed in.';
+          content.querySelector('#ots-access').textContent =
+            nextMode === 'off' ? '' : who + ' Unread replies expire after ' + settings.duration + '.';
+          document.getElementById('ots-who').textContent = nextGuest
+            ? 'Anonymous creator'
+            : 'Creator · Signed in';
+        }
+        function render() {
+          for (const el of root.querySelectorAll('[data-view]'))
+            el.setAttribute('aria-pressed', String(el.dataset.view === view));
+          root.querySelector('[data-view="receipt"]').textContent =
+            phase === 'sent' ? 'Receipt (1)' : 'Receipt';
+          document.getElementById('ots-who').textContent =
+            view === 'recipient' ? 'Recipient' : guest ? 'Private receipt' : 'Creator · Signed in';
+          document.getElementById('example-status').textContent =
+            view === 'create'
+              ? 'Example only · No links are issued'
+              : (guest ? 'Anonymous creator' : 'Signed-in creator') + ' · ' + modes[mode];
+          const expire = root.querySelector('[data-do="expire"]');
+          expire.hidden = view === 'create' || mode === 'off' || !['revealed', 'sent'].includes(phase);
+          expire.textContent =
+            phase === 'sent' ? 'Simulate unread reply expiry' : 'Simulate end of reply window';
+          content.innerHTML =
+            view === 'create' ? create() : view === 'recipient' ? recipient() : receipt();
+          if (view === 'create') access();
+          syncDraft();
+        }
+        content.addEventListener('input', (event) => {
+          if (event.target.id === 'ots-note') {
+            draft = event.target.value;
+            syncDraft();
+          }
+        });
+        content.addEventListener('change', (event) => {
+          if (view !== 'create') return;
+          if (event.target.id === 'ots-mode') nextMode = event.target.value;
+          if (event.target.id === 'creator') nextGuest = event.target.value === 'guest';
+          access();
+        });
+        root.querySelector('details').addEventListener('change', (event) => {
+          const control = event.target;
+          settings[control.id] = control.type === 'checkbox' ? control.checked : control.value;
+          if (!content.querySelector('.message')) render();
+        });
+        root.addEventListener('click', async (event) => {
+          const b = event.target.closest('button');
+          if (!b || b.disabled) return;
+          const action = b.dataset.do;
+          if (b.dataset.view) {
+            if (b.dataset.view === view) return;
+            view = b.dataset.view;
+          } else if (action === 'create') {
+            guest = nextGuest;
+            mode = nextMode;
+            nextMode = 'off';
+            phase = 'sealed';
+            view = guest && mode !== 'off' ? 'receipt' : 'recipient';
+            draft = answer = '';
+            editing = hidden = false;
+          } else if (action === 'visit') {
+            view = 'recipient';
+          } else if (action === 'expire') {
+            phase = phase === 'sent' ? 'expired' : 'closed';
+            draft = answer = '';
+            editing = false;
+          } else if (action === 'reveal') {
+            phase = 'revealed';
+          } else if (action === 'reply') {
+            editing = true;
+          } else if (action === 'cancel') {
+            editing = false;
+            draft = '';
+          } else if (action === 'sample' || action === 'yes' || action === 'no') {
+            draft = action === 'sample' ? sample : b.textContent;
+            syncDraft();
+            return;
+          } else if (action === 'close') {
+            hidden = true;
+            editing = false;
+            draft = '';
+          } else if (action === 'send' && phase === 'revealed' && draft.trim()) {
+            phase = 'sent';
+            answer = draft.trim();
+            draft = '';
+            editing = false;
+          } else if (action === 'open' && phase === 'sent') {
+            phase = 'read';
+            render();
+            const block = content.querySelector('.section');
+            block.innerHTML =
+              '<h3>Reply from the person who revealed the secret</h3><div class="message" dir="auto"></div><p class="small">Identity unverified · Leaving this view closes the reply.</p>' +
+              actions(button('done', 'Close reply', 'main'));
+            block.querySelector('.message').textContent = answer;
+            answer = '';
+            return;
+          } else if (action === 'copy') {
+            const code = b.closest('.key').querySelector('code');
+            try {
+              await navigator.clipboard.writeText(code.textContent);
+              b.textContent = 'Copied';
+            } catch {
+              const range = document.createRange();
+              range.selectNodeContents(code);
+              const selection = window.getSelection();
+              selection.removeAllRanges();
+              selection.addRange(range);
+              b.textContent = 'Selected';
+            }
+            return;
+          }
+          render();
+          if (action === 'reply') content.querySelector('textarea,.choice')?.focus();
+        });
+        render();
+      })();
+    </script>
+  </body>
+</html>
