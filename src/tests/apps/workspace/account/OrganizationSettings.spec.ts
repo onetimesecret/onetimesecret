@@ -6,6 +6,7 @@ import { captureConsole } from '@/tests/utils/appLogs';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEventHook } from '@vueuse/core';
 import { nextTick, reactive, ref } from 'vue';
 import { createRealI18n, createTestI18n } from '@tests/setup';
 import { readFileSync } from 'node:fs';
@@ -177,6 +178,8 @@ const mockUpdateOrganization = vi.fn();
 const mockUpdateSharingPolicy = vi.fn();
 const mockFetchInvitations = vi.fn();
 const mockCreateInvitation = vi.fn();
+const pendingInvitationActions = reactive(new Map<string, symbol>());
+const invitationFinished = createEventHook();
 const mockResendInvitation = vi.fn();
 const mockRevokeInvitation = vi.fn();
 const mockGetPermissions = vi.fn();
@@ -219,6 +222,8 @@ vi.mock('@/shared/stores/organizationStore', () => ({
     hasQueuedSharingSave: () => false,
     deleteOrganization: mockDeleteOrganization,
     fetchInvitations: mockFetchInvitations,
+    pendingInvitationActions,
+    invitationFinished,
     createInvitation: mockCreateInvitation,
     resendInvitation: mockResendInvitation,
     revokeInvitation: mockRevokeInvitation,
@@ -286,6 +291,7 @@ describe('OrganizationSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
+    pendingInvitationActions.clear();
     currentWorkspace.value = null;
     lastSettingsSave.value = null;
     // Default mock implementations
@@ -910,6 +916,120 @@ describe('OrganizationSettings', () => {
       mockRouteParams.tab = 'members';
       mockFetchInvitations.mockResolvedValue([pending, second]);
       await mountComponent({ attachTo: document.body });
+    });
+
+    const reopen = async (allowed = true) => {
+      wrapper.unmount();
+      mockGetPermissions.mockResolvedValueOnce({ data: { organizations: [permissionRecord(allowed)] } });
+      await mountComponent({ attachTo: document.body });
+    };
+
+    it('refreshes a returning Members page after send without changing its new draft', async () => {
+      let finish!: () => void;
+      mockCreateInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      const open = () => panel().findAll('button').find(button => button.text() === invite)!.trigger('click');
+      await open();
+      await panel().get('#invite-email').setValue('third@example.com');
+      await panel().get('form').trigger('submit');
+      await reopen();
+      await open();
+      const email = panel().get<HTMLInputElement>('#invite-email');
+      await email.setValue('next@example.com');
+      const send = panel().get<HTMLButtonElement>('button[type="submit"]');
+      expect.soft(send.element.disabled).toBe(true);
+      mockFetchInvitations.mockResolvedValue([pending, second, { ...pending, id: 'third', email: 'third@example.com' }]);
+      finish();
+      await flushPromises();
+
+      expect(panel().findAll('[data-testid="org-invitation-row"]')).toHaveLength(3);
+      expect(email.element.value).toBe('next@example.com');
+      expect(send.element.disabled).toBe(false);
+      expect(mockCreateInvitation).toHaveBeenCalledOnce();
+    });
+
+    it('removes a revoked invitation from the returning page even with its older read in flight', async () => {
+      let finish!: () => void;
+      let stale!: (rows: typeof pending[]) => void;
+      mockRevokeInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      actionButton('revoke').click();
+      mockFetchInvitations.mockReturnValueOnce(new Promise(resolve => { stale = resolve; }));
+      await reopen();
+      mockFetchInvitations.mockResolvedValue([second]);
+      finish();
+      await flushPromises();
+      stale([pending, second]);
+      await flushPromises();
+
+      expect(panel().text()).not.toContain(pending.email);
+      expect(panel().text()).toContain(second.email);
+      expect(mockRevokeInvitation).toHaveBeenCalledOnce();
+    });
+
+    it.each(['resend', 'revoke'] as const)('keeps %s busy on return and shows its failure', async action => {
+      let fail!: () => void;
+      const request = action === 'resend' ? mockResendInvitation : mockRevokeInvitation;
+      request.mockReturnValueOnce(new Promise((_, reject) => { fail = () => reject(new Error('Unavailable')); }));
+      actionButton(action).click();
+      await reopen();
+      expect.soft(actionButton('resend').getAttribute('aria-disabled')).toBe('true');
+      expect.soft(actionButton('revoke').getAttribute('aria-disabled')).toBe('true');
+      actionButton(action).click();
+      fail();
+      await flushPromises();
+
+      expect.soft(request).toHaveBeenCalledOnce();
+      expect(panel().text()).toContain(`web.organizations.invitations.${action}_error`);
+      expect(actionButton(action).getAttribute('aria-disabled')).toBe('false');
+    });
+
+    it('keeps a revoke locked until the returning page receives the updated list', async () => {
+      let finish!: () => void;
+      let refresh!: (rows: typeof pending[]) => void;
+      mockRevokeInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      actionButton('revoke').click();
+      await reopen();
+      mockFetchInvitations.mockReturnValueOnce(new Promise(resolve => { refresh = resolve; }));
+      finish();
+      await flushPromises();
+      expect(actionButton('resend').getAttribute('aria-disabled')).toBe('true');
+      actionButton('resend').click();
+      expect(mockResendInvitation).not.toHaveBeenCalled();
+      refresh([second]);
+      await flushPromises();
+      expect(panel().text()).not.toContain(pending.email);
+      expect(panel().text()).toContain(second.email);
+      expect(mockFetchInvitations).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not lock or refresh a different workspace with the same row ID', async () => {
+      let finish!: () => void;
+      mockResendInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      actionButton('resend').click();
+      wrapper.unmount();
+      mockRouteParams.extid = 'other-org';
+      mockFetchOrganization.mockResolvedValueOnce({ ...mockOrganization, extid: 'other-org' });
+      mockGetPermissions.mockResolvedValueOnce({
+        data: { organizations: [permissionRecord(true, 'admin', 'other-org')] },
+      });
+      await mountComponent();
+      expect(actionButton('resend').getAttribute('aria-disabled')).toBe('false');
+      finish();
+      await flushPromises();
+      expect(mockFetchInvitations).toHaveBeenCalledTimes(2);
+      expect(panel().text()).not.toContain('web.organizations.invitations.resend_success');
+    });
+
+    it('leaves the returning page alone if invitation access was lost', async () => {
+      let finish!: () => void;
+      mockResendInvitation.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+      actionButton('resend').click();
+      await reopen(false);
+      finish();
+      await flushPromises();
+
+      expect(panel().text()).toContain(guidance);
+      expect(panel().text()).not.toContain(pending.email);
+      expect(mockFetchInvitations).toHaveBeenCalledOnce();
     });
 
     it.each(['resend', 'revoke'] as const)('blocks both actions on the same row through the %s refresh', async (action) => {

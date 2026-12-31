@@ -27,7 +27,7 @@
   import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useMembersStore } from '@/shared/stores/membersStore';
-  import { useOrganizationStore } from '@/shared/stores/organizationStore';
+  import { type InvitationChange, useOrganizationStore } from '@/shared/stores/organizationStore';
   import type { Subscription } from '@/types/billing';
   import {
     getPlanLabel,
@@ -345,7 +345,8 @@
   const inviteFormData = ref(emptyInvitation());
   const inviteErrors = ref<Record<string, string>>({});
   const inviteGeneralError = ref('');
-  const isInviting = ref(false);
+  const { pendingInvitationActions, invitationFinished } = organizationStore;
+  const isInviting = computed(() => pendingInvitationActions.has(orgId.value));
 
   const resetInviteForm = () => {
     inviteFormData.value = emptyInvitation();
@@ -829,6 +830,39 @@
     }
   };
 
+  const invitationActionKey = (id: string) => `${orgId.value}:${id}`;
+
+  const failureOutcome = (err: unknown) => classifyError(err).code === 403 ? 'forbidden' : 'error';
+
+  // Keep the lock through the refresh, even if another page takes over.
+  // A store reset can discard the ticket while the request is in flight.
+  const runInvitation = async (
+    change: InvitationChange,
+    write: () => Promise<unknown>,
+    onSuccess: () => Promise<void>,
+    onError: (err: unknown) => void | Promise<void>
+  ) => {
+    const target = orgId.value;
+    const key = change.action === 'send' ? target : invitationActionKey(change.id);
+    const ticket = Symbol();
+    pendingInvitationActions.set(key, ticket);
+    try {
+      try {
+        await write();
+      } catch (err) {
+        if (pendingInvitationActions.get(key) !== ticket) return;
+        if (stillViewing(target)) await onError(err);
+        else await invitationFinished.trigger({ target, change, outcome: failureOutcome(err) });
+        return;
+      }
+      if (pendingInvitationActions.get(key) !== ticket) return;
+      if (stillViewing(target)) await onSuccess();
+      else await invitationFinished.trigger({ target, change, outcome: 'success' });
+    } finally {
+      if (pendingInvitationActions.get(key) === ticket) pendingInvitationActions.delete(key);
+    }
+  };
+
   const handleInviteMember = async (event: SubmitEvent) => {
     if (isInviting.value || !canManageInvitations.value) return;
 
@@ -837,7 +871,7 @@
     inviteGeneralError.value = '';
     inviteDraftNotice.value = '';
     success.value = '';
-    isInviting.value = true;
+    const target = orgId.value;
     const email = inviteEmail.value;
     const focusTarget = () => {
       if (!email || email !== inviteEmail.value) return null;
@@ -846,36 +880,30 @@
       if (active === document.body || active === event.submitter) return email;
       return active instanceof HTMLElement && email.form?.contains(active) ? active : null;
     };
-    const target = orgId.value;
     const visit = invitationVisit;
-
     const draft = inviteFormData.value;
     const submitted = { ...draft };
-    try {
-      await organizationStore.createInvitation(target, submitted);
-      if (!stillViewing(target) || inviteFormData.value !== draft) return;
-
-      await handleInvitationSent(submitted, visit, focusTarget);
-    } catch (err) {
-      if (!stillViewingInvitations(target, visit)) return;
-      if (err instanceof z.ZodError) {
-        err.issues.forEach((issue) => {
-          const field = issue.path[0] as string;
-          inviteErrors.value[field] = issue.message;
-        });
-      } else {
-        handleInviteFailure(err);
+    await runInvitation(
+      { action: 'send' },
+      () => organizationStore.createInvitation(target, submitted),
+      async () => {
+        if (inviteFormData.value === draft) await handleInvitationSent(submitted, visit, focusTarget);
+      },
+      async (err) => {
+        if (visit !== invitationVisit) return;
+        if (err instanceof z.ZodError) {
+          err.issues.forEach((issue) => {
+            const field = issue.path[0] as string;
+            inviteErrors.value[field] = issue.message;
+          });
+        } else {
+          handleInviteFailure(err);
+        }
+        await nextTick();
+        focusInviteControl(focusTarget());
       }
-      await nextTick();
-      focusInviteControl(focusTarget());
-    } finally {
-      isInviting.value = false;
-    }
+    );
   };
-
-  // Keep the same row busy across list replacements and Members tab switches.
-  const pendingInvitationActions = ref(new Set<string>());
-  const invitationActionKey = (id: string) => `${orgId.value}:${id}`;
 
   type InvitationAction = 'resend' | 'revoke';
   const handleInvitationUpdated = async (
@@ -896,38 +924,60 @@
     }
   };
 
+  // VueUse removes this listener with the page. If the sender is gone,
+  // only the currently authorized Members view can reconcile the reply.
+  invitationFinished.on(async ({ target, change, outcome }) => {
+    if (!stillViewing(target) || activeTab.value !== 'members' || !canManageInvitations.value) return;
+    if (outcome === 'forbidden') {
+      clearInvitationAccess(false);
+      return;
+    }
+    if (change.action === 'resend') {
+      resendResults.value.set(change.id, outcome);
+    } else if (outcome === 'error') {
+      inviteGeneralError.value = change.action === 'send'
+        ? t('web.organizations.invitations.invite_error')
+        : t('web.organizations.invitations.revoke_error');
+    }
+    if (outcome !== 'success') return;
+    if (change.action === 'send') {
+      await loadInvitations();
+    } else {
+      await handleInvitationUpdated(change.action, change.id, { target, visit: invitationVisit });
+    }
+  });
+
   const updateInvitation = async (action: InvitationAction, id: string) => {
     // aria-disabled keeps keyboard focus on the button. Block both actions here.
     const key = invitationActionKey(id);
-    if (!canManageInvitations.value || pendingInvitationActions.value.has(key)) return;
-    pendingInvitationActions.value.add(key);
+    if (!canManageInvitations.value || pendingInvitationActions.has(key)) return;
     const results = resendResults.value;
     results.delete(id);
     const target = orgId.value;
     const visit = invitationVisit;
     inviteGeneralError.value = '';
     success.value = '';
-    try {
-      if (action === 'resend') {
-        await organizationStore.resendInvitation(target, id);
-        results.set(id, 'success');
-      } else {
-        await organizationStore.revokeInvitation(target, id);
+    await runInvitation(
+      { action, id },
+      () => action === 'resend'
+        ? organizationStore.resendInvitation(target, id)
+        : organizationStore.revokeInvitation(target, id),
+      async () => {
+        if (action === 'resend') results.set(id, 'success');
+        await handleInvitationUpdated(action, id, { target, visit });
+      },
+      (err) => {
+        if (results !== resendResults.value) return;
+        if (action === 'revoke' && visit !== invitationVisit) return;
+        if (classifyError(err).code === 403) {
+          clearInvitationAccess(false);
+        } else if (action === 'resend') {
+          results.set(id, 'error');
+        } else {
+          inviteGeneralError.value = t('web.organizations.invitations.revoke_error');
+        }
       }
-      await handleInvitationUpdated(action, id, { target, visit });
-    } catch (err) {
-      if (!stillViewing(target) || results !== resendResults.value) return;
-      if (action === 'revoke' && visit !== invitationVisit) return;
-      if (classifyError(err).code === 403) {
-        clearInvitationAccess(false);
-      } else if (action === 'resend') {
-        results.set(id, 'error');
-      } else {
-        inviteGeneralError.value = t('web.organizations.invitations.revoke_error');
-      }
-    } finally {
-      pendingInvitationActions.value.delete(key);
-    }
+    );
   };
 
   const formatTimeRemaining = (expiresAt: number, nowMs: number = Date.now()): string => {
@@ -986,7 +1036,7 @@
         statusBadgeClass: invitationStatusBadgeClass(status),
         timeRemaining: formatTimeRemaining(invitation.expires_at, nowMs),
         resendResult: resendResults.value.get(invitation.id),
-        updating: pendingInvitationActions.value.has(invitationActionKey(invitation.id)),
+        updating: pendingInvitationActions.has(invitationActionKey(invitation.id)),
       };
     });
   });
