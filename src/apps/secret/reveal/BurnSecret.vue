@@ -13,24 +13,59 @@
   const props = defineProps<Props>();
 
   const { t } = useI18n();
-  const { record, details, isLoading, isUnavailable, passphrase, fetch, burn, reset } =
-    useReceipt(props.receiptIdentifier);
+  const {
+    record,
+    details,
+    isLoading,
+    isUnavailable,
+    isRefused,
+    receiptRouteOff,
+    receiptWithheld,
+    passphrase,
+    fetch,
+    burn,
+    burnUnseen,
+    reset,
+  } = useReceipt(props.receiptIdentifier, { showsReceiptRefusal: true });
 
   // A failed GET can leave an earlier receipt in the store. Capture this
   // load separately because later form errors use the same error ref.
-  const loadState = ref<'pending' | 'ready' | 'unavailable' | 'failed'>('pending');
+  //
+  // 'refused': the server refuses the receipt to a guest while the guest
+  // receipt route is off, and still burns the secret for it. The page then
+  // asks for the burn with no receipt: it shows no data of the secret, and
+  // it does not know if the secret has a passphrase.
+  const loadState = ref<'pending' | 'ready' | 'refused' | 'unavailable' | 'failed'>('pending');
   const hasReceipt = computed(() =>
     loadState.value === 'ready' && !!record.value && (record.value.is_destroyed || !!details.value)
   );
+  const isRefusedLoad = computed(() => loadState.value === 'refused');
+  // The read failed, or it gave no receipt to show. The user can try again.
+  const isFailedLoad = computed(
+    () => !hasReceipt.value && !isRefusedLoad.value && loadState.value !== 'unavailable'
+  );
+  const showsForm = computed(() =>
+    isRefusedLoad.value ? !receiptWithheld.value : hasReceipt.value && !record.value?.is_destroyed
+  );
+  const asksPassphrase = computed(() => isRefusedLoad.value || !!details.value?.has_passphrase);
+  // The receipt page is the way back, except for a guest that it refuses.
+  const cancelPath = computed(() => (isRefusedLoad.value ? '/' : `/${record.value?.receipt_path}`));
 
   // Runs on arrival, and again when the user asks after a failed load (retry).
   const load = async () => {
     loadState.value = 'pending';
+    // The settings of the site say that the server refuses this read.
+    if (receiptRouteOff.value) {
+      loadState.value = 'refused';
+      return;
+    }
     if (await fetch()) {
       loadState.value = 'ready';
       return;
     }
-    loadState.value = isUnavailable.value ? 'unavailable' : 'failed';
+    // The server can have newer settings than this page.
+    if (isRefused.value) loadState.value = 'refused';
+    else loadState.value = isUnavailable.value ? 'unavailable' : 'failed';
   };
 
   // The loading state replaces the retry button, and focus with it. Once the
@@ -41,6 +76,27 @@
   const retry = async () => {
     await load();
     await focusResult();
+  };
+
+  // The loading state replaces the form during a burn, and focus with it.
+  // After the burn, focus goes to the passphrase field of the form that came
+  // back, or to what the page shows in its place.
+  const passField = ref<HTMLElement | null>(null);
+  const focusAfterBurn = useRestoreFocus(() => passField.value ?? result.value);
+  const confirmBurn = async () => {
+    const unseen = isRefusedLoad.value;
+    const before = record.value;
+    await (unseen ? burnUnseen() : burn());
+    // The server refuses the receipt for a burn that burns nothing. For a
+    // page with no receipt, it also does not find a deleted receipt. The
+    // page has no more to offer for either.
+    if (isRefused.value || (unseen && isUnavailable.value)) loadState.value = 'unavailable';
+    // The server can have newer settings than this page, and answer a burn
+    // with the receipt. Only that answer changes the receipt during a burn
+    // with no receipt, so the page has the receipt of this secret now. It
+    // shows it if it stays: a cancelled navigation stops the redirect.
+    else if (unseen && record.value !== before && record.value?.is_destroyed) loadState.value = 'ready';
+    await focusAfterBurn();
   };
 
   onMounted(load);
@@ -65,7 +121,7 @@
     <!-- Destroyed/Invalid State -->
     <!-- prettier-ignore-attribute class -->
     <div
-      v-else-if="!hasReceipt || record?.is_destroyed"
+      v-else-if="!showsForm"
       ref="result"
       tabindex="-1"
       role="alert"
@@ -82,6 +138,9 @@
         <p class="text-base font-medium text-red-800 dark:text-red-200">
           <template v-if="loadState === 'unavailable'">
             {{ t('web.secrets.information_no_longer_available') }}
+          </template>
+          <template v-else-if="isRefusedLoad">
+            {{ t('web.secrets.permanently_deleted') }}
           </template>
           <template v-else-if="!hasReceipt">
             {{ t('web.dashboard.fetch_error_description') }}
@@ -102,7 +161,7 @@
       <div class="flex flex-col gap-3 sm:flex-row">
         <!-- prettier-ignore-attribute class -->
         <router-link
-          v-if="hasReceipt && record?.receipt_path"
+          v-if="hasReceipt && record?.receipt_path && !receiptWithheld"
           :to="{ name: 'Receipt link', params: { receiptIdentifier: record.identifier } }"
           class="flex-1 rounded-lg
             bg-white px-4 py-2.5 text-center font-brand font-medium
@@ -115,7 +174,7 @@
         </router-link>
         <!-- prettier-ignore-attribute class -->
         <button
-          v-if="loadState !== 'unavailable' && !hasReceipt"
+          v-if="isFailedLoad"
           ref="retryButton"
           type="button"
           data-testid="receipt-load-retry"
@@ -150,34 +209,40 @@
       class="focus:outline-none">
       <div class="mb-6">
         <h1
-          v-if="details?.has_passphrase"
+          v-if="asksPassphrase"
           class="mt-2 text-xl font-medium text-gray-800 dark:text-gray-200">
           {{ t('web.COMMON.burn_this_secret_aria') }}
         </h1>
-        <h2 class="text-xl text-gray-600 dark:text-gray-400">
+        <h2
+          v-if="!isRefusedLoad"
+          class="text-xl text-gray-600 dark:text-gray-400">
           {{ t('web.COMMON.secret') }}: {{ record?.secret_shortid?.slice(0, 4) }}
         </h2>
       </div>
 
       <form
-        @submit.prevent="burn"
+        @submit.prevent="confirmBurn"
         class="space-y-4">
-        <div v-if="details?.has_passphrase">
+        <div v-if="asksPassphrase">
           <label
             for="passField"
             class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-            {{ t('web.COMMON.enter_passphrase_here') }}
+            {{
+              isRefusedLoad
+                ? t('web.secrets.burn_passphrase_if_set')
+                : t('web.COMMON.enter_passphrase_here')
+            }}
           </label>
           <!-- prettier-ignore-attribute class -->
           <input
             type="password"
             v-model="passphrase"
             id="passField"
+            ref="passField"
             class="w-full rounded-md
               border border-gray-300 bg-white px-3 py-2
               focus:outline-none focus:ring-2 focus:ring-brand-500
-              dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
-            :aria-describedby="details?.has_passphrase ? 'password-hint' : undefined" />
+              dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200" />
         </div>
         <!-- prettier-ignore-attribute class -->
         <button
@@ -199,7 +264,7 @@
         </button>
         <!-- prettier-ignore-attribute class -->
         <a
-          :href="`/${record?.receipt_path}`"
+          :href="cancelPath"
           class="mx-auto block w-3/4 rounded bg-gray-200 px-4 py-2 text-center
             text-gray-700 transition duration-200 hover:bg-gray-300
             dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600">

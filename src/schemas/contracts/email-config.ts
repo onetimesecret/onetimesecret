@@ -241,6 +241,15 @@ export type CustomDomainEmailConfigCanonical = z.infer<typeof customDomainEmailC
  * @category Contracts
  */
 export const patchEmailConfigPayloadSchema = z.object({
+  /** When editing an existing sender, compare only the fields being changed. */
+  expected: z.object({
+    created_at: z.number(),
+    from_address: z.string().optional(),
+    from_name: z.string().optional(),
+    reply_to: z.string().optional(),
+    enabled: z.boolean().optional(),
+  }).optional(),
+
   /** Whether email config is enabled. */
   enabled: z.boolean().optional(),
 
@@ -272,6 +281,9 @@ export type PatchEmailConfigPayload = z.infer<typeof patchEmailConfigPayloadSche
  * @category Contracts
  */
 export const putEmailConfigPayloadSchema = z.object({
+  /** Refuse to replace a sender created since the setup form was opened. */
+  create_only: z.boolean().optional(),
+
   /** Whether email config is enabled. Defaults to false. */
   enabled: z.boolean().optional(),
 

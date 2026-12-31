@@ -60,9 +60,10 @@ module Core
           # every colonel endpoint, as does a request from a host or network
           # that the admin pages refuse (Onetime::AdminReach). The frontend
           # reads this instead of cust.role so it does not offer an Admin area
-          # that cannot load.
+          # that cannot load. A sign-in past the bound of an admin session does
+          # not hide it: the console loads and asks for the password there.
           output['colonel_authority'] = cust.role?(:colonel) && cust.mailbox_verified? &&
-                                        Onetime::AdminReach.system_roles_in_force?
+                                        Onetime::AdminReach.admin_pages_reachable?
 
           # Add entitlement preview state for colonels. The planid comes from
           # the request-scoped context (ADR-020) — the same source the

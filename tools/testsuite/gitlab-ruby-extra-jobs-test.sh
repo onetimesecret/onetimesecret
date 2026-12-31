@@ -263,6 +263,13 @@ for job in ruby-preview-rubocop ruby-preview-lanes; do
   assert_eq "${job} names no image of its own" "" "$(job_value "$job" image)"
 done
 
+protects "the nightly Valkey lanes run on every line of docker/valkey-versions.conf but the default, and only at night"
+assert_eq "valkey-lanes rules are nightly-only and nothing else" \
+  "    - !reference [.rules, nightly-only]" "$(job_block valkey-lanes rules)"
+listed="$(awk '/^#/ || NF == 0 || $2 == "default" { next } { printf "%s%s", sep, "\x27" $1 "\x27"; sep = ", " }' "${REPO_ROOT}/docker/valkey-versions.conf")"
+assert_matches "the list has lines beside the default" "^'[0-9]" "$listed"
+assert_contains "the matrix has the lines of the list" "VALKEY_LINE: [${listed}]" "$(gitlab_job valkey-lanes)"
+
 # ==============================================================================
 # Pins
 # ==============================================================================

@@ -64,6 +64,7 @@ module V3
           # the account, so a session on a custom domain does not get one. An
           # API key is not limited and can be exchanged on any host.
           require_account_wide_session!
+          require_current_admin_session!
 
           # Tokens are API access, so they require what the API requires.
           require_entitlement!('api_access')

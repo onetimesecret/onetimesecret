@@ -95,6 +95,21 @@
       enabled: false,
     },
     {
+      // docker/valkey-versions.conf has one version for each Valkey line, and
+      // the other pins repeat its default line (bin/lint version-pins). A
+      // step to another line needs the data upgrade run of QA Garden, so
+      // Renovate proposes patch releases and digests only, all in one merge
+      // request.
+      matchPackageNames: ['valkey/valkey', 'ghcr.io/valkey-io/valkey'],
+      groupName: 'valkey',
+      separateMinorPatch: true,
+    },
+    {
+      matchPackageNames: ['valkey/valkey', 'ghcr.io/valkey-io/valkey'],
+      matchUpdateTypes: ['major', 'minor'],
+      enabled: false,
+    },
+    {
       matchPackageNames: ['/^@types//'],
       groupName: 'TypeScript type definitions',
       groupSlug: 'types-updates',
@@ -125,6 +140,22 @@
       ],
       depNameTemplate: 'onetimesecret/translation-rules',
       datasourceTemplate: 'github-tags',
+    },
+    {
+      customType: 'regex',
+      managerFilePatterns: ['/^docker/valkey-versions\\.conf$/'],
+      matchStrings: ['(?<currentValue>\\d+\\.\\d+\\.\\d+-trixie)\\s+(?<currentDigest>sha256:[a-f0-9]{64})'],
+      depNameTemplate: 'valkey/valkey',
+      datasourceTemplate: 'docker',
+    },
+    {
+      // Pins outside the files that Renovate's own managers read.
+      customType: 'regex',
+      managerFilePatterns: ['/^tools/oci/lib\\.sh$/', '/^tools/host-seam/release-sweep\\.sh$/', '/^\\.github/workflows/e2e\\.yml$/'],
+      matchStrings: [
+        '(?:docker\\.io/)?(?<depName>(?:ghcr\\.io/valkey-io|valkey)/valkey):(?<currentValue>[0-9.]+-trixie)@(?<currentDigest>sha256:[a-f0-9]{64})',
+      ],
+      datasourceTemplate: 'docker',
     },
   ],
 

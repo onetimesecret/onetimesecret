@@ -56,7 +56,8 @@ module Onetime
       #
       # The role is also not in force on a request from a hostname or network
       # that the admin surfaces refuse (Onetime::AdminReach): on such a request
-      # a colonel has only what their own memberships give them.
+      # a colonel has only what their own memberships give them. The same goes
+      # for a request whose sign-in is older than an admin session may be.
       #
       # @param role [String, Symbol] Role name to check
       # @return [Boolean] true if user has the role AND is mailbox-verified AND
@@ -94,7 +95,12 @@ module Onetime
 
         unless @system_role_refusal_logged
           @system_role_refusal_logged = true
-          OT.info '[system_role] role not in force: the admin pages refuse this host or network',
+          cause                       = if reason == Onetime::AdminReach::SESSION_EXPIRED
+                                          'the admin session is past its absolute timeout'
+                                        else
+                                          'the admin pages refuse this host or network'
+                                        end
+          OT.info "[system_role] role not in force: #{cause}",
             actor: cust.extid,
             role: cust.role,
             reason: reason
@@ -103,6 +109,21 @@ module Onetime
         false
       end
       private :system_roles_in_reach?
+
+      # Refuses a request that would write a new API credential for a colonel
+      # whose admin session has ended. The credential carries the role and has
+      # no sign-in time, so it would give back what the end of the admin session
+      # took away. No other account has an admin session.
+      #
+      # @raise [Onetime::Forbidden]
+      def require_current_admin_session!
+        return unless Onetime::AdminReach.session_expired?
+        return if anonymous_user? || !stored_role_includes?('colonel')
+
+        raise Onetime::Forbidden,
+          'The admin session of this account has ended. Enter your password in the admin console, ' \
+          'or sign in again, then try again.'
+      end
 
       # Verify user is authenticated (not anonymous)
       #

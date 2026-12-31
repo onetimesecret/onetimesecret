@@ -92,7 +92,7 @@ log "probe datastore"
 podman network create "$NET" >/dev/null 2>&1 || true
 podman rm -f "$VALKEY_CT" >/dev/null 2>&1 || true
 podman run -d --name "$VALKEY_CT" --network "$NET" \
-  docker.io/valkey/valkey:8.1-bookworm \
+  docker.io/valkey/valkey:8.1.13-trixie@sha256:77155c89fcd7fd7a2c129f308630ca0807dc152b913897c7b03e5cfc29197dc0 \
   valkey-server --save '' --appendonly no >/dev/null \
   || { echo "FATAL: could not start probe valkey" >&2; exit 1; }
 

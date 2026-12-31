@@ -219,6 +219,83 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
   end
 
   # ==========================================================================
+  # Concurrent sender edits
+  # ==========================================================================
+
+  describe 'saving sender settings from two windows' do
+    let(:path) { api_path(test_custom_domain.extid) }
+    let(:sender) do
+      { from_name: 'Support', from_address: 'mail@example.com', reply_to: 'welcome@example.com', enabled: true }
+    end
+
+    before do
+      enable_sender_feature_flag
+      login_as(test_owner)
+      allow_any_instance_of(DomainsAPI::Logic::SenderConfig::PutSenderConfig).to receive(:auto_provision_if_needed)
+      allow_any_instance_of(DomainsAPI::Logic::SenderConfig::PatchSenderConfig).to receive(:auto_provision_if_needed)
+      csrf_put path, sender.merge(create_only: true)
+      expect(last_response.status).to eq(200)
+      @original = json_body.fetch('record')
+    end
+
+    it 'preserves a newer Reply-To and disabled state when only the name changes' do
+      csrf_patch path, { reply_to: 'team@example.com', enabled: false,
+                         expected: @original.slice('created_at', 'reply_to', 'enabled') }
+      expect(last_response.status).to eq(200)
+      csrf_patch path, { from_name: 'Help', expected: @original.slice('created_at', 'from_name') }
+      expect(last_response.status).to eq(200)
+      json_get path
+      expect(json_body.fetch('record')).to include('from_name' => 'Help', 'enabled' => false, 'reply_to' => 'team@example.com')
+    end
+
+    it 'rejects an overlapping name edit without applying other fields' do
+      csrf_patch path, { from_name: 'New name' }
+      expect(last_response.status).to eq(200)
+      csrf_patch path, { from_name: 'Stale', enabled: false, expected: @original.slice('created_at', 'from_name', 'enabled') }
+      expect(last_response.status).to eq(422)
+      expect(json_body['error']).to include('Sender settings changed')
+      json_get path
+      expect(json_body.fetch('record')).to include('from_name' => 'New name', 'enabled' => true)
+    end
+
+    it 'checks the original value again when the name changes after validation' do
+      model = Onetime::CustomDomain::MailerConfig
+      allow(model).to receive(:update_for_domain!).and_wrap_original do |update, id, &block|
+        update.call(id) { |config| config.from_name = 'Concurrent' }
+        update.call(id, &block)
+      end
+      csrf_patch path, { from_name: 'Older edit', expected: @original.slice('created_at', 'from_name') }
+      expect(last_response.status).to eq(422)
+      expect(json_body['error']).to include('Sender settings changed')
+      json_get path
+      expect(json_body.fetch('record')['from_name']).to eq('Concurrent')
+    end
+
+    it 'never creates a removed sender from an older edit, even with an address' do
+      stub_teardown {}
+      header 'Content-Type', nil
+      csrf_delete path
+      expect(last_response.status).to eq(200)
+      csrf_patch path, { from_name: 'Older edit', expected: @original.slice('created_at', 'from_name') }
+      expect(last_response.status).to eq(422)
+      expect(json_body['error']).to include('Sender settings changed')
+      csrf_patch path, { from_address: 'other@example.com', expected: @original.slice('created_at', 'from_address') }
+      expect(last_response.status).to eq(422)
+      expect(json_body['error']).to include('Sender settings changed')
+      json_get path
+      expect(last_response.status).to eq(404)
+    end
+
+    it 'leaves a newer sender intact when another window submits initial setup' do
+      csrf_put path, sender.merge(from_name: 'Older setup', create_only: true)
+      expect(last_response.status).to eq(422)
+      expect(json_body['error']).to include('Sender settings changed')
+      json_get path
+      expect(json_body.fetch('record')['from_name']).to eq('Support')
+    end
+  end
+
+  # ==========================================================================
   # PUT /api/domains/:extid/email-config - Create/Replace Sender Config
   # ==========================================================================
 

@@ -6,6 +6,7 @@ import { useReceipt } from '@/shared/composables/useReceipt';
 import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
 import { AxiosError } from 'axios';
 import { useAuthStore } from '@/shared/stores/authStore';
+import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { SupersededBurnError, useReceiptStore } from '@/shared/stores/receiptStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createPinia, setActivePinia } from 'pinia';
@@ -200,9 +201,12 @@ describe('useReceipt', () => {
         burnOutcomeResponseSchema.parse(guestBurnReceiptRouteOff.body)
       );
 
-      await useReceipt('test-key').burn();
+      const { burn, receiptWithheld } = useReceipt('test-key');
+      await burn();
 
       expect(routerMock.push).not.toHaveBeenCalled();
+      // The view then offers no link to the receipt page.
+      expect(receiptWithheld.value).toBe(true);
     });
 
     it('skips the burn redirect after a cancelled navigation attempt', async () => {
@@ -229,6 +233,35 @@ describe('useReceipt', () => {
 
       expect(push).toHaveBeenCalledExactlyOnceWith('/away');
       expect(router.currentRoute.value.fullPath).toBe('/receipt/abc');
+    });
+
+    // The navigation went nowhere, so the view is still there. The secret
+    // is burned, and the view must show that.
+    it('tells the view about an answer with no receipt after a cancelled navigation', async () => {
+      const { createRouter, createMemoryHistory } =
+        await vi.importActual<typeof import('vue-router')>('vue-router');
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/receipt/:receiptIdentifier', name: 'Receipt link', component: {} },
+          { path: '/away', component: {} },
+        ],
+      });
+      watchNavigationAttempts(router);
+      await router.push('/receipt/abc');
+      router.beforeEach((to) => to.path !== '/away');
+      const push = vi.spyOn(router, 'push');
+      vi.mocked(useRouter).mockReturnValueOnce(router);
+      vi.mocked(useReceiptStore().burn).mockImplementationOnce(async () => {
+        await router.push('/away');
+        return burnOutcomeResponseSchema.parse(guestBurnReceiptRouteOff.body);
+      });
+
+      const { burn, receiptWithheld } = useReceipt('abc');
+      await burn();
+
+      expect(receiptWithheld.value).toBe(true);
+      expect(push).toHaveBeenCalledExactlyOnceWith('/away');
     });
 
     it('should include timestamp in redirect query', async () => {
@@ -349,6 +382,222 @@ describe('useReceipt', () => {
         'Secret not found or has been burned',
         'error',
         'top'
+      );
+    });
+  });
+
+  // The settings of the site, as the page has them, say if the server
+  // refuses the receipt to a guest. They do not apply to an account.
+  describe('receiptRouteOff', () => {
+    const store = {
+      fetch: vi.fn(),
+      record: ref<Receipt | null>(null),
+      details: ref<ReceiptDetails | null>(null),
+      setApiMode: vi.fn(),
+      $reset: vi.fn(),
+    };
+    const asGuest = () =>
+      vi
+        .mocked(useAuthStore)
+        .mockReturnValueOnce({ isAuthenticated: false } as ReturnType<typeof useAuthStore>);
+    const guestRoutes = (settings: { enabled?: boolean; receipt?: boolean }) =>
+      useBootstrapStore().$patch({ api: { guest_routes: settings } });
+
+    beforeEach(() => {
+      vi.mocked(useReceiptStore).mockReturnValue(
+        store as unknown as ReturnType<typeof useReceiptStore>
+      );
+    });
+
+    it('is false for a guest with the settings that the site has by default', () => {
+      asGuest();
+
+      expect(useReceipt('test-key').receiptRouteOff.value).toBe(false);
+    });
+
+    it('is true for a guest while the guest receipt route is off', () => {
+      guestRoutes({ receipt: false });
+      asGuest();
+
+      expect(useReceipt('test-key').receiptRouteOff.value).toBe(true);
+    });
+
+    it('is false for an account while the guest receipt route is off', () => {
+      guestRoutes({ receipt: false });
+
+      expect(useReceipt('test-key').receiptRouteOff.value).toBe(false);
+    });
+
+    it('is false for a guest while all guest routes are off', () => {
+      guestRoutes({ enabled: false, receipt: false });
+      asGuest();
+
+      expect(useReceipt('test-key').receiptRouteOff.value).toBe(false);
+    });
+  });
+
+  // The server's own refusal of the receipt to a guest. Other refusals say
+  // nothing about the receipt route.
+  describe('isRefused', () => {
+    const store = {
+      fetch: vi.fn(),
+      burn: vi.fn(),
+      canBurn: ref(false),
+      record: ref<Receipt | null>(null),
+      details: ref<ReceiptDetails | null>(null),
+      setApiMode: vi.fn(),
+      $reset: vi.fn(),
+    };
+    const refusedWith = (code: string) =>
+      new AxiosError('Request failed with status code 403', undefined, undefined, undefined, {
+        status: 403,
+        data: { error: 'Refused', error_type: 'GuestRoutesDisabled', code },
+      } as any);
+
+    beforeEach(() => {
+      vi.mocked(useReceiptStore).mockReturnValue(
+        store as unknown as ReturnType<typeof useReceiptStore>
+      );
+      captureAppLogs();
+    });
+
+    it('is false before any read', () => {
+      expect(useReceipt('test-key').isRefused.value).toBe(false);
+    });
+
+    it('is true after the server refuses the receipt to a guest', async () => {
+      store.fetch.mockRejectedValueOnce(refusedWith('GUEST_RECEIPT_DISABLED'));
+      const { fetch, isRefused } = useReceipt('test-key');
+
+      await fetch();
+
+      expect(isRefused.value).toBe(true);
+    });
+
+    it.each(['GUEST_ROUTES_DISABLED', 'GUEST_BURN_DISABLED'])(
+      'is false after the refusal %s',
+      async (code) => {
+        store.fetch.mockRejectedValueOnce(refusedWith(code));
+        const { fetch, isRefused } = useReceipt('test-key');
+
+        await fetch();
+
+        expect(isRefused.value).toBe(false);
+      }
+    );
+
+    // A view can show the refusal itself: the burn page offers its form, or
+    // says that the information is not available.
+    describe('the notification', () => {
+      const show = vi.fn();
+
+      beforeEach(() => {
+        vi.mocked(useNotificationsStore).mockReturnValue({ show } as unknown as ReturnType<
+          typeof useNotificationsStore
+        >);
+      });
+
+      it('shows the refusal of the receipt for a view that does not show it', async () => {
+        store.fetch.mockRejectedValueOnce(refusedWith('GUEST_RECEIPT_DISABLED'));
+
+        await useReceipt('test-key').fetch();
+
+        expect(show).toHaveBeenCalledExactlyOnceWith('Refused', expect.any(String), 'top');
+      });
+
+      it('shows no refusal of the receipt for a view that shows it', async () => {
+        store.fetch.mockRejectedValueOnce(refusedWith('GUEST_RECEIPT_DISABLED'));
+
+        await useReceipt('test-key', { showsReceiptRefusal: true }).fetch();
+
+        expect(show).not.toHaveBeenCalled();
+      });
+
+      it('shows a different refusal for a view that shows the refusal of the receipt', async () => {
+        store.fetch.mockRejectedValueOnce(refusedWith('GUEST_ROUTES_DISABLED'));
+
+        await useReceipt('test-key', { showsReceiptRefusal: true }).fetch();
+
+        expect(show).toHaveBeenCalledExactlyOnceWith('Refused', expect.any(String), 'top');
+      });
+    });
+
+    it('is false again after a burn with no receipt that the server permits', async () => {
+      store.fetch.mockRejectedValueOnce(refusedWith('GUEST_RECEIPT_DISABLED'));
+      store.burn.mockResolvedValueOnce(
+        burnOutcomeResponseSchema.parse(guestBurnReceiptRouteOff.body)
+      );
+      const { fetch, burnUnseen, isRefused } = useReceipt('test-key');
+      await fetch();
+
+      await burnUnseen();
+
+      expect(isRefused.value).toBe(false);
+    });
+  });
+
+  // A view with no receipt has no state to check before the request. The
+  // server refuses the receipt to this guest and decides about the burn.
+  describe('burnUnseen', () => {
+    const store = {
+      fetch: vi.fn(),
+      burn: vi.fn(),
+      canBurn: ref(false),
+      record: ref<Receipt | null>(null),
+      details: ref<ReceiptDetails | null>(null),
+      setApiMode: vi.fn(),
+      $reset: vi.fn(),
+    };
+    const router = { push: vi.fn() } as unknown as Router;
+    const withheld = burnOutcomeResponseSchema.parse(guestBurnReceiptRouteOff.body);
+
+    beforeEach(() => {
+      vi.mocked(useReceiptStore).mockReturnValue(
+        store as unknown as ReturnType<typeof useReceiptStore>
+      );
+      vi.mocked(useRouter).mockReturnValue(router);
+    });
+
+    it('asks the store for a burn with no receipt', async () => {
+      store.burn.mockResolvedValueOnce(withheld);
+      const { burnUnseen, passphrase } = useReceipt('test-key');
+      passphrase.value = 'secret123';
+
+      await burnUnseen();
+
+      expect(store.burn).toHaveBeenCalledExactlyOnceWith('test-key', 'secret123', { unseen: true });
+    });
+
+    it('tells the view that the answer had no receipt, and stays on the view', async () => {
+      store.burn.mockResolvedValueOnce(withheld);
+      const { burnUnseen, receiptWithheld } = useReceipt('test-key');
+      expect(receiptWithheld.value).toBe(false);
+
+      await burnUnseen();
+
+      expect(receiptWithheld.value).toBe(true);
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it('forgets the answer on a reset', async () => {
+      store.burn.mockResolvedValueOnce(withheld);
+      const { burnUnseen, reset, receiptWithheld } = useReceipt('test-key');
+      await burnUnseen();
+
+      reset();
+
+      expect(receiptWithheld.value).toBe(false);
+    });
+
+    it('goes to the receipt page after an answer with the receipt', async () => {
+      store.burn.mockResolvedValueOnce({ success: true, record: mockBurnedReceiptRecord });
+      const { burnUnseen, receiptWithheld } = useReceipt('test-key');
+
+      await burnUnseen();
+
+      expect(receiptWithheld.value).toBe(false);
+      expect(router.push).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Receipt link', params: { receiptIdentifier: 'test-key' } })
       );
     });
   });

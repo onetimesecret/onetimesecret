@@ -51,6 +51,8 @@ module Onetime
           },
           # The limiter keys on the first 320 characters of the submitted login
           # (LoginRateLimiter::MAX_EMAIL_KEY_LENGTH). No legal address is longer.
+          # ResetRateLimit refuses a colonel's reset of their OWN address here, as
+          # it does for the colonel_* rows below.
           'login' => {
             subject: 'email',
             keys: ['login:attempts:%s', 'login:locked:%s'],

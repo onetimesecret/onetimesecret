@@ -24,6 +24,7 @@ module DomainsAPI
       # - from_name: Optional. Display name for sender (preserves existing if empty)
       # - reply_to: Optional. Reply-to address (preserves existing if empty)
       # - enabled: Optional. Boolean to enable/disable (preserves existing if omitted)
+      # - expected: Optional. Creation time and original values of the fields being edited.
       #
       # Custom mail sender model: users configure sender identity only.
       # Provider credentials are resolved from installation-level configuration.
@@ -124,10 +125,30 @@ module DomainsAPI
 
         private
 
+        # Compare only the fields in this PATCH so unrelated edits can succeed.
+        # Recheck on every WATCH retry, including edits in the same second.
+        def check_sender_snapshot
+          return unless params.key?('expected')
+
+          sender_changed! unless @existing_config
+
+          current = {
+            'from_name' => @existing_config.from_name.to_s,
+            'from_address' => @existing_config.from_address.to_s,
+            'reply_to' => @existing_config.reply_to.to_s,
+            'enabled' => @existing_config.enabled?,
+          }
+
+          edited = current.reject { |field, _| params[field].nil? }
+          sender_changed! unless edited.merge('created_at' => @existing_config.created.to_i) == params['expected']
+        end
+
         # The checks that read the stored record. update_existing_config runs
         # them again on the record it re-reads under WATCH, which is the one
         # the write applies to.
         def resolve_against_stored_config
+          check_sender_snapshot
+
           # Validate required fields
           validate_required_fields
 

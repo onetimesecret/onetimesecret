@@ -173,6 +173,9 @@ the process with `overmind connect backend`.
 
 ## Frontend development
 
+See [UI and UX decisions](./experience/README.md) for illustrated reviews,
+the reasoning behind interaction and wording choices, and design references.
+
 Development mode (Vite dev server + HMR) enables itself when
 `RACK_ENV=development` — the default config reads:
 

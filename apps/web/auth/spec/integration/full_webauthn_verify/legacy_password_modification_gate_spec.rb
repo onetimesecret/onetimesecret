@@ -170,6 +170,57 @@ RSpec.describe 'Account changes with a password that is still in Redis',
       expect(hashes.count).to eq(0)
     end
 
+    # Nothing vouches for the new sign-in method, and it would start a new
+    # admin session.
+    context 'when the admin session limit has passed' do
+      around do |example|
+        original                             = OT.conf.get('site.admin.session')
+        OT.conf.get('site.admin')['session'] = { 'enabled' => true, 'absolute_timeout' => 1 }
+        example.run
+      ensure
+        OT.conf.get('site.admin')['session'] = original
+      end
+
+      before { sleep 2.1 }
+
+      def add_passkey
+        clear_body_headers
+        header 'Host', canonical_host
+        csrf_json_post('/auth/webauthn-setup')
+        options     = json_body
+        attestation = WebAuthn::FakeClient.new(passkey_origin(canonical_host)).create(
+          challenge: options.fetch('webauthn_setup_challenge'),
+          rp_id: options.fetch('webauthn_setup').fetch('rp').fetch('id'),
+        )
+        csrf_json_post(
+          '/auth/webauthn-setup',
+          webauthn_setup: attestation,
+          webauthn_setup_challenge: options.fetch('webauthn_setup_challenge'),
+          webauthn_setup_challenge_hmac: options.fetch('webauthn_setup_challenge_hmac'),
+        )
+      end
+
+      it 'adds no password and no passkey for a colonel', :aggregate_failures do
+        customer.role! 'colonel'
+
+        csrf_json_post('/auth/change-password', 'new-password': new_password)
+        expect(last_response.status).to eq(403), last_response.body
+        expect(hashes.count).to eq(0)
+
+        add_passkey
+        expect(last_response.status).to eq(403), last_response.body
+        expect(auth_db[:account_webauthn_keys].where(account_id: account_id).count).to eq(0)
+      end
+
+      it 'adds both for a customer', :aggregate_failures do
+        add_passkey
+        expect(last_response.status).to eq(200), last_response.body
+
+        csrf_json_post('/auth/change-password', 'new-password': new_password)
+        expect(last_response.status).to eq(200), last_response.body
+      end
+    end
+
     it 'reports that the account has no password', :aggregate_failures do
       clear_body_headers
       get '/auth/account', {}, 'HTTP_ACCEPT' => 'application/json'

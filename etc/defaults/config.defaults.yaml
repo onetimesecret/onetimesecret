@@ -1049,7 +1049,7 @@ site:
         window: <%= ENV['COLONEL_HANDLE_RESOLVE_RATE_WINDOW'] || 300 %>  # Since v0.26.11
         lockout: <%= ENV['COLONEL_HANDLE_RESOLVE_LOCKOUT'] || 300 %>  # Since v0.26.11
 
-    # Session bounds for the ADMIN API SURFACE (/api/colonel) only (#4331).
+    # Session bounds for the ADMIN API SURFACE (/api/colonel) (#4331).
     #
     # SCOPE: these do NOT shorten the session cookie, and they do NOT gate the
     # /colonel SPA shell. One onetime.session serves the admin console, the
@@ -1059,6 +1059,11 @@ site:
     # and a stale admin tab loads the shell and shows an expired banner instead
     # of a bare 401 on an HTML navigation. Splitting the admin surface onto its
     # own cookie is the fuller fix.
+    #
+    # One effect outside that surface: past absolute_timeout the colonel role is
+    # not in force on the rest of the site either. The account keeps what its own
+    # memberships give it and cannot make a new API key. Entering the password in
+    # the console, or signing in again, brings the role back.
     #
     # THREAT: the general session policy is 24h ROLLING with no absolute cap, so
     # a colonel session left open in a tab is a standing administrative

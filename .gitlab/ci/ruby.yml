@@ -296,6 +296,26 @@ ruby-billing-lanes:
         LANE_OVERLAY: billing
         LANE_EXTRA_SERVICES: postgres
 
+# The lanes that use the datastore most, every night, on the Valkey lines
+# that docker/valkey-versions.conf lists beside the default one. The default
+# line has no job here: every lane above runs on it. A failure is a finding
+# about that Valkey and fails the nightly pipeline.
+#
+# VALKEY_LINE makes bin/ci services up start that line's image, check the
+# version that the server reports and keep it in tmp/ci/valkey-version.txt.
+# To run every lane on one line, for example for a release candidate, start
+# a pipeline with the variable VALKEY_LINE.
+# tools/testsuite/gitlab-ruby-extra-jobs-test.sh fails when the lines below
+# are not those of the list.
+valkey-lanes:
+  extends: .lane
+  rules:
+    - !reference [.rules, nightly-only]
+  parallel:
+    matrix:
+      - LANE: [unit, api, simple, disabled, full-sqlite]
+        VALKEY_LINE: ['9.1', '9.2']
+
 # The real-proxy wire check (tools/host-seam/README.md, "Real-proxy wire
 # acceptance"): a real Caddy with the header rewrites of
 # tools/host-seam/proxy-wire.caddy, in front of a header capture, with raw

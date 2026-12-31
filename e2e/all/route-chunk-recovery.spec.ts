@@ -103,16 +103,15 @@ function recordDocumentRequests(page: Page): string[] {
 }
 
 /**
- * Records the type of every browser dialog and dismisses it. Dismissing a
- * beforeunload prompt keeps the page, as a visitor choosing to stay does.
- * (Playwright dismisses dialogs by itself when nothing listens; this makes
- * the prompt an assertion.)
+ * Accept the in-app draft prompt so the router tries to load the chunk.
+ * Dismiss the browser's beforeunload prompt to stay after that load fails.
  */
-function dismissDialogs(page: Page): string[] {
+function confirmNavigationAndCancelReload(page: Page): string[] {
   const types: string[] = [];
   page.on('dialog', async (dialog) => {
     types.push(dialog.type());
-    await dialog.dismiss();
+    if (types.length === 1 && dialog.type() === 'confirm') await dialog.accept();
+    else await dialog.dismiss();
   });
   return types;
 }
@@ -231,7 +230,7 @@ test.describe('a route chunk that fails to load', () => {
     failLoginChunk,
   }) => {
     const documents = recordDocumentRequests(page);
-    const dialogs = dismissDialogs(page);
+    const dialogs = confirmNavigationAndCancelReload(page);
     await openHomepage(page);
     // Real key events: the beforeunload prompt needs the page to have been
     // interacted with (sticky activation), and the guard needs content.
@@ -245,11 +244,11 @@ test.describe('a route chunk that fails to load', () => {
 
     await expect
       .poll(() => dialogs, { message: 'the browser asks before unloading the draft' })
-      .toEqual(['beforeunload']);
+      .toEqual(['confirm', 'beforeunload']);
     await expectRouteNotice(page);
     await waitOutReloadWindow(page);
     expect(documents, 'the page stayed: no reload').toEqual(['/']);
-    expect(dialogs, 'nothing is retried: one prompt').toEqual(['beforeunload']);
+    expect(dialogs, 'neither prompt is repeated').toEqual(['confirm', 'beforeunload']);
 
     await expect(routeNotice(page)).toBeVisible();
     await expect(secretInput(page), 'the draft survives').toHaveValue(DRAFT);

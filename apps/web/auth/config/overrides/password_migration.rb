@@ -119,6 +119,21 @@ module Auth::Config::Overrides
         )
       end
 
+      # Refuses a new password or passkey that nothing vouches for, for the
+      # site operator, once the admin session has ended (Onetime::AdminReach).
+      # An account with a password was asked for it. One without has nothing to
+      # be asked for, and the new sign-in method would start a new admin
+      # session. It signs in again first.
+      #
+      # @raise [Onetime::Forbidden] and the transaction rolls back
+      def refuse_setup_past_admin_session!
+        return unless Onetime::AdminReach.session_expired?
+        return if password_modification_challengeable?
+        return unless Auth::Config::Hooks::Account.resolve_customer(account)&.role.to_s == 'colonel'
+
+        raise Onetime::Forbidden, 'The admin session of this account has ended. Sign in again, then try again.'
+      end
+
       private
 
       # Attempts to migrate password from Redis Customer to Rodauth.

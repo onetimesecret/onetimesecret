@@ -55,7 +55,7 @@ RSpec.describe Onetime::Middleware::EntitlementPreviewContext do
   end
 
   # The datastore client of the end path: DEL for the override sets, and
-  # SET NX for the one-time claim on the end event, which it grants.
+  # SET NX for the claim on the end event, which it grants.
   let(:dbclient) { instance_double(Redis, del: 2, set: true) }
 
   before do
@@ -256,11 +256,10 @@ RSpec.describe Onetime::Middleware::EntitlementPreviewContext do
   end
 
   # The middleware ends a preview when the session's account is not a
-  # mailbox-verified colonel. Each ended preview gives one event in the
-  # operator trail of the colonel audit log, next to the set and clear events,
-  # and none in the security trail: the end claim keeps it to one write per
-  # account and preview. Operators read the verb and the reasons, so the
-  # examples give them as literals.
+  # mailbox-verified colonel. It tries to write one event for each ended
+  # preview in the operator trail of the colonel audit log, next to the set
+  # and clear events, and none in the security trail. Operators read the
+  # verb and the reasons, so the examples give them as literals.
   describe 'audit event for an ended preview' do
     let(:preview_keys) do
       {
@@ -315,7 +314,7 @@ RSpec.describe Onetime::Middleware::EntitlementPreviewContext do
 
       # Requests that are in flight together each load the stored session
       # before one of them saves it, so each has a copy with the preview keys.
-      # The datastore grants the claim on the end event one time.
+      # The datastore grants the claim on the end event to one of them.
       context 'when two requests of the session have the preview keys' do
         let(:claim_keys) { [] }
 

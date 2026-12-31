@@ -66,6 +66,8 @@ printf '%s\n' "$ASSERT_SUITE"
 #   v1.4.3      a lightweight tag of a commit whose message has the notes
 #   v1.4.4      a signed tag with notes
 #   v1.4.5      empty Deployment Notes followed by another section
+#   v1.4.6      a release made on another branch, as main's are
+#   v1.5.0-rc1  a pre-release whose history does not contain v1.4.6
 
 REPO="${WORK}/repo"
 mkdir -p "$REPO"
@@ -222,6 +224,10 @@ repo_git update-ref refs/tags/v1.4.4 "$(
   } | repo_git hash-object -t tag -w --stdin
 )"
 release_tag v1.4.5 --cleanup=whitespace <<< $'## Deployment Notes\n\n## Changes\n\nA fix.'
+repo_git checkout --quiet -b release
+message | release_tag v1.4.6 --cleanup=whitespace
+repo_git checkout --quiet -
+commit_and_tag v1.5.0-rc1
 
 # --- a stand-in for the Releases API ----------------------------------------------
 #
@@ -394,6 +400,10 @@ run 404 201 -- --tag v1.1.0-rc1
 assert_eq "a pre-release with no section exits 0" 0 "$RC"
 assert_not_contains "v1.1.0-rc1 has no Changes heading" "## Changes" "$OUT"
 assert_contains "v1.1.0-rc1 follows v1.0.0" "/-/compare/v1.0.0...v1.1.0-rc1)" "$OUT"
+run 404 201 -- --tag v1.5.0-rc1
+assert_eq "v1.5.0-rc1 exits 0" 0 "$RC"
+assert_contains "v1.5.0-rc1 follows v1.4.6, a release its history does not contain" \
+  "/-/compare/v1.4.6...v1.5.0-rc1)" "$OUT"
 run 404 201 -- --tag v1.0.0
 assert_not_contains "the first release has no comparison" "Contribution records" "$OUT"
 assert_contains "a wrapped item is one line" "- The first fix, written over two lines. (#1)" "$OUT"

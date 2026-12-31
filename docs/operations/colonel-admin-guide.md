@@ -408,6 +408,14 @@ lockout in a loop and defeat the bucket. Two paths remain:
   stays reachable while that colonel's destructive, handle-resolve or elevation
   bucket is exhausted.
 
+The same refusal applies to the `login` limiter of your own account, which bounds
+guesses of the password that step-up asks for. A `subject` that names your own
+email address, alone or with an IP address after it, gets a 422. Another colonel
+can clear it for you, or use the commands that `bin/ots ratelimit keys login
+<email>` prints. Those cover the lockout for the account. For the lockout of one
+client address, give `<email>:<masked IP>` as the subject. You can still clear the
+`login` limiter of any other account.
+
 `bin/ots ratelimit inspect <kind> <extid>` shows the current counter and lockout
 TTL.
 
@@ -444,6 +452,24 @@ self-hosted install the colonel is frequently the only customer.
 also does not gate the `/colonel` SPA shell: the shell loads on a stale session,
 its first API call 401s, and the console renders an expired banner with a
 sign-in link rather than a bare JSON error on an HTML navigation.
+
+**What the absolute bound does outside the console.** The organization and
+domain APIs let a colonel act in any organization without being a member. Past
+the absolute bound that authority is not in force: the account is an ordinary
+customer there. It has what its membership role and the plan of each organization
+give it, and gets the ordinary refusal for every other organization. A running
+impersonation ends (`ended_by: admin_refused` in the audit trail), and an
+entitlement preview is not applied. The page that was open keeps the
+impersonation banner until it is reloaded, but the requests after the end are the
+colonel's own.
+
+The app logs `[system_role] role not in force` with the reason
+`admin_session_expired`. Password re-authentication in the console, or a new
+sign-in, brings the role back. Existing API keys have no sign-in time and are not
+affected, but the account cannot make a new API key or bearer token until then:
+both answer 403. An account with no password cannot add a password or a passkey
+until it has signed in again. The idle bound does none of this, because each
+request to those routes moves its clock.
 
 **Recovery: re-enter your password, or sign in again.** Either restarts both
 bounds and drops any step-up window. Nothing else in the console changes.

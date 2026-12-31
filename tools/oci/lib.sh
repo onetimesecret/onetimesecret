@@ -17,7 +17,7 @@ OCI_OUT_DIR="${OCI_REPO_ROOT}/tmp/ci"
 # cannot use: it publishes on 127.0.0.1 only, and the application container
 # reaches Valkey over a Docker network. Change both together;
 # tools/testsuite/gitlab-image-jobs-test.sh fails when they differ.
-OCI_VALKEY_IMAGE='ghcr.io/valkey-io/valkey:8.1.3-bookworm@sha256:fea8b3e67b15729d4bb70589eb03367bab9ad1ee89c876f54327fc7c6e618571'
+OCI_VALKEY_IMAGE='ghcr.io/valkey-io/valkey:8.1.13-trixie@sha256:77155c89fcd7fd7a2c129f308630ca0807dc152b913897c7b03e5cfc29197dc0'
 # The other two images the container jobs start: the rabbitmq service of
 # compose.test.yml and the mailpit service of compose.e2e.yml. The same test
 # compares them.

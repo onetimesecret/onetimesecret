@@ -71,6 +71,19 @@ RSpec.describe Onetime::AdminReach do
       )
     end
 
+    it 'names the admin session as the cause when the sign-in is too old' do
+      allow(OT).to receive(:info)
+      cust = account('colonel')
+
+      described_class.with_expired_session do
+        expect(policy_class.new(cust).has_system_role?(:colonel)).to be(false)
+      end
+
+      expect(OT).to have_received(:info).once.with(
+        a_string_including('past its absolute timeout'), actor: cust.extid, role: 'colonel', reason: :admin_session_expired
+      )
+    end
+
     it 'logs nothing for an account without the role' do
       allow(OT).to receive(:info)
       described_class.without_system_roles(:network_not_allowed) do
@@ -78,6 +91,30 @@ RSpec.describe Onetime::AdminReach do
       end
 
       expect(OT).not_to have_received(:info)
+    end
+  end
+
+  describe 'AuthorizationPolicies#require_current_admin_session!' do
+    def check(role)
+      policy_class.new(role && account(role)).require_current_admin_session!
+    end
+
+    it 'refuses a colonel past the admin session, from every host and network', :aggregate_failures do
+      described_class.with_expired_session do
+        expect { check('colonel') }.to raise_error(Onetime::Forbidden, /admin session/)
+        described_class.without_system_roles(:host_not_allowed) do
+          expect { check('colonel') }.to raise_error(Onetime::Forbidden, /admin session/)
+        end
+      end
+    end
+
+    # Only a colonel has an admin session, and the console to restore it in.
+    it 'lets every other account, a visitor and any other request pass', :aggregate_failures do
+      described_class.with_expired_session do
+        ['customer', 'staff', 'admin', nil].each { |role| expect { check(role) }.not_to raise_error }
+      end
+      expect { check('colonel') }.not_to raise_error
+      described_class.without_system_roles(:network_not_allowed) { expect { check('colonel') }.not_to raise_error }
     end
   end
 

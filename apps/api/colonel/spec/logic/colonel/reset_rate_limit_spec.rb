@@ -146,6 +146,65 @@ RSpec.describe ColonelAPI::Logic::Colonel::ResetRateLimit do
     end
   end
 
+  # The 'login' limiter bounds guesses of the password that the step-up asks
+  # for, so the colonel whose account it protects may not clear it either.
+  describe 'self-reset of the login limiter is refused over HTTP' do
+    let(:own_email) { 'colonel@example.com' }
+
+    before { allow(colonel).to receive(:email).and_return(own_email) }
+
+    def login_reset_logic(reset_subject)
+      described_class.new(
+        strategy_result_for(colonel, "login:#{reset_subject}"),
+        { 'kind' => 'login', 'subject' => reset_subject },
+      )
+    end
+
+    shared_examples 'a refused self-reset' do |reset_subject|
+      it "refuses the subject #{reset_subject.inspect}" do
+        expect { login_reset_logic(reset_subject).raise_concerns }
+          .to raise_error(Onetime::FormError, /sign-in rate limiter of your own account/)
+        expect(Onetime::Operations::RateLimit::Reset).not_to have_received(:new)
+      end
+    end
+
+    it_behaves_like 'a refused self-reset', 'colonel@example.com'
+    it_behaves_like 'a refused self-reset', 'Colonel@Example.com'
+    it_behaves_like 'a refused self-reset', 'colonel@example.com:203.0.113.0'
+    it_behaves_like 'a refused self-reset', 'colonel@example.com:no-client-ip'
+    it_behaves_like 'a refused self-reset', 'colonel@example.com:2001:db8'
+
+    it 'names the address in lower case and both lockouts in the refusal' do
+      expect { login_reset_logic('Colonel@Example.com').raise_concerns }
+        .to raise_error(Onetime::FormError, /keys login colonel@example\.com for the account lockout.*:<masked IP>/)
+    end
+
+    context 'when the subject is another Unicode spelling of the address' do
+      let(:own_email) { "jos\u00E9.strasse@example.com" }
+
+      it_behaves_like 'a refused self-reset', "jose\u0301.strasse@example.com"
+      it_behaves_like 'a refused self-reset', "jos\u00E9.stra\u00DFe@example.com"
+    end
+
+    context 'when the address has a colon in its local part' do
+      let(:own_email) { '"ops:admin"@example.com' }
+
+      it_behaves_like 'a refused self-reset', '"ops'
+    end
+
+    ['customer@example.com', 'colonel@example.com.au', 'x-colonel@example.com', 'colonel'].each do |other|
+      it "ALLOWS the subject #{other.inspect} (support case)" do
+        expect { login_reset_logic(other).raise_concerns }.not_to raise_error
+      end
+    end
+
+    it 'ALLOWS another account when the colonel has no email on record' do
+      allow(colonel).to receive(:email).and_return(nil)
+
+      expect { login_reset_logic('customer@example.com').raise_concerns }.not_to raise_error
+    end
+  end
+
   describe 'the happy path still works' do
     it 'hands the op the kind, subject and the acting colonel extid' do
       logic = logic_for

@@ -55,6 +55,15 @@ module DomainsAPI
           authorize_domain_config!(domain_id)
         end
 
+        def sender_changed!
+          raise_form_error(
+            'Sender settings changed. Copy your edits, then reload and review the current settings before saving.',
+            error_key: 'api.domains.errors.sender_changed',
+            field: :domain_id,
+            error_type: :conflict,
+          )
+        end
+
         # Enforce from_address domain restriction based on entitlement.
         #
         # Normalize from_address to use the custom domain's display_domain.

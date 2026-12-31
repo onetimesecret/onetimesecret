@@ -2,9 +2,10 @@
 
 import { responseSchemas } from '@/schemas/api/v3/responses';
 import type { BrandSettings, ImageProps } from '@/schemas/shapes/v3/custom-domain';
-import { gracefulParse } from '@/utils/schemaValidation';
 import { useApi } from '@/shared/composables/useApi';
 import { NEUTRAL_BRAND_DEFAULTS } from '@/shared/constants/brand';
+import { gracefulParse } from '@/utils/schemaValidation';
+import { isAxiosError } from 'axios';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 
@@ -35,6 +36,12 @@ export const useBrandStore = defineStore('brand', () => {
     _initialized.value = true;
   }
 
+  async function readSettings(domainId: string) {
+    const response = await $api.get(`/api/domains/${domainId}/brand`);
+    const result = gracefulParse(responseSchemas.brandSettings, response.data, 'BrandSettingsResponse');
+    return result.ok ? result.data.record : null;
+  }
+
   async function fetchSettings(domainId: string): Promise<BrandSettings> {
     const pending = pendingUpdates.get(domainId);
     if (pending) {
@@ -45,31 +52,50 @@ export const useBrandStore = defineStore('brand', () => {
       }
     }
 
-    const response = await $api.get(`/api/domains/${domainId}/brand`);
-    const result = gracefulParse(responseSchemas.brandSettings, response.data, 'BrandSettingsResponse');
-    if (!result.ok) {
-      settings.value[domainId] = { ...defaultBranding };
-      return settings.value[domainId];
-    }
-    settings.value[domainId] = result.data.record;
-    return result.data.record;
+    const record = (await readSettings(domainId)) ?? { ...defaultBranding };
+    settings.value[domainId] = record;
+    return record;
   }
 
-  async function updateSettings(domainId: string, updates: Partial<BrandSettings>) {
-    const formattedUpdates = {
-      ...updates,
-      primary_color: updates.primary_color?.toLowerCase(),
-    };
+  async function updateSettings(
+    domainId: string,
+    updates: Partial<BrandSettings>,
+    original?: BrandSettings
+  ) {
+    const brand = { ...updates };
 
     // Queue per domain so an older write cannot finish after a newer one.
     // A rejected save still reports to its caller and releases the next edit.
     const previous = pendingUpdates.get(domainId);
-    const send = () => $api.put(`/api/domains/${domainId}/brand`, { brand: formattedUpdates });
+    const send = async () => {
+      if (original) {
+        // Read inside the queue, after earlier saves. Never compare against fallback defaults.
+        const current = await readSettings(domainId).catch((error: unknown) => {
+          if (isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)) throw error;
+          return null;
+        });
+        if (!current) return 'unavailable' as const;
+        const colorChanged = 'primary_color' in brand && brand.primary_color !== original.primary_color;
+        // Use this editor's snapshot, never the shared domain cache.
+        for (const key of Object.keys(brand) as (keyof BrandSettings)[]) {
+          // Contrast is derived from the color. A racing write must never split the pair.
+          if (key === 'button_text_light' && colorChanged) continue;
+          if (brand[key] === original[key]) {
+            delete brand[key];
+          } else if (current[key] !== original[key] && current[key] !== brand[key]) {
+            return 'conflict' as const;
+          }
+        }
+      }
+      if ('primary_color' in brand) brand.primary_color = brand.primary_color?.toLowerCase();
+      return $api.put(`/api/domains/${domainId}/brand`, { brand });
+    };
     const request = previous ? previous.then(send, send) : send();
     pendingUpdates.set(domainId, request);
     const response = await request.finally(() => {
       if (pendingUpdates.get(domainId) === request) pendingUpdates.delete(domainId);
     });
+    if (typeof response === 'string') return response;
     const result = gracefulParse(responseSchemas.brandSettings, response.data, 'BrandSettingsResponse');
     if (!result.ok) {
       throw new Error('Unable to update brand settings. Please try again.');

@@ -86,6 +86,24 @@ RSpec.describe Onetime::CLI::StatusCommand do
     end
   end
 
+  describe '#check_redis' do
+    def version_for(info)
+      conn = double('conn', info: info)
+      pool = double('pool', size: 1)
+      allow(pool).to receive(:with).and_yield(conn)
+      allow(Onetime::Runtime).to receive(:infrastructure).and_return(double('infrastructure', database_pool: pool))
+      command.send(:check_redis)[:version]
+    end
+
+    it "reports Valkey's own version, not the redis_version that Valkey keeps for old clients" do
+      expect(version_for('redis_version' => '7.2.4', 'valkey_version' => '9.2.2')).to eq('9.2.2')
+    end
+
+    it 'reports redis_version on Redis' do
+      expect(version_for('redis_version' => '7.0.15')).to eq('7.0.15')
+    end
+  end
+
   describe '#sanitize_db_url' do
     {
       'postgresql://app:s3cret@db:5432/auth' => 'postgresql://app:***@db:5432/auth',

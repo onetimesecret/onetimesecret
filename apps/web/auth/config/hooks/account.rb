@@ -1013,6 +1013,19 @@ module Auth::Config::Hooks
           Auth::Config::Hooks::Account.resolve_customer(account)&.cancel_email_change_for_credentials!(db: db)
         end
 
+        # The wrong passwords that locked the account were guesses at the old
+        # one. Whoever used the reset link has proven the mailbox, which is all
+        # that the emailed unlock link asks for, so the lock and the count of
+        # wrong passwords go too. Otherwise the new password is refused until
+        # the lock ends. In the transaction of the reset and not rescued: both
+        # are stored or neither is. The method exists only with :lockout
+        # (AUTH_LOCKOUT_ENABLED).
+        if features.include?(:lockout)
+          was_locked = !get_unlock_account_key.nil?
+          clear_invalid_login_attempts
+          Auth::Logging.log_auth_event(:account_unlocked_on_reset, level: :info, account_id: account_id) if was_locked
+        end
+
         Auth::Logging.log_auth_event(
           :password_reset_complete,
           level: :info,
@@ -1206,6 +1219,7 @@ module Auth::Config::Hooks
       # A session can choose a first password without another credential, so this
       # is one of the ways to set up a sign-in method.
       auth.before_change_password do
+        refuse_setup_past_admin_session!
         Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
       end
 

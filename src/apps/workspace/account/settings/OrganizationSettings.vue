@@ -770,10 +770,7 @@
     if (!organization.value || !isDirty.value || isSaving.value) return;
 
     const target = orgId.value;
-    const payload = {
-      display_name: formData.value.display_name,
-      description: formData.value.description,
-    };
+    const payload = { display_name: formData.value.display_name };
     pendingSave.value = payload;
     error.value = '';
     success.value = '';

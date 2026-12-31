@@ -559,6 +559,25 @@ describe('OrganizationSettings', () => {
       expect(confirm).not.toHaveBeenCalled();
     });
 
+    it('submits only the name when the description has changed elsewhere', async () => {
+      await mountComponent();
+      mockUpdateOrganization.mockResolvedValueOnce({
+        ...mockOrganization,
+        display_name: 'Renamed',
+        description: 'Updated elsewhere',
+      });
+
+      await wrapper.get('#display-name').setValue('Renamed');
+      await wrapper.get('#org-panel-general form').trigger('submit');
+      await flushPromises();
+
+      expect(mockUpdateOrganization).toHaveBeenCalledWith(mockOrganization.extid, {
+        display_name: 'Renamed',
+      });
+      expect(wrapper.get('h1').text()).toBe('Renamed');
+      expect(canReload()).toBe(true);
+    });
+
     it.each(['Corrected', mockOrganization.display_name])(
       'keeps a newer draft of "%s" when an earlier rename finishes',
       async draft => {

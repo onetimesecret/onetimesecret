@@ -100,7 +100,7 @@ RSpec.describe 'Admin-surface session lifetime (#4331)', type: :integration do
   # prepare_session MERGES it into the real SessionHash, so the session still has
   # a live sid and still commits — which is what lets this file drive the sidecar
   # and the rolling-TTL behaviour rather than mocking them.
-  def signed_in_as(user, authenticated_at: now)
+  def signed_in_as(user, authenticated_at: now, **extra)
     env 'rack.session', {
       'external_id' => user.extid,
       # Full mode refuses a signed-in session without the Rodauth account id its login records.
@@ -110,7 +110,7 @@ RSpec.describe 'Admin-surface session lifetime (#4331)', type: :integration do
       Onetime::Session::Surface::KEY => Onetime::Session::Surface::CANONICAL,
       'authenticated_at' => authenticated_at,
       'role' => user.role,
-    }
+    }.merge(extra.transform_keys(&:to_s))
   end
 
   def json_get(path)
@@ -200,6 +200,133 @@ RSpec.describe 'Admin-surface session lifetime (#4331)', type: :integration do
       signed_in_as(colonel, authenticated_at: now - 200_000)
 
       expect(json_get('/api/colonel/info').status).to eq(200)
+    end
+  end
+
+  # The organization and domain APIs let a colonel act without a membership.
+  # Past the absolute bound the same session is an ordinary customer there.
+  describe 'the colonel role on the customer APIs, past the absolute bound' do
+    let(:owner) { create_customer }
+    let(:other_org) { Onetime::Organization.create!('Another workspace', owner) }
+    let(:own_org) { Onetime::Organization.create!('Own workspace', colonel) }
+    let(:lapsed) { now - 43_260 }
+
+    before { configure_bounds(absolute_timeout: 43_200, idle_timeout: 0) }
+
+    def org_path(org) = "/api/organizations/#{org.extid}"
+
+    it 'reads another organization within the bound and not past it', :aggregate_failures do
+      signed_in_as(colonel)
+      expect(json_get(org_path(other_org)).status).to eq(200)
+
+      signed_in_as(colonel, authenticated_at: lapsed)
+      expect(json_get(org_path(other_org)).status).to eq(403)
+    end
+
+    it 'changes nothing in another organization past the bound', :aggregate_failures do
+      stored = -> { Onetime::Organization.find_by_extid(other_org.extid).display_name }
+      # The CSRF token is seeded as well: without it a change is refused before
+      # any role is read.
+      rename = lambda do |signed_in_at|
+        csrf_token = Rack::Protection::AuthenticityToken.random_token
+        signed_in_as(colonel, authenticated_at: signed_in_at, csrf: csrf_token)
+        header 'X-CSRF-Token', csrf_token
+        header 'Accept', 'application/json'
+        put org_path(other_org), 'display_name' => 'Renamed'
+        last_response.status
+      end
+
+      expect(rename.call(lapsed)).to eq(403)
+      expect(stored.call).to eq('Another workspace')
+
+      expect(rename.call(now)).to eq(200)
+      expect(stored.call).to eq('Renamed')
+    end
+
+    it 'reads the brand settings of another domain within the bound only', :aggregate_failures do
+      domain = Onetime::CustomDomain.create!("tenant-#{SecureRandom.hex(4)}.example.org", other_org.objid)
+      brand  = "/api/domains/#{domain.extid}/brand"
+
+      signed_in_as(colonel)
+      expect(json_get(brand).status).to eq(200)
+
+      signed_in_as(colonel, authenticated_at: lapsed)
+      expect(json_get(brand).status).to eq(403)
+    end
+
+    it "keeps the colonel's own organization in reach" do
+      signed_in_as(colonel, authenticated_at: lapsed)
+
+      expect(json_get(org_path(own_org)).status).to eq(200)
+    end
+
+    it 'gives the role back after a new sign-in, in the same browser', :aggregate_failures do
+      signed_in_as(colonel, authenticated_at: lapsed)
+      expect(json_get(org_path(other_org)).status).to eq(403)
+
+      signed_in_as(colonel)
+      expect(json_get(org_path(other_org)).status).to eq(200)
+    end
+
+    it 'ends an impersonation', :aggregate_failures do
+      marker = {
+        'id' => 'imp_lapsed', 'target_extid' => owner.extid, 'target_email' => owner.email,
+        'reason' => 'ticket', 'started_at' => now, 'expires_at' => now + 600
+      }
+      key    = Onetime::Session::Impersonation::SESSION_KEY
+
+      signed_in_as(colonel, key => marker)
+      expect(json_get(org_path(other_org)).status).to eq(200)
+
+      signed_in_as(colonel, authenticated_at: lapsed, key => marker)
+      expect(json_get(org_path(other_org)).status).to eq(403)
+
+      stops = Onetime::ColonelAuditEvent.recent(200).select do |event|
+        event['verb'] == 'customer.impersonate.stop' && event['target'] == owner.extid
+      end
+      expect(stops.map { |event| event.dig('detail', 'ended_by') }).to eq(['admin_refused'])
+    end
+
+    it 'still offers the console, where the session is restored', :aggregate_failures do
+      signed_in_as(colonel, authenticated_at: lapsed)
+
+      expect(html_get('/colonel').status).to eq(200)
+      expect(JSON.parse(json_get('/bootstrap/me').body)['colonel_authority']).to be(true)
+    end
+
+    # A key has no sign-in time, so a new one would give the role back.
+    it 'makes no new API key, and keeps the old one', :aggregate_failures do
+      old_key = colonel.regenerate_apitoken
+      make    = lambda do |user, signed_in_at|
+        csrf_token = Rack::Protection::AuthenticityToken.random_token
+        signed_in_as(user, authenticated_at: signed_in_at, csrf: csrf_token)
+        header 'X-CSRF-Token', csrf_token
+        header 'Accept', 'application/json'
+        post '/api/account/apitoken'
+        last_response.status
+      end
+
+      expect(make.call(colonel, lapsed)).to eq(403)
+      expect(Onetime::Customer.load(colonel.objid).apitoken?(old_key)).to be(true)
+      expect(make.call(colonel, now)).to eq(200)
+      expect(make.call(owner, lapsed)).to eq(200)
+    end
+
+    it 'does not apply to an existing API key' do
+      domain = Onetime::CustomDomain.create!("tenant-#{SecureRandom.hex(4)}.example.org", other_org.objid)
+      basic_authorize(colonel.email, colonel.regenerate_apitoken)
+
+      expect(json_get("/api/domains/#{domain.extid}/brand").status).to eq(200)
+    end
+
+    it 'follows the settings of the bound', :aggregate_failures do
+      signed_in_as(colonel, authenticated_at: now - 200_000)
+
+      configure_bounds(absolute_timeout: 0, idle_timeout: 0)
+      expect(json_get(org_path(other_org)).status).to eq(200)
+
+      configure_bounds(enabled: false)
+      expect(json_get(org_path(other_org)).status).to eq(200)
     end
   end
 

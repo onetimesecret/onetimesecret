@@ -180,6 +180,11 @@ export function useBranding(domainId?: string) {
   watch(
     () => primaryColor.value,
     (newColor) => {
+      // Loading or reverting a color isn't an edit to the saved text contrast.
+      if (originalSettings.value && newColor === originalSettings.value.primary_color) {
+        brandSettings.value.button_text_light = originalSettings.value.button_text_light;
+        return;
+      }
       // Recompute on every change, including clears: when the color is removed
       // (null/empty), fall back to the default so a stale contrast decision from
       // a previous color doesn't linger.
@@ -198,6 +203,40 @@ export function useBranding(domainId?: string) {
     { immediate: true } // Add immediate to handle initial locale
   );
 
+  const applySaveResult = (
+    updated: Awaited<ReturnType<typeof store.updateSettings>>,
+    draftAtSubmit: BrandSettings | null
+  ) => {
+    // No write was attempted. Leave the editor and its original snapshot intact.
+    if (typeof updated === 'string') {
+      const key = updated === 'conflict'
+        ? 'web.branding.save_conflict'
+        : 'web.branding.failed_to_load_brand_settings';
+      notifications.show(t(key), 'error', 'top');
+      return;
+    }
+    if (draftAtSubmit) {
+      // Keep server normalization for untouched fields. Only the editor
+      // gets later edits, so Update and the navigation guards stay active.
+      const edits = Object.fromEntries(
+        Object.entries(brandSettings.value).filter(
+          ([key, value]) => value !== draftAtSubmit[key as keyof BrandSettings]
+        )
+      );
+      originalSettings.value = { ...updated };
+      brandSettings.value = { ...updated, ...edits };
+    }
+    if (draftAtSubmit && hasUnsavedChanges.value) {
+      notifications.show(
+        t('web.branding.saved_with_newer_edits', { action: t('web.LABELS.update') }),
+        'info',
+        'top'
+      );
+    } else {
+      notifications.show(t('web.branding.saved_successfully'), 'success', 'top');
+    }
+  };
+
   /**
    * Save branding updates for a domain.
    * @param updates - Partial brand settings to update
@@ -211,8 +250,10 @@ export function useBranding(domainId?: string) {
 
       // Snapshot the form and the possibly partial request before any await.
       // The editor stays mounted while saving.
-      const draftAtSubmit = { ...brandSettings.value };
+      const isLocalDomain = effectiveDomain === domainId;
+      const draftAtSubmit = isLocalDomain ? { ...brandSettings.value } : null;
       const submitted = { ...updates };
+      const original = isLocalDomain && isInitialized.value ? originalSettings.value : null;
 
       // Ensure domains are loaded before resolving
       if (!domainsStore.domains?.length) {
@@ -226,29 +267,11 @@ export function useBranding(domainId?: string) {
         return;
       }
 
-      const isLocalDomain = !targetDomain || targetDomain === domainId;
       try {
-        const updated = await store.updateSettings(extid, submitted);
-        if (isLocalDomain) {
-          // Keep server normalization for untouched fields. Only the editor
-          // gets later edits, so Update and the navigation guards stay active.
-          const edits = Object.fromEntries(
-            Object.entries(brandSettings.value).filter(
-              ([key, value]) => value !== draftAtSubmit[key as keyof BrandSettings]
-            )
-          );
-          originalSettings.value = { ...updated };
-          brandSettings.value = { ...updated, ...edits };
-        }
-        if (isLocalDomain && hasUnsavedChanges.value) {
-          notifications.show(
-            t('web.branding.saved_with_newer_edits', { action: t('web.LABELS.update') }),
-            'info',
-            'top'
-          );
-        } else {
-          notifications.show(t('web.branding.saved_successfully'), 'success', 'top');
-        }
+        const updated = original
+          ? await store.updateSettings(extid, submitted, original)
+          : await store.updateSettings(extid, submitted);
+        applySaveResult(updated, draftAtSubmit);
       } catch (err) {
         // Save failed: roll the live preview (and the bound form controls) back
         // to the last-saved snapshot so a failed save can't masquerade as a

@@ -239,7 +239,7 @@
   const rowClasses = computed(() => [
     'font-mono text-sm',
     receiptRoute.value && 'cursor-pointer',
-    isTerminal.value && 'opacity-60',
+    isTerminal.value && !isEditingMemo.value && 'opacity-60',
   ]);
 </script>
 
@@ -253,6 +253,7 @@
     <div class="relative">
       <!-- Background watermark: oversized shortid, centered (hidden on mobile) -->
       <div
+        v-if="!isEditingMemo"
         class="pointer-events-none absolute inset-0 hidden select-none items-center justify-center sm:flex"
         aria-hidden="true">
         <span
@@ -274,15 +275,19 @@
       </p>
 
       <!-- Header line: #reference  🔒  SYMBOL STATUS  Memo/ID -->
-      <div class="relative flex flex-wrap items-start gap-2">
+      <div
+        class="relative flex flex-wrap"
+        :class="isEditingMemo ? 'items-center gap-1' : 'items-start gap-2'">
         <!-- Receipt reference -->
         <ReceiptRowLink
           :to="receiptRoute"
           :label="`${t('web.receipt.view_receipt')} #${reference}`"
-          :class="receiptRoute && 'cursor-pointer hover:underline'"
+          :class="[
+            receiptRoute && 'cursor-pointer hover:underline',
+            isEditingMemo ? 'text-gray-600 dark:text-gray-300' : 'px-1 text-gray-400 dark:text-gray-500',
+          ]"
           dir="ltr"
-          class="px-1 py-0.5 whitespace-nowrap text-gray-400 no-underline select-none
-            dark:text-gray-500"
+          class="py-0.5 whitespace-nowrap no-underline select-none"
           @click.stop>
           #{{ reference }}
         </ReceiptRowLink>
@@ -301,58 +306,46 @@
 
         <!-- Memo or shortid — stop propagation to prevent row click -->
         <div
+          v-if="!isEditingMemo"
           class="min-w-0 flex-1 basis-16"
           @click.stop>
-          <ReceiptMemoInput
-            v-if="isEditingMemo"
-            ref="memoInputRef"
-            v-model="memoInputValue"
-            :error="memoError"
-            :conflict="memoConflict"
-            compact
-            class="max-w-xs"
-            @keydown="handleMemoKeydown"
-            @blur="saveMemo"
-            @resolve="resolveMemo" />
-          <template v-else>
-            <button
-              ref="memoButtonRef"
-              type="button"
-              :disabled="!canEditMemo"
-              @click="startEditingMemo"
-              class="group/memo inline-flex max-w-full items-center gap-1 text-left transition-colors hover:text-gray-600 dark:hover:text-gray-300"
-              :title="canEditMemo ? t('web.LABELS.edit_memo') : undefined">
-              <span
-                v-if="displayedMemo"
-                :class="[
-                  'truncate',
-                  isActive
-                    ? 'text-gray-900 dark:text-gray-100'
-                    : 'text-gray-600 dark:text-gray-400',
-                ]">
-                {{ displayedMemo }}
-              </span>
-              <span
-                v-else
-                class="text-gray-400 group-hover/memo:text-gray-300 dark:text-gray-500 dark:group-hover/memo:text-gray-300">
-                {{ displayKey }}
-              </span>
-              <span
-                v-if="isSavingMemo"
-                class="flex-shrink-0 text-xs font-normal italic text-gray-500 dark:text-gray-400"
-                data-testid="memo-saving">
-                {{ t('web.LABELS.saving') }}
-              </span>
-              <span
-                v-if="canEditMemo"
-                class="text-xs text-gray-300 transition-opacity group-hover/memo:text-gray-200 dark:text-gray-600 dark:group-hover/memo:text-gray-300">
-                <OIcon
-                  collection="heroicons"
-                  name="pencil-square"
-                  class="size-3" />
-              </span>
-            </button>
-          </template>
+          <button
+            ref="memoButtonRef"
+            type="button"
+            :disabled="!canEditMemo"
+            @click="startEditingMemo"
+            class="group/memo inline-flex max-w-full items-center gap-1 text-left transition-colors hover:text-gray-600 dark:hover:text-gray-300"
+            :title="canEditMemo ? t('web.LABELS.edit_memo') : undefined">
+            <span
+              v-if="displayedMemo"
+              :class="[
+                'truncate',
+                isActive
+                  ? 'text-gray-900 dark:text-gray-100'
+                  : 'text-gray-600 dark:text-gray-400',
+              ]">
+              {{ displayedMemo }}
+            </span>
+            <span
+              v-else
+              class="text-gray-400 group-hover/memo:text-gray-300 dark:text-gray-500 dark:group-hover/memo:text-gray-300">
+              {{ displayKey }}
+            </span>
+            <span
+              v-if="isSavingMemo"
+              class="flex-shrink-0 text-xs font-normal italic text-gray-500 dark:text-gray-400"
+              data-testid="memo-saving">
+              {{ t('web.LABELS.saving') }}
+            </span>
+            <span
+              v-if="canEditMemo"
+              class="text-xs text-gray-300 transition-opacity group-hover/memo:text-gray-200 dark:text-gray-600 dark:group-hover/memo:text-gray-300">
+              <OIcon
+                collection="heroicons"
+                name="pencil-square"
+                class="size-3" />
+            </span>
+          </button>
         </div>
 
         <!-- Actions (header line, right side) — stop propagation to prevent row click -->
@@ -434,33 +427,37 @@
       </div>
 
       <!-- Metadata tree (full tree for active/previewed, minimal for terminal) -->
-      <div class="relative ml-4 mt-1 space-y-0.5 text-gray-600 dark:text-gray-400">
-        <template v-if="isActive">
-          <!-- Domain line (only when share domain differs from site host) -->
-          <div
-            v-if="hasDifferentDomain"
-            class="flex items-center">
-            <span
-              class="mr-2 select-none text-gray-300 dark:text-gray-600"
-              aria-hidden="true"
-              >├─</span
-            >
-            <span class="text-gray-400 dark:text-gray-500">via:</span>
-            <span class="ml-1 text-gray-500 dark:text-gray-400">{{ record.shareDomain }}</span>
-          </div>
+      <div
+        class="relative mt-1 space-y-0.5 text-gray-600 dark:text-gray-400"
+        :class="isEditingMemo ? 'font-sans text-xs' : 'ml-4'">
+        <!-- Domain line (only when share domain differs from site host) -->
+        <div
+          v-if="hasDifferentDomain"
+          class="flex items-center">
+          <span
+            v-if="!isEditingMemo"
+            class="mr-2 select-none text-gray-300 dark:text-gray-600"
+            aria-hidden="true"
+            >├─</span
+          >
+          <span class="text-gray-400 dark:text-gray-500">via:</span>
+          <span class="ml-1 wrap-anywhere text-gray-500 dark:text-gray-400">{{ record.shareDomain }}</span>
+        </div>
 
+        <template v-if="isActive">
           <!-- Expires line with timestamp on right -->
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-x-2">
             <div class="flex items-center">
               <span
+                v-if="!isEditingMemo"
                 class="mr-2 select-none text-gray-300 dark:text-gray-600"
                 aria-hidden="true"
                 >└─</span
               >
               <span
                 :class="[
-                  'ml-1',
-                  isUrgent
+                  !isEditingMemo && 'ml-1',
+                  isUrgent && !isEditingMemo
                     ? 'font-semibold text-amber-600 dark:text-amber-400'
                     : 'text-gray-700 dark:text-gray-300',
                 ]">
@@ -472,7 +469,8 @@
             <div class="flex items-center gap-2">
               <span
                 data-test-id="created-timestamp"
-                class="text-xs text-gray-400 dark:text-gray-500">
+                class="text-xs"
+                :class="!isEditingMemo && 'text-gray-400 dark:text-gray-500'">
                 <time :datetime="record.createdAt.toISOString()">
                   {{ formattedDate }}
                 </time>
@@ -482,45 +480,43 @@
         </template>
 
         <!-- Terminal states: minimal info -->
-        <template v-else>
-          <!-- Domain line (only when share domain differs from site host) -->
-          <div
-            v-if="hasDifferentDomain"
-            class="flex items-center">
+        <div
+          v-else-if="record.terminalAt"
+          class="flex items-center justify-between">
+          <div class="flex items-center">
             <span
+              v-if="!isEditingMemo"
               class="mr-2 select-none text-gray-300 dark:text-gray-600"
               aria-hidden="true"
-              >├─</span
+              >└─</span
             >
-            <span class="text-gray-400 dark:text-gray-500">via:</span>
-            <span class="ml-1 text-gray-500 dark:text-gray-400">{{ record.shareDomain }}</span>
+            <span v-if="itemState === 'revealed'">viewed:</span>
+            <span v-else-if="itemState === 'burned'">destroyed:</span>
+            <span v-else>{{ t('web.STATUS.expired') }}:</span>
+            <span class="ml-1 text-gray-500 dark:text-gray-400">
+              <time :datetime="record.terminalAt.toISOString()">
+                {{
+                  record.source === 'local'
+                    ? record.terminalAt.toLocaleString()
+                    : formatRelativeTime(record.terminalAt)
+                }}
+              </time>
+            </span>
           </div>
-
-          <div
-            v-if="record.terminalAt"
-            class="flex items-center justify-between">
-            <div class="flex items-center">
-              <span
-                class="mr-2 select-none text-gray-300 dark:text-gray-600"
-                aria-hidden="true"
-                >└─</span
-              >
-              <span v-if="itemState === 'revealed'">viewed:</span>
-              <span v-else-if="itemState === 'burned'">destroyed:</span>
-              <span v-else>{{ t('web.STATUS.expired') }}:</span>
-              <span class="ml-1 text-gray-500 dark:text-gray-400">
-                <time :datetime="record.terminalAt.toISOString()">
-                  {{
-                    record.source === 'local'
-                      ? record.terminalAt.toLocaleString()
-                      : formatRelativeTime(record.terminalAt)
-                  }}
-                </time>
-              </span>
-            </div>
-          </div>
-        </template>
+        </div>
       </div>
+
+      <ReceiptMemoInput
+        v-if="isEditingMemo"
+        ref="memoInputRef"
+        v-model="memoInputValue"
+        :error="memoError"
+        :conflict="memoConflict"
+        class="mt-3 cursor-auto border-t border-gray-200 pt-3 dark:border-gray-700"
+        @click.stop
+        @keydown="handleMemoKeydown"
+        @blur="saveMemo"
+        @resolve="resolveMemo" />
     </div>
     <!-- /Content wrapper -->
 

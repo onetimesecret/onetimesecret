@@ -102,8 +102,12 @@ network ends it, and the stop event in the audit trail says
 the colonel's own. An entitlement preview is not applied to such a
 request, and applies again on the next one that is admitted.
 
-With both gates inactive nothing changes. `bin/ots` and background jobs are not
-affected.
+A sign-in older than the absolute bound of an admin session has the same effect,
+from every host and network and with both gates inactive. See [Admin session
+lifetime](colonel-admin-guide.md#admin-session-lifetime-4331).
+
+Otherwise nothing changes while both gates are inactive. `bin/ots` and background
+jobs are not affected.
 
 To check it, request `GET /api/organizations/<extid>` for an organization the
 colonel is not a member of: `200` from an allowed host and IP, `403` from any

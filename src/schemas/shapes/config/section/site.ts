@@ -129,7 +129,7 @@ const adminRateLimitTree: AugmentTree = {
   handle_resolve: colonelRateLimitBucketTree(60, 300, 300),
 };
 
-// Idle + absolute bounds on the ADMIN API SURFACE only (#4331), mirroring
+// Idle + absolute bounds on the ADMIN API SURFACE (#4331), mirroring
 // config.defaults.yaml. Both numbers use .min(0) rather than .positive():
 // 0 DISABLES that bound and is a legitimate operator choice, unlike the
 // "typo'd env var collapsed to 0" case the positive() guards elsewhere catch.
