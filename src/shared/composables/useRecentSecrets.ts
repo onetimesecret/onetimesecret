@@ -73,7 +73,7 @@ export interface RecentSecretRecord {
   terminalAt?: Date;
   /** Whether any of revealed, burned, expired are true (no longer accessible) */
   isDestroyed: boolean;
-  /** The last guest status check failed for this still-active row. */
+  /** The last guest status check failed or a burn is awaiting confirmation. */
   statusUnknown?: boolean;
   /** Original source data for advanced usage */
   source: 'local' | 'api';
@@ -288,6 +288,10 @@ function useLocalRecentSecrets() {
         record.receiptReference = `${receipt.receiptShortid}-${receipt.receiptNumber}`;
       }
       if (!record.isDestroyed && store.uncheckedIds?.has(record.id)) record.statusUnknown = true;
+      if (!record.isDestroyed && store.uncertainBurnIds?.has(record.id)) {
+        record.statusUnknown = true;
+        record.secretExtid = undefined;
+      }
       return record;
     })
   );
