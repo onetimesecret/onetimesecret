@@ -12,13 +12,14 @@ enableAutoUnmount(afterEach);
 afterEach(() => {
   vi.restoreAllMocks();
   sessionStorage.removeItem('onetimeReceiptCache');
+  localStorage.removeItem('onetimePreferredTtl');
 });
 
 describe.each([
   { path: '/', destination: '/signin', component: SecretForm },
   { path: '/dashboard', destination: '/account', component: WorkspaceSecretForm },
 ])('secret drafts on $path', ({ path, destination, component }) => {
-  async function renderForm() {
+  async function renderForm(defaultTtl = 300) {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -35,9 +36,9 @@ describe.each([
         bootstrap: {
           authenticated: path === '/dashboard',
           canonical_domain: 'fixture.invalid',
-          secret_options: { default_ttl: 300, ttl_options: [300] },
+          secret_options: { default_ttl: defaultTtl, ttl_options: [300, 3600] },
         },
-        localReceipt: { workspaceMode: false },
+        localReceipt: { workspaceMode: false, preferredTtl: null },
       },
     });
     const post = vi.fn().mockResolvedValue({
@@ -77,6 +78,47 @@ describe.each([
     await router.push(path);
     expect(editor().element.value).toBe('');
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it('keeps a changed expiry on Cancel and submits it with the retained draft', async () => {
+    const { router, wrapper, editor, confirm, post } = await renderForm(3600);
+    await editor().setValue('synthetic draft\nsecond line');
+
+    const ttl = () =>
+      path === '/'
+        ? Number(wrapper.get<HTMLSelectElement>('select[name="ttl"]').element.value)
+        : wrapper.getComponent(WorkspaceSecretForm).vm.currentTtl;
+    expect(ttl()).toBe(3600);
+    if (path === '/') {
+      await wrapper.get('select[name="ttl"]').setValue('300');
+    } else {
+      // Dashboard's options bar uses this public form method.
+      wrapper.getComponent(WorkspaceSecretForm).vm.updateTtl(300);
+      await wrapper.vm.$nextTick();
+    }
+    expect(ttl()).toBe(300);
+
+    await router.push(destination);
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(router.currentRoute.value.path).toBe(path);
+    expect(editor().element.value).toBe('synthetic draft\nsecond line');
+    expect(ttl()).toBe(300);
+    expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(false);
+    expect(post).not.toHaveBeenCalled();
+
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(post).toHaveBeenCalledOnce();
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      secret: {
+        secret: 'synthetic draft\nsecond line',
+        ttl: 300,
+      },
+    });
+    expect(router.currentRoute.value.path).toBe('/receipt/synthetic-receipt');
+    expect(confirm).toHaveBeenCalledOnce();
   });
 
   it('does not prompt after clearing the text or on the way to a new receipt', async () => {
