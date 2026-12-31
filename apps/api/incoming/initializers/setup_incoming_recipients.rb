@@ -4,7 +4,7 @@
 
 require 'digest/sha2'
 
-require 'onetime/incoming/recipient_email'
+require_relative '../../../../lib/onetime/incoming/recipient_email'
 
 module Onetime
   module Initializers
