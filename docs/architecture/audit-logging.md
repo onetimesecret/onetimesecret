@@ -705,13 +705,15 @@ it shows that a preview ended, and it is not an exact record of each end.
 
 The request that ends a preview comes from an account that is not an
 operator, but the event is in the operator trail, next to the set and clear
-events. Three things limit how frequently an account can cause the event:
+events. Three things limit how frequently the event is written:
 
-- Only a colonel can start a preview, so the event needs a session whose
-  account was a colonel at that time.
-- The end removes the preview keys from the session.
-- After one write, the end claim below stops a second write for the same
-  account and the same preview values for 60 seconds.
+- Only a colonel can start a preview, so the event needs a session in which
+  a colonel started one.
+- The end removes the preview keys from the session. After the request
+  saves the session, the next request of the session writes nothing.
+- A request sets the end claim below before it writes. For 60 seconds, a
+  request for the same account and the same preview values that finds the
+  claim set does not write.
 
 This is a limit on the rate. It is not one write for each preview: see
 "Cases with more than one event" below. The `entitlement_preview` filter of
@@ -725,7 +727,7 @@ the console returns the three verbs together.
   each ended preview. This is not a guarantee. An ended preview can have no
   event, or more than one event. The cases are listed below. Do not use the
   events as an exact count of ended previews.
-- **How the middleware keeps the event to one.** The middleware removes the
+- **How the middleware tries to write one event.** The middleware removes the
   preview keys from the session, then writes the event. The next request of
   the session has no preview key and writes nothing. Requests that are in
   flight together each have the keys: one atomic claim (`SET NX`, 60 seconds,
@@ -738,9 +740,9 @@ the console returns the three verbs together.
   event.
 - **Other cases with no event.** A failed audit write (see "Fail-open"
   below). A session that cannot remove its keys: each request writes an
-  error line and no event. A preview with a plan id only has one claim for
-  the account and the plan: a second end of that preview in the 60 seconds
-  is not recorded.
+  error line and no event. A second end with the same account and the same
+  preview values in the 60 seconds of the claim is not recorded. A preview
+  with a plan id only has one claim for the account and the plan.
 - **Cases with more than one event.** The event is written before the
   session is saved. If the stored session has the keys again after the
   60 seconds (the save failed, or a request that loaded the session earlier

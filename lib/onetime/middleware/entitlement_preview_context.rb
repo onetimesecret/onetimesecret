@@ -51,7 +51,7 @@ module Onetime
       ENDED_BY_ROLE_REMOVED       = 'role_removed'       # the account does not have the colonel role
       ENDED_BY_MAILBOX_UNVERIFIED = 'mailbox_unverified' # a colonel, mailbox not verified
 
-      # The one-time claim on the end of a preview (see #claim_end?). The
+      # The claim on the end of a preview (see #claim_end?). The
       # time is in seconds: longer than requests that are in flight together
       # take, and short, so that the end of a later preview in the same
       # session is recorded too.
@@ -158,8 +158,8 @@ module Onetime
       #   served, and no event is stored.
       # - The session sends only probe requests after the end.
       # - The session cannot remove its keys.
-      # - A preview with a plan id only ends a second time while the claim
-      #   of the first end lasts (see #claim_end?).
+      # - A preview with the same account and the same values ends a second
+      #   time while the claim of the first end lasts (see #claim_end?).
       #
       # An ended preview can have more than one event:
       #
@@ -205,15 +205,16 @@ module Onetime
       # request that ends a preview comes from an account that is not an
       # operator, which the operator trail otherwise does not take (the
       # write-frequency invariant on Onetime::ColonelAuditEvent). Three
-      # things limit how frequently an account can cause the event:
+      # things limit how frequently the event is written:
       #
       # - Only a colonel can start a preview
       #   (ColonelAPI::Logic::Colonel::SetEntitlementPreview), so the event
-      #   needs a session whose account was a colonel at that time.
-      # - The end removes the preview keys, so the next request of the
-      #   session does not come here.
-      # - After one write, the end claim below stops a second write for the
-      #   same account and the same preview values for END_CLAIM_TTL seconds.
+      #   needs a session in which a colonel started one.
+      # - The end removes the preview keys from the session. After the
+      #   request saves the session, the next request does not come here.
+      # - A request sets the end claim below before it writes. For
+      #   END_CLAIM_TTL seconds, a request for the same account and the same
+      #   preview values that finds the claim set does not write.
       #
       # This is a limit on the rate. It is not one write for each preview:
       # #end_preview lists the cases with more than one event.

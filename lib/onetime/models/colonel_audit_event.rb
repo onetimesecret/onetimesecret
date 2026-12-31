@@ -262,16 +262,17 @@ module Onetime
     #   1. `events` (this cap) accepts AUTHENTICATED operator activity, via
     #      {.record}. Almost every caller is an admin Operation. The two that
     #      are not — `customer.impersonate.stop` (recorded from a session's
-    #      end) and `entitlement_preview.end` (the preview of an account that
-    #      is no longer a colonel, from
+    #      end) and `entitlement_preview.end` (a preview that ended because
+    #      the session's account is not a colonel, from
     #      Onetime::Middleware::EntitlementPreviewContext) — are each bounded.
-    #      Impersonation is operator-gated at its start and cannot be minted
-    #      on demand. A preview is operator-gated at its start too: only a
-    #      colonel can start one. Its end has a limit on the rate, and is not
-    #      one write for each preview: the end removes the preview keys from
-    #      the session, and after one write an atomic claim stops a second
-    #      write for the same account and the same preview values for 60
-    #      seconds. The middleware lists the cases with more than one event.
+    #      The impersonation stop cannot be minted on demand: impersonation is
+    #      operator-gated at its start. A preview is operator-gated at its
+    #      start too: only a colonel can start one. Its end has a limit on
+    #      the rate. The end removes the preview keys from the session, and
+    #      an atomic claim that lasts 60 seconds lets one request write the
+    #      event for the same account and the same preview values. It is not
+    #      one write for each preview: the middleware lists the cases with
+    #      more than one event.
     #   2. Anything an unauthenticated caller can trigger, and every
     #      customer's self-service action (an op called with `self_service:
     #      true`, or a customer-facing logic class; the list is in
