@@ -20,7 +20,7 @@ services:
 
   valkey:
     # Same pinned image as docker/compose/docker-compose.simple.yml
-    image: valkey/valkey:8.1-bookworm@sha256:fea8b3e67b15729d4bb70589eb03367bab9ad1ee89c876f54327fc7c6e618571
+    image: valkey/valkey:8.1.13-trixie@sha256:77155c89fcd7fd7a2c129f308630ca0807dc152b913897c7b03e5cfc29197dc0
     network_mode: service:app
     volumes:
       - valkey-data:/data

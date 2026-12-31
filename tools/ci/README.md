@@ -105,7 +105,8 @@ their composite actions.
 |---|---|---|
 | `toolchain` | refuses | installs system packages as root |
 | `docker up` | nothing to do when `docker info` answers; refuses to start a daemon | starts `dockerd` in the job container unless one answers |
-| `services up <name>...` | `docker compose -f compose.test.yml up --wait -d <name>...`, with `-f compose.e2e.yml` as well when a name is defined there | the same, after `sysctl vm.overcommit_memory=1` |
+| `services up <name>...` | `docker compose -f compose.test.yml up --wait -d <name>...`, with `-f compose.e2e.yml` as well when a name is defined there | the same, after `sysctl vm.overcommit_memory=1`. In both, `VALKEY_LINE=9.2` runs Valkey on that line of `docker/valkey-versions.conf` and checks the version that the server reports |
+| `valkey-image <line>` | prints the image of that line of `docker/valkey-versions.conf` | the same |
 | `prepare [<step>...]` | refuses | the named steps, or all four: removes group and other write access from the checkout root and the directories above it where the job's user owns them, seeds `etc/`, rewrites the checkout's `.bundle/config` and installs gems, installs node modules |
 | `lane <lane> [<overlay>]` | runs the lane | runs the lane |
 | `rubocop` | runs RuboCop through the bundle | the same |

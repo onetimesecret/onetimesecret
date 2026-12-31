@@ -1295,6 +1295,11 @@ ruby-billing-lanes billing-integration - -
 ruby-billing-lanes full-sqlite billing -
 ruby-billing-lanes full-pg billing postgres
 ruby-billing-lanes full-pg-agnostic billing postgres
+valkey-lanes unit - -
+valkey-lanes api - -
+valkey-lanes simple - -
+valkey-lanes disabled - -
+valkey-lanes full-sqlite - -
 ruby-migration-lanes migrations-sqlite - -
 ruby-migration-lanes migrations-pg - postgres
 ruby-preview-lanes unit - -

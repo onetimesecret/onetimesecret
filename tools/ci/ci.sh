@@ -6,6 +6,7 @@
 #   bin/ci toolchain                install the tools a lane job needs (GitLab CI only)
 #   bin/ci docker up                start a Docker daemon in the job unless one answers
 #   bin/ci services up <name>...    start test services from compose.test.yml
+#   bin/ci valkey-image <line>      print the image of a line of docker/valkey-versions.conf
 #   bin/ci prepare [<step>...]      checkout modes, etc/, bundle and pnpm installs (GitLab CI only)
 #   bin/ci lane <lane> [<overlay>]  run tests/lanes/run <lane> with the CI log profile
 #   bin/ci rubocop                  RuboCop over the tree, results in tmp/rubocop_results.json
@@ -55,6 +56,7 @@ case "$command" in
   toolchain) exec "${BASH:-bash}" "${HERE}/toolchain.sh" "$@" ;;
   docker) exec "${BASH:-bash}" "${HERE}/docker.sh" "$@" ;;
   services) exec "${BASH:-bash}" "${HERE}/services.sh" "$@" ;;
+  valkey-image) exec "${BASH:-bash}" "${HERE}/valkey-image.sh" "$@" ;;
   prepare) exec "${BASH:-bash}" "${HERE}/prepare.sh" "$@" ;;
   lane) exec "${BASH:-bash}" "${HERE}/lane.sh" "$@" ;;
   rubocop) exec "${BASH:-bash}" "${HERE}/rubocop.sh" "$@" ;;

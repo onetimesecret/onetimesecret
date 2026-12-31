@@ -61,6 +61,16 @@ ci_compose_services() { # <compose file>
   ' "$1"
 }
 
+# The image of one line of docker/valkey-versions.conf, or nothing. A line
+# that is not complete gives nothing too.
+ci_valkey_image() { # <line>
+  awk -v line="$1" '
+    $1 == line && $3 ~ /^[0-9]+\.[0-9]+\.[0-9]+-trixie$/ && $4 ~ /^sha256:[0-9a-f]+$/ && length($4) == 71 {
+      print "ghcr.io/valkey-io/valkey:" $3 "@" $4
+    }
+  ' "${CI_REPO_ROOT}/docker/valkey-versions.conf"
+}
+
 # Sets CI_COMPOSE_ARGS for the named services: compose.test.yml, and
 # compose.e2e.yml when one of them is defined there. The two files share the
 # project name ots-test, so one compose call starts and reports the services
