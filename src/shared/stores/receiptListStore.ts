@@ -4,6 +4,7 @@ import { responseSchemas } from '@/schemas/api/v3/responses';
 import type { Receipt, ReceiptList, ReceiptListDetails } from '@/schemas/shapes/v3/receipt';
 import { useApi } from '@/shared/composables/useApi';
 import { gracefulParse } from '@/utils/schemaValidation';
+import { createEventHook } from '@vueuse/core';
 import type { AxiosRequestConfig } from 'axios';
 import { defineStore, PiniaCustomProperties } from 'pinia';
 import { computed, inject, ref, shallowReactive, type Ref } from 'vue';
@@ -62,6 +63,8 @@ export type ReceiptListStore = {
   refreshOnWorkspaceEntry: (force?: boolean) => Promise<void>;
   refreshForWorkspaceLayout: () => Promise<void>;
   updateMemo: (id: string, memo: string) => Promise<void>;
+  onLateCreation: (listener: (id: string) => void) => void;
+  trackLateCreation: () => (id: string) => void;
   trackBurn: (id: string) => (receipt: Receipt) => void;
   pendingMemoFor: (id: string) => string | undefined;
   memoSaveFor: (id: string) => Readonly<MemoSave> | undefined;
@@ -180,6 +183,16 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   const listWriteCutoff = ref(0);
   const lastFailedRead = ref(0);
   let pendingListUpdates = new Set<PendingListUpdates>();
+  // A form can finish after Back has mounted a different dashboard. Notify
+  // only current listeners, and never carry an ID across an account reset.
+  const lateCreation = createEventHook<string>();
+  function trackLateCreation() {
+    const pendingLists = pendingListUpdates;
+    return (id: string) => {
+      if (pendingLists === pendingListUpdates) void lateCreation.trigger(id);
+    };
+  }
+
   // Keep dispatched saves ordered even when the receipt cache is reset.
   const memoSaveTails = new Map<string, Promise<unknown>>();
   // A reopened editor can keep the save it started from even after success
@@ -485,6 +498,8 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     refreshOnWorkspaceEntry,
     refreshForWorkspaceLayout,
     updateMemo,
+    onLateCreation: lateCreation.on,
+    trackLateCreation,
     trackBurn,
     pendingMemoFor,
     memoSaveFor,
