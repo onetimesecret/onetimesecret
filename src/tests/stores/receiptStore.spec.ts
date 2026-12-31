@@ -972,6 +972,87 @@ describe('receiptStore', () => {
         expect(store.record).toEqual(liveRecord);
         expect(markReceiptBurned).not.toHaveBeenCalled();
       });
+
+      // The server refuses the receipt to this guest, so the view has no
+      // receipt in the store. It asks for the burn with `unseen`.
+      describe('for a view with no receipt', () => {
+        const testKey = mockReceiptRecord.key;
+        const endpoint = `/api/v3/guest/receipt/${testKey}/burn`;
+
+        beforeEach(() => {
+          store.setApiMode('public');
+        });
+
+        it('burn() sends the request and gives the answer', async () => {
+          const markReceiptBurned = vi.spyOn(useLocalReceiptStore(), 'markReceiptBurned');
+          axiosMock?.onPost(endpoint).reply(200, outcome);
+
+          const result = await store.burn(testKey, 'a passphrase', { unseen: true });
+
+          expect(axiosMock?.history.post.map((request) => JSON.parse(request.data))).toEqual([
+            { passphrase: 'a passphrase', continue: true },
+          ]);
+          expect(result).toEqual(outcome);
+          expect(markReceiptBurned).toHaveBeenCalledWith(testKey);
+          expect(store.record).toBeNull();
+          expect(store.details).toBeNull();
+        });
+
+        it('burn() sends no request for a view that did not ask for it', async () => {
+          await expect(store.burn(testKey)).rejects.toThrow('Cannot burn this receipt');
+
+          expect(axiosMock?.history.post).toHaveLength(0);
+        });
+
+        it('burn() changes no receipt that the store has', async () => {
+          const other: Receipt = {
+            ...mockReceiptRecord,
+            key: 'other',
+            identifier: 'other',
+            burned: null,
+            state: 'new',
+          };
+          store.record = other;
+          store.details = mockReceiptDetails;
+          axiosMock?.onPost(endpoint).reply(200, outcome);
+
+          await store.burn(testKey, undefined, { unseen: true });
+
+          expect(store.record).toEqual(other);
+          expect(store.details).toEqual(mockReceiptDetails);
+        });
+
+        it('burn() gives no answer to a view that went away', async () => {
+          const markReceiptBurned = vi.spyOn(useLocalReceiptStore(), 'markReceiptBurned');
+          let finish!: (response: [number, unknown]) => void;
+          const pending = new Promise<[number, unknown]>((resolve) => {
+            finish = resolve;
+          });
+          axiosMock?.onPost(endpoint).reply(() => pending);
+
+          const request = store.burn(testKey, undefined, { unseen: true });
+          store.$reset();
+          finish([200, outcome]);
+
+          await expect(request).resolves.toBeUndefined();
+          // The secret is burned, so the list of this browser shows it.
+          expect(markReceiptBurned).toHaveBeenCalledWith(testKey);
+        });
+
+        it('burn() takes the receipt from an answer that has one', async () => {
+          const answer = {
+            success: true,
+            record: { ...mockBurnedReceiptRecordRaw, key: testKey },
+            details: mockBurnedReceiptDetailsRaw,
+          };
+          axiosMock?.onPost(endpoint).reply(200, answer);
+
+          const result = await store.burn(testKey, undefined, { unseen: true });
+
+          expect(result).toHaveProperty('record');
+          expect(store.record).toMatchObject({ state: 'burned', is_burned: true });
+        });
+      });
     });
 
     describe('authenticated mode unaffected by guest route errors', () => {

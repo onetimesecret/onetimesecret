@@ -80,6 +80,14 @@ describe('BurnSecret: a burn answered with no receipt', () => {
     expect(axiosMock.history.get).toHaveLength(1);
   });
 
+  it('offers no link to the receipt page, which the server refuses', async () => {
+    const wrapper = await confirmBurn(guestBurnReceiptRouteOff.body);
+
+    // The test setup stubs RouterLink. The one link left goes to the home page.
+    const links = wrapper.findAll('a, router-link-stub').map((link) => link.attributes('to'));
+    expect(links).toEqual(['/']);
+  });
+
   it('gives the status badge a burned receipt', async () => {
     await confirmBurn(guestBurnReceiptRouteOff.body);
 
