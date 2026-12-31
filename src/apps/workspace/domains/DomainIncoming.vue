@@ -286,7 +286,7 @@ watch(canManageIncoming, allowed => {
           </div>
           <fieldset
             v-else
-            :disabled="needsReload"
+            :disabled="needsReload || incomingLoading"
             class="min-w-0">
             <DomainIncomingConfigForm
               :key="reloadCount"

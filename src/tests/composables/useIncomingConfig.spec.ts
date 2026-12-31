@@ -416,6 +416,51 @@ describe('useIncomingConfig (single-state, plaintext)', () => {
   // -------------------------------------------------------------------------
 
   describe('discardChanges()', () => {
+    it.each([false, true])('checks the saved status after losing the reply to setting enabled=%s', async (enabled) => {
+      const record = { ...mockSingleRecipientConfigResponse.record, enabled };
+      mockGetConfig.mockResolvedValueOnce({ record: { ...record, enabled: !enabled } })
+        .mockResolvedValue({ record });
+      const editor = useIncomingConfig('example');
+      await editor.initialize();
+      editor.updateEnabled(enabled);
+      mockPutConfig.mockRejectedValueOnce(new Error('Reply lost'));
+      expect(await editor.saveConfig({ immediate: 'enabled' })).toBe(false);
+
+      await editor.discardChanges();
+
+      expect(mockGetConfig).toHaveBeenCalledTimes(2);
+      expect(mockPutConfig).toHaveBeenCalledTimes(1);
+      expect(editor.formState.value.enabled).toBe(enabled);
+      expect(editor.savedFormState.value?.enabled).toBe(enabled);
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+      expect(editor.error.value).toBeNull();
+    });
+
+    it('keeps an unconfirmed pause visible until Discard can check the saved status', async () => {
+      mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
+      const editor = useIncomingConfig('example');
+      await editor.initialize();
+      editor.updateEnabled(false);
+      mockPutConfig.mockRejectedValueOnce(new Error('Unavailable'));
+      await editor.saveConfig({ immediate: 'enabled' });
+
+      mockGetConfig.mockRejectedValue(new Error('Still offline'));
+      const check = editor.discardChanges();
+      expect(editor.error.value).not.toBeNull();
+      await check;
+      expect(editor.error.value?.message).toBe('Still offline');
+      expect(editor.formState.value.enabled).toBe(false);
+      expect(editor.savedFormState.value?.enabled).toBe(true);
+      expect(editor.hasUnsavedChanges.value).toBe(true);
+
+      mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
+      await editor.discardChanges();
+      expect(editor.formState.value.enabled).toBe(true);
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+      expect(editor.error.value).toBeNull();
+      expect(mockPutConfig).toHaveBeenCalledTimes(1);
+    });
+
     it('restores formState to the last saved snapshot', async () => {
       mockGetConfig.mockResolvedValue(mockSingleRecipientConfigResponse);
       const composable = useIncomingConfig('dom_test_123');
