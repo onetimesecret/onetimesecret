@@ -390,6 +390,7 @@ export function useEmailConfig(domainExtId: string) {
     // A different sender can have the same display name. Keep the draft
     // and its original precondition even if the conflict response was lost.
     if (config && original && config.created_at.getTime() / 1000 !== original.created_at) {
+      emailConfig.value = config;
       notifications.show(t('api.domains.errors.sender_changed'), 'error', 'top');
       // Already reported. Do not replace this message with the transport error.
       return undefined;
@@ -619,6 +620,9 @@ export function useEmailConfig(domainExtId: string) {
    */
   const discardChanges = () => {
     if (!isSaving.value && !needsSaveCheck.value && savedFormState.value) {
+      // Confirmation can discover a replacement while the draft is still
+      // visible. Discard must show the sender the next edit will compare.
+      if (emailConfig.value) savedFormState.value = configToFormState(emailConfig.value);
       formState.value = { ...savedFormState.value };
       original = emailConfig.value && snapshot(emailConfig.value);
     }

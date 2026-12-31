@@ -1400,6 +1400,36 @@ describe('useEmailConfig', () => {
       );
     });
 
+    it('uses the same replacement for Discard and the next name edit after a pending check', async () => {
+      const replacement = {
+        ...mockEmailConfigData, from_name: 'Replacement', created_at: new Date('2025-01-02T00:00:00Z'),
+      };
+      mockGetEmailConfig
+        .mockResolvedValueOnce(mockEmailConfigData)
+        .mockRejectedValueOnce(new Error('Offline'))
+        .mockResolvedValue(replacement);
+      mockPatchEmailConfig.mockRejectedValueOnce(new Error('Network error'));
+      mockValidateEmailConfig.mockResolvedValueOnce({ record: mockPendingConfig });
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.from_name = 'Draft';
+      await editor.saveConfig();
+      expect(editor.needsSaveCheck.value).toBe(true);
+      const check = editor.validateDomain();
+      await vi.advanceTimersByTimeAsync(3000);
+      await check;
+      await editor.retrySaveCheck();
+      expect(editor.formState.value.from_name).toBe('Draft');
+      editor.discardChanges();
+      expect(editor.formState.value.from_name).toBe('Replacement');
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+      editor.formState.value.from_name = 'Reviewed';
+      await editor.saveConfig();
+      expect(mockPatchEmailConfig).toHaveBeenLastCalledWith('dm-ext-123', {
+        from_name: 'Reviewed', expected: { created_at: 1735776000, from_name: 'Replacement' },
+      });
+    });
+
     it('waits for the save check before a poll refreshes the form', async () => {
       const elsewhere = { ...mockEmailConfigData, reply_to: 'updated@example.com' };
       mockGetEmailConfig
