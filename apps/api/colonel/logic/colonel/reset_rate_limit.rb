@@ -81,20 +81,22 @@ module ColonelAPI
           )
         end
 
-        # The same INTERLOCK for the 'login' limiter of the caller's own account.
-        # That limiter bounds guesses of the password that the step-up asks for
-        # (simple-mode sign-in, POST /auth/reauth and POST /auth/link-sso), so a
-        # session that clears it can guess without a limit elsewhere and then
-        # elevate. Any other account's sign-in limiter stays resettable: that is
-        # the support case.
+        # The same refusal for the 'login' limiter of the caller's own account. On
+        # simple-mode sign-in, POST /auth/reauth and POST /auth/link-sso it bounds
+        # guesses of the password that the step-up also asks for. Any other
+        # account's sign-in limiter stays resettable: that is the support case.
+        #
+        # The message names the address as the limiter keys on it, in lower case,
+        # and both lockouts: the CLI prints the exact keys of the subject only.
         def refuse_self_login_reset!
           return unless kind == 'login' && own_login_subject?
 
           raise_form_error(
             'Refusing to clear the sign-in rate limiter of your own account over the API; ' \
             'a leaked colonel cookie could otherwise guess the account password without a ' \
-            'limit. Ask another colonel to clear it, or use the CLI ' \
-            "(bin/ots ratelimit keys login #{subject}).",
+            'limit on sign-in. Ask another colonel to clear it, or use the CLI: ' \
+            "bin/ots ratelimit keys login #{cust.email.to_s.downcase} for the account lockout, " \
+            'and the same with :<masked IP> after the address for the lockout of one client.',
             field: :subject,
           )
         end
@@ -105,7 +107,9 @@ module ColonelAPI
         # key and one that stops at a colon inside the address matches them all.
         # Compared in normalized form because the limiter's callers do not all
         # key on the same form: sign-in uses the submitted address in lower case,
-        # the /auth routes use the address as the account stores it.
+        # the /auth routes use the address as the account stores it. A full-mode
+        # accounts row whose address differs from the customer's (the drift that
+        # `customers doctor` reports) is not compared.
         def own_login_subject?
           own = OT::Utils.normalize_email(cust&.email)
           return false if own.empty?

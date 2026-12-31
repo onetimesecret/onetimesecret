@@ -174,6 +174,11 @@ RSpec.describe ColonelAPI::Logic::Colonel::ResetRateLimit do
     it_behaves_like 'a refused self-reset', 'colonel@example.com:no-client-ip'
     it_behaves_like 'a refused self-reset', 'colonel@example.com:2001:db8'
 
+    it 'names the address in lower case and both lockouts in the refusal' do
+      expect { login_reset_logic('Colonel@Example.com').raise_concerns }
+        .to raise_error(Onetime::FormError, /keys login colonel@example\.com for the account lockout.*:<masked IP>/)
+    end
+
     context 'when the subject is another Unicode spelling of the address' do
       let(:own_email) { "jos\u00E9.strasse@example.com" }
 
