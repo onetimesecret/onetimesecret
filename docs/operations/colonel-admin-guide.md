@@ -408,6 +408,14 @@ lockout in a loop and defeat the bucket. Two paths remain:
   stays reachable while that colonel's destructive, handle-resolve or elevation
   bucket is exhausted.
 
+The same refusal applies to the `login` limiter of your own account, which bounds
+guesses of the password that step-up asks for. A `subject` that names your own
+email address, alone or with an IP address after it, gets a 422. Another colonel
+can clear it for you, or use the commands that `bin/ots ratelimit keys login
+<email>` prints. Those cover the lockout for the account. For the lockout of one
+client address, give `<email>:<masked IP>` as the subject. You can still clear the
+`login` limiter of any other account.
+
 `bin/ots ratelimit inspect <kind> <extid>` shows the current counter and lockout
 TTL.
 

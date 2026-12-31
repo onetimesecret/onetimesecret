@@ -53,6 +53,7 @@ module ColonelAPI
           )
 
           refuse_self_colonel_reset!
+          refuse_self_login_reset!
         end
 
         # INTERLOCK (#4329 review): a colonel may not clear their OWN colonel_*
@@ -64,10 +65,10 @@ module ColonelAPI
         # the surface. Self-clearing any of them from a cookie turns the bucket into
         # a no-op — brute-force elevation, reset, repeat — so recovery of one's own
         # colonel lockout is CLI-only (shell access is the higher bar the registry
-        # already documents). Resetting a PEER colonel's bucket, or any non-colonel
-        # limiter, is unaffected: that is the operator-recovery use case. The
-        # confirmation token here is caller-supplied (kind:subject) and proves
-        # nothing, so this guard — not the token — is what stops the loop.
+        # already documents). Resetting a PEER colonel's bucket is unaffected: that
+        # is the operator-recovery use case. The confirmation token here is
+        # caller-supplied (kind:subject) and proves nothing, so this guard — not
+        # the token — is what stops the loop.
         def refuse_self_colonel_reset!
           return unless kind.start_with?('colonel_')
           return unless subject == cust&.extid.to_s
@@ -78,6 +79,39 @@ module ColonelAPI
             "from the CLI instead (bin/ots ratelimit keys #{kind} #{subject}).",
             field: :subject,
           )
+        end
+
+        # The same INTERLOCK for the 'login' limiter of the caller's own account.
+        # That limiter bounds guesses of the password that the step-up asks for
+        # (simple-mode sign-in, POST /auth/reauth and POST /auth/link-sso), so a
+        # session that clears it can guess without a limit elsewhere and then
+        # elevate. Any other account's sign-in limiter stays resettable: that is
+        # the support case.
+        def refuse_self_login_reset!
+          return unless kind == 'login' && own_login_subject?
+
+          raise_form_error(
+            'Refusing to clear the sign-in rate limiter of your own account over the API; ' \
+            'a leaked colonel cookie could otherwise guess the account password without a ' \
+            'limit. Ask another colonel to clear it, or use the CLI ' \
+            "(bin/ots ratelimit keys login #{subject}).",
+            field: :subject,
+          )
+        end
+
+        # Whether this reset would delete a sign-in limiter key of the caller's
+        # own account. Reset deletes `login:*:{subject}` and the keys that match
+        # `login:*:{subject}:*`, so a subject of "{email}:{ip}" names one per-IP
+        # key and one that stops at a colon inside the address matches them all.
+        # Compared in normalized form because the limiter's callers do not all
+        # key on the same form: sign-in uses the submitted address in lower case,
+        # the /auth routes use the address as the account stores it.
+        def own_login_subject?
+          own = OT::Utils.normalize_email(cust&.email)
+          return false if own.empty?
+
+          named = OT::Utils.normalize_email(subject.scrub)
+          named == own || named.start_with?("#{own}:") || own.start_with?("#{named}:")
         end
 
         def process
