@@ -102,14 +102,44 @@ RSpec.describe V3::Logic::Secrets::ListReceipts, type: :integration do
     end
   end
 
+  {
+    'received' => %w[revealed revealed_receipts],
+    'viewed' => %w[previewed pending_receipts],
+  }.each do |legacy, (canonical, group)|
+    context "with a #{legacy} receipt alongside a new one" do
+      let(:older) { create_pair.first }
+      let(:fresh) { create_pair.first }
+      let(:time) { fresh.secret_expiration - 1 }
+
+      before { older.state!(legacy) }
+
+      it "returns #{canonical} in the list and its group", :aggregate_failures do
+        result = list_at(time)
+        rows   = result['records'].to_h { |row| [row[:identifier], row] }
+        expect(result['count']).to eq(2)
+        expect(rows.fetch(older.identifier)[:state]).to eq(canonical)
+        expect(rows.fetch(fresh.identifier)[:state]).to eq('new')
+        expect(result['details'].fetch(group)).to include(rows.fetch(older.identifier))
+        expect(result['details']['pending_receipts']).to include(rows.fetch(fresh.identifier))
+      end
+
+      it 'leaves the stored state and V2 response unchanged', :aggregate_failures do
+        list_at(time)
+        expect(Onetime::Receipt.load(older.identifier).state).to eq(legacy)
+        expect(list_at(time, version: V2)['records'].map { |row| row[:state] }).to contain_exactly(legacy, 'new')
+      end
+    end
+  end
+
   %w[revealed received burned orphaned].each do |state|
     it "preserves a #{state} outcome after the deadline" do
       receipt, secret = create_pair
       receipt.state!(state)
       secret.dbclient.del(secret.dbkey)
 
-      row = list_at(receipt.secret_expiration + 1)['records'].fetch(0)
-      expect(row).to include(state: state, is_expired: false, is_destroyed: true)
+      row      = list_at(receipt.secret_expiration + 1)['records'].fetch(0)
+      expected = state == 'received' ? 'revealed' : state
+      expect(row).to include(state: expected, is_expired: false, is_destroyed: true)
     end
   end
 end
