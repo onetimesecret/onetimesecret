@@ -44,6 +44,7 @@ function validateMemo(value: string, source: RecentSecretRecord['source']): Memo
 export type MemoConflict =
   | { kind: 'pending' }
   | { kind: 'failed' }
+  | { kind: 'unconfirmed' }
   | { kind: 'changed'; memo: string };
 
 /** Compare the draft with the text it started from and the latest receipt. */
@@ -97,9 +98,14 @@ function useMemoDraft(record: () => RecentSecretRecord, save: (id: string, memo:
     if (!hasEdit.value) return undefined;
     const refresh = record().memoRefresh;
     if (refresh === 'pending') return { kind: refresh };
-    if (retryMatchesList.value) return { kind: 'failed' };
+    if (retryMatchesList.value) return { kind: 'unconfirmed' };
     const memo = conflictingMemo.value;
     if (memo !== undefined) return { kind: 'changed', memo };
+
+    // A failed save reopens the draft before the list necessarily sees
+    // another tab's edit. Leaving the field must not retry that write.
+    const retrying = memoAtOpen.value === undefined && record().failedMemo !== undefined;
+    if (retrying) return { kind: 'unconfirmed' };
     return refresh === 'failed' ? { kind: refresh } : undefined;
   });
 

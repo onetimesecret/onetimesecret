@@ -228,6 +228,21 @@ describe('SecretLinksTableRowConsole share link (M10)', () => {
     vi.unstubAllGlobals();
   });
 
+  it('hides the receipt watermark while the editor is open below the receipt details', async () => {
+    const wrapper = mountRow(createRecord({ shortid: 'j8ma', memo: 'Handoff' }));
+    const button = 'button[class~="group/memo"]';
+    expect(wrapper.text()).toContain('j8ma');
+    await wrapper.get(button).trigger('click');
+
+    const input = wrapper.get('input[type="text"]');
+    const time = wrapper.get('time').element;
+    expect(time.compareDocumentPosition(input.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(wrapper.text()).not.toContain('j8ma');
+    await input.trigger('keydown', { key: 'Escape' });
+    expect(wrapper.text()).toContain('j8ma');
+    wrapper.unmount();
+  });
+
   it('offers copy and open when the secret identifier is in memory', async () => {
     const wrapper = mountRow(createRecord());
 
@@ -899,7 +914,8 @@ describe.each([
     await wrapper.get(memoButton).trigger('click');
 
     // The placeholder is not a name: it is gone once the input has text.
-    expect(wrapper.get(memoInput).attributes('aria-label')).toBe('web.LABELS.edit_memo');
+    const input = wrapper.get<HTMLInputElement>(memoInput).element;
+    expect(input.labels?.[0]?.textContent?.trim()).toBe('web.LABELS.edit_memo');
     wrapper.unmount();
   });
 });

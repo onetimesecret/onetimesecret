@@ -162,18 +162,30 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
     // A failed save puts the input back in place of the memo button. After
     // Enter the button has focus; removing it would leave focus on the page
     // body, and a keyboard user would have to find the row again.
-    it('moves focus into the reopened editor when the save fails with focus on the memo button', async () => {
-      const { wrapper, input } = await openMemo();
+    it('focuses the failed draft and leaves it open without retrying on blur', async () => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
       await input.trigger('keydown', { key: 'Enter' });
       await wrapper.vm.$nextTick();
       expect(document.activeElement).toBe(wrapper.get(memoButton).element);
 
-      await wrapper.setProps({ record: { ...record, failedMemo: 'changed memo' } });
+      const failed = { ...record, source: 'api' as const, failedMemo: 'changed memo' };
+      await wrapper.setProps({ record: failed });
       await wrapper.vm.$nextTick();
 
       const reopened = wrapper.get<HTMLInputElement>(memoInput);
       expect(reopened.element.value).toBe('changed memo');
       expect(document.activeElement).toBe(reopened.element);
+
+      // Another tab can save a new memo before this tab refreshes.
+      outside.focus();
+      await wrapper.vm.$nextTick();
+      expect(onUpdateMemo).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(outside);
+      expect(wrapper.get<HTMLInputElement>(memoInput).element.value).toBe('changed memo');
+      const notice = wrapper.get('[role="status"][id]');
+      expect(reopened.attributes('aria-describedby')).toBe(notice.attributes('id'));
+      expect(notice.text()).toContain('web.receipt.memo_save_unconfirmed');
+      expect(notice.text()).toContain('web.receipt.memo_save_again');
     });
 
     it.each(['Enter', 'Escape', 'Save', 'Cancel'])(
