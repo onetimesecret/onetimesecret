@@ -117,6 +117,21 @@ function readBurnAnswer(data: unknown) {
   return answer;
 }
 
+/** A burn answer with no receipt: the outcome of the burn and no more. */
+type BurnOutcome = Exclude<ReturnType<typeof readBurnAnswer>, { record: unknown }>;
+
+/**
+ * Options of a burn.
+ */
+export interface BurnOptions {
+  /**
+   * The view has no receipt: the server refuses the receipt to this guest.
+   * The store then checks no state before the request, and the server alone
+   * decides if the burn is permitted.
+   */
+  unseen?: boolean;
+}
+
 /**
  * Type definition for ReceiptStore.
  */
@@ -135,7 +150,7 @@ export type ReceiptStore = {
   init: () => { isInitialized: boolean };
   fetch: (key: string) => Promise<void>;
   refreshOutcome: (key: string, options: { passive: boolean }) => Promise<void>;
-  burn: (key: string, passphrase?: string) => Promise<void>;
+  burn: (key: string, passphrase?: string, options?: BurnOptions) => Promise<void>;
   setApiMode: (mode: ApiMode) => void;
   $reset: () => void;
 } & PiniaCustomProperties;
@@ -332,16 +347,42 @@ export const useReceiptStore = defineStore('receipt', () => {
   }
 
   /**
+   * Takes a burn answer with no receipt: the secret is burned. The view keeps
+   * the receipt that it read before, as burned, and takes the details from
+   * the answer. An unseen burn has no receipt to keep, and it is not about a
+   * receipt that the store may have.
+   *
+   * @returns The answer, or undefined after another fetch or reset
+   */
+  function takeBurnOutcome(
+    answer: BurnOutcome,
+    view: { current: boolean; unseen: boolean },
+    updateList: (row?: Receipt) => void
+  ) {
+    const shown = view.current && !view.unseen ? record.value : null;
+    const row = shown ? asBurned(shown) : undefined;
+    updateList(row);
+    if (row) {
+      record.value = row;
+      details.value = answer.details;
+      return answer;
+    }
+
+    return view.current && view.unseen ? answer : undefined;
+  }
+
+  /**
    * Burns (destroys) receipt identified by key.
    * Validates current state allows burning via canBurn.
    * Updates store state with validated response.
    *
    * @param key - Receipt identifier
    * @param passphrase - Optional passphrase required for some secrets
+   * @param options - `unseen` for a view with no receipt (see BurnOptions)
    * @returns The parsed response, or undefined when the burn succeeded after
    *   another fetch or reset. The response has no `record` for a guest while
    *   the guest receipt route is off: the store then keeps the receipt that
-   *   it has, as burned.
+   *   it has, as burned. An `unseen` burn has no receipt to keep.
    * @throws {ApplicationError} When receipt cannot be burned
    * @throws {SupersededBurnError} When the request fails after another fetch
    *   or reset. Its `cause` is the request's error.
@@ -349,8 +390,8 @@ export const useReceiptStore = defineStore('receipt', () => {
    * @throws In production, throws generic error on schema failure after logging
    * @throws {AxiosError} When request fails
    */
-  async function burn(key: string, passphrase?: string) {
-    if (!canBurn.value) {
+  async function burn(key: string, passphrase?: string, options: BurnOptions = {}) {
+    if (!options.unseen && !canBurn.value) {
       throw createError('Cannot burn this receipt', 'human', 'error');
     }
 
@@ -379,18 +420,10 @@ export const useReceiptStore = defineStore('receipt', () => {
     }
 
     // The answer has no receipt for a guest while the guest receipt route is
-    // off. The secret is burned. The view keeps the receipt that it read
-    // before, as burned, and takes the details from the answer.
+    // off. The secret is burned.
     if (!('record' in answer)) {
-      const shown = version === fetchVersion ? record.value : null;
-      const row = shown ? asBurned(shown) : undefined;
-      updateList(row);
-      if (!row) return;
-
-      record.value = row;
-      details.value = answer.details;
-
-      return answer;
+      const view = { current: version === fetchVersion, unseen: !!options.unseen };
+      return takeBurnOutcome(answer, view, updateList);
     }
 
     // A confirmed burn still belongs to the list after Back. Never write
