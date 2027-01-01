@@ -2,9 +2,10 @@
 #
 # frozen_string_literal: true
 
-# Delivered credential email integration: verified domain ownership plus
-# active target-account membership retains tenant reset links and redemption.
-# An unrelated recipient receives canonical links and canonical branding.
+# Delivered credential email integration: a verified domain, an active
+# membership of the target account and an account that was created on that
+# domain retain tenant reset links and redemption. Every other recipient
+# receives canonical links and canonical branding.
 # Run: tests/lanes/run full-pg-agnostic --only apps/web/auth/spec/integration/full/public_host_email_link_spec.rb
 
 require_relative '../../spec_helper'
@@ -74,11 +75,15 @@ RSpec.describe 'delivered email links use the public host (#4221)', type: :integ
     domain
   end
 
+  # The domain the recipient's account was created on, if any.
+  let(:signup_domain) { tenant }
+
   before do
     if authorized_recipient
       organization = @fixtures.first[0]
       customer = Onetime::Customer.find_by_extid(auth_db[:accounts].where(id: account_id).get(:external_id))
       organization.add_members_instance(customer, through_attrs: { role: 'member', status: 'active' })
+      customer.signup_domain_id!(signup_domain.identifier) if signup_domain
     end
     # The delivery seam. Auth::Config::Email::Delivery's send_email hook hands
     # Rodauth's rendered Mail object to the publisher as a plain hash; capturing
@@ -217,6 +222,53 @@ RSpec.describe 'delivered email links use the public host (#4221)', type: :integ
 
       expect(URI.parse(reset_link).host).to eq(URI.parse(Auth::PublicHost.canonical_base_url).host)
       expect(delivered_email[:subject].to_s).to include(Auth::PublicHost.canonical_host)
+      expect(delivered_email[:body].to_s).not_to include(tenant_domain)
+    end
+  end
+
+  # Membership does not say that the account belongs to the organization: an
+  # invited person, or the owner, usually signed up on the main site.
+  describe 'a member whose account was not created on the domain' do
+    let(:signup_domain) { nil }
+
+    def expect_canonical_reset_mail
+      expect(URI.parse(reset_link).host).to eq(URI.parse(Auth::PublicHost.canonical_base_url).host)
+      expect(delivered_email[:subject].to_s).to include(Auth::PublicHost.canonical_host)
+      expect(delivered_email[:subject].to_s).not_to include(tenant_domain)
+      expect(delivered_email[:body].to_s).not_to include(tenant_domain)
+    end
+
+    it 'gets the link and the branding of the main site behind a proxy', :aggregate_failures do
+      request_password_reset(host: origin_host, forwarded: tenant_domain)
+      expect_canonical_reset_mail
+    end
+
+    it 'gets the link and the branding of the main site with the domain in Host', :aggregate_failures do
+      request_password_reset(host: tenant_domain)
+      expect_canonical_reset_mail
+    end
+
+    context 'when the account was created on another custom domain' do
+      let(:signup_domain) { instance_double(Onetime::CustomDomain, identifier: "other-#{run_id}") }
+
+      it 'gets the link and the branding of the main site', :aggregate_failures do
+        request_password_reset(host: tenant_domain)
+        expect_canonical_reset_mail
+      end
+    end
+  end
+
+  # DomainStrategy serves the request as the main site then, but the host the
+  # browser asked for is still in the env (Rack::DetectHost).
+  describe 'when custom domains are off' do
+    it 'does not build the link on a registered domain', :aggregate_failures do
+      OT.conf.get('features')['domains'] = OT.conf.get('features.domains').merge('enabled' => false)
+      Onetime::Middleware::DomainStrategy.initialize_from_config
+
+      request_password_reset(host: origin_host, forwarded: tenant_domain)
+
+      expect(last_request.env[Rack::DetectHost.result_field_name]).to eq(tenant_domain)
+      expect(URI.parse(reset_link).host).to eq(URI.parse(Auth::PublicHost.canonical_base_url).host)
       expect(delivered_email[:body].to_s).not_to include(tenant_domain)
     end
   end

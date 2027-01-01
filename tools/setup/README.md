@@ -27,7 +27,14 @@ It leaves custom hook directories and unrelated hooks alone. For a custom
 hook, forward both Git arguments and the complete ref list on stdin to
 each check and stop the push if any check fails.
 
-Fetch internal `main` or `develop` before pushing a new audit branch.
+Fetch internal `main` or `develop` before pushing a new audit branch, or
+one that was rebased. In a single-branch clone, name the tracking ref,
+because `git fetch origin main` alone does not update it:
+
+```sh
+git fetch origin main:refs/remotes/origin/main
+```
+
 Allowed changes are under `docs/security/` and `.github/security-review/`,
 plus `AGENTS.md` and `scripts/sync-internal-downstream.sh`. For a downstream
 sync, fetch the matching application branch first. The guard checks for

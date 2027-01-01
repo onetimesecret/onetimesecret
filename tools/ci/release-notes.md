@@ -1,5 +1,9 @@
 Release vX.Y.Z
 
+Security: <none, low, moderate, high or critical>
+Affects: <Affected installations and versions. Remove this line for none.>
+Upgrade: <steps or no steps>
+
 ### Upgrading a self-hosted instance
 
 <State whether a database migration is required and which earlier upgrade steps still apply.>

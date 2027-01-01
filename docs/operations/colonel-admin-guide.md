@@ -295,13 +295,15 @@ DELETE /api/colonel/elevation   → ends the window early
   password holders would make step-up a no-op for the first N seconds after every
   colonel sign-in, which is the exact condition this control exists to remove.
   MFA as a step-up factor is not implemented.
-- **SSO-only fleets must configure one of two things.** A colonel with no password
-  cannot elevate at all otherwise. Either set
-  `COLONEL_ELEVATION_REAUTH_GRACE` to a non-zero number of seconds, or set
-  `COLONEL_ELEVATION_ENABLED=false` (confirmation still applies). In **full auth
+- **A colonel with no password cannot elevate by default.** For an SSO-only fleet,
+  either set `COLONEL_ELEVATION_REAUTH_GRACE` to a non-zero number of seconds, or
+  set `COLONEL_ELEVATION_ENABLED=false` (confirmation still applies). In **full auth
   mode** the password probe is not reachable from the API layer, so every account
   there counts as password-holding and `recent_auth` is unavailable —
   a full-mode SSO-only fleet uses `COLONEL_ELEVATION_ENABLED=false`.
+  Where password sign-in is offered, such a colonel can instead set a password
+  with the emailed link (**Settings → Security → Set password**). A signed-in
+  session alone cannot set one.
   `GET /api/colonel/elevation` reports `password_available` and `factors` for the
   calling account, so the console can say which of these applies.
 - **The console does not poll this endpoint**, and must not be made to. Every
@@ -467,8 +469,8 @@ The app logs `[system_role] role not in force` with the reason
 `admin_session_expired`. Password re-authentication in the console, or a new
 sign-in, brings the role back. Existing API keys have no sign-in time and are not
 affected, but the account cannot make a new API key or bearer token until then:
-both answer 403. An account with no password cannot add a password or a passkey
-until it has signed in again. The idle bound does none of this, because each
+both answer 403. An account with no password cannot add a passkey until it has
+signed in again. The idle bound does none of this, because each
 request to those routes moves its clock.
 
 **Recovery: re-enter your password, or sign in again.** Either restarts both

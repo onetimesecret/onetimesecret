@@ -60,9 +60,11 @@ reject() {
 # A remote can fetch the public project and push to the internal one.
 bases=()
 public=()
+internal=REMOTE
 while IFS= read -r remote; do
   url=$(git remote get-url "$remote")
   if internal_url "$url"; then
+    internal=$remote
     for branch in main develop; do
       if oid=$(git rev-parse --verify -q "refs/remotes/$remote/$branch^{commit}"); then
         bases+=("$oid")
@@ -72,6 +74,10 @@ while IFS= read -r remote; do
     public+=("$remote")
   fi
 done < <(git remote)
+
+# In a single-branch clone, "git fetch origin main" updates only FETCH_HEAD,
+# so name the tracking ref that the loop above reads.
+fetch_main="git fetch $internal main:refs/remotes/$internal/main"
 
 # Permit only a fast-forward to a fetched public tip or an exact clean
 # merge of that tip into the advertised internal branch.
@@ -104,23 +110,25 @@ while read -r _ new ref old; do
   [[ $new =~ ^0+$ ]] && continue  # deletion
   tip=$(git rev-parse --verify -q "$new^{commit}") || reject "Cannot inspect the proposed commit."
   if [[ $old =~ ^0+$ ]]; then
-    [[ ${#bases[@]} -gt 0 ]] || reject "Fetch internal main or develop before creating a ref."
-    base=$(git merge-base "$tip" "${bases[@]}") || reject "No shared internal base. Fetch main or develop."
+    [[ ${#bases[@]} -gt 0 ]] || reject "Fetch internal main before creating a ref: $fetch_main"
+    base=$(git merge-base "$tip" "${bases[@]}") || reject "No shared internal base. Fetch main: $fetch_main"
   else
     base=$(git rev-parse --verify -q "$old^{commit}") || reject "Fetch the remote branch before updating it."
     is_sync && continue
-    # An audit topic can advance over an already published mirror sync.
-    # Keep the advertised base for rewinds and for the mirrors themselves.
+    # An audit topic can advance over an already published mirror sync, or
+    # be rebased on it. The commits it shares with the internal mirrors are
+    # published, so a rewritten topic is compared as a new one is. Keep the
+    # advertised base for the mirrors themselves.
     if [[ $ref == refs/heads/* && $ref != refs/heads/main && $ref != refs/heads/develop &&
-          ${#bases[@]} -gt 0 ]] && git merge-base --is-ancestor "$base" "$tip"; then
-      if mirror=$(git merge-base "$tip" "${bases[@]}") &&
+          ${#bases[@]} -gt 0 ]] && mirror=$(git merge-base "$tip" "${bases[@]}"); then
+      if ! git merge-base --is-ancestor "$base" "$tip" ||
          ! git merge-base --is-ancestor "$mirror" "$base"; then
         base=$mirror
       fi
     fi
   fi
 
-  # Check the net change (including forced rewinds) and every introduced
+  # Check the net change (including forced rewinds of a mirror) and every introduced
   # commit, even when a later commit reverted the application change.
   git diff --quiet --no-renames "$base" "$tip" -- "${paths[@]}" ||
     reject "Only audit records, review tooling and repository instructions belong here."

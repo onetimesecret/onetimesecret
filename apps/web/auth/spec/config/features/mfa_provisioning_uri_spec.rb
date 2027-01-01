@@ -65,9 +65,9 @@ RSpec.describe 'MFA otp-setup provisioning_uri (issue #3431)' do
       plugin :rodauth do
         db app_db
         enable :base, :json, :login, :logout, :two_factor_base, :otp, :recovery_codes
+        RodauthTestHelper.configure_defaults(self)
         only_json? true
         login_column :email
-        hmac_secret SecureRandom.hex(32)
         otp_issuer 'OneTimeSecret'
         otp_setup_param 'otp_setup'
         otp_setup_raw_param 'otp_raw_secret'

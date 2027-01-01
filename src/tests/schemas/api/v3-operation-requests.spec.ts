@@ -74,6 +74,9 @@ describe('V3 operation requests reflect producer parsing', () => {
     for (const memo of ['', 'updated memo', 'm'.repeat(501)]) {
       expect(requests.updateReceiptRequestSchema.parse({ memo })).toEqual({ memo });
     }
+    const edit = { memo: 'my draft', expected_memo: '' };
+    expect(requests.updateReceiptRequestSchema.parse(edit)).toEqual(edit);
+    expect(requests.updateReceiptRequestSchema.safeParse({ ...edit, expected_memo: null }).success).toBe(false);
     expect(requests.updateReceiptRequestSchema.parse({})).toEqual({});
     expect(requests.updateReceiptRequestSchema.safeParse({ memo: {} }).success).toBe(false);
   });

@@ -25,6 +25,11 @@ module V2::Logic
       def process_params
         @identifier = sanitize_identifier(route_param('identifier'))
         if params['memo']
+          # Compare the saved text verbatim, without sanitizing it a second time.
+          if params.key?('expected_memo') && !params['expected_memo'].is_a?(String)
+            raise_form_error 'Invalid memo', field: 'expected_memo'
+          end
+
           @memo = sanitize_plain_text(params['memo'], max_length: MEMO_MAX_LENGTH, on_error: nil)
           raise_form_error 'Invalid memo', field: 'memo' if memo.nil?
         end
@@ -50,15 +55,21 @@ module V2::Logic
         # V3 inherits this operation; the model owns the conditional write,
         # while success_data retains the safe_dump boundary and wire shape.
         if memo
-          raise OT::MissingSecret unless receipt.update_memo!(memo)
+          raise OT::MissingSecret unless receipt.update_memo!(memo, expected: params['expected_memo'])
 
           # Refresh the response projection, not the write precondition. The
           # atomic model operation already protected lifecycle fields and TTL.
           @receipt = Onetime::Receipt.load(identifier)
           raise OT::MissingSecret if receipt.nil?
+
+          # A queued edit will use the response as its next comparison.
+          # Never acknowledge a different writer's text as our own.
+          memo_conflict!(receipt) if params.key?('expected_memo') && receipt.memo.to_s != memo
         end
 
         success_data
+      rescue Onetime::Receipt::MemoConflict
+        memo_conflict!(Onetime::Receipt.load(identifier))
       end
 
       def success_data
@@ -66,6 +77,17 @@ module V2::Logic
       end
 
       private
+
+      def memo_conflict!(current)
+        raise OT::MissingSecret if current.nil?
+
+        raise_form_error(
+          error_key: 'api.secrets.errors.memo_changed',
+          field: 'memo',
+          error_type: :conflict,
+          details: { memo: current.memo.to_s },
+        )
+      end
 
       # A receipt is filed in the organization its creator acted in
       # (Receipt#org_id), and a request can name any organization the creator

@@ -165,9 +165,9 @@ RSpec.describe 'Onetime::Session::RecentReauth.clear call sites (#4420)', :full_
         plugin :rodauth do
           db app_db
           enable :base, :json, :login, :logout, :webauthn
+          RodauthTestHelper.configure_defaults(self)
           only_json? true
           login_column :email
-          hmac_secret SecureRandom.hex(32)
           webauthn_remove_route 'webauthn-remove'
 
           Auth::Config::Hooks::WebAuthn.configure(self)

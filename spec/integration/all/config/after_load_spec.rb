@@ -214,19 +214,14 @@ RSpec.describe "Onetime boot configuration process", type: :integration do
         Onetime.instance_variable_set(:@instance, nil)
       end
 
-      after(:each) do
-        # Re-run boot! to restore proper state for subsequent tests
-        Onetime.instance_variable_set(:@conf, nil)
-        Onetime.instance_variable_set(:@mode, nil)
-        Onetime.instance_variable_set(:@env, nil)
-        Onetime.reset_ready! # Reset boot state machine (sets @boot_state = nil)
-        Onetime.instance_variable_set(:@instance, nil)
-        Onetime.boot!(:test) rescue nil
-      end
-
       around do |example|
         original_rack_env = ENV['RACK_ENV']
+        original_registry = Onetime.boot_registry
         example.run
+      ensure
+        # The outer hooks restore the instance, config and boot state. Restore
+        # the registry directly too, without booting through the failure stub.
+        Onetime.instance_variable_set(:@boot_registry, original_registry)
         ENV['RACK_ENV'] = original_rack_env
       end
 
@@ -238,13 +233,14 @@ RSpec.describe "Onetime boot configuration process", type: :integration do
       end
 
       it 'handles Redis connection errors' do
-        # Create config with port 2163 to pass test environment safety check
-        config_with_test_port = test_config.dup
-        config_with_test_port['redis'] = test_config['redis'].merge('uri' => 'redis://127.0.0.1:2163/0')
-        allow(Onetime::Config).to receive(:load).and_return(config_with_test_port)
+        allow(Onetime::Config).to receive(:load).and_return(test_config)
         allow(Familia).to receive(:uri=).and_raise(Redis::CannotConnectError.new("Connection refused"))
         expect(Onetime).to receive(:le).with(/Cannot connect to the database .* \(Redis::CannotConnectError\)/)
-        expect { Onetime.boot!(:test) }.to raise_error(Redis::CannotConnectError)
+        expect {
+          expect { Onetime.boot!(:test) }.to raise_error(Redis::CannotConnectError, 'Connection refused')
+        }.to output(
+          /\A\[\d+\/\d+\] Configure Familia FAILED\n  Redis::CannotConnectError: Connection refused\n\z/,
+        ).to_stderr
       end
 
       it 'propagates unexpected errors' do

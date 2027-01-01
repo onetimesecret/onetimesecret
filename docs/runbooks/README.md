@@ -9,6 +9,8 @@ happens, and the steps to resolve or verify.
 - [brand-pack-region-divergence.md](./brand-pack-region-divergence.md) —
   Diagnosing branding that renders wrong in one region but correct in others,
   using `bin/ots config brand` / Colonel Brand Diagnostics.
+- [cannot-log-in-or-create-account.md](./cannot-log-in-or-create-account.md) —
+  Triage failed sign-in and account creation with customer diagnostics.
 - [custom-domain-ascii-index-backfill.md](./custom-domain-ascii-index-backfill.md) —
   Auditing custom domain records against the ASCII name index and adding
   the missing entries with `bin/ots domains backfill-ascii-index`, with the
@@ -24,11 +26,17 @@ happens, and the steps to resolve or verify.
   gate it.
 - [duplicate-plans-on-plans-page.md](./duplicate-plans-on-plans-page.md) —
   Resolving duplicate plan entries surfaced on the plans page.
+- [entitlement-rematerialization.md](./entitlement-rematerialization.md) —
+  Investigate stale plan entitlements and the scheduled jobs that refresh them.
+- [fork-rebrand-playbook.md](./fork-rebrand-playbook.md) — Migrate a fork
+  with hardcoded branding to brand-pack configuration.
 - [ownerless-workspace-email-index-collision.md](./ownerless-workspace-email-index-collision.md) —
   Diagnosing and safely resolving ownerless default workspaces and contact-email
   index collisions after account purge or recreation.
 - [raw-email-field-serialization.md](./raw-email-field-serialization.md) —
   Handling raw email field serialization issues.
+- [recreating-email-notification-from-receipt.md](./recreating-email-notification-from-receipt.md) —
+  Check the dead-letter queue before recreating a notification from a receipt.
 - [secret-rotation.md](./secret-rotation.md) — Backing up and rotating the
   root SECRET; diagnosing and recovering from a SECRET mismatch.
 - [sentry-retention-policy.md](./sentry-retention-policy.md) — Sentry data
@@ -45,6 +53,8 @@ happens, and the steps to resolve or verify.
   Diagnosing a tenant Entra sign-in that fails at token exchange with
   AADSTS7000215; how Onetime Secret sends the client secret, the error codes
   that rule causes in or out, and a two-request isolation test for the customer.
+- [sso-entra-token-exchange-diagnostics.md](./sso-entra-token-exchange-diagnostics.md) —
+  **Draft** implementation notes for the Entra invalid-client-secret runbook.
 - [sso-credential-health.md](./sso-credential-health.md) — Keeping tenant SSO
   credentials healthy: the layered checks (stored config, discovery, expiry,
   Test Connection, real sign-ins), what Onetime Secret covers today, why a

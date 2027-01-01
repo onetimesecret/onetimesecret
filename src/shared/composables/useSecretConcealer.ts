@@ -18,6 +18,7 @@ import { useSecretStore } from '@/shared/stores/secretStore';
 import { openConfirmationPage } from '@/shared/utils/confirmationPage';
 import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import { refocus } from '@/shared/utils/refocus';
+import { isAxiosError } from 'axios';
 import { storeToRefs } from 'pinia';
 import { getCurrentScope, hasInjectionContext, inject, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -135,6 +136,27 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       }
     }
   );
+
+  // A failed transport can hide a committed creation. Keep the warning
+  // with this form until a creation succeeds or the sender clears the draft.
+  let unconfirmed = false;
+  watch(() => form.secret, value => {
+    if (!value) unconfirmed = false;
+  }, { flush: 'sync' });
+
+  async function conceal(payload: ConcealPayload) {
+    try {
+      const response = await secretStore.conceal(payload);
+      if (response?.record?.receipt?.identifier) unconfirmed = false;
+      return response;
+    } catch (error) {
+      if (isAxiosError(error) && (!error.response || error.response.status >= 500)) {
+        unconfirmed = true;
+        throw createError(t('web.receipt.create_unconfirmed'), 'human');
+      }
+      throw error;
+    }
+  }
 
   let dismissSubmitError: (() => void) | undefined;
   const asyncHandlerOptions: AsyncHandlerOptions = {
@@ -269,6 +291,10 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
         throw createError(t('incoming.validation_form_errors'), 'human');
       }
 
+      if (type === 'conceal' && unconfirmed && !window.confirm(t('web.receipt.confirm_new_link'))) {
+        return;
+      }
+
       const payload = createPayload(type);
       const context: SecretSubmitContext = {
         type,
@@ -277,7 +303,7 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       const attempt = navigationAttempt(router);
 
       const response = await (type === 'conceal'
-        ? secretStore.conceal(payload as ConcealPayload)
+        ? conceal(payload as ConcealPayload)
         : secretStore.generate(payload as GeneratePayload));
 
       loggingService.debug('[DEBUG:useSecretConcealer] API response received', {

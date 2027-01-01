@@ -5,7 +5,7 @@ import type { Receipt, ReceiptList, ReceiptListDetails } from '@/schemas/shapes/
 import { useApi } from '@/shared/composables/useApi';
 import { gracefulParse } from '@/utils/schemaValidation';
 import { createEventHook } from '@vueuse/core';
-import type { AxiosRequestConfig } from 'axios';
+import { isAxiosError, type AxiosRequestConfig } from 'axios';
 import { defineStore, PiniaCustomProperties } from 'pinia';
 import { computed, inject, ref, shallowReactive, type Ref } from 'vue';
 import { routerKey, type RouteLocationNormalizedLoaded } from 'vue-router';
@@ -108,6 +108,14 @@ function confirmedMemo(record: unknown, id: string, submitted: string) {
     throw new Error('Missing or inconsistent receipt memo confirmation');
   }
   return result.data;
+}
+
+function conflictingMemo(error: unknown): string | undefined {
+  if (!isAxiosError(error) || error.response?.status !== 422) return;
+  const data = error.response.data;
+  if (data?.field === 'memo' && data.error_type === 'conflict' && typeof data.details?.memo === 'string') {
+    return data.details.memo;
+  }
 }
 
 function matchesSubmittedMemo(current: string | undefined, sent: string, confirmed: ReceiptMemo) {
@@ -392,6 +400,20 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     const dismissReview = () => {
       if (memoSaves.get(id) === edit) memoSaves.delete(id);
     };
+    const handleConflict = (error: unknown, current: string | undefined) => {
+      const saved = conflictingMemo(error);
+      if (saved === undefined) throw error;
+      if (pendingLists !== pendingListUpdates) return;
+
+      // A refresh matching the draft cannot confirm a rejected write.
+      // Show the conflict without advancing a queued draft's confirmation
+      // or replacing a different edit already visible in the list.
+      const refreshed = cachedMemo(id);
+      if (refreshed === current || refreshed === memo) {
+        applyMemo(id, { identifier: id, key: id, memo: saved });
+      }
+      if (cachedMemo(id) !== memo) edit.dismissReview = dismissReview;
+    };
     const save = async () => {
       if (pendingLists !== pendingListUpdates) return;
 
@@ -406,7 +428,13 @@ export const useReceiptListStore = defineStore('receiptList', () => {
         return;
       }
 
-      const { data } = await $api.patch(`/api/v3/receipt/${id}`, { memo });
+      let response;
+      try {
+        response = await $api.patch(`/api/v3/receipt/${id}`, { memo, expected_memo: expected });
+      } catch (error) {
+        return handleConflict(error, current);
+      }
+      const { data } = response;
       if (pendingLists !== pendingListUpdates) return data;
       const updated = confirmedMemo(data?.record, id, memo);
 
@@ -448,8 +476,11 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   function applySavedMemo(id: string, updatedRecord: ReceiptMemoUpdate) {
     const latest = memoSaves.get(id);
     if (latest) latest.confirmed = updatedRecord.memo ?? '';
+    applyMemo(id, updatedRecord);
+  }
 
-    // Carry the acknowledged memo into list reads that were already pending.
+  function applyMemo(id: string, updatedRecord: ReceiptMemoUpdate) {
+    // Carry the server's memo into list reads that were already pending.
     const savedMemo = { memo: updatedRecord.memo };
     for (const { memos: savedMemos } of pendingListUpdates) {
       savedMemos.set(`id:${id}`, savedMemo);

@@ -12,6 +12,9 @@ module Onetime
       class InspectVhost
         VERB = 'domain.vhost_lease_lost'
 
+        # Seconds for which a check that the provider made counts as current.
+        MONITOR_MAX_AGE = 5 * 60
+
         # The provider may echo the submitted Unicode name. Accept only
         # spellings that round-trip to the same DNS name without loss.
         def self.hostname_key(name)
@@ -92,23 +95,58 @@ module Onetime
         end
 
         def inspect_provider(name, id)
-          response = @client.get_vhost_by_incoming_address(@features.api_key, name)
-          return :indeterminate unless response.code == 200
+          spelling, data = find_host(name)
+          return :indeterminate unless data
+          return :identity_mismatch unless recorded_host?(data, name, id)
 
-          data = response.parsed_response['data']
-          return :indeterminate unless data.is_a?(Hash)
-          return :identity_mismatch unless data['id'].eql?(id) && self.class.hostname_key(data['incoming_address']) == name
-          return :identity_mismatch unless data['target_address'] == @features.vhost_target && data['target_ports'] == '443'
+          unless checked_recently?(data)
+            # The provider answers with its last recorded check. Ask for a new
+            # one, so that an old check does not read as traffic.
+            data = read_host(spelling, force: true)
+            return :monitoring_stale unless data
+            return :identity_mismatch unless recorded_host?(data, name, id)
+            return :monitoring_stale unless checked_recently?(data)
+          end
+
           return :active_or_uncertain unless idle?(data)
           return :dns_uncertain unless @evidence.dns_evidence(name) == :moved
 
           :manual_review
         end
 
-        def idle?(data)
+        # The host was created with the name as the domain record stores it,
+        # which can be Unicode, and the event keeps its ASCII form. The
+        # provider does not document which spelling it matches, and documents
+        # no lookup by ID, so ask for each spelling until one is found.
+        def find_host(name)
+          CustomDomain.idn_forms(name).uniq.each do |spelling|
+            return [spelling, read_host(spelling)]
+          rescue HTTParty::ResponseError => ex
+            raise unless ex.message.include?(Onetime::Chores::RemoveOrphanedApproximatedVhosts::NOT_FOUND_TEXT)
+          end
+          nil
+        end
+
+        def read_host(spelling, force: false)
+          response = @client.get_vhost_by_incoming_address(@features.api_key, spelling, force)
+          return unless response.code == 200
+
+          data = response.parsed_response['data']
+          data if data.is_a?(Hash)
+        end
+
+        def recorded_host?(data, name, id)
+          data['id'].eql?(id) && self.class.hostname_key(data['incoming_address']) == name &&
+            data['target_address'] == @features.vhost_target && data['target_ports'] == '443'
+        end
+
+        def checked_recently?(data)
           checked = data['last_monitored_unix']
-          checked.is_a?(Integer) && (OT.now.to_i - checked).between?(0, 300) &&
-            %w[DNS_INCORRECT DNS_NOT_RESOLVING].include?(data['status']) &&
+          checked.is_a?(Integer) && (OT.now.to_i - checked).between?(0, MONITOR_MAX_AGE)
+        end
+
+        def idle?(data)
+          %w[DNS_INCORRECT DNS_NOT_RESOLVING].include?(data['status']) &&
             data['apx_hit'] == false && data['is_resolving'] == false && data['has_ssl'] == false
         end
       end

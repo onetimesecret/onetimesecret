@@ -204,9 +204,16 @@ module Incoming
       def resolve_config
         domain_config = resolver.config_data
 
-        resolve_memo(domain_config)
-
         @ttl = domain_config.fetch(:default_ttl)
+        # The form echoes the lifetime it displayed. Only the resolved policy
+        # sets the lifetime, including for clients that omit the comparison.
+        if custom_domain? && @payload.key?('expected_ttl') && @payload['expected_ttl'] != @ttl
+          raise_form_error 'The expiry changed. Review the new expiry and submit again to confirm.',
+            field: :expected_ttl,
+            error_key: 'api.incoming.errors.lifetime_changed'
+        end
+
+        resolve_memo(domain_config)
         return unless domain_config[:passphrase_input_required]
 
         @passphrase = @payload['passphrase']

@@ -96,6 +96,10 @@
     "text": "Failed to create workspace",
     "content_hash": "0a8d4fd6"
   },
+  "web.organizations.creation_uncertain": {
+    "text": "We couldn’t confirm whether the workspace was created. To retry, keep the same name and select Create again in this dialog. If you close it, reload Manage Workspaces before starting again.",
+    "content_hash": "d4eab8a3"
+  },
   "web.organizations.organization_name": {
     "text": "Workspace Name",
     "content_hash": "6fa5a5b1"

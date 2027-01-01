@@ -9,6 +9,7 @@ import { classifyError } from '@/schemas/errors';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { createOrganizationPayloadSchema, type CreateOrganizationPayload } from '@/types/organization';
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue';
+import { nanoid } from 'nanoid';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { z } from 'zod';
@@ -40,6 +41,8 @@ const nameInput = ref<HTMLInputElement | null>(null);
 const errors = ref<Record<string, string>>({});
 const generalError = ref('');
 const isSubmitting = ref(false);
+// Keep retries local to this dialog. A new draft may intentionally reuse a name.
+const creationRequests = new Map<string, string>();
 
 let active = true;
 onBeforeUnmount(() => {
@@ -68,6 +71,7 @@ const closeModal = () => {
 };
 
 const resetForm = () => {
+  creationRequests.clear();
   formData.value = {
     display_name: '',
     description: '',
@@ -81,9 +85,16 @@ const createWorkspace = async () => {
   const attempt = navigationAttempt(router);
   if (attempt === null) return;
   const isCurrent = () => active && navigationAttempt(router) === attempt;
-  const org = await organizationStore.createOrganization(formData.value, isCurrent);
+  const draft = JSON.stringify(formData.value);
+  const requestId = creationRequests.get(draft) ?? nanoid();
+  creationRequests.set(draft, requestId);
+  const org = await organizationStore.createOrganization(
+    { ...formData.value, creation_request_id: requestId },
+    isCurrent
+  );
 
   if (isCurrent()) {
+    resetForm();
     emit('created', org.extid);
   } else if (active) {
     // Creation succeeded. Don't leave a submitted form available to send again.
@@ -114,10 +125,9 @@ const handleSubmit = async () => {
     } else {
       // Handle API errors - ApplicationError uses .message not .userMessage
       const classified = classifyError(error);
-      generalError.value = classified.message || t('web.organizations.create_error');
-
-      // Log for debugging
-      console.error('[CreateOrganizationModal] Error creating organization:', error);
+      generalError.value = classified.type === 'technical'
+        ? t('web.organizations.creation_uncertain')
+        : classified.message || t('web.organizations.create_error');
     }
   } finally {
     isSubmitting.value = false;

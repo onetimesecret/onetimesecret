@@ -117,6 +117,8 @@ RSpec.describe 'Tenant Connect after a magic-link login (#3849)',
     Onetime::OrganizationMembership.ensure_membership(
       tenant[:org], customer, role: 'member', domain_scope_id: tenant[:domain].objid, provisioning_source: 'sso',
     )
+    # Its magic link is on the domain only for an account created there.
+    customer.signup_domain_id!(tenant[:domain].identifier)
     # email_auth_enabled: the tenant must opt into magic links too
     # (SigninConfig.resolve_email_auth_enabled ANDs it with the install flag).
     Onetime::CustomDomain::SigninConfig.create!(

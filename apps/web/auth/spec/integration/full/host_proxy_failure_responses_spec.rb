@@ -33,6 +33,8 @@ RSpec.describe 'Tenant host lookup failure responses', :shared_db_state, type: :
     Onetime::OrganizationMembership.ensure_membership(
       test_organization, customer, role: 'member', domain_scope_id: test_custom_domain.objid,
     )
+    # Its reset mail links to the domain only for an account created there.
+    customer.signup_domain_id!(test_custom_domain.identifier)
     Onetime::Application::MiddlewareStack.ip_privacy_security_config
     Onetime::CustomDomain::SigninConfig.create!(
       domain_id: test_custom_domain.identifier,

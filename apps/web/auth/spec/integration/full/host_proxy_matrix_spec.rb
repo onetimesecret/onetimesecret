@@ -651,6 +651,8 @@ RSpec.describe 'Host and proxy simulation matrix (#4223)', :shared_db_state, typ
       Onetime::OrganizationMembership.ensure_membership(
         test_organization, customer, role: 'member', domain_scope_id: test_custom_domain.objid,
       )
+      # Its reset mail links to the domain only for an account created there.
+      customer.signup_domain_id!(test_custom_domain.identifier)
       Onetime::CustomDomain::SigninConfig.create!(
         domain_id: test_custom_domain.identifier,
         enabled: true,

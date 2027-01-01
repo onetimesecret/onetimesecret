@@ -63,6 +63,10 @@
     "context": "Returned when the per-customer creation lock cannot be acquired",
     "content_hash": "ef68bc2d"
   },
+  "api.organizations.errors.creation_request_conflict": {
+    "text": "This creation request is invalid or no longer matches the workspace. Reload Manage Workspaces before starting again.",
+    "content_hash": "e0bb3e04"
+  },
   "api.organizations.errors.organization_limit_reached": {
     "text": "Organization limit reached. Upgrade your plan to create more organizations.",
     "context": "Returned when the customer has hit their plan's organization quota",

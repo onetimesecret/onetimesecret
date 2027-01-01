@@ -154,24 +154,31 @@ RSpec.describe 'Account changes with a password that is still in Redis',
       sign_in_without_a_password_hash
     end
 
-    it 'sets a first password without asking for one', :aggregate_failures do
-      csrf_json_post('/auth/change-password', 'new-password': new_password)
-
-      expect(last_response.status).to eq(200), last_response.body
-      expect(hashes.count).to eq(1)
-    end
-
-    # An outage must not read as "no password".
-    it 'refuses a password change when Redis cannot say whether there is one', :aggregate_failures do
-      allow(Onetime::Customer).to receive(:email_exists?).and_raise(Redis::CannotConnectError)
+    # It sets its first one with a mailed link
+    # (full/first_password_requires_proof_spec.rb).
+    it 'does not set a password with the session alone', :aggregate_failures do
       csrf_json_post('/auth/change-password', 'new-password': new_password)
 
       expect(last_response.status).to eq(401), last_response.body
       expect(hashes.count).to eq(0)
     end
 
-    # Nothing vouches for the new sign-in method, and it would start a new
-    # admin session.
+    it 'starts a passkey registration without asking for a password' do
+      csrf_json_post('/auth/webauthn-setup')
+      expect(json_body).to include('webauthn_setup_challenge')
+    end
+
+    # An outage must not read as "no password".
+    it 'refuses a passkey registration when Redis cannot say whether there is one', :aggregate_failures do
+      allow(Onetime::Customer).to receive(:email_exists?).and_raise(Redis::CannotConnectError)
+      csrf_json_post('/auth/webauthn-setup')
+
+      expect(last_response.status).to eq(401), last_response.body
+      expect(json_body['field-error']&.first).to eq('password')
+    end
+
+    # Nothing vouches for the new passkey, and it would start a new admin
+    # session.
     context 'when the admin session limit has passed' do
       around do |example|
         original                             = OT.conf.get('site.admin.session')
@@ -200,23 +207,16 @@ RSpec.describe 'Account changes with a password that is still in Redis',
         )
       end
 
-      it 'adds no password and no passkey for a colonel', :aggregate_failures do
+      it 'adds no passkey for a colonel', :aggregate_failures do
         customer.role! 'colonel'
-
-        csrf_json_post('/auth/change-password', 'new-password': new_password)
-        expect(last_response.status).to eq(403), last_response.body
-        expect(hashes.count).to eq(0)
 
         add_passkey
         expect(last_response.status).to eq(403), last_response.body
         expect(auth_db[:account_webauthn_keys].where(account_id: account_id).count).to eq(0)
       end
 
-      it 'adds both for a customer', :aggregate_failures do
+      it 'adds one for a customer' do
         add_passkey
-        expect(last_response.status).to eq(200), last_response.body
-
-        csrf_json_post('/auth/change-password', 'new-password': new_password)
         expect(last_response.status).to eq(200), last_response.body
       end
     end

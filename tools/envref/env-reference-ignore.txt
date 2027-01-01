@@ -31,6 +31,7 @@ TEST_ENV_NUMBER
 TZ
 # Lane runner (tests/lanes/run) and its per-worker shim
 # (tests/lanes/support/worker-env): exported into the task process only.
+LANES_DATASTORE_DB
 LANES_RSPEC_STATUS_FILE
 LANES_WORKERS
 LANES_WORKER

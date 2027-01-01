@@ -92,9 +92,9 @@ RSpec.describe 'MFA completion clears awaiting_mfa (issue #3884)', type: :integr
       plugin :rodauth do
         db app_db
         enable :base, :json, :login, :logout
+        RodauthTestHelper.configure_defaults(self)
         only_json? true
         login_column :email
-        hmac_secret SecureRandom.hex(32)
 
         # Production MFA wiring: enables two_factor_base/otp/recovery_codes and
         # sets otp params, HMAC keys, failure limits (config/features/mfa.rb).

@@ -49,4 +49,4 @@ Version is read from `lib/onetime/version.rb` via `scriv.ini`.
 
 Commit the collected `CHANGELOG.rst` before tagging. The tag pipeline's last job turns the version's section into the GitLab release, and fails for a tag with no suffix when the section is missing. Upgrade steps go in the fragment of the change that needs them.
 
-Write upgrade notes in the annotated tag message using the [release notes template](../tools/ci/release-notes.md). The job puts them at the top of the release page and fails for a tag with no suffix if they are missing. See [Tag a release](../tools/ci/README.md#tag-a-release) for the commands.
+Write the security summary and upgrade notes in the annotated tag message using the [release notes template](../tools/ci/release-notes.md). The job puts them at the top of the release page and fails for a tag with no suffix if either is missing. See [Tag a release](../tools/ci/README.md#tag-a-release) for the commands.

@@ -82,9 +82,9 @@ $ bin/ci gitlab-release --tag v1.2.3  # dry run: print the description, call no 
 $ bin/ci gitlab-release --run         # in the tag pipeline: create the release of $CI_COMMIT_TAG
 ```
 
-The description starts with the upgrade notes in the annotated tag,
+The description starts with the security summary and upgrade notes in the annotated tag,
 followed by the tag's section of `CHANGELOG.rst` as Markdown. A tag with no
-suffix must have both. GitHub's release page copies the description
+suffix must have all three. GitHub's release page copies the description
 (`.github/scripts/github-release.sh`). "Release pages", below, says how to tag
 a release, edit a page or create one that is missing.
 
@@ -294,7 +294,7 @@ application, and `bin/visual`, run only in a job.
    Replace the version, placeholders and example references. The job copies
    everything from `### Upgrading a self-hosted instance` onward. Keep that
    heading exactly as written so it sits below GitLab's own release title.
-   Older tags using `## Deployment Notes` still work.
+   The legacy heading `## Deployment Notes` also works with the summary.
 
    - Start with migration requirements and any steps for earlier versions.
      If no action is needed, say so in one sentence and omit unused sections.
@@ -306,6 +306,23 @@ application, and `bin/visual`, run only in a job.
      or **Billing**. Start each bullet with the affected setup in bold.
    - Give **Rollback** its own level-four heading outside the groups.
      The job appends the changelog and container images automatically.
+
+   The page opens with the security summary. Fill in these fields above the upgrade heading.
+
+   | Line | Value |
+   |---|---|
+   | `Security:` | The highest severity that the release fixes: `low`, `moderate`, `high` or `critical`, as in GitHub's advisories. `none` if it fixes nothing |
+   | `Affects:` | The installs and versions that need the fix. Leave the line out with `none` |
+   | `Upgrade:` | `no steps` if a self-hoster only changes the version, or `steps` |
+
+   Each value is one paragraph, and a long one can be wrapped. The check refuses
+   other text between the summary and the notes, because the page would not
+   show it.
+
+   A dependency update that fixes a vulnerability is a security fix. The check
+   refuses `none` when the version's changelog section has a Security category,
+   so a release that only hardens something says `low`. The check cannot find a
+   fix that the changelog does not name.
 
 2. Make the tag, and read its page before you push it:
 
@@ -321,13 +338,15 @@ application, and `bin/visual`, run only in a job.
 
    Without `--cleanup=whitespace`, git removes each line that starts with `#`,
    and the headings with them. The second command is a dry run. It fails if the
-   notes or the changelog section are missing. To correct the message, delete
-   the local tag with `git tag -d v1.2.3` and make it again.
+   notes, the security summary or the changelog section are missing. To
+   correct the message, delete the local tag with `git tag -d v1.2.3` and make it
+   again.
 
 3. Push the tag: `git push origin v1.2.3`.
 
-A tag with a suffix, such as `v1.2.3-rc0`, does not need notes. If its message
-has them, its page shows them.
+A tag with a suffix, such as `v1.2.3-rc0`, does not need notes or a
+security summary. If its message has them, its page shows them. A security
+summary that is not valid fails there too.
 
 ### Change a release
 
@@ -349,8 +368,8 @@ $ GITLAB_TOKEN=... bin/ci gitlab-release --tag v1.2.3 --run
 The command reads the notes and the changelog from the tag, so it runs from
 any checkout that has the command and the tag: for a hotfix tag, a `develop`
 checkout after `git fetch --tags`. It dates the release at the tag. For a tag
-that was pushed without upgrade notes, add `--notes <file>`, with a file
-written as in "Tag a release".
+that was pushed without upgrade notes or a security summary, add
+`--notes <file>`, with a file written as in "Tag a release".
 
 On a branch without the job, create the release as soon as the tag's pipeline
 has passed. GitHub's release job waits five minutes for it, then creates a
@@ -364,12 +383,13 @@ re-run the image workflow's run for the tag, and the page follows it.
 
 The job log has the reason.
 
-- **The tag cannot be released** (exit 1): it has no suffix, and it has no
-  upgrade notes or no section in `CHANGELOG.rst`. The pipeline fails and
-  GitHub publishes no images. The pushed tag does not have to change.
-  1. Create the release. If only the notes are missing, run the command above
-     with `--notes <file>`. If the changelog section is missing, write the
-     release on GitLab by hand.
+- **The tag cannot be released** (exit 1): its security summary is not valid,
+  or it has no suffix and lacks its security summary, its upgrade notes or its
+  section in `CHANGELOG.rst`. The pipeline fails and GitHub publishes no
+  images. The pushed tag does not have to change.
+  1. Create the release. If only the notes or the security summary are missing
+     or not valid, run the command above with `--notes <file>`. If the changelog
+     section is missing, write the release on GitLab by hand.
   2. Retry the job: it finds the release and passes.
   3. On GitHub, re-run the `gitlab-gate` job of the image workflow's run for
      the tag. The images are published and the page follows.

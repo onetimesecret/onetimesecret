@@ -55,8 +55,8 @@ module RouteTestAppHelper
       plugin :rodauth do
         db app_db
         enable(*app_features)
+        RodauthTestHelper.configure_defaults(self)
         login_column :email
-        hmac_secret SecureRandom.hex(32)
       end
 
       # Route-module rescue paths log via auth_logger (Onetime::LoggerMethods

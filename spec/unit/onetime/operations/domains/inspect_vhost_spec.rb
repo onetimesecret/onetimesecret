@@ -22,7 +22,7 @@ RSpec.describe Onetime::Operations::Domains::InspectVhost, :datastore do
 
   before do
     allow(audit).to receive(:recent_security).and_return([event])
-    allow(client).to receive(:get_vhost_by_incoming_address).with('spec', name).and_return(response)
+    allow(client).to receive(:get_vhost_by_incoming_address).with('spec', name, false).and_return(response)
     expect(client).not_to receive(:delete_vhost)
   end
 
@@ -47,6 +47,52 @@ RSpec.describe Onetime::Operations::Domains::InspectVhost, :datastore do
           detail: hash_including(hostname: name, vhost_id: 741)
         ))
         expect(inspect_host).to eq(:manual_review)
+      end
+    end
+
+    # The host is created with the stored spelling. If the provider matches
+    # that spelling only, the ASCII lookup finds nothing (!5213, MR5213-R1).
+    context 'when the provider knows the host only by its Unicode name' do
+      let(:not_found) { HTTParty::ResponseError.new("Could not find Virtual Host: #{name}") }
+
+      before do
+        host['incoming_address'] = 'bücher.example.com'
+        allow(client).to receive(:get_vhost_by_incoming_address).with('spec', name, false).and_raise(not_found)
+        allow(client).to receive(:get_vhost_by_incoming_address)
+          .with('spec', 'bücher.example.com', false).and_return(response)
+      end
+
+      it 'finds it by that name' do
+        expect(inspect_host).to eq(:manual_review)
+      end
+
+      it 'asks for a new check by the name that was found' do
+        stale = host.merge('last_monitored_unix' => OT.now.to_i - 301)
+        allow(client).to receive(:get_vhost_by_incoming_address).with('spec', 'bücher.example.com', false)
+          .and_return(double(code: 200, parsed_response: { 'data' => stale }))
+        allow(client).to receive(:get_vhost_by_incoming_address).with('spec', 'bücher.example.com', true)
+          .and_return(response)
+
+        expect(inspect_host).to eq(:manual_review)
+      end
+
+      it 'refuses a host of that name with a different ID' do
+        host['id'] = 742
+        expect(inspect_host).to eq(:identity_mismatch)
+      end
+
+      it 'is indeterminate when neither name is found' do
+        allow(client).to receive(:get_vhost_by_incoming_address)
+          .with('spec', 'bücher.example.com', false).and_raise(not_found)
+        expect(inspect_host).to eq(:indeterminate)
+      end
+
+      it 'does not take another failure of the first lookup for a missing host', :aggregate_failures do
+        allow(client).to receive(:get_vhost_by_incoming_address)
+          .with('spec', name, false).and_raise(HTTParty::ResponseError, 'Invalid API key')
+
+        expect(inspect_host).to eq(:indeterminate)
+        expect(client).not_to have_received(:get_vhost_by_incoming_address).with('spec', 'bücher.example.com', false)
       end
     end
 
@@ -104,11 +150,55 @@ RSpec.describe Onetime::Operations::Domains::InspectVhost, :datastore do
     end
   end
 
-  { 'apx_hit' => true, 'is_resolving' => true, 'has_ssl' => nil, 'last_monitored_unix' => 0,
+  { 'apx_hit' => true, 'is_resolving' => true, 'has_ssl' => nil,
     'status' => 'ACTIVE_SSL_PROXIED' }.each do |field, value|
     it "rejects activity or incomplete monitoring evidence from #{field}" do
       host[field] = value
       expect(inspect_host).to eq(:active_or_uncertain)
+    end
+  end
+
+  # The provider answers with its last recorded check. An old one gave an idle
+  # host the same result as a host with traffic (!5213, MR5213-R2).
+  describe 'a check that is not recent' do
+    let(:fresh) { host.merge('last_monitored_unix' => OT.now.to_i) }
+
+    def answer_forced_check(data, code: 200)
+      allow(client).to receive(:get_vhost_by_incoming_address).with('spec', name, true)
+        .and_return(double(code: code, parsed_response: { 'data' => data }))
+    end
+
+    [0, nil, 4_102_444_800].each do |checked|
+      it "is made again before the host is judged (#{checked.inspect})" do
+        answer_forced_check(fresh)
+        host['last_monitored_unix'] = checked
+        expect(inspect_host).to eq(:manual_review)
+      end
+    end
+
+    it 'does not ask for a new check when the last one is recent' do
+      expect(inspect_host).to eq(:manual_review)
+      expect(client).to have_received(:get_vhost_by_incoming_address).once
+    end
+
+    it 'reports traffic that the new check found' do
+      answer_forced_check(fresh.merge('apx_hit' => true))
+      host['last_monitored_unix'] = 0
+      expect(inspect_host).to eq(:active_or_uncertain)
+    end
+
+    it 'refuses a different host in the new answer' do
+      answer_forced_check(fresh.merge('id' => 742))
+      host['last_monitored_unix'] = 0
+      expect(inspect_host).to eq(:identity_mismatch)
+    end
+
+    it 'says that monitoring is stale when no new check comes back', :aggregate_failures do
+      host['last_monitored_unix'] = 0
+      answer_forced_check(host)
+      expect(inspect_host).to eq(:monitoring_stale)
+      answer_forced_check(nil, code: 429)
+      expect(inspect_host).to eq(:monitoring_stale)
     end
   end
 
