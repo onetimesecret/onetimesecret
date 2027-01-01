@@ -226,6 +226,14 @@ calls it from `AuthenticateSession`. A sign-in on a canonical host is not read.
   domain of another organization of the account, can be connected only to an
   account that was created on that domain. This is checked when the identity is
   connected, against the configurations of that moment.
+- **Links in emails:** an email with a password-reset, sign-in, verification or
+  unlock link names the custom domain, and links to it, only for a member whose account
+  was created on that domain. Everyone else gets the link and the branding of the
+  main site, because the key in the link is good for the whole account. The new
+  sign-in alert has no key, so it names the custom domain for every member. With
+  custom domains off, all of these name the main site. A sign-in link on the main
+  site signs in there, so on a custom domain that accepts only sign-in links, a
+  member whose account was not created there cannot sign in there.
 - **Domains that move:** the domain that an account was created on is recorded by
   its identifier, which stays the same when the domain moves to a different
   organization.

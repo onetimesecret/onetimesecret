@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/session/organization_scope'
+
 module Auth
   # The PUBLIC host for a request — the hostname the browser actually used —
   # and the absolute base URL built from it.
@@ -89,9 +91,10 @@ module Auth
   # ## Browser-origin allowlist and recipient-bound credential email origins
   #
   # The browser-origin chain below remains shared by SSO consumers. Rodauth
-  # credential emails additionally require #credential_host's target-account
-  # membership check before accepting its tenant tier. Ownership verification
-  # of a domain does not authorize sending another account's token to it.
+  # credential emails additionally require #credential_host's checks on the
+  # target account before accepting its tenant tier: the account is a member
+  # there and was created on that domain. Ownership verification of a domain
+  # does not authorize sending another account's token to it.
   #
   # ## Browser-origin chain (#4517)
   #
@@ -113,7 +116,7 @@ module Auth
   # verbatim — including a doubled `Host: a, a` from a misconfigured
   # proxy_set_header (#4517) — while the email link for the same request was
   # built on the canonical host. SSO reads this browser-origin chain;
-  # credential email origins now additionally check recipient membership.
+  # credential email origins now additionally check the recipient account.
   #
   # Local development is served by tier 2: DomainStrategy pins
   # `display_domain` to the primary canonical host whenever the domains
@@ -287,7 +290,7 @@ module Auth
     end
 
     # Required browser origin for SSO URLs. Credential emails instead use
-    # #required_credential_base_url!, which checks recipient membership. Keep
+    # #required_credential_base_url!, which checks the recipient account. Keep
     # the optional helpers' nil contracts for callers that only inspect hosts.
     #
     # @param env [Hash] Rack environment
@@ -305,7 +308,42 @@ module Auth
     # Domain ownership alone says nothing about the recipient's relationship
     # to its organization. Never derive that relationship from a submitted email
     # address, signup request, or the request's current session account.
+    #
+    # Two conditions on the account, both required:
+    #
+    #   1. #member_host: an active membership that can access the domain. The
+    #      sign-up domain is recorded by its identifier, which stays the same
+    #      when the domain moves to another organization, so it does not
+    #      replace this check.
+    #   2. The account was created on this domain (Customer#signup_domain_id).
+    #      Whoever controls the domain's DNS can read what a link there
+    #      carries, and the key in it is good for the whole account, on the
+    #      main site too. An organization that invites a person does not get
+    #      that. This is the rule for account-wide operations on a custom
+    #      domain (Session::OrganizationScope#account_wide?).
+    #
+    # Every other account gets the link and the branding of the main site.
     def self.credential_host(env, account)
+      member_host(env, account) do |domain, customer|
+        Onetime::Session::OrganizationScope.new([domain]).account_wide?(customer)
+      end
+    end
+
+    # The custom domain of the request, for a recipient who is an active member
+    # of the organization that owns it. For mails that carry no credential (the
+    # new sign-in alert), which name the host that the member used. A mail with
+    # a key in its link uses #credential_host.
+    #
+    # Nil when custom domains are off (features.domains.enabled). DomainStrategy
+    # then serves every host as the main site, but the host that DetectHost
+    # found is still in the env, and #resolve reads it.
+    #
+    # @yieldparam domain [Onetime::CustomDomain]
+    # @yieldparam customer [Onetime::Customer]
+    # @yieldreturn [Boolean] a further condition on the account
+    def self.member_host(env, account)
+      return nil unless Onetime::Middleware::DomainStrategy.domains_enabled?
+
       host = resolve(env)
       return nil unless host && account.is_a?(Hash)
 
@@ -319,16 +357,16 @@ module Auth
 
       membership = Onetime::OrganizationMembership.find_by_org_customer(organization.objid, customer.objid)
       return nil unless membership&.active? && membership.can_access_domain?(domain)
+      return nil if block_given? && !yield(domain, customer)
 
       host
     rescue StandardError
-      # Missing/unreadable membership never authorizes a tenant credential URL.
+      # Missing/unreadable membership never authorizes a tenant URL.
       nil
     end
 
     def self.credential_base_url(env, account)
-      host = credential_host(env, account)
-      (host && origin_for(env, host)) || canonical_request_base_url(env) || canonical_base_url
+      recipient_base_url(env, credential_host(env, account))
     end
 
     def self.required_credential_base_url!(env, account)
@@ -341,6 +379,21 @@ module Auth
     def self.credential_display_host(env, account)
       credential_host(env, account) || canonical_request_host(env) || canonical_host
     end
+
+    # Origin and host for a mail that carries no credential: the custom domain
+    # for a member (#member_host), the main site otherwise.
+    def self.notice_base_url(env, account)
+      recipient_base_url(env, member_host(env, account))
+    end
+
+    def self.notice_display_host(env, account)
+      member_host(env, account) || canonical_request_host(env) || canonical_host
+    end
+
+    def self.recipient_base_url(env, host)
+      (host && origin_for(env, host)) || canonical_request_base_url(env) || canonical_base_url
+    end
+    private_class_method :recipient_base_url
 
     # Host-only counterpart of #allowlisted_base_url, same tiers, same order.
     # For consumers that show the host rather than build a URL from it
