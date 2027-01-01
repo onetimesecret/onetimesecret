@@ -215,6 +215,85 @@ RSpec.describe 'ProcessWebhookEvent: federated plan follows the price', :integra
       end
     end
 
+    context 'when two active prices arrive in the same second' do
+      let(:now) { Time.now.to_i }
+
+      before do
+        allow(Billing::Plan).to receive(:find_by_stripe_price_id).and_call_original
+        allow(Billing::Plan).to receive(:find_by_stripe_price_id)
+          .with('price_local').and_return(Billing::Plan.load(checkout_plan))
+      end
+
+      def current_price(id, status: 'active')
+        allow(Stripe::Subscription).to receive(:retrieve).with(stripe_subscription_id).and_return(
+          Stripe::Subscription.construct_from({
+            id: stripe_subscription_id, status: status, items: { data: [{ price: { id: id } }] },
+          }),
+        )
+      end
+
+      it 'does not undo a downgrade while the old product lookup was in flight' do
+        create_federated_workspace
+        current_price('price_local')
+        during_lookup { dispatch(created: now, price: 'price_local') }
+
+        dispatch(created: now)
+
+        @organization.refresh!
+        expect(@organization.planid).to eq(checkout_plan)
+      end
+
+      it 'keeps the pending downgrade when the older update arrives last' do
+        current_price('price_local')
+        dispatch(created: now, price: 'price_local')
+        dispatch(created: now)
+
+        expect(pending_record.planid).to eq(checkout_plan)
+      end
+
+      it 'accepts a later upgrade in the same second' do
+        create_federated_workspace
+        current_price('price_other_region')
+        dispatch(created: now, price: 'price_local')
+        dispatch(created: now)
+
+        @organization.refresh!
+        expect(@organization.planid).to eq(current_plan)
+      end
+
+      it 'does not undo an upgrade with a delayed downgrade' do
+        current_price('price_other_region')
+        dispatch(created: now)
+        dispatch(created: now, price: 'price_local')
+
+        expect(pending_record.planid).to eq(current_plan)
+      end
+
+      it 'keeps the price of a pending downgrade even when both events are unpaid' do
+        current_price('price_local', status: 'unpaid')
+        dispatch(created: now, price: 'price_local', status: 'unpaid')
+        dispatch(created: now, status: 'unpaid')
+
+        expect(pending_record.planid).to eq(checkout_plan)
+      end
+
+      it 'rechecks for a cancellation while Stripe resolves a tie' do
+        create_federated_workspace
+        dispatch(created: now, price: 'price_local')
+        allow(Stripe::Subscription).to receive(:retrieve).with(stripe_subscription_id) do
+          dispatch(type: 'customer.subscription.deleted', status: 'canceled', created: now)
+          Stripe::Subscription.construct_from({
+            id: stripe_subscription_id, status: 'active', items: { data: [{ price: { id: 'price_other_region' } }] },
+          })
+        end
+
+        dispatch(created: now)
+
+        @organization.refresh!
+        expect(@organization.planid).to eq('free_v1')
+      end
+    end
+
     it 'does not undo a cancellation' do
       create_federated_workspace
       during_lookup { dispatch(type: 'customer.subscription.deleted', status: 'canceled') }

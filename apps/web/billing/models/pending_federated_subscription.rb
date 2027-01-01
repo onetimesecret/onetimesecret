@@ -213,7 +213,7 @@ module Billing
       return true if last == LAST_EVENT_ENDED
       return false if last.empty? || !event_created.to_i.positive?
 
-      last_created, last_status = last.split(':', 2)
+      last_created, last_status = last.split(':', 3)
       return event_created.to_i < last_created.to_i unless event_created.to_i == last_created.to_i
 
       earlier_in_same_second?(status.to_s, last_status.to_s)
@@ -230,6 +230,21 @@ module Billing
     end
     private_class_method :earlier_in_same_second?
 
+    def self.lapse_recorded?(subscription_id, event_created)
+      created, status = dbclient.get(last_event_key(subscription_id)).to_s.split(':', 3)
+      created.to_i == event_created.to_i && LAPSED_STATUSES.include?(status)
+    end
+
+    # Stripe timestamps cannot order two price changes in one second.
+    # Return the actual marker so a caller can recheck it after network I/O.
+    def self.conflicting_price_event(subscription_id, event_created, price_id)
+      return if price_id.to_s.empty? || !event_created.to_i.positive?
+
+      marker            = dbclient.get(last_event_key(subscription_id)).to_s
+      created, _, price = marker.split(':', 4)
+      marker if created.to_i == event_created.to_i && !price.to_s.empty? && price != price_id
+    end
+
     # Record the event just applied. Call it after the writes, so that an
     # event which failed part way is applied again when it is retried.
     #
@@ -237,10 +252,10 @@ module Billing
     # @param event_created [Integer, nil] Stripe event time, epoch seconds
     # @param status [String, nil] subscription status in the event
     # @param ended [Boolean] the event ended the subscription
-    def self.record_applied_event(subscription_id, event_created, status = nil, ended: false)
+    def self.record_applied_event(subscription_id, event_created, status = nil, ended: false, price_id: nil, event_id: nil)
       return unless ended || event_created.to_i.positive?
 
-      value = ended ? LAST_EVENT_ENDED : "#{event_created.to_i}:#{status}"
+      value = ended ? LAST_EVENT_ENDED : [event_created.to_i, status, price_id, event_id].join(':')
       dbclient.set(last_event_key(subscription_id), value, ex: LAST_EVENT_TTL)
     end
 

@@ -169,6 +169,9 @@ module Billing
 
           with_federation_lock(email_hash) do
             next if federated_event_superseded?(subscription, email_hash)
+            # A lapse already recorded in this second has removed eligibility.
+            # Keep its price marker until the second event wins the tie.
+            next if Billing::PendingFederatedSubscription.lapse_recorded?(subscription.id, @event&.created)
 
             find_federated_orgs(email_hash, exclude_org: owner_org).each do |org|
               next unless federated_plan?(org)
@@ -387,14 +390,10 @@ module Billing
                                   Billing::FederatedPlanResolver.resolve_from_price(subscription)
                                 end
 
-          outcome = with_federation_lock(email_hash) do
-            if federated_event_superseded?(subscription, email_hash)
-              superseded_outcome(subscription, owner_org)
-            else
-              result = process_federated_orgs(subscription, stripe_customer, email_hash, owner_org, found_any, &)
-              record_federated_event(subscription, email_hash)
-              result
-            end
+          outcome = with_current_federated_price(subscription, email_hash, owner_org) do
+            result = process_federated_orgs(subscription, stripe_customer, email_hash, owner_org, found_any, &)
+            record_federated_event(subscription, email_hash)
+            result
           end
 
           flush_federation_notes
@@ -417,8 +416,44 @@ module Billing
           return if email_hash.to_s.empty?
 
           Billing::PendingFederatedSubscription.record_applied_event(
-            subscription.id, @event&.created, subscription.status, ended: @federation_event_ended
+            subscription.id,
+            @event&.created,
+            subscription.status,
+            ended: @federation_event_ended,
+            price_id: @federation_event_ended ? nil : federated_price_id(subscription),
+            event_id: @event&.id,
           )
+        end
+
+        def federated_price_id(subscription)
+          item = subscription.items&.data&.first
+          item && item[:price]&.id
+        end
+
+        # Resolve a tie outside the lock. A write during the Stripe request
+        # invalidates that answer, so compare the marker again before applying.
+        def with_current_federated_price(subscription, email_hash, owner_org, &)
+          return with_federation_lock(email_hash, &) if @federation_event_ended || email_hash.to_s.empty?
+
+          price_id = federated_price_id(subscription)
+          checked  = nil
+          loop do
+            conflict = with_federation_lock(email_hash) do
+              return superseded_outcome(subscription, owner_org) if federated_event_superseded?(subscription, email_hash)
+
+              marker = Billing::PendingFederatedSubscription.conflicting_price_event(subscription.id, @event&.created, price_id)
+              return yield if marker.nil? || marker == checked
+
+              marker
+            end
+
+            current = Stripe::Subscription.retrieve(subscription.id)
+            unless current.status == subscription.status && federated_price_id(current) == price_id
+              return superseded_outcome(subscription, owner_org)
+            end
+
+            checked = conflict
+          end
         end
 
         def superseded_outcome(subscription, owner_org)
