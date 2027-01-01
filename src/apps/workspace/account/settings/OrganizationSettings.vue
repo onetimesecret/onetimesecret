@@ -1266,7 +1266,7 @@
           role="tablist"
           aria-orientation="horizontal"
           aria-label="Organization settings tabs"
-          class="-mb-px flex space-x-8"
+          class="-mb-px flex flex-wrap gap-x-4 sm:gap-x-8"
           @keydown="handleTabKeydown">
           <!-- Domains tab -->
           <button
@@ -1753,8 +1753,8 @@
           tabindex="0"
           data-testid="org-section-members"
           class="rounded-lg border border-gray-200/60 bg-white/60 shadow-sm backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-800/60">
-          <div class="border-b border-gray-200 px-6 py-4 dark:border-gray-700">
-            <div class="flex items-center justify-between">
+          <div class="border-b border-gray-200 px-4 py-4 sm:px-6 dark:border-gray-700">
+            <div class="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3
                   ref="membersHeading"
@@ -1807,7 +1807,7 @@
             </p>
           </div>
 
-          <div class="p-6">
+          <div class="p-4 sm:p-6">
             <BasicFormAlerts
               v-if="inviteGeneralError || error"
               :error="inviteGeneralError || error" />

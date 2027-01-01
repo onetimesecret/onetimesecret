@@ -239,6 +239,35 @@ test.describe('MBR-LIST: Organization Members List', () => {
     const memberCount = page.locator('p').filter({ hasText: /member|members/i });
     await expect(memberCount.first()).toBeVisible();
   });
+
+  test('MBR-LIST-005: A long member email fits the roster on desktop and mobile', async ({ browser }) => {
+    const opened: BrowserContext[] = [];
+    try {
+      const { owner } = await createOwnerWithOrg(browser, opened, 'layoutmember'.repeat(3));
+      const { email, page } = owner;
+      const panel = page.getByTestId('org-section-members');
+      const table = panel.getByRole('table');
+      const row = memberRow(page, email);
+      const address = row.getByText(email, { exact: true });
+      const role = row.getByText('Owner', { exact: true });
+
+      for (const width of [1280, 375]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(address).toBeVisible();
+        await expect(role).toBeVisible();
+        await expect.poll(async () => {
+          const [cardBox, tableBox] = await Promise.all([panel.boundingBox(), table.boundingBox()]);
+          return !!cardBox && !!tableBox && tableBox.x + tableBox.width <= cardBox.x + cardBox.width;
+        }).toBe(true);
+      }
+
+      const addressBox = (await address.boundingBox())!;
+      const roleBox = (await role.boundingBox())!;
+      expect(roleBox.y).toBeGreaterThanOrEqual(addressBox.y + addressBox.height);
+    } finally {
+      await closeContexts(opened);
+    }
+  });
 });
 
 // -----------------------------------------------------------------------------
