@@ -39,7 +39,7 @@ describe('SharingPolicyForm with an unreadable stored policy', () => {
     await wrapper.find('form').trigger('submit');
     await flushPromises();
 
-    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', strictest);
+    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', strictest, null);
   });
 
   it('hides the notice and skips an unchanged save for a readable policy', async () => {
@@ -156,6 +156,31 @@ describe('SharingPolicyForm recipient domains', () => {
     recipient_email_domains: ['sample.test'],
   };
 
+  it('submits the policy the owner edited and shows both confirmed changes', async () => {
+    const { wrapper, store } = mountForm();
+    const original = { ...listed, max_ttl: 3600 };
+    await wrapper.setProps({ policy: original });
+    const saved = { ...original, max_ttl: 2700, recipient_email_domains: ['sample.test', 'review.test'] };
+    vi.mocked(store.updateSharingPolicy).mockResolvedValueOnce({ sharing_policy: saved } as never);
+
+    await wrapper.get('input[type="number"]').setValue('2700');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', { ...original, max_ttl: 2700 }, original);
+    expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('sample.test\nreview.test');
+    expect(wrapper.get<HTMLInputElement>('input[type="number"]').element.value).toBe('2700');
+  });
+
+  it('keeps the original comparison when a refresh arrives during an edit', async () => {
+    const { wrapper, store } = mountForm();
+    await wrapper.setProps({ policy: listed });
+    await wrapper.get('input[type="number"]').setValue('2700');
+    await wrapper.setProps({ policy: { ...listed, max_ttl: 7200 } });
+    await wrapper.get('form').trigger('submit');
+    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', { ...listed, max_ttl: 2700 }, listed);
+  });
+
   it.each(['disabled', 'unrestricted'] as const)(
     'saves %s with the confirmed list even after an unfinished edit',
     async (mode) => {
@@ -171,7 +196,7 @@ describe('SharingPolicyForm recipient domains', () => {
       expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', {
         ...listed,
         recipient_email_mode: mode,
-      });
+      }, listed);
     }
   );
 
@@ -192,7 +217,7 @@ describe('SharingPolicyForm recipient domains', () => {
     expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', {
       ...listed,
       recipient_email_domains: ['new.test'],
-    });
+    }, strictest);
   });
 
   it('uses the latest confirmed list when another field is being edited', async () => {
@@ -202,7 +227,7 @@ describe('SharingPolicyForm recipient domains', () => {
     await wrapper.setProps({ policy: updated });
 
     await wrapper.get('form').trigger('submit');
-    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', { ...updated, max_ttl: 900 });
+    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', { ...updated, max_ttl: 900 }, updated);
   });
 });
 
@@ -217,7 +242,7 @@ describe('SharingPolicyForm lifetime limit', () => {
     await wrapper.find('form').trigger('submit');
     await flushPromises();
 
-    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', { ...strictest, max_ttl: null });
+    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', { ...strictest, max_ttl: null }, strictest);
     expect(wrapper.get(`#${lifetime.attributes('aria-describedby')}`).text()).toBe(
       'web.organizations.sharing_policy.ttl_hint'
     );
@@ -277,7 +302,7 @@ describe('SharingPolicyForm when the installation already requires a passphrase'
     await wrapper.get('input[type="number"]').setValue(3600);
     await wrapper.find('form').trigger('submit');
     await flushPromises();
-    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', { ...open, max_ttl: 3600 });
+    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', { ...open, max_ttl: 3600 }, open);
   });
 
   it('leaves the box editable, with no note, when the installation does not require one', async () => {
@@ -294,6 +319,6 @@ describe('SharingPolicyForm when the installation already requires a passphrase'
     expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', {
       ...open,
       passphrase_required: true,
-    });
+    }, open);
   });
 });

@@ -215,5 +215,9 @@
   "api.organizations.errors.invalid_sharing_policy": {
     "text": "The sharing controls are invalid. Check the recipient domains and maximum lifetime.",
     "content_hash": "307b172b"
+  },
+  "api.organizations.errors.sharing_policy_changed": {
+    "text": "Sharing settings changed while you were editing. Your changes weren’t saved. Note your edits, then reload and review the latest settings before trying again.",
+    "content_hash": "f63d08e5"
   }
 }

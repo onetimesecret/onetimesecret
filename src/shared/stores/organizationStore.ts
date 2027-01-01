@@ -459,8 +459,15 @@ export const useOrganizationStore = defineStore('organization', () => {
     return putOrganization(extid, result.data);
   }
 
-  async function updateSharingPolicy(extid: string, policy: SharingPolicy): Promise<Organization> {
-    const payload = updateSharingPolicyRequestSchema.parse({ sharing_policy: policy });
+  async function updateSharingPolicy(
+    extid: string,
+    policy: SharingPolicy,
+    base?: SharingPolicy | null
+  ): Promise<Organization> {
+    const payload = updateSharingPolicyRequestSchema.parse({
+      sharing_policy: policy,
+      base_sharing_policy: base,
+    });
     return putOrganization(extid, payload);
   }
 

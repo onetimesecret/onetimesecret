@@ -26,6 +26,8 @@ module Onetime
       # The public JSON contract uses JavaScript integer seconds.
       TTL_RANGE   = (60..((2**53) - 1))
 
+      class Conflict < StandardError; end
+
       class Invalid < ArgumentError
         attr_reader :field
 
@@ -69,6 +71,51 @@ module Onetime
 
       def replace_sharing_policy!(policy)
         self.sharing_policy_json = JSON.generate(SharingPolicy.normalize(policy))
+      end
+
+      # Keep the original replacement API for callers without a baseline.
+      # A null baseline specifically means the owner saw the repair notice.
+      def update_sharing_policy!(policy, base:)
+        draft    = SharingPolicy.normalize(policy)
+        original = base.nil? ? nil : SharingPolicy.normalize(base)
+        key      = sharing_policy_json.dbkey
+
+        Onetime.with_pinned_dbclient do |conn|
+          3.times do
+            written = conn.watch(key) do
+              current = policy_for_update
+              merged  = SharingPolicy.merge(original, current, draft)
+              conn.multi { |tx| tx.set(key, JSON.generate(merged)) }
+            end
+            return true if written
+          end
+        end
+        raise SharingPolicy::Conflict
+      end
+
+      def policy_for_update
+        stored_sharing_policy
+      rescue SharingPolicy::Invalid, JSON::ParserError
+        nil
+      end
+      private :policy_for_update
+
+      def self.merge(original, current, draft)
+        return draft if current == original
+        raise Conflict unless original && current
+
+        # Mode determines whether the list applies. Keep the pair together.
+        groups = [%w[recipient_email_mode recipient_email_domains], %w[passphrase_required], %w[max_ttl]]
+        groups.each_with_object(current.dup) do |fields, merged|
+          change = draft.slice(*fields)
+          before = original.slice(*fields)
+          next if change == before
+
+          saved = current.slice(*fields)
+          raise Conflict unless saved == before || saved == change
+
+          merged.merge!(change)
+        end
       end
 
       def self.normalize(policy)
