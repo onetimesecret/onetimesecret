@@ -383,6 +383,7 @@ RSpec.describe Auth::Config::Overrides::PublicBaseUrl do
         plugin :rodauth do
           enable :login
           db db
+          RodauthTestHelper.configure_defaults(self)
           Auth::Config::Overrides::PublicBaseUrl.configure(self)
         end
 
@@ -479,6 +480,7 @@ RSpec.describe Auth::Config::Overrides::PublicBaseUrl do
         plugin :rodauth do
           db app_db
           enable(*app_features)
+          RodauthTestHelper.configure_defaults(self)
           login_column :email
           only_json? true
           require_mail? false

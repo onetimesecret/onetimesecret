@@ -207,6 +207,12 @@ module OmniAuthTestHelper
     OmniAuth.config.mock_auth[:oidc] = error_type
   end
 
+  # Only the simulated provider failure should reach stderr during this callback.
+  def expect_mock_oidc_warning(error_type, &callback)
+    warning = "[OmniAuth FAILURE] type=#{error_type} class=Unknown msg=No error message path=/auth/sso/oidc/callback\n"
+    expect(&callback).to output(warning).to_stderr
+  end
+
   # Mock a successful Entra ID authentication hash
   # NOTE: Provider name is 'entra' (not 'entra_id') because configure_entra_id_provider
   # uses name: :entra which overrides the gem's default 'entra_id' provider name.

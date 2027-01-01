@@ -66,11 +66,13 @@ RSpec.describe Auth::ParamEncoding, :aggregate_failures do
       app_db     = db
       roda       = Class.new(Roda) do
         plugin :json
+        plugin :json_parser, content_type_regexp: %r{\Aapplication/json\b}i
         plugin :halt
         plugin :default_headers, 'cache-control' => 'private, no-store'
         plugin :rodauth, json: true do
           db app_db
           enable :json, :login, :reset_password
+          RodauthTestHelper.configure_defaults(self)
           login_column :email
           only_json? true
           require_mail? false
