@@ -309,6 +309,11 @@ application, and `bin/visual`, run only in a job.
 
 2. Make the tag, and read its page before you push it:
 
+   If the commit has the GitLab release job, run the preview from a checkout
+   of that commit. Its pipeline uses its own parser. For older jobs that
+   require `## Deployment Notes`, use that heading in place of
+   `### Upgrading a self-hosted instance`.
+
    ```console
    $ git tag -a v1.2.3 --cleanup=whitespace -F ../v1.2.3.md <commit>
    $ bin/ci gitlab-release --tag v1.2.3
