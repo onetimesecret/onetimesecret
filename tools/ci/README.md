@@ -82,7 +82,7 @@ $ bin/ci gitlab-release --tag v1.2.3  # dry run: print the description, call no 
 $ bin/ci gitlab-release --run         # in the tag pipeline: create the release of $CI_COMMIT_TAG
 ```
 
-The description is the Deployment Notes in the message of the annotated tag,
+The description starts with the upgrade notes in the annotated tag,
 followed by the tag's section of `CHANGELOG.rst` as Markdown. A tag with no
 suffix must have both. GitHub's release page copies the description
 (`.github/scripts/github-release.sh`). "Release pages", below, says how to tag
@@ -285,22 +285,27 @@ application, and `bin/visual`, run only in a job.
 
 ### Tag a release
 
-The Deployment Notes tell self-hosters what to do for an upgrade. They are in
-the message of the annotated tag, and no file in the repository has them.
+1. Copy the [tag message template](release-notes.md) outside the checkout.
 
-1. Write the message in a file outside the checkout:
-
-   ```markdown
-   Release v1.2.3
-
-   ## Deployment Notes
-
-   > [!IMPORTANT]
-   > Back up the auth database before you upgrade. (!123)
+   ```console
+   $ cp tools/ci/release-notes.md ../v1.2.3.md
    ```
 
-   The page gets the text from the line `## Deployment Notes` to the end, as
-   Markdown. If the release needs no steps, write that in one sentence.
+   Replace the version, placeholders and example references. The job copies
+   everything from `### Upgrading a self-hosted instance` onward. Keep that
+   heading exactly as written so it sits below GitLab's own release title.
+   Older tags using `## Deployment Notes` still work.
+
+   - Start with migration requirements and any steps for earlier versions.
+     If no action is needed, say so in one sentence and omit unused sections.
+   - Put urgent actions first. Use `[!WARNING]` for risks, `[!IMPORTANT]` for
+     changes that need attention and `[!NOTE]` for context. Use checkboxes
+     for actions and cite the relevant merge requests.
+   - Under **Additional checks by configuration**, group checks by topic.
+     Use bold standalone labels that fit this release, such as **Maintenance**
+     or **Billing**. Start each bullet with the affected setup in bold.
+   - Give **Rollback** its own level-four heading outside the groups.
+     The job appends the changelog and container images automatically.
 
 2. Make the tag, and read its page before you push it:
 
@@ -339,7 +344,7 @@ $ GITLAB_TOKEN=... bin/ci gitlab-release --tag v1.2.3 --run
 The command reads the notes and the changelog from the tag, so it runs from
 any checkout that has the command and the tag: for a hotfix tag, a `develop`
 checkout after `git fetch --tags`. It dates the release at the tag. For a tag
-that was pushed without Deployment Notes, add `--notes <file>`, with a file
+that was pushed without upgrade notes, add `--notes <file>`, with a file
 written as in "Tag a release".
 
 On a branch without the job, create the release as soon as the tag's pipeline
@@ -355,7 +360,7 @@ re-run the image workflow's run for the tag, and the page follows it.
 The job log has the reason.
 
 - **The tag cannot be released** (exit 1): it has no suffix, and it has no
-  Deployment Notes or no section in `CHANGELOG.rst`. The pipeline fails and
+  upgrade notes or no section in `CHANGELOG.rst`. The pipeline fails and
   GitHub publishes no images. The pushed tag does not have to change.
   1. Create the release. If only the notes are missing, run the command above
      with `--notes <file>`. If the changelog section is missing, write the

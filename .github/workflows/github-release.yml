@@ -30,7 +30,7 @@ name: GitHub release (mirror)
 # run a tag's push starts, and no other.
 #
 # Idempotent: when a release for the tag already exists that a person wrote
-# (for example with its Deployment Notes), it is left alone.
+# (for example with its upgrade notes), it is left alone.
 #
 # A release created with GITHUB_TOKEN starts no other workflow, so the
 # `release: published` trigger of visual-archive.yml does not fire for it.

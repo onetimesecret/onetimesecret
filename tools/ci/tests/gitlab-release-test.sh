@@ -422,7 +422,7 @@ assert_contains "the error names the missing section" "has no section for 1.2.0"
 assert_eq "nothing was created" "GET" "$(methods)"
 
 protects "a release without Deployment Notes is not created"
-no_notes="has no '## Deployment Notes' line with text below it"
+no_notes="has no '### Upgrading a self-hosted instance' line with text below it"
 run 404 201 CI_JOB_TOKEN=job-token -- --tag v1.4.0 --run
 assert_eq "v1.4.0 fails" 1 "$RC"
 assert_contains "the error names the tag's message" "the message of tag v1.4.0 ${no_notes}" "$OUT"
@@ -443,6 +443,18 @@ assert_contains "the error names the missing section" "has no section for 1.3.0"
 assert_contains "and the missing notes with it" "the message of tag v1.3.0 ${no_notes}" "$OUT"
 run 404 201 -- --tag v1.4.0
 assert_eq "a dry run finds it before the tag is pushed" 1 "$RC"
+
+protects "the tag template keeps grouped checks and rollback above the changelog"
+template="${REPO_ROOT}/tools/ci/release-notes.md"
+run 404 201 -- --tag v1.4.0 --notes "$template"
+assert_eq "the template passes validation" 0 "$RC"
+assert_eq "only the tag preamble is omitted" "$(tail -n +3 "$template")" "${OUT%%$'\n\n## Changes'*}"
+printf '### Upgrading a self-hosted instance\n\n### Fixed\n\nA fix.\n' > "${WORK}/nested.md"
+run 404 201 -- --tag v1.4.0 --notes "${WORK}/nested.md"
+assert_eq "a sibling heading cannot supply missing upgrade notes" 1 "$RC"
+printf '### Upgrading a self-hosted instance\n\n#### Rollback\n\nStart the previous version.\n' > "${WORK}/nested.md"
+run 404 201 -- --tag v1.4.0 --notes "${WORK}/nested.md"
+assert_eq "level-four instructions count as upgrade notes" 0 "$RC"
 
 protects "nested headings can introduce deployment instructions"
 printf '## Deployment Notes\n\n### Rollback\n\n# Changes\n\nA fix.\n' > "${WORK}/nested.md"

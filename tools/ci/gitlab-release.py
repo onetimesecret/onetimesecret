@@ -3,9 +3,8 @@
 
 Creates the release page of a v* tag on GitLab, from two parts of the tag:
 
-  - The Deployment Notes in the message of the annotated tag: Markdown, from
-    the line `## Deployment Notes` to the end. Copied as they are, to the top
-    of the page. The text above that line is not copied.
+  - The annotated tag's Markdown from `### Upgrading a self-hosted instance`
+    to the end, copied verbatim. Older tags can use `## Deployment Notes`.
   - The section of the tag's version in CHANGELOG.rst at the tag, converted
     from reStructuredText to Markdown. A release candidate (v1.2.3-rc0) reads
     the section of the version it leads to (1.2.3).
@@ -48,7 +47,7 @@ Environment:
 Exit status:
   0   the release exists now, or the description was printed
   1   the tag cannot be released: it is not a release tag, it is not in
-      this clone, or it has no suffix and lacks its Deployment Notes or
+      this clone, or it has no suffix and lacks its upgrade notes or
       its changelog section
   64  usage
   75  the tag can be released, and GitLab refused a request or did not
@@ -87,7 +86,8 @@ INLINE_RE = re.compile(
 )
 CONTRIBUTION_RE = re.compile(r"^`Contribution records <[^>]+>`__\.?$")
 
-NOTES_RE = re.compile(r"^## Deployment Notes[ \t]*\n", re.MULTILINE)
+NOTES_HEADING = "### Upgrading a self-hosted instance"
+NOTES_RE = re.compile(rf"^(?:{re.escape(NOTES_HEADING)}|## Deployment Notes)[ \t]*\n", re.MULTILINE)
 HEADING_RE = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
 
 CHANGELOG = "CHANGELOG.rst"
@@ -348,16 +348,17 @@ def tag_message(tag: str) -> str:
 
 
 def deployment_notes(message: str) -> str | None:
-    """The Deployment Notes in a tag's message, or None when it has none."""
+    """Return the upgrade notes when their opening section has content."""
     match = NOTES_RE.search(message)
     if not match:
         return None
 
     # Require text in this section, but copy the rest of the message intact.
+    level = len(match.group().split()[0])
     for line in message[match.end():].splitlines():
         heading = HEADING_RE.match(line)
         if heading:
-            if len(heading.group(1)) <= 2:
+            if len(heading.group(1)) <= level:
                 return None
             continue
         if line.strip():
@@ -390,7 +391,7 @@ def describe(tag: str, project_url: str, message: str | None = None) -> str:
         if notes is None:
             source = f"the message of tag {tag}" if message is None else "the file given with --notes"
             problems.append(
-                f"{source} has no '## Deployment Notes' line with text below it. "
+                f"{source} has no '{NOTES_HEADING}' line with text below it. "
                 "Make the tag with `git tag -a --cleanup=whitespace -F <file>`, or see "
                 '"When the release job fails" in tools/ci/README.md for a tag that is pushed.'
             )
