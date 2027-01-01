@@ -41,7 +41,8 @@ module Auth
           .count
 
         # What the account routes go by when they ask for the password before
-        # a change. It counts a password that is still on the customer record
+        # a change, except change-password, which always asks. It counts a
+        # password that is still on the customer record
         # (config/overrides/password_migration.rb).
         has_password = rodauth.modifications_require_password?
 

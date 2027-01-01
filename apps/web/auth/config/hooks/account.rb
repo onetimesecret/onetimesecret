@@ -1216,10 +1216,10 @@ module Auth::Config::Hooks
         end
       end
 
-      # A session can choose a first password without another credential, so this
-      # is one of the ways to set up a sign-in method.
+      # The current password was asked for (change_password_requires_password? in
+      # config/overrides/password_migration.rb). The new one is still a sign-in
+      # method that a session from before the first mailed link must not set.
       auth.before_change_password do
-        refuse_setup_past_admin_session!
         Auth::Operations::RemoveUnprovenAccess.refuse_overtaken!(db: db, account_id: account_id, env: request.env)
       end
 
