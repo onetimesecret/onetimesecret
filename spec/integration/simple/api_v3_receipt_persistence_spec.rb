@@ -32,8 +32,8 @@ RSpec.describe 'Mounted V2/V3 receipt persistence', type: :integration do
     @receipt_customer = customer
   end
 
-  def patch_memo(path, memo = 'mounted concurrent memo')
-    patch path, { memo: memo }.to_json,
+  def patch_memo(path, memo = 'mounted concurrent memo', **options)
+    patch path, { memo: memo, **options }.to_json,
       { 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json',
         'HTTP_X_CSRF_TOKEN' => fetch_csrf_token }
   end
@@ -98,6 +98,26 @@ RSpec.describe 'Mounted V2/V3 receipt persistence', type: :integration do
           expect(last_response.status).to eq(422), last_response.body
           expect(json_response.fetch('field')).to eq('memo')
           expect_memo_written(path, receipt_id, '')
+        end
+
+        it 'keeps the latest memo until the sender confirms that version' do
+          patch_memo(path, 'other tab', expected_memo: 'keep this memo')
+          expect(last_response.status).to eq(200)
+          patch_memo(path, 'my draft', expected_memo: 'keep this memo')
+          expect(last_response.status).to eq(422)
+          expect(json_response).to include('field' => 'memo', 'error_type' => 'conflict')
+          expect(json_response.fetch('details')).to eq('memo' => 'other tab')
+          expect(Onetime::Receipt.load(receipt_id).memo).to eq('other tab')
+
+          patch_memo(path, 'my draft', expected_memo: 'other tab')
+          expect(last_response.status).to eq(200)
+          expect(Onetime::Receipt.load(receipt_id).memo).to eq('my draft')
+        end
+
+        it 'does not treat a malformed comparison as an unconditional edit' do
+          patch_memo(path, '', expected_memo: [])
+          expect(last_response.status).to eq(422)
+          expect(Onetime::Receipt.load(receipt_id).memo).to eq('keep this memo')
         end
 
         it 'preserves the memo on a sanitizer error but permits an explicit clear' do

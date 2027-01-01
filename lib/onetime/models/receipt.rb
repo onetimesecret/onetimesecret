@@ -212,30 +212,37 @@ module Onetime
       self.class.warnings_sent.remove_element(identifier)
     end
 
+    class MemoConflict < StandardError; end
+
     # A memo edit must not save the loaded receipt's other fields: a concurrent
     # display claim or terminal transition may have made that projection stale.
-    # EXISTS and HSET share one atomic operation; HSET retains the live key's
-    # expiry and a deleted/expired receipt is never recreated.
+    # Compare and write in one operation without changing the expiry. The
+    # editor treats a missing memo and an explicitly cleared memo alike.
     UPDATE_MEMO_SCRIPT = <<~LUA
       if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+      if ARGV[3] then
+        local current = redis.call('HGET', KEYS[1], 'memo') or ARGV[4]
+        if current ~= ARGV[3] then return -1 end
+      end
       redis.call('HSET', KEYS[1], 'memo', ARGV[1], 'updated', ARGV[2])
       return 1
     LUA
     private_constant :UPDATE_MEMO_SCRIPT
 
+    # @raise [MemoConflict] if the memo no longer matches the editor's copy.
     # @return [Boolean] whether the receipt still existed and was updated.
-    def update_memo!(value)
-      now     = Familia.now
-      written = dbclient.eval(
-        UPDATE_MEMO_SCRIPT,
-        keys: [dbkey],
-        argv: [serialize_value(value), serialize_value(now)],
-      ).to_i == 1
-      if written
-        self.memo    = value
-        self.updated = now
-      end
-      written
+    def update_memo!(value, expected: nil)
+      now  = Familia.now
+      argv = [serialize_value(value), serialize_value(now)]
+      argv.push(serialize_value(expected), serialize_value('')) unless expected.nil?
+
+      result = dbclient.eval(UPDATE_MEMO_SCRIPT, keys: [dbkey], argv: argv).to_i
+      raise MemoConflict if result == -1
+      return false unless result == 1
+
+      self.memo    = value
+      self.updated = now
+      true
     end
 
     def age

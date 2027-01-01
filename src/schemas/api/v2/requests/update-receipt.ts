@@ -3,15 +3,14 @@
 // Request schema for V2::Logic::Secrets::UpdateReceipt
 // PATCH /receipt/:identifier
 //
-//
-// PATCH — body params TBD. Identifier is in path.
+// Identifier is in the path.
 
 import { z } from 'zod';
 
-// TODO: Add request parameters for this endpoint.
-// Path params: identifier
 export const updateReceiptRequestSchema = z.object({
-  // TODO: fill in from V2::Logic::Secrets::UpdateReceipt raise_concerns / process
+  memo: z.string().optional(),
+  /** When supplied, update only if the saved memo still matches. */
+  expected_memo: z.string().optional(),
 });
 
 export type UpdateReceiptRequest = z.infer<typeof updateReceiptRequestSchema>;
