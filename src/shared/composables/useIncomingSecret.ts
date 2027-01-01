@@ -42,9 +42,12 @@ interface ValidationErrors {
   submission?: string;
 }
 
-function isSettingsRejection(field: unknown, key: unknown): field is 'recipient' | 'passphrase' {
+type RejectedSetting = 'recipient' | 'passphrase' | 'expected_ttl';
+
+function isSettingsRejection(field: unknown, key: unknown): field is RejectedSetting {
   return (
     (field === 'recipient' && key === 'api.incoming.errors.invalid_recipient') ||
+    (field === 'expected_ttl' && key === 'api.incoming.errors.lifetime_changed') ||
     (field === 'passphrase' && key === 'api.secrets.errors.passphrase_required')
   );
 }
@@ -126,7 +129,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     () => (requiredByServer.value = false)
   );
   const rejectedMemo = ref<{ value: string; message: string }>();
-  const rejectedSetting = ref<'recipient' | 'passphrase'>();
+  const rejectedSetting = ref<RejectedSetting>();
   const settingsUnavailable = ref(false);
   const memoRequired = computed(
     () => customDomain.value && (requiredByServer.value || !!incomingStore.config?.memo_required)
@@ -304,6 +307,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const createPayload = (): IncomingSecretPayload => ({
     memo: form.value.memo.trim() || '', // Empty string if no memo provided
     secret: form.value.secret,
+    ...(customDomain.value && defaultTtl.value && { expected_ttl: defaultTtl.value }),
     ...(passphraseRequired.value && { passphrase: form.value.passphrase }),
     recipient: form.value.recipientId,
   });
@@ -321,7 +325,14 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   // read until the sender can see the current choices and requirements.
   const reloadRejectedSettings = async () => {
     if (scope?.active === false) return;
-    settingsUnavailable.value = !(await refreshSettings());
+    const settings = await refreshSettings();
+    // A successful retry must show a lifetime before the sender can confirm
+    // it. Keep the prompt until they submit again or clear the draft.
+    if (rejectedSetting.value === 'expected_ttl') {
+      settingsUnavailable.value = !settings?.default_ttl;
+      return;
+    }
+    settingsUnavailable.value = !settings;
     // The settings can be back to what the draft already meets. Nothing is
     // left to correct then, so no later edit would dismiss the rejection.
     if (!settingsUnavailable.value && form.value.recipientId && passphraseValid.value) {

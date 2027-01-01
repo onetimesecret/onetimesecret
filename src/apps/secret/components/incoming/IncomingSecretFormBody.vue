@@ -356,7 +356,7 @@
       </p>
 
       <!-- Action Buttons -->
-      <p v-if="defaultTtl" class="text-sm text-gray-600 dark:text-gray-300">
+      <p v-if="defaultTtl && !settingsUnavailable" class="text-sm text-gray-600 dark:text-gray-300">
         {{ t('incoming.expires_after_duration', { duration: formatDuration(defaultTtl) }) }}
       </p>
       <div

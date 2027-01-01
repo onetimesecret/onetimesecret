@@ -173,6 +173,32 @@ RSpec.describe 'Incoming Secrets creation controls', type: :integration do
     end
   end
 
+  [300, 86_400].each do |shown|
+    it "refuses a stale #{shown}-second lifetime and accepts the refreshed one" do
+      organization.replace_sharing_policy!(organization.sharing_policy.merge('max_ttl' => 604_800))
+      set_limit = lambda do |seconds|
+        Onetime::CustomDomain::IncomingConfig.update_for_domain!(domain.identifier) do |stored|
+          stored.apply_settings(max_ttl: seconds)
+        end
+        public_config.fetch(:default_ttl)
+      end
+
+      previous = set_limit.call(shown)
+      current = set_limit.call(shown == 300 ? 86_400 : 300)
+      expect(previous).to eq(shown)
+      expect(current).not_to eq(previous)
+      expect { incoming_secret(phrase, 'expected_ttl' => previous).raise_concerns }.to raise_error(Onetime::FormError) do |error|
+        expect(error.to_h).to include(field: :expected_ttl, error_key: 'api.incoming.errors.lifetime_changed')
+      end
+
+      expect(Onetime::Jobs::Publisher).to receive(:enqueue_email).once
+      confirmed = incoming_secret(phrase, 'expected_ttl' => current)
+      confirmed.raise_concerns
+      confirmed.process
+      expect(Onetime::Secret.load(confirmed.secret.identifier).lifespan).to eq(current)
+    end
+  end
+
   it 'stores the clamped lifetime and passphrase and still queues email to the configured recipient' do
     logic = incoming_secret(phrase)
     expect(Onetime::Jobs::Publisher).to receive(:enqueue_email).once.with(
