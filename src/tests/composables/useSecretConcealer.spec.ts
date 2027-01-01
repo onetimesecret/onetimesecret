@@ -8,7 +8,7 @@ import { useSecretStore, type ApiMode } from '@/shared/stores/secretStore';
 import { Router, useRouter } from 'vue-router';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { effectScope, nextTick } from 'vue';
+import { effectScope, nextTick, ref } from 'vue';
 import { captureAppLogs } from '../utils/appLogs';
 
 // Mock vue-i18n for useAsyncHandler dependency
@@ -205,6 +205,52 @@ describe('useSecretConcealer', () => {
     }
 
     describe('Create Link retry', () => {
+      it.each([undefined, 502])('asks before resending after a lost reply (status %s)', async status => {
+        const workspace = ref({ id: 'workspace' });
+        const instance = useSecretConcealer({ draftWorkspaceId: () => workspace.value.id });
+        const conceal = vi.mocked(useSecretStore().conceal);
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        fillForm(instance, 'conceal');
+        captureAppLogs();
+        try {
+          conceal.mockRejectedValueOnce({ isAxiosError: true, response: status && { status } });
+          await instance.submit();
+          expect(useNotificationsStore().message).toBe('web.receipt.create_unconfirmed');
+          expect(confirm).not.toHaveBeenCalled();
+
+          workspace.value = { ...workspace.value };
+          await instance.submit();
+          expect(confirm).toHaveBeenCalledWith('web.receipt.confirm_new_link');
+          expect(conceal).toHaveBeenCalledTimes(1);
+          expect(instance.form.secret).toBe('synthetic draft');
+
+          confirm.mockReturnValueOnce(true);
+          await expect(instance.submit()).resolves.toEqual(mockResponse);
+          expect(conceal).toHaveBeenCalledTimes(2);
+          expect(useNotificationsStore().isVisible).toBe(false);
+          await instance.submit();
+          expect(confirm).toHaveBeenCalledTimes(2);
+          expect(conceal).toHaveBeenCalledTimes(3);
+        } finally {
+          confirm.mockRestore();
+        }
+      });
+
+      it('does not ask for confirmation after a rejected request', async () => {
+        const { instance, dispatch } = prepareSubmission('conceal');
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        captureAppLogs();
+        try {
+          dispatch.mockRejectedValueOnce({ isAxiosError: true, response: { status: 422 } });
+          await instance.submit();
+          await instance.submit();
+          expect(confirm).not.toHaveBeenCalled();
+          expect(dispatch).toHaveBeenCalledTimes(2);
+        } finally {
+          confirm.mockRestore();
+        }
+      });
+
       async function failedSubmission(stayOnPage = true) {
         const instance = useSecretConcealer({ stayOnPage: () => stayOnPage });
         const notices = useNotificationsStore();
