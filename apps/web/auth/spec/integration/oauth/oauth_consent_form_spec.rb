@@ -393,6 +393,10 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
     let(:authorize_params) { super().merge(scope: 'openid email offline_access', prompt: 'consent') }
     let(:other_email)      { unique_test_email('oauth-consent-other') }
 
+    def active_sessions
+      auth_db[:account_active_session_keys].where(account_id: @account_id)
+    end
+
     # The button is part of the form data only when the person presses it.
     def open_account_form
       form   = consent_form.document.at_css('#use-different-account-form')
@@ -421,7 +425,7 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
       expect(URI(response.headers['Location']).path).to eq('/auth/authorize')
       return_path = sign_in_return_path
       expect(URI.decode_www_form(URI(return_path).query).to_h).to eq(authorize_params.transform_keys(&:to_s))
-      expect(auth_db[:account_active_session_keys].where(account_id: @account_id).count).to eq(0)
+      expect(active_sessions.count).to eq(0)
 
       csrf_login(other_email)
       use_browser_headers
@@ -434,6 +438,21 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
       expect(submit(*open_consent_form).status).to eq(302)
       expect(grants.count).to eq(0)
       expect(auth_db[:oauth_grants].where(account_id: other_id).count).to eq(1)
+    end
+
+    it 'signs out only the switching browser even when the client requests global logout' do
+      with_session(:switching_browser) do
+        header 'Host', 'localhost:3000'
+        csrf_login(email)
+        expect(active_sessions.count).to eq(2)
+
+        authorize_params[:global_logout] = '1'
+        expect(submit(*open_account_form).status).to eq(302)
+        expect(sign_in_return_path).to start_with('/auth/authorize?')
+      end
+
+      expect(active_sessions.count).to eq(1)
+      expect(consent_form).not_to be_nil
     end
 
     it 'works when the client leaves the permissions to their default' do

@@ -229,6 +229,9 @@ module Auth::Config::Features
           return super() unless request.post? && request.POST.key?('use_different_account')
 
           if logged_in?
+            # Rodauth's active_sessions hook reads the merged query and form
+            # parameters. Switching accounts must end only this browser's session.
+            request.params.delete(global_logout_param) if respond_to?(:global_logout_param)
             transaction do
               before_logout
               logout
