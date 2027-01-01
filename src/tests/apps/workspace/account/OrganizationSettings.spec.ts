@@ -2012,7 +2012,7 @@ describe('OrganizationSettings', () => {
       expect(mockUpdateSharingPolicy).toHaveBeenCalledWith(org.extid, {
         recipient_email_mode: 'restricted', recipient_email_domains: ['example.com', 'mail.example.com'],
         passphrase_required: true, max_ttl: 604800,
-      });
+      }, initial);
       expect(form.get('button').attributes('disabled')).toBeDefined();
       await form.get('input[type="number"]').setValue('');
       await form.get('form').trigger('submit');

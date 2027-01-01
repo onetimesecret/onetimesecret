@@ -4,7 +4,9 @@
 
 module OrganizationAPI::Logic
   module Organizations
-    # @api Replaces the sharing controls for the organization named in the URL.
+    # @api Updates the organization's sharing controls. Supply base_sharing_policy
+    #   to preserve unrelated edits since loading the form, or null to repair
+    #   an unreadable policy. Omitting it replaces the complete policy.
     #   Requires an active owner with organization-wide management access.
     class UpdateSharingPolicy < OrganizationAPI::Logic::Base
       SCHEMAS = { response: 'organization' }.freeze
@@ -27,8 +29,18 @@ module OrganizationAPI::Logic
       end
 
       def process
-        @organization.replace_sharing_policy!(params['sharing_policy'])
+        if params.key?('base_sharing_policy')
+          @organization.update_sharing_policy!(params['sharing_policy'], base: params['base_sharing_policy'])
+        else
+          @organization.replace_sharing_policy!(params['sharing_policy'])
+        end
         { user_id: cust.extid, record: serialize_organization(@organization) }
+      rescue Onetime::Organization::SharingPolicy::Conflict
+        raise_form_error(
+          error_key: 'api.organizations.errors.sharing_policy_changed',
+          field: 'sharing_policy',
+          error_type: :conflict,
+        )
       rescue Onetime::Organization::SharingPolicy::Invalid => ex
         raise_form_error(
           error_key: 'api.organizations.errors.invalid_sharing_policy',

@@ -20,11 +20,11 @@ RSpec.describe OrganizationAPI::Logic::Organizations::UpdateSharingPolicy, :aggr
     }
   end
 
-  def update(org, value)
+  def update(org, value, extra = {})
     actor = Otto::Security::Authentication::StrategyResult.new(
       user: customer, session: {}, auth_method: 'sessionauth', strategy_name: 'sessionauth', metadata: {},
     )
-    logic = described_class.new(actor, { 'extid' => org.extid, 'sharing_policy' => value })
+    logic = described_class.new(actor, { 'extid' => org.extid, 'sharing_policy' => value }.merge(extra))
     logic.raise_concerns
     logic.process
   end
@@ -46,6 +46,101 @@ RSpec.describe OrganizationAPI::Logic::Organizations::UpdateSharingPolicy, :aggr
     expect(Onetime::Organization.new(objid: organization.objid).sharing_policy).to eq(normalized)
     expect(other.sharing_policy).to eq(Onetime::Organization::SharingPolicy::DEFAULT)
     expect { update(other, policy) }.to raise_error(Onetime::Forbidden)
+  end
+
+  describe 'saving from a second editor' do
+    def original
+      policy.merge('recipient_email_domains' => ['sample.test'], 'max_ttl' => 3600)
+    end
+
+    def expanded
+      original.merge('recipient_email_domains' => %w[sample.test review.test])
+    end
+
+    def shorter
+      original.merge('max_ttl' => 2700)
+    end
+
+    def longer
+      original.merge('max_ttl' => 7200)
+    end
+
+    def save(draft, base = original)
+      update(organization, draft, 'base_sharing_policy' => base).dig(:record, :sharing_policy)
+    end
+
+    def reopen
+      Onetime::Organization.new(objid: organization.objid).sharing_policy
+    end
+
+    before { update(organization, original) }
+
+    it 'keeps a saved domain when another editor changes only the lifetime' do
+      save(expanded)
+      expected = expanded.merge('max_ttl' => 2700)
+      expect(save(shorter)).to eq(expected)
+      expect(reopen).to eq(expected)
+    end
+
+    it 'keeps a saved lifetime when another editor changes only the domains' do
+      save(longer)
+      expected = expanded.merge('max_ttl' => 7200)
+      expect(save(expanded)).to eq(expected)
+      expect(reopen).to eq(expected)
+    end
+
+    it 'rechecks the saved fields if another write wins between the read and commit' do
+      # Force a real WATCH abort on the first attempt, without timing two threads.
+      reads = 0
+      allow(organization).to receive(:stored_sharing_policy).and_wrap_original do |read|
+        current = read.call
+        reads  += 1
+        organization.replace_sharing_policy!(expanded) if reads == 1
+        current
+      end
+
+      expected = expanded.merge('max_ttl' => 2700)
+      expect(save(shorter)).to eq(expected)
+      expect(reopen).to eq(expected)
+    end
+
+    it 'accepts a refreshed edit and an identical retry' do
+      save(expanded)
+      cleared = expanded.merge('max_ttl' => nil)
+      expect(save(cleared, expanded)).to eq(cleared)
+      expect(save(cleared, expanded)).to eq(cleared)
+      expect(reopen).to eq(cleared)
+    end
+
+    it 'rejects the entire edit when both owners changed the lifetime differently' do
+      save(longer)
+      expect { save(expanded.merge('max_ttl' => 2700)) }.to raise_error(Onetime::FormError) do |error|
+        expect(error.error_type).to eq(:conflict)
+        expect(error.error_key).to eq('api.organizations.errors.sharing_policy_changed')
+      end
+      expect(reopen).to eq(longer)
+    end
+
+    it 'treats recipient mode and its list as one choice' do
+      disabled = original.merge('recipient_email_mode' => 'disabled')
+      save(disabled)
+      expect { save(expanded) }.to raise_error(Onetime::FormError)
+      expect(reopen).to eq(disabled)
+    end
+
+    it 'rejects a malformed baseline instead of doing an unconditional replacement' do
+      expect { save(shorter, {}) }.to raise_error(Onetime::FormError)
+      expect(reopen).to eq(original)
+    end
+
+    it 'only replaces an unreadable policy while it still needs repair' do
+      organization.sharing_policy_json = '{}'
+      expect { save(shorter) }.to raise_error(Onetime::FormError)
+      expect(organization.sharing_policy_invalid?).to be(true)
+      expect(save(expanded, nil)).to eq(expanded)
+      expect { save(shorter, nil) }.to raise_error(Onetime::FormError)
+      expect(reopen).to eq(expanded)
+    end
   end
 
   it 'requires ownership even with organization-wide management access' do

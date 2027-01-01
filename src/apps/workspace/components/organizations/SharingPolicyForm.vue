@@ -7,7 +7,7 @@
   import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
   import type { Organization } from '@/types/organization';
-  import { computed, ref, useId, watch } from 'vue';
+  import { computed, ref, shallowRef, useId, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
 
   const props = defineProps<{ extid: string; policy: SharingPolicy; invalid?: boolean }>();
@@ -38,7 +38,11 @@
     ttlHint: `${uid}-ttl-hint`,
   };
 
-  function resetDraft(policy: SharingPolicy) {
+  // A refresh during an edit must not turn a stale draft into a new baseline.
+  const baseline = shallowRef<SharingPolicy | null>(null);
+
+  function resetDraft(policy: SharingPolicy, invalid = false) {
+    baseline.value = invalid ? null : policy;
     mode.value = policy.recipient_email_mode;
     domains.value = policy.recipient_email_domains.join('\n');
     required.value = policy.passphrase_required;
@@ -53,11 +57,18 @@
   }));
 
   // Keep the text for a switch back, but only submit edits while the list is visible.
-  const policyToSave = computed<SharingPolicy>(() =>
-    mode.value === 'restricted'
-      ? draftPolicy.value
-      : { ...draftPolicy.value, recipient_email_domains: props.policy.recipient_email_domains }
-  );
+  function withConfirmedDomains(policy: SharingPolicy): SharingPolicy {
+    if (mode.value === 'restricted') return policy;
+
+    // A mode change edits the whole recipient choice. Using a refreshed list
+    // here would mask a concurrent domain edit from the server.
+    const confirmed = baseline.value && mode.value !== baseline.value.recipient_email_mode
+      ? baseline.value
+      : props.policy;
+    return { ...policy, recipient_email_domains: confirmed.recipient_email_domains };
+  }
+
+  const policyToSave = computed(() => withConfirmedDomains(draftPolicy.value));
 
   function differsFrom(saved: SharingPolicy, draft: SharingPolicy) {
     return saved.recipient_email_mode !== draft.recipient_email_mode ||
@@ -66,8 +77,10 @@
   }
 
   // A previous visit's save can advance the baseline during this edit.
-  watch(() => props.policy, (policy, previous) => {
-    if (!previous || !differsFrom(previous, draftPolicy.value)) resetDraft(policy);
+  watch([() => props.policy, () => props.invalid], ([policy, invalid], [previous]) => {
+    if (!previous || !differsFrom(previous, draftPolicy.value) || !differsFrom(policy, draftPolicy.value)) {
+      resetDraft(policy, invalid);
+    }
   }, { immediate: true });
 
   // An unreadable policy can be replaced even if the displayed values are unchanged.
@@ -95,7 +108,8 @@
     saving.value = true;
     clearFeedback();
     try {
-      const updated = await store.updateSharingPolicy(props.extid, policyToSave.value);
+      const base = baseline.value && withConfirmedDomains(baseline.value);
+      const updated = await store.updateSharingPolicy(props.extid, policyToSave.value, base);
       if (updated.sharing_policy) resetDraft(updated.sharing_policy);
       emit('saved', updated);
       success.value = t('web.organizations.update_success');

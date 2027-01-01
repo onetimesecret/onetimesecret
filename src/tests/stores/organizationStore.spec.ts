@@ -235,6 +235,16 @@ describe('Organization Store', () => {
     };
     const shorter = { ...hour, max_ttl: 600 };
 
+    it('sends the original sharing settings alongside the edited policy', async () => {
+      const path = '/api/organizations/on123abc/sharing-policy';
+      axiosMock?.onPut(path).reply(200, { record: { ...mockOrganizationRaw, sharing_policy: shorter } });
+      await store.updateSharingPolicy('on123abc', shorter, hour);
+      expect(JSON.parse(axiosMock!.history.put[0].data)).toEqual({
+        sharing_policy: shorter,
+        base_sharing_policy: hour,
+      });
+    });
+
     function delaySave(path: string, record: typeof mockOrganizationRaw) {
       let release!: () => void;
       const pending = new Promise<void>((resolve) => { release = resolve; });
