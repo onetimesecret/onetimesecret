@@ -239,6 +239,36 @@ test.describe('MBR-LIST: Organization Members List', () => {
     const memberCount = page.locator('p').filter({ hasText: /member|members/i });
     await expect(memberCount.first()).toBeVisible();
   });
+
+  test('MBR-LIST-005: A long member email fits the roster on desktop and mobile', async ({ browser }) => {
+    const opened: BrowserContext[] = [];
+    try {
+      const { owner } = await createOwnerWithOrg(browser, opened, 'layoutmember'.repeat(3));
+      const { email, page } = owner;
+      const panel = page.getByTestId('org-section-members');
+      const table = panel.getByRole('table');
+      const row = memberRow(page, email);
+      const address = row.getByText(email, { exact: true });
+      const role = row.getByText('Owner', { exact: true });
+
+      for (const width of [1280, 375]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(address).toBeVisible();
+        await expect(role).toBeVisible();
+        await expect.poll(async () => {
+          const [cardBox, tableBox] = await Promise.all([panel.boundingBox(), table.boundingBox()]);
+          return !!cardBox && !!tableBox && tableBox.x + tableBox.width <= cardBox.x + cardBox.width;
+        }).toBe(true);
+        await expect.poll(() => address.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      }
+
+      const addressBox = (await address.boundingBox())!;
+      const roleBox = (await role.boundingBox())!;
+      expect(roleBox.y).toBeGreaterThanOrEqual(addressBox.y + addressBox.height);
+    } finally {
+      await closeContexts(opened);
+    }
+  });
 });
 
 // -----------------------------------------------------------------------------
@@ -599,6 +629,26 @@ test.describe('MBR-TEAM: Member management with non-owner members', () => {
       await page.keyboard.press('Escape');
       await expect(listbox).toBeHidden();
       await expectMember(page, team.orgExtid, team.member.email, 'member');
+    });
+
+    test('MBR-ROLE-005: Role descriptions fit the open menu at desktop and mobile widths', async ({ browser }) => {
+      const page = await openAs(browser, team.owner);
+      await openMembersTab(page, team.orgExtid);
+      const selector = roleSelector(memberRow(page, team.member.email));
+      const listbox = page.getByRole('listbox');
+
+      for (const width of [1280, 375]) {
+        await page.setViewportSize({ width, height: 900 });
+        await selector.press('Enter');
+        await expect(listbox).toBeFocused();
+        await expect.poll(() => listbox.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+        const box = (await listbox.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        await listbox.press('Escape');
+        await expect(listbox).toBeHidden();
+        await expect(selector).toBeFocused();
+      }
     });
   });
 

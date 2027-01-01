@@ -53,7 +53,7 @@ const { isRevealed, reveal, confirm, cancel } = useConfirmDialog();
 const memberToRemove = ref<OrganizationMember | null>(null);
 const feedback = ref<{ email: string; message: string; success: boolean } | null>(null);
 
-// On narrow screens the row controls can pan the result out of view.
+// A row action can leave the result above the visible area.
 const notice = ref<HTMLElement | null>(null);
 watch(notice, (element) => {
   if (!element) return;
@@ -126,7 +126,7 @@ const getRoleBadgeClasses = (role: OrganizationRole): string => {
       :class="[
         compact ? '' : 'rounded-lg bg-white/60 p-4 shadow-sm backdrop-blur-sm dark:bg-gray-900/60 sm:p-6 lg:p-8'
       ]"
-      aria-labelledby="members-heading">
+      :aria-labelledby="compact ? undefined : 'members-heading'">
       <!-- Header Section (hidden in compact mode) -->
       <div
         v-if="!compact"
@@ -164,40 +164,45 @@ const getRoleBadgeClasses = (role: OrganizationRole): string => {
 
       <!-- Members Table -->
       <div :class="compact ? '' : 'relative rounded-lg border border-gray-200 dark:border-gray-700'">
-        <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-          <thead class="bg-gray-50 font-brand dark:bg-gray-800">
-            <tr>
+        <table role="table" class="block w-full divide-y divide-gray-200 lg:table dark:divide-gray-700">
+          <thead role="rowgroup" class="bg-gray-50 font-brand max-lg:sr-only dark:bg-gray-800">
+            <tr role="row">
               <th
+                role="columnheader"
                 scope="col"
-                class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {{ t('web.organizations.members.member') }}
               </th>
               <th
+                role="columnheader"
                 scope="col"
-                class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {{ t('web.organizations.members.role') }}
               </th>
               <th
+                role="columnheader"
                 scope="col"
-                class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {{ t('web.organizations.members.joined') }}
               </th>
               <th
+                role="columnheader"
                 scope="col"
-                class="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {{ t('web.organizations.members.actions') }}
               </th>
             </tr>
           </thead>
 
-          <tbody class="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
+          <tbody role="rowgroup" class="block divide-y divide-gray-200 bg-white lg:table-row-group dark:divide-gray-700 dark:bg-gray-900">
             <tr
               v-for="member in members"
               :key="member.extid"
-              class="transition-colors duration-150 hover:bg-gray-50 dark:hover:bg-gray-800">
+              role="row"
+              class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-4 transition-colors duration-150 hover:bg-gray-50 lg:table-row dark:hover:bg-gray-800">
               <!-- Member Info -->
-              <td class="whitespace-nowrap px-6 py-4">
-                <div class="flex items-center">
+              <td role="cell" class="col-span-2 min-w-0 lg:w-full lg:p-4">
+                <div class="flex items-center gap-3">
                   <div
                     class="flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-200 dark:bg-gray-700">
                     <OIcon
@@ -206,10 +211,8 @@ const getRoleBadgeClasses = (role: OrganizationRole): string => {
                       class="size-5 text-gray-500 dark:text-gray-400"
                       aria-hidden="true" />
                   </div>
-                  <div class="ml-4">
-                    <div class="font-medium text-gray-900 dark:text-white">
-                      {{ member.email }}
-                    </div>
+                  <div class="min-w-0 wrap-anywhere">
+                    <bdi class="block font-medium text-gray-900 dark:text-white">{{ member.email }}</bdi>
                     <div
                       v-if="member.provisioning_source || getDomainName(member.domain_scope_id)"
                       class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
@@ -222,7 +225,7 @@ const getRoleBadgeClasses = (role: OrganizationRole): string => {
               </td>
 
               <!-- Role -->
-              <td class="whitespace-nowrap px-6 py-4">
+              <td role="cell" class="min-w-0 lg:p-4 lg:whitespace-nowrap">
                 <MemberRoleSelector
                   v-if="canChangeRole(member)"
                   :model-value="member.role"
@@ -237,17 +240,18 @@ const getRoleBadgeClasses = (role: OrganizationRole): string => {
               </td>
 
               <!-- Joined Date -->
-              <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-500 dark:text-gray-400">
+              <td role="cell" class="col-span-2 text-sm text-gray-500 lg:p-4 lg:whitespace-nowrap dark:text-gray-400">
+                <span aria-hidden="true" class="lg:hidden">{{ t('web.organizations.members.joined') }} </span>
                 {{ formatDate(member.joined_at) }}
               </td>
 
               <!-- Actions -->
-              <td class="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
+              <td role="cell" class="col-start-2 row-start-2 text-right text-sm font-medium lg:p-4 lg:whitespace-nowrap">
                 <button
                   v-if="canModifyMember(member) && !member.is_current_user"
                   type="button"
                   :disabled="isLoading"
-                  class="text-red-600 hover:text-red-900 disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400 dark:hover:text-red-300"
+                  class="inline-flex min-h-10 min-w-10 items-center justify-center text-red-600 hover:text-red-900 disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-0 lg:min-w-0 dark:text-red-400 dark:hover:text-red-300"
                   :aria-label="t('web.organizations.members.remove_member_title')"
                   @click="handleRemoveClick(member)">
                   <OIcon
@@ -257,7 +261,7 @@ const getRoleBadgeClasses = (role: OrganizationRole): string => {
                 </button>
                 <span
                   v-else
-                  class="text-gray-400 dark:text-gray-600">
+                  class="hidden text-gray-400 lg:inline dark:text-gray-600">
                   --
                 </span>
               </td>
