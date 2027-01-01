@@ -123,16 +123,13 @@ describe('Workspace creation', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(['Back', 'pending Back', 'stay'])('handles a delayed creation reply with %s', async (action) => {
-    const left = action !== 'stay';
+  const members = '/org/on_own/members';
+
+  async function openCreation() {
     const api = getGlobalAxiosMock();
-    const created = orgRecord('org-new', 'on_new');
-    const pending = delayedReply(200, { record: created });
     const sync = '/api/account/update-organization-context';
     api.onGet(LIST_URL).reply(200, { records: [own], count: 1 });
-    api.onPost(LIST_URL).replyOnce(pending.reply);
     api.onPost(sync).reply(200, { success: true });
-    const members = '/org/on_own/members';
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -162,6 +159,40 @@ describe('Workspace creation', () => {
     await trigger.trigger('click');
     await flushPromises();
     const dialog = new DOMWrapper(document.body);
+    return { dialog, router, api, store, sync };
+  }
+
+  it.each([false, true])('retries a lost reply with the same request ID unless edited (%s)', async (edit) => {
+    const { dialog, api } = await openCreation();
+    const input = dialog.get<HTMLInputElement>('#organization-name');
+    input.element.scrollIntoView = vi.fn();
+    const name = 'Workspace Alpha';
+    api.onPost(LIST_URL).networkErrorOnce();
+    api.onPost(LIST_URL).reply(200, { record: orgRecord('org-new', 'on_new') });
+
+    await input.setValue(name);
+    await dialog.get('form').trigger('submit');
+    await flushPromises();
+    expect(input.element.value).toBe(name);
+    expect(dialog.get('#organization-create-error').text()).toContain('web.organizations.creation_uncertain');
+
+    if (edit) await input.setValue('Workspace Beta');
+    await dialog.get('form').trigger('submit');
+    await flushPromises();
+    const ids = api.history.post.filter((r) => r.url === LIST_URL)
+      .map((r) => JSON.parse(r.data).creation_request_id);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toMatch(/^[\w-]{21}$/);
+    expect(ids[1]).toMatch(/^[\w-]{21}$/);
+    expect(ids[0] === ids[1]).toBe(!edit);
+  });
+
+  it.each(['Back', 'pending Back', 'stay'])('handles a delayed creation reply with %s', async (action) => {
+    const left = action !== 'stay';
+    const created = orgRecord('org-new', 'on_new');
+    const pending = delayedReply(200, { record: created });
+    const { dialog, router, api, store, sync } = await openCreation();
+    api.onPost(LIST_URL).replyOnce(pending.reply);
     await dialog.get('#organization-name').setValue(created.display_name);
     await dialog.get('form').trigger('submit');
     await flushPromises();

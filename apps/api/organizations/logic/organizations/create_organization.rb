@@ -27,9 +27,10 @@ module OrganizationAPI::Logic
       attr_reader :organization, :display_name, :description, :contact_email
 
       def process_params
-        @display_name  = sanitize_plain_text(params['display_name'])
-        @description   = sanitize_plain_text(params['description'])
-        @contact_email = sanitize_email(params['contact_email'])
+        @display_name        = sanitize_plain_text(params['display_name'])
+        @description         = sanitize_plain_text(params['description'])
+        @contact_email       = sanitize_email(params['contact_email'])
+        @creation_request_id = params['creation_request_id']
       end
 
       def raise_concerns
@@ -63,13 +64,10 @@ module OrganizationAPI::Logic
           )
         end
 
-        # Validate contact_email (optional, but must be unique if provided)
-        if !contact_email.empty? && Onetime::Organization.contact_email_exists?(contact_email)
-          raise_form_error(
-            error_key: 'api.organizations.errors.contact_email_exists',
-            field: 'contact_email',
-            error_type: :exists,
-          )
+        if @creation_request_id.nil?
+          check_contact_email!
+        elsif !@creation_request_id.is_a?(String) || !@creation_request_id.match?(/\A[\w-]{21}\z/)
+          request_conflict!
         end
 
         # Description is optional but limit length if provided
@@ -82,9 +80,9 @@ module OrganizationAPI::Logic
           )
         end
 
-        # Check organization quota AFTER basic validation
-        # Users should get validation errors before quota/upgrade errors
-        check_organization_quota!
+        # A completed request may have taken the last slot. Look it up under
+        # the creation lock before applying limits to a new workspace.
+        check_organization_quota! unless @creation_request_id
       end
 
       def process
@@ -111,12 +109,19 @@ module OrganizationAPI::Logic
             )
           end
 
-          # Re-check quota inside the lock to prevent TOCTOU race
+          if @creation_request_id
+            @organization = previous_creation
+            return success_data if organization
+
+            check_contact_email!
+          end
+
           check_organization_quota!
 
           # Create organization using class method (contact_email is optional)
           email_value   = contact_email.empty? ? nil : contact_email
-          @organization = Onetime::Organization.create!(display_name, cust, email_value)
+          attributes    = @creation_request_id ? { creation_request_id: @creation_request_id } : {}
+          @organization = Onetime::Organization.create!(display_name, cust, email_value, **attributes)
 
           # Set description if provided
           unless description.empty?
@@ -155,6 +160,41 @@ module OrganizationAPI::Logic
       end
 
       private
+
+      def previous_creation
+        # Authentication may have read memberships before the first POST finished.
+        Onetime::MembershipSnapshot.forget(cust)
+        owned = Onetime::Application::OrganizationLoader.owned_organizations(cust)
+        saved = owned.find do |org|
+          org.created_by == cust.objid && org.creation_request_id == @creation_request_id
+        end
+        return unless saved
+
+        # Do not overwrite later edits or accept the same ID for different fields.
+        unless saved.display_name == display_name && saved.description.to_s == description &&
+               saved.contact_email.to_s == contact_email
+          request_conflict!
+        end
+        saved
+      end
+
+      def request_conflict!
+        raise_form_error(
+          error_key: 'api.organizations.errors.creation_request_conflict',
+          field: 'creation_request_id',
+          error_type: :conflict,
+        )
+      end
+
+      def check_contact_email!
+        return if contact_email.empty? || !Onetime::Organization.contact_email_exists?(contact_email)
+
+        raise_form_error(
+          error_key: 'api.organizations.errors.contact_email_exists',
+          field: 'contact_email',
+          error_type: :exists,
+        )
+      end
 
       # Check organization quota against customer's plan limits
       #

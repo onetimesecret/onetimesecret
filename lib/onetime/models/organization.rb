@@ -117,6 +117,7 @@ module Onetime
     # Core fields
     field :display_name
     field :description
+    field :creation_request_id # Optional, scoped to the creator. Not part of the public record.
     field :owner_id       # DEPRECATED: Use created_by for audit trail, OrganizationMembership role='owner' for authority. Retained until membership migration completes everywhere.
     field :created_by     # Immutable audit field — objid of organization creator. Set once at create!. See ADR-012.
     field :contact_email  # Primary billing/contact email

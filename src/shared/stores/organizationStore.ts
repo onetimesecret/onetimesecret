@@ -432,7 +432,10 @@ export const useOrganizationStore = defineStore('organization', () => {
       if (!orgResult.ok) {
         throw new Error('Unable to create organization. Please try again.');
       }
-      organizations.value.push(orgResult.data.record);
+      // A directory refresh may already have picked up the first POST.
+      if (!organizations.value.some((org) => org.objid === orgResult.data.record.objid)) {
+        organizations.value.push(orgResult.data.record);
+      }
       // Keep the new workspace listed even if Back has already started.
       if (shouldSelect()) await selectOrganization(orgResult.data.record);
 

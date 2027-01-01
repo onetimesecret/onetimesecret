@@ -161,6 +161,7 @@ export type InvitationStatus = z.infer<typeof invitationStatusSchema>;
  * Create organization request payload schema
  */
 export const createOrganizationPayloadSchema = z.object({
+  creation_request_id: z.nanoid().optional(),
   display_name: z
     .string()
     .min(1, 'Organization name is required')
