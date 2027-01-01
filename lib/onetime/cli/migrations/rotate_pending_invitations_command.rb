@@ -55,7 +55,7 @@ module Onetime
           return
         end
 
-        refuse_without_mail!
+        transport = mail_transport!
 
         rotated = 0
         skipped = 0
@@ -77,6 +77,10 @@ module Onetime
 
           # Before the rotation: the invitee would lose a working link and
           # get no replacement for it.
+          if transport != 'logger' && !Onetime.demo_mode.permits_mail_to?(invitation.invited_email)
+            raise Onetime::Problem, 'The demo mail policy blocks this address. Its link was not replaced'
+          end
+
           if Onetime::EmailSuppression.suppressed?(invitation.invited_email)
             raise Onetime::Problem, 'The address is on the suppression list. Its link was not replaced'
           end
@@ -136,11 +140,12 @@ module Onetime
       # With delivery turned off the mailer skips each message without an
       # error, and so does the worker behind the queue. Every link would be
       # replaced and none mailed, so nothing is rotated.
-      def refuse_without_mail!
+      def mail_transport!
         # Not at the top of the file: the billing templates are defined only
         # when the mailer loads after the configuration.
         require 'onetime/mail'
-        return unless MAIL_OFF_TRANSPORTS.include?(Onetime::Mail::Mailer.backend_provider)
+        transport = Onetime::Mail::Mailer.backend_provider
+        return transport unless MAIL_OFF_TRANSPORTS.include?(transport)
 
         raise Onetime::Problem, 'Email delivery is turned off on this installation. Nothing was changed.'
       end
