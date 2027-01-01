@@ -21,6 +21,12 @@ Background on the two modes and how strategies resolve lives in
   Why a tenant SSO callback alone cannot attach an identity to an existing
   account, and the membership and surface-scoped session controls the
   Connect pipeline requires before it binds one.
+- [oauth-server.md](./oauth-server.md) — How the application acts as an
+  OAuth 2.0 and OpenID Connect identity provider in full mode.
+- [oauth-local-development.md](./oauth-local-development.md) — Developing
+  and testing OAuth and OpenID Connect flows locally.
+- [saml-callback-transport.md](./saml-callback-transport.md) — Follow a
+  SAML response from the identity provider’s POST through the completion request.
 - [saml-policy.md](./saml-policy.md) — NameID policies, tenant callback-origin
   exceptions, and certificate compatibility and recovery.
 - [webauthn-credential-types.md](./webauthn-credential-types.md) — Supported
