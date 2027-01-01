@@ -44,15 +44,22 @@
   <%= h(client_name) %> wants to use your <%= h(product_name) %> account
 </h1>
 
+<section aria-labelledby="account-label" class="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border-2 border-brand-500 bg-white p-4 shadow-md system-dark:border-brand-400 system-dark:bg-gray-800">
+  <div class="min-w-0">
+    <h2 id="account-label" class="text-sm text-gray-600 system-dark:text-gray-400">You are signed in as</h2>
+    <p class="text-lg font-bold break-all text-gray-900 system-dark:text-white"><%= h(rodauth.account[rodauth.login_column]) %></p>
+  </div>
+  <form method="post" action="<%= h(rodauth.authorize_request_path) %>" id="use-different-account-form">
+    <%= csrf_tag(rodauth.authorize_path) %>
+    <button type="submit" name="use_different_account" value="1" class="cursor-pointer text-sm text-gray-600 system-dark:text-gray-300 <%= link %>">Use a different account</button>
+  </form>
+</section>
+
 <form method="post" action="<%= h(rodauth.authorize_path) %>" id="authorize-form" class="space-y-6 rounded-lg border border-gray-200 bg-white p-6 shadow-md system-dark:border-gray-700 system-dark:bg-gray-800">
   <%= csrf_tag(rodauth.authorize_path) %>
   <% rodauth.authorize_form_params.each do |field| %>
     <input type="<%= h(field['type']) %>" name="<%= h(field['name']) %>" value="<%= h(field['value']) %>">
   <% end %>
-
-  <p class="break-words text-gray-600 system-dark:text-gray-300">
-    You are signed in as <strong class="font-bold text-gray-900 system-dark:text-white"><%= h(rodauth.account[rodauth.login_column]) %></strong>.
-  </p>
 
   <% if required.any? %>
     <div>
