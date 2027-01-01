@@ -45,9 +45,9 @@ RSpec.describe 'New recovery codes replace the old ones, on PostgreSQL',
       plugin :rodauth do
         db app_db
         enable :base, :json, :login, :logout
+        RodauthTestHelper.configure_defaults(self)
         only_json? true
         login_column :email
-        hmac_secret SecureRandom.hex(32)
 
         Auth::Config::Features::MFA.configure(self)
         Auth::Config::Features::AuditLogging.configure(self)

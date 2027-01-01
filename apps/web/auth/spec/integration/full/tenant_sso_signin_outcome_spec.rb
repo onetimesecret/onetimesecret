@@ -106,7 +106,7 @@ RSpec.describe 'Tenant SSO sign-in outcome (last_sign_in)', type: :integration, 
     allow(Auth::Logging).to receive(:log_auth_event).and_call_original
     OmniAuth.config.mock_auth[:oidc] = :invalid_credentials
     initiate(domain_host)
-    callback(domain_host)
+    expect_mock_oidc_warning(:invalid_credentials) { callback(domain_host) }
     expect(last_response.status).to eq(302), last_response.body
     expect(last_response.location.to_s).to include('auth_error=sso_failed')
 
@@ -167,7 +167,7 @@ RSpec.describe 'Tenant SSO sign-in outcome (last_sign_in)', type: :integration, 
 
     OmniAuth.config.mock_auth[:oidc] = :invalid_credentials
     initiate(domain_host)
-    callback(domain_host)
+    expect_mock_oidc_warning(:invalid_credentials) { callback(domain_host) }
 
     expect(outcome.to_api_h).to include(result: 'failed', succeeded_at: succeeded_at, failure_code: 'invalid_credentials')
   end
@@ -209,7 +209,7 @@ RSpec.describe 'Tenant SSO sign-in outcome (last_sign_in)', type: :integration, 
     OmniAuth.config.mock_auth[:oidc] = :invalid_credentials
     initiate(domain_host)
     replace_config_after_callback_injection
-    callback(domain_host)
+    expect_mock_oidc_warning(:invalid_credentials) { callback(domain_host) }
 
     expect(@replacement).not_to be_nil
     expect(last_response.location.to_s).to include('auth_error=sso_failed')

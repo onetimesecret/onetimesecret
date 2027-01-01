@@ -116,9 +116,9 @@ RSpec.describe 'MFA login preserves pending_plan_intent (issue #4306)', type: :i
       plugin :rodauth do
         db app_db
         enable :base, :json, :login, :logout
+        RodauthTestHelper.configure_defaults(self)
         only_json? true
         login_column :email
-        hmac_secret SecureRandom.hex(32)
 
         Auth::Config::Features::MFA.configure(self)
 

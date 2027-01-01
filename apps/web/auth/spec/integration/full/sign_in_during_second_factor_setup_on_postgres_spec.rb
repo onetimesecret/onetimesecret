@@ -44,9 +44,9 @@ RSpec.describe 'Sign-in during the setup of a second factor, on PostgreSQL',
       plugin :rodauth do
         db app_db
         enable :base, :json, :login, :logout
+        RodauthTestHelper.configure_defaults(self)
         only_json? true
         login_column :email
-        hmac_secret SecureRandom.hex(32)
 
         Auth::Config::Features::ActiveSessions.configure(self)
         Auth::Config::Features::MFA.configure(self)

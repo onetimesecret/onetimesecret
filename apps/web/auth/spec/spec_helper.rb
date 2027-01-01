@@ -99,8 +99,8 @@ require 'rack/test'
 # apps/web/core, apps/api/invite, apps/web/billing). That is harmless while
 # `rake spec:fast` gives each app spec tree its own rspec process, and wrong the
 # moment the trees share one: flush_test_database/clear_auth_database would wipe
-# other trees' before(:all) fixtures out from under them, the Valkey preflight
-# would skip their examples, WebMock.allow_net_connect! would be flipped on
+# other trees' before(:all) fixtures out from under them,
+# WebMock.allow_net_connect! would be flipped on
 # after each of them, and Rack::Test::Methods would define get/post/app on
 # groups that never asked for it. RSpec ANDs hook filters, so pairing each key
 # with this path filter keeps every hook on the examples it was written for.
@@ -412,6 +412,14 @@ module RodauthTestHelper
     end
   end
 
+  # Minimal apps omit Auth::Config. Set a fixed host and refuse a second
+  # login here, before applying any configuration the example exercises.
+  def self.configure_defaults(auth)
+    auth.hmac_secret SecureRandom.hex(32)
+    auth.domain 'example.org'
+    auth.already_logged_in { request.halt [403, {}, []] }
+  end
+
   # Creates a minimal Roda app with Rodauth configured
   #
   # @param db [Sequel::Database] database connection
@@ -433,12 +441,10 @@ module RodauthTestHelper
 
         # Enable requested features
         enable(*app_features)
+        RodauthTestHelper.configure_defaults(self)
 
         # Login column
         login_column :email
-
-        # HMAC secret (required for OTP features)
-        hmac_secret SecureRandom.hex(32)
 
         # Apply custom configuration if provided
         instance_eval(&app_config_block) if app_config_block
@@ -474,19 +480,6 @@ end
 #
 # Tests using this helper should be tagged with `type: :integration`
 module ProductionConfigHelper
-  # Check if Valkey is available on test port
-  def valkey_available?
-    return @valkey_available if defined?(@valkey_available)
-
-    @valkey_available = begin
-      require 'redis'
-      redis = Redis.new(url: 'redis://127.0.0.1:2163/0')
-      redis.ping == 'PONG'
-    rescue StandardError
-      false
-    end
-  end
-
   # Check if auth database is configured
   def auth_database_configured?
     !ENV['AUTH_DATABASE_URL'].to_s.strip.empty?
@@ -597,13 +590,15 @@ module ProductionConfigHelper
     get path
   end
 
-  # Clean up test data in Valkey
+  # The lane runner checks Valkey before it starts RSpec. Use the assigned
+  # database directly and let a cleanup failure fail the example.
   def flush_test_database
-    return unless valkey_available?
+    uri = Familia.uri
+    unless uri.host == '127.0.0.1' && uri.port == 2163 && uri.db.to_s == ENV.fetch('LANES_DATASTORE_DB', '0')
+      raise 'Refusing to flush outside the assigned test database'
+    end
 
     Familia.dbclient.flushdb
-  rescue StandardError => ex
-    OT.le "[flush_test_database] Failed to flush test database: #{ex.message}"
   end
 
   # Clean up SQL auth data between integration examples.
@@ -745,13 +740,6 @@ RSpec.configure do |config|
 
   config.after(:all, type: :integration, file_path: AUTH_SPEC_TREE) do
     Auth::ConfigRecreator.restore_auth_env(@saved_auth_env) if @saved_auth_env
-  end
-
-  # Skip integration tests if Valkey not available
-  config.before(:each, type: :integration, file_path: AUTH_SPEC_TREE) do
-    unless valkey_available?
-      skip 'Valkey not available on port 2163 (run: pnpm run test:database:start)'
-    end
   end
 
   # Clean database before each integration test.

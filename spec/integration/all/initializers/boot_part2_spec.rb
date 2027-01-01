@@ -227,9 +227,11 @@ RSpec.describe "Onetime global state after boot", type: :integration do
     end
 
     context "regarding error handling" do
-      # The before(:each) block that previously stubbed `Onetime.exit`
-      # is no longer necessary for these specific tests, as we are directly
-      # asserting that an exception is raised.
+      def expect_redis_failure_log(&block)
+        expect(&block).to output(
+          /\A\[\d+\/\d+\] Configure Familia FAILED\n  Redis::CannotConnectError: Test Redis error\n\z/,
+        ).to_stderr
+      end
 
       it "handles configuration load errors by re-raising the error when not in CLI mode" do
         # This simulates an error during OT::Config.load
@@ -253,9 +255,9 @@ RSpec.describe "Onetime global state after boot", type: :integration do
         # Onetime.boot! will run the ConfigureFamilia initializer.
         # The call to Familia.uri= will trigger our stubbed redis_error.
         # This error should then propagate up because the mode is :test (not :cli).
-        expect {
-          Onetime.boot!(:test)
-        }.to raise_error(Redis::CannotConnectError, "Test Redis error")
+        expect_redis_failure_log do
+          expect { Onetime.boot!(:test) }.to raise_error(Redis::CannotConnectError, "Test Redis error")
+        end
       end
 
       it "re-raises ConfigError from deprecated config in :cli mode" do
@@ -316,9 +318,9 @@ RSpec.describe "Onetime global state after boot", type: :integration do
         redis_error = Redis::CannotConnectError.new("Test Redis error")
         allow(Familia).to receive(:uri=).and_raise(redis_error)
 
-        expect {
-          Onetime.boot!(:cli)
-        }.to raise_error(Redis::CannotConnectError, "Test Redis error")
+        expect_redis_failure_log do
+          expect { Onetime.boot!(:cli) }.to raise_error(Redis::CannotConnectError, "Test Redis error")
+        end
       end
 
       context "with SAFE_BOOT=1" do
@@ -338,7 +340,7 @@ RSpec.describe "Onetime global state after boot", type: :integration do
           redis_error = Redis::CannotConnectError.new("Test Redis error")
           allow(Familia).to receive(:uri=).and_raise(redis_error)
 
-          expect { Onetime.boot!(:cli) }.not_to raise_error
+          expect_redis_failure_log { Onetime.boot!(:cli) }
           expect(Onetime.boot_failed?).to be true
         end
 
