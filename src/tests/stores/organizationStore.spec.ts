@@ -2380,6 +2380,13 @@ describe('Organization Store', () => {
   });
 
   describe('Creating organizations', () => {
+    it('does not add a second card if the directory already received the saved workspace', async () => {
+      store.organizations = [mockOrganization];
+      axiosMock?.onPost('/api/organizations').reply(200, { record: mockOrganizationRaw });
+      await store.createOrganization({ display_name: 'New Organization' });
+      expect(store.organizations).toHaveLength(1);
+    });
+
     it('creates a new organization successfully', async () => {
       const newOrgPayload = {
         display_name: 'New Organization',
