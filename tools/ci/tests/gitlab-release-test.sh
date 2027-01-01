@@ -198,7 +198,7 @@ repo_git init --quiet
   changelog_head
   section_1_0_0
 } > "${REPO}/CHANGELOG.rst"
-release_tag v1.0.0 --cleanup=whitespace <<< "${no_fix}"$'## Deployment Notes\n\nThere are no steps for this release.'
+release_tag v1.0.0 --cleanup=whitespace <<< $'\xef\xbb\xbf'"${no_fix}"$'## Deployment Notes\n\nThere are no steps for this release.'
 GIT_COMMITTER_DATE='2026-01-02T03:04:05+01:00' repo_git tag -a -m 'release candidate' v1.0.0-rc9 'v1.0.0^{commit}'
 commit_and_tag v1.1.0-rc1
 {
@@ -410,6 +410,7 @@ assert_eq "a pre-release with no section exits 0" 0 "$RC"
 assert_not_contains "v1.1.0-rc1 has no Changes heading" "## Changes" "$OUT"
 assert_contains "v1.1.0-rc1 follows v1.0.0" "/-/compare/v1.0.0...v1.1.0-rc1)" "$OUT"
 run 404 201 -- --tag v1.0.0
+assert_contains "an annotated tag accepts the same byte order mark as --notes" "- **Security fix:** None." "$OUT"
 assert_not_contains "the first release has no comparison" "Contribution records" "$OUT"
 assert_contains "a wrapped item is one line" "- The first fix, written over two lines. (#1)" "$OUT"
 

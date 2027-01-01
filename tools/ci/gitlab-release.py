@@ -463,7 +463,7 @@ def describe(tag: str, project_url: str, message: str | None = None) -> str:
             if section is not None:
                 break
     source = f"the message of tag {tag}" if message is None else "the file given with --notes"
-    text = tag_message(tag) if message is None else message
+    text = (tag_message(tag) if message is None else message).removeprefix("\ufeff")
     notes = deployment_notes(text)
     summary = security_summary(text)
     problems = []
@@ -572,7 +572,7 @@ def main(argv: list[str]) -> int:
     message = None
     if args.notes is not None:
         try:
-            with open(args.notes, encoding="utf-8-sig") as handle:
+            with open(args.notes, encoding="utf-8") as handle:
                 message = handle.read()
         except (OSError, UnicodeDecodeError) as error:
             print(f"bin/ci gitlab-release: --notes {args.notes}: {error}", file=sys.stderr)
