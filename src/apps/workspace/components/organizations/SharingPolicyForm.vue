@@ -58,9 +58,14 @@
 
   // Keep the text for a switch back, but only submit edits while the list is visible.
   function withConfirmedDomains(policy: SharingPolicy): SharingPolicy {
-    return mode.value === 'restricted'
-      ? policy
-      : { ...policy, recipient_email_domains: props.policy.recipient_email_domains };
+    if (mode.value === 'restricted') return policy;
+
+    // A mode change edits the whole recipient choice. Using a refreshed list
+    // here would mask a concurrent domain edit from the server.
+    const confirmed = baseline.value && mode.value !== baseline.value.recipient_email_mode
+      ? baseline.value
+      : props.policy;
+    return { ...policy, recipient_email_domains: confirmed.recipient_email_domains };
   }
 
   const policyToSave = computed(() => withConfirmedDomains(draftPolicy.value));

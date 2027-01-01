@@ -220,6 +220,21 @@ describe('SharingPolicyForm recipient domains', () => {
     }, strictest);
   });
 
+  it('keeps the original list for conflict detection when a mode change hides it', async () => {
+    const { wrapper, store } = mountForm();
+    await wrapper.setProps({ policy: listed });
+    await wrapper.get('select').setValue('disabled');
+    await wrapper.setProps({
+      policy: { ...listed, recipient_email_domains: ['sample.test', 'review.test'] },
+    });
+    await wrapper.get('form').trigger('submit');
+
+    expect(store.updateSharingPolicy).toHaveBeenCalledWith('on1abc', {
+      ...listed,
+      recipient_email_mode: 'disabled',
+    }, listed);
+  });
+
   it('uses the latest confirmed list when another field is being edited', async () => {
     const { wrapper, store } = mountForm();
     await wrapper.get('input[type="number"]').setValue('900');
