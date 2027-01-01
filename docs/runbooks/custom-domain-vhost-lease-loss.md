@@ -18,7 +18,12 @@ Use the audit event's top-level `id` for `EVENT_ID`. Keep the event time,
 domain public ID (`target`), hostname, provider ID (`vhost_id`) and HTTP
 status (`create_status`) together in the operator record. The inspection
 reads the local indexes and provider state and records an audit read.
+If the last check that the provider recorded is more than five minutes
+old, it asks the provider for a new check, which can take 30 seconds.
 It never sends a delete or writes a domain.
+
+For an internationalized name, the inspection asks the provider for the
+ASCII form first and then for the Unicode form.
 
 The audit event is best effort. If the cache is unavailable or the event
 has expired, check the shipped ColonelAudit logs. For missing replies,
@@ -33,6 +38,7 @@ created by that request.
 | `unknown_event`, `invalid_receipt`, `unconfirmed_creation` | Stop. Only a recorded 201 with a matching name and numeric ID can be inspected. A 200 can describe a pre-existing host. |
 | `busy`, `registered` | Leave the host alone. Retry after ongoing work finishes. Investigate even a stale local index entry before proceeding. |
 | `unconfigured`, `indeterminate` | Check configuration, datastore and provider availability. A by-name 404 cannot confirm that the original ID is gone. |
+| `monitoring_stale` | The provider gave no check from the last five minutes, also when asked for a new one. This says nothing about traffic. Wait some minutes, because the provider limits these checks, and run the inspection again. |
 | `identity_mismatch`, `active_or_uncertain`, `dns_uncertain` | Leave the host alone. Check reassignment, provider monitoring, DNS and traffic with the provider. |
 | `manual_review` | Continue with the checks below. The report is a snapshot and confers no permission to delete. |
 
