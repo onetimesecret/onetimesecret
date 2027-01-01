@@ -13,10 +13,12 @@
 # release, because the GitLab one was written by hand. The job must create
 # the release for every v* tag whose pipeline passes, and must not replace
 # one a person wrote. A release without a changelog section would publish an
-# empty page, and v0.27.1's page came out without the Deployment Notes that
-# self-hosters read before they upgrade. So a tag with no suffix that lacks
-# either fails instead, before any request that writes. The notes are in the
-# tag's message, so a dry run finds the gap before the tag is pushed.
+# empty page, v0.27.1's page came out without the Deployment Notes that
+# self-hosters read before they upgrade, and a page can have a security fix
+# that its first lines do not name. So a tag with no suffix that lacks its
+# changelog section, its notes or its security summary fails instead, before
+# any request that writes. The notes and the summary are in the tag's message,
+# so a dry run finds the gap before the tag is pushed.
 # GitHub publishes a tag's images only when its pipeline passes, and
 # the job is the pipeline's last: what the tag lacks must fail it (exit 1),
 # and a request GitLab refuses or does not answer must not (exit 75, which
@@ -52,12 +54,12 @@ printf '%s\n' "$ASSERT_SUITE"
 
 # --- a repository with release tags ------------------------------------------------
 #
-#   v1.0.0      a release with a changelog section and Deployment Notes
+#   v1.0.0      a release with a changelog section, Deployment Notes and no security fix
 #   v1.0.0-rc9  an annotated tag of the same commit, made on 2026-01-02
 #   v1.1.0-rc1  a pre-release with no section for 1.1.0 yet
 #   v1.1.0-rc2  a pre-release with the 1.1.0 section
 #   v1.1.0-rc3  the same, with Deployment Notes in its message
-#   v1.1.0      the release, with the 1.1.0 section and Deployment Notes
+#   v1.1.0      the release, with the 1.1.0 section, a security summary and Deployment Notes
 #   v1.2.0      a release with notes, whose changelog has no section for it
 #   v1.3.0      a lightweight tag with neither
 #   v1.4.0      a release with a section, and a message with no notes
@@ -171,6 +173,11 @@ Release
 
 This line is above the notes.
 
+Security: Moderate
+Affects: installs with `NEW_SETTING`,
+  v0.9.0 to v1.0.0
+Upgrade: steps
+
 ## Deployment Notes
 
 > [!IMPORTANT]
@@ -185,12 +192,15 @@ bin/ots version
 MD
 }
 
+# The security summary of a release with no fix.
+no_fix=$'Security: none\nUpgrade: no steps\n\n'
+
 repo_git init --quiet
 {
   changelog_head
   section_1_0_0
 } > "${REPO}/CHANGELOG.rst"
-release_tag v1.0.0 --cleanup=whitespace <<< $'## Deployment Notes\n\nThere are no steps for this release.'
+release_tag v1.0.0 --cleanup=whitespace <<< $'\xef\xbb\xbf'"${no_fix}"$'## Deployment Notes\n\nThere are no steps for this release.'
 GIT_COMMITTER_DATE='2026-01-02T03:04:05+01:00' repo_git tag -a -m 'release candidate' v1.0.0-rc9 'v1.0.0^{commit}'
 commit_and_tag v1.1.0-rc1
 {
@@ -328,12 +338,15 @@ methods() { jq -r '.method' <<< "$REQUESTED" | paste -sd ' ' -; }
 
 # --- the description ------------------------------------------------------------------
 
-protects "a release's description is its Deployment Notes, then its changelog section as Markdown"
+protects "a release's description is its security summary, its Deployment Notes, then its changelog section as Markdown"
 run 404 201 -- --tag v1.1.0
 assert_eq "a dry run exits 0" 0 "$RC"
 assert_eq "a dry run sends no request" "" "$REQUESTED"
 expected="$(
   cat << 'MD'
+- **Security fix:** Moderate severity. Affects: installs with `NEW_SETTING`, v0.9.0 to v1.0.0
+- **Upgrade:** Read the Deployment Notes before you change the version.
+
 ## Deployment Notes
 
 > [!IMPORTANT]
@@ -392,10 +405,12 @@ assert_eq "v1.1.0-rc2 opens with the warning" "**Release candidate.** Not for pr
 assert_contains "v1.1.0-rc2 has the 1.1.0 section" "- Updated \`rack\` for GHSA-aaaa-bbbb-cccc." "$OUT"
 assert_contains "v1.1.0-rc2 follows v1.1.0-rc1" "/-/compare/v1.1.0-rc1...v1.1.0-rc2)" "$OUT"
 assert_not_contains "v1.1.0-rc2 has no notes yet" "Deployment Notes" "$OUT"
+assert_not_contains "nor a security summary" "Security fix:" "$OUT"
 run 404 201 -- --tag v1.1.0-rc3
 assert_eq "v1.1.0-rc3 exits 0" 0 "$RC"
 assert_eq "v1.1.0-rc3 has the notes in its message, below the warning" \
-  "**Release candidate.** Not for production.||## Deployment Notes" "$(head -n 3 <<< "$OUT" | paste -sd '|' -)"
+  "**Release candidate.** Not for production.|## Deployment Notes" "$(grep -E '^(\*\*Release|## Deployment)' <<< "$OUT" | paste -sd '|' -)"
+assert_contains "and the security summary above them" "- **Security fix:** Moderate severity." "$(sed '/^## /q' <<< "$OUT")"
 run 404 201 -- --tag v1.1.0-rc1
 assert_eq "a pre-release with no section exits 0" 0 "$RC"
 assert_not_contains "v1.1.0-rc1 has no Changes heading" "## Changes" "$OUT"
@@ -405,6 +420,7 @@ assert_eq "v1.5.0-rc1 exits 0" 0 "$RC"
 assert_contains "v1.5.0-rc1 follows v1.4.6, a release its history does not contain" \
   "/-/compare/v1.4.6...v1.5.0-rc1)" "$OUT"
 run 404 201 -- --tag v1.0.0
+assert_contains "an annotated tag accepts the same byte order mark as --notes" "- **Security fix:** None." "$OUT"
 assert_not_contains "the first release has no comparison" "Contribution records" "$OUT"
 assert_contains "a wrapped item is one line" "- The first fix, written over two lines. (#1)" "$OUT"
 
@@ -445,25 +461,81 @@ run 404 201 -- --tag v1.4.0
 assert_eq "a dry run finds it before the tag is pushed" 1 "$RC"
 
 protects "nested headings can introduce deployment instructions"
-printf '## Deployment Notes\n\n### Rollback\n\n# Changes\n\nA fix.\n' > "${WORK}/nested.md"
+printf '%s## Deployment Notes\n\n### Rollback\n\n# Changes\n\nA fix.\n' "$no_fix" > "${WORK}/nested.md"
 run 404 201 -- --tag v1.4.0 --notes "${WORK}/nested.md"
 assert_eq "an empty subsection before a top-level heading fails" 1 "$RC"
-printf '## Deployment Notes\n\n### Rollback\n\nStart the previous version.\n' > "${WORK}/nested.md"
+assert_not_contains "and only for that" "security summary" "$OUT"
+printf '%s## Deployment Notes\n\n### Rollback\n\nStart the previous version.\n' "$no_fix" > "${WORK}/nested.md"
 run 404 201 -- --tag v1.4.0 --notes "${WORK}/nested.md"
 assert_eq "instructions under Rollback are accepted" 0 "$RC"
-assert_contains "the subsection is preserved" "$(cat "${WORK}/nested.md")" "$OUT"
+assert_contains "the subsection is preserved" "$(sed -n '/^## /,$p' "${WORK}/nested.md")" "$OUT"
+
+protects "a release says at the top of its page whether it has a security fix"
+# The summary makes the person who tags answer the question. It is read from
+# a file here; the tag's own message takes the same path.
+notes_text=$'## Deployment Notes\n\nThere are no steps.\n'
+security() { # <tag> <security summary>: a dry run with it above the notes
+  printf 'Release\n\n%s\n\n%s' "$2" "$notes_text" > "${WORK}/security.md"
+  run 404 201 -- --tag "$1" --notes "${WORK}/security.md"
+}
+refused() { # <what> <tag> <security summary> <text in the error>
+  security "$2" "$3"
+  assert_eq "$1 fails" 1 "$RC"
+  assert_contains "$1: the error says why" "$4" "$OUT"
+}
+for severity in low moderate high critical; do
+  security v1.4.0 "Security: ${severity}"$'\nAffects: all installs before v1.4.0\nUpgrade: no steps'
+  assert_eq "${severity} opens the page" "0 - **Security fix:** ${severity^} severity. Affects: all installs before v1.4.0" \
+    "${RC} $(head -n 1 <<< "$OUT")"
+done
+refused "a message with no security summary" v1.4.0 'Release text.' "'Security:' must be one of: none, low, moderate, high, critical"
+refused "an unknown severity" v1.4.0 $'Security: yes\nAffects: all\nUpgrade: steps' "'Security:' must be one of"
+refused "a severity with no Affects line" v1.4.0 $'Security: high\nUpgrade: steps' "'Affects:' must name"
+refused "an empty Affects line" v1.4.0 $'Security: high\nAffects:\nUpgrade: steps' "'Affects:' must name"
+refused "no fix with an Affects line" v1.4.0 $'Security: none\nAffects: all\nUpgrade: steps' "'Security:' is none"
+refused "a missing Upgrade line" v1.4.0 'Security: none' "'Upgrade:' must be one of: no steps, steps"
+refused "an unknown Upgrade value" v1.4.0 $'Security: none\nUpgrade: maybe' "'Upgrade:' must be one of"
+refused "a second Security line" v1.4.0 $'Security: none\nUpgrade: steps\n\nSecurity: high' "more than one 'Security:' line"
+refused "text on the line after the severity" v1.4.0 $'Security: none\nand more\nUpgrade: steps' "'Security:' must be one of"
+refused "no fix beside a changelog Security category" v1.1.0 $'Security: none\nUpgrade: steps' "has a Security category"
+refused "a list under Affects" v1.4.0 $'Security: high\nAffects: these:\n- full mode\nUpgrade: steps' "the page would not show: '- full mode'"
+refused "a second paragraph" v1.4.0 $'Security: high\nAffects: all\nUpgrade: steps\n\nNot simple mode.' "the page would not show: 'Not simple mode.'"
+refused "a heading right after a line" v1.4.0 $'Security: none\nUpgrade: steps\n# Title' "the page would not show: '# Title'"
+security v1.4.0 $'  **security:** HIGH.\n  Affects: installs in full mode,\n  and with SSO\n\n**Upgrade**: No steps.'
+assert_eq "case, bold, indents, a final period and a wrapped line are accepted" \
+  "0 - **Security fix:** High severity. Affects: installs in full mode, and with SSO|- **Upgrade:** Change the version. There are no other steps." \
+  "${RC} $(head -n 2 <<< "$OUT" | paste -sd '|' -)"
+security v1.4.0 $'Security: none\nAffects:\nUpgrade: no steps'
+assert_eq "an empty Affects line is accepted when there is no fix" 0 "$RC"
+printf '\xef\xbb\xbf%s%s' "$no_fix" "$notes_text" > "${WORK}/security.md"
+run 404 201 -- --tag v1.4.0 --notes "${WORK}/security.md"
+assert_eq "a byte order mark before the first line is accepted" 0 "$RC"
+printf '%s\nSecurity: high\nAffects: all\nUpgrade: steps\n' "$notes_text" > "${WORK}/security.md"
+run 404 201 -- --tag v1.4.0 --notes "${WORK}/security.md"
+assert_eq "a security summary below the notes' heading does not count" 1 "$RC"
+assert_contains "the error says where they go" "security summary above the Deployment Notes" "$OUT"
+run 404 201 -- --tag v1.3.0
+assert_contains "a tag with nothing names the missing summary too" "the message of tag v1.3.0 needs a valid security summary" "$OUT"
+security v1.1.0-rc2 'Release text.'
+assert_eq "a pre-release needs no security summary" 0 "$RC"
+refused "a pre-release with a summary that is not valid" v1.1.0-rc2 'Security: high' "'Affects:' must name"
+printf 'Security: low\nAffects: all\nUpgrade: steps\n' > "${WORK}/security.md"
+run 404 201 -- --tag v1.1.0-rc2 --notes "${WORK}/security.md"
+assert_eq "a pre-release cannot point to notes it does not have" 1 "$RC"
+assert_contains "the error says that the steps are missing" "there are no Deployment Notes with the steps" "$OUT"
 
 protects "a signature is not part of the notes"
 run 404 201 -- --tag v1.4.4
-assert_eq "a signed tag's notes are found" "0 ## Deployment Notes" "${RC} $(head -n 1 <<< "$OUT")"
+assert_eq "a signed tag's notes are found" "0 ## Deployment Notes" "${RC} $(grep -m 1 '^## ' <<< "$OUT")"
 assert_not_contains "its signature is left out" "SIGNATURE" "$OUT"
 
 protects "a tag pushed without its notes is released with --notes, and the job then passes"
-printf 'Release v1.4.0\n\n## Deployment Notes\n\nWritten after the tag.\n' > "${WORK}/late.md"
+printf 'Release v1.4.0\n\n%s## Deployment Notes\n\nWritten after the tag.\n' "$no_fix" > "${WORK}/late.md"
 run 404 201 GITLAB_TOKEN=personal-token -- --tag v1.4.0 --notes "${WORK}/late.md" --run
 assert_eq "the release is created" "0 GET POST" "${RC} $(methods)"
-assert_eq "its page opens with the notes in that file" "## Deployment Notes||Written after the tag." \
-  "$(jq -r 'select(.method == "POST").body | fromjson | .description' <<< "$REQUESTED" | head -n 3 | paste -sd '|' -)"
+assert_eq "its page opens with the security summary and the notes in that file" \
+  "- **Security fix:** None.|- **Upgrade:** Change the version. There are no other steps.||## Deployment Notes||Written after the tag." \
+  "$(jq -r 'select(.method == "POST").body | fromjson | .description' <<< "$REQUESTED" | head -n 6 | paste -sd '|' -)"
 run 200 201 CI_JOB_TOKEN=job-token -- --tag v1.4.0 --run
 assert_eq "the job, run again, finds it" "0 GET" "${RC} $(methods)"
 printf 'Set a setting.\n' > "${WORK}/bare.md"
