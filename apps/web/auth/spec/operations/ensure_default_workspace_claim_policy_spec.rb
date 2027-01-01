@@ -39,6 +39,8 @@ RSpec.describe 'EnsureDefaultWorkspace: claim_pending_federation policy' do
     require 'billing/models/pending_federated_subscription'
   end
 
+  include_context 'region has plans', 'pro_monthly'
+
   # Federation requires a configured HMAC secret; EmailHash.compute reads it
   # from ENV first (see lib/onetime/utils/email_hash.rb).
   around do |example|

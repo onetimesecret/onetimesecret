@@ -4,6 +4,7 @@
 
 require 'onetime/utils/email_hash'
 require_relative '../../metadata'
+require_relative '../../lib/federated_plan_resolver'
 require_relative '../../models/pending_federated_subscription'
 require_relative '../apply_subscription_to_org'
 require_relative 'federation_support'
@@ -99,7 +100,14 @@ module Billing
         # @return [Boolean] True if this was the first federation (for notification)
         #
         def update_federated_org(org, subscription)
-          if federation_deferred_for?(org)
+          # A lapse is not deferred for a workspace that already has the plan:
+          # its status is no longer an eligible one by now (#record_lapse), and
+          # a downgrade that comes with it must still reach the workspace. The
+          # owner's mailbox was proven when the workspace was matched
+          # (Organization.find_federated_by_email_hash).
+          lapse_of_own_plan = !delivers_benefit?(subscription) && federated_plan?(org)
+
+          if !lapse_of_own_plan && federation_deferred_for?(org)
             defer_federated_update(org, subscription)
             return false
           end
@@ -109,8 +117,14 @@ module Billing
           # Delegate field-setting to shared operation (federated path:
           # status + plan + complimentary, but NOT stripe IDs).
           # save: false because we set additional fields below before saving.
+          # The override is the plan of the current price, resolved before the
+          # lock was taken. nil leaves the plan to the subscription metadata.
           Billing::Operations::ApplySubscriptionToOrg.call(
-            org, subscription, owner: false, save: false
+            org,
+            subscription,
+            owner: false,
+            save: false,
+            planid_override: @federation_plan_id,
           )
 
           # Mark as federated if first time
@@ -135,6 +149,54 @@ module Billing
           queue_federation_note(subscription, org, first_federation)
 
           first_federation
+        end
+
+        # Does the subscription's status still deliver its plan?
+        def delivers_benefit?(subscription)
+          Billing::PendingFederatedSubscription::BENEFIT_STATUSES.include?(subscription.status.to_s)
+        end
+
+        # Record a status that delivers no plan (unpaid, paused, ...) before
+        # the plan is looked up, so that neither Stripe nor a plan missing from
+        # the catalog can delay the loss of eligibility.
+        #
+        # The event then continues as any other and applies the plan too: a
+        # lapse can be the first event after a downgrade. If that fails the
+        # event is retried, and because it is recorded here, an earlier event
+        # cannot restore the eligible status in the meantime.
+        def record_lapse(subscription, email_hash, owner_org)
+          return if email_hash.to_s.empty? || delivers_benefit?(subscription)
+
+          with_federation_lock(email_hash) do
+            next if federated_event_superseded?(subscription, email_hash)
+            # A lapse already recorded in this second has removed eligibility.
+            # Keep its price marker until the second event wins the tie.
+            next if Billing::PendingFederatedSubscription.lapse_recorded?(subscription.id, @event&.created)
+
+            find_federated_orgs(email_hash, exclude_org: owner_org).each do |org|
+              next unless federated_plan?(org)
+
+              org.subscription_status = subscription.status
+              mark_federated_sync!(org)
+              org.save
+            end
+
+            pending = Billing::PendingFederatedSubscription.find_by_email_hash(email_hash)
+            if pending
+              pending.subscription_status = subscription.status
+              pending.save
+            end
+
+            record_federated_event(subscription, email_hash)
+          end
+        end
+
+        # Has the workspace a plan from a shared subscription, whether or not
+        # its status is still an eligible one?
+        def federated_plan?(org)
+          org.subscription_federated? &&
+            !org.planid.to_s.empty? &&
+            org.planid.to_s != Billing::Metadata::FREE_PLAN_ID
         end
 
         # Record the direct sync just applied to org: the time, and a fresh
@@ -280,12 +342,16 @@ module Billing
         # handlers: find owner, update owner, then find and update federated orgs.
         #
         # @param subscription [Stripe::Subscription] Stripe subscription object
+        # @param ended [Boolean] The event ends the subscription. It is always
+        #   applied, needs no plan, and no other event of the subscription is
+        #   after it.
         # @yield [org, is_owner] Block called for each matching org
         # @yieldparam org [Onetime::Organization] Matching organization
         # @yieldparam is_owner [Boolean] True if this is the owner org
-        # @return [Symbol] :success, :owner_only, :federated_only, or :not_found
+        # @return [Symbol] :success, :owner_only, :federated_only,
+        #   :pending_stored, :superseded or :stripe_error
         #
-        def process_with_federation(subscription, &)
+        def process_with_federation(subscription, ended: false, &)
           stripe_customer_id = subscription.customer
           stripe_customer    = retrieve_stripe_customer(stripe_customer_id)
           return :stripe_error unless stripe_customer
@@ -309,15 +375,95 @@ module Billing
           @federation_stripe_customer = stripe_customer
           @federation_email_hash      = email_hash
           @queued_federation_notes    = []
+          @federation_event_ended     = ended
 
-          outcome = with_federation_lock(email_hash) do
-            process_federated_orgs(subscription, stripe_customer, email_hash, owner_org, found_any, &)
+          # Also checked under the lock, which is what decides. Here it saves
+          # an outdated event the Stripe call, and the retries if that fails.
+          return superseded_outcome(subscription, owner_org) if federated_event_superseded?(subscription, email_hash)
+
+          record_lapse(subscription, email_hash, owner_org) unless ended
+
+          # Resolved after the owner path, which must not depend on it, and
+          # before the lock, because it can call the Stripe API. Without an
+          # email_hash there is no federated org or pending record to write.
+          @federation_plan_id = if !ended && !email_hash.to_s.empty?
+                                  Billing::FederatedPlanResolver.resolve_from_price(subscription)
+                                end
+
+          outcome = with_current_federated_price(subscription, email_hash, owner_org) do
+            result = process_federated_orgs(subscription, stripe_customer, email_hash, owner_org, found_any, &)
+            record_federated_event(subscription, email_hash)
+            result
           end
 
           flush_federation_notes
           outcome
         ensure
           @queued_federation_notes = nil
+        end
+
+        # Has a later event for this subscription been applied to the federated
+        # workspaces and the pending record? An event that failed on the
+        # product lookup is retried with the state it was sent with, and must
+        # not undo a cancellation or a lapse applied in between.
+        def federated_event_superseded?(subscription, email_hash)
+          return false if @federation_event_ended || email_hash.to_s.empty?
+
+          Billing::PendingFederatedSubscription.event_superseded?(subscription.id, @event&.created, subscription.status)
+        end
+
+        def record_federated_event(subscription, email_hash)
+          return if email_hash.to_s.empty?
+
+          Billing::PendingFederatedSubscription.record_applied_event(
+            subscription.id,
+            @event&.created,
+            subscription.status,
+            ended: @federation_event_ended,
+            price_id: @federation_event_ended ? nil : federated_price_id(subscription),
+            event_id: @event&.id,
+          )
+        end
+
+        def federated_price_id(subscription)
+          item = subscription.items&.data&.first
+          item && item[:price]&.id
+        end
+
+        # Resolve a tie outside the lock. A write during the Stripe request
+        # invalidates that answer, so compare the marker again before applying.
+        def with_current_federated_price(subscription, email_hash, owner_org, &)
+          return with_federation_lock(email_hash, &) if @federation_event_ended || email_hash.to_s.empty?
+
+          price_id = federated_price_id(subscription)
+          checked  = nil
+          loop do
+            conflict = with_federation_lock(email_hash) do
+              return superseded_outcome(subscription, owner_org) if federated_event_superseded?(subscription, email_hash)
+
+              marker = Billing::PendingFederatedSubscription.conflicting_price_event(subscription.id, @event&.created, price_id)
+              return yield if marker.nil? || marker == checked
+
+              marker
+            end
+
+            current = Stripe::Subscription.retrieve(subscription.id)
+            unless current.status == subscription.status && federated_price_id(current) == price_id
+              return superseded_outcome(subscription, owner_org)
+            end
+
+            checked = conflict
+          end
+        end
+
+        def superseded_outcome(subscription, owner_org)
+          billing_logger.info '[SubscriptionFederation] Skipped an event older than the last one applied',
+            subscription_id: subscription.id,
+            event_id: @event&.id,
+            event_type: @event&.type,
+            status: subscription.status
+
+          owner_org ? :owner_only : :superseded
         end
 
         # Path 2 of #process_with_federation, holding the federation lock.
@@ -411,6 +557,7 @@ module Billing
             subscription: subscription,
             region: region,
             source_stripe_event_id: @event&.id,
+            price_plan_id: @federation_plan_id,
           )
         end
       end

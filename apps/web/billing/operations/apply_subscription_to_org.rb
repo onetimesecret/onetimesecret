@@ -51,8 +51,10 @@ module Billing
     #   # Owner path (full update with Stripe IDs, auto-save)
     #   ApplySubscriptionToOrg.call(org, subscription, owner: true)
     #
-    #   # Federated path (no Stripe IDs, caller saves after marking federated)
-    #   ApplySubscriptionToOrg.call(org, subscription, owner: false, save: false)
+    #   # Federated path (no Stripe IDs, caller saves after marking federated).
+    #   # The override is the plan of the current price, see FederatedPlanResolver.
+    #   ApplySubscriptionToOrg.call(org, subscription, owner: false, save: false,
+    #     planid_override: plan_id)
     #
     #   # Explicit-plan path (when the resolved price isn't in the catalog)
     #   ApplySubscriptionToOrg.call(org, subscription, owner: true,
@@ -182,6 +184,14 @@ module Billing
         return would_materialize_result(planid, plan, source) if dry_run
 
         execute_materialize(org, plan, source)
+      end
+
+      # Can entitlements be materialized for this plan in this region?
+      #
+      # @param planid [String]
+      # @return [Boolean]
+      def self.plan_available?(planid)
+        !load_plan_for_materialize(planid.to_s).first.nil?
       end
 
       # Check if org's entitlements are already materialized and current
@@ -383,9 +393,12 @@ module Billing
       # Owner orgs use catalog-first resolution (fail-closed) because the
       # price_id is from the local Stripe account and must exist in catalog.
       #
-      # Federated orgs use metadata-first resolution because cross-region
-      # price IDs won't exist in the local catalog. The universal plan name
-      # (e.g., 'identity_plus_v1') is stored in Stripe metadata.
+      # Federated orgs: cross-region price IDs won't exist in the local
+      # catalog, so the webhook path resolves the plan of the current price
+      # with Billing::FederatedPlanResolver and passes it as planid_override.
+      # Without an override (the price named no plan) this falls back to the
+      # universal plan name (e.g., 'identity_plus_v1') in the subscription
+      # metadata, which a plan change made in Stripe does not update.
       #
       def apply_plan_id
         if @planid_override
@@ -401,9 +414,8 @@ module Billing
 
                     Billing::PlanValidator.resolve_plan_id(price_id)
                   else
-                    # Federated path: read canonical plan_id directly from metadata
-                    # Cross-region price IDs aren't in the local catalog, so we can't
-                    # use catalog lookup. Metadata contains the canonical family ID.
+                    # Federated fallback: the canonical family ID in the
+                    # subscription metadata.
                     federated_plan_id(@subscription.metadata[Billing::Metadata::FIELD_PLAN_ID])
                   end
 

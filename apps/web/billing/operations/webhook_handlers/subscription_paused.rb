@@ -95,6 +95,14 @@ module Billing
         # @param org [Onetime::Organization] Organization to update
         # @param subscription [Stripe::Subscription] Stripe subscription
         def pause_federated_org(org, subscription)
+          # The status is already recorded (#record_lapse). A plan change whose
+          # event failed is skipped from then on, so the pause applies the plan
+          # as well. A workspace without a shared plan gets none from a pause.
+          if federated_plan?(org)
+            update_federated_org(org, subscription)
+            return
+          end
+
           deferred = federation_deferred_for?(org)
           if deferred
             defer_federated_update(org, subscription)

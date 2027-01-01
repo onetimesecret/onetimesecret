@@ -35,6 +35,10 @@ module Billing
             if pending && !pending.destroy_if_unchanged!
               raise 'Pending subscription changed during reconciliation; retry'
             end
+
+            # An event of this subscription that is still being retried must
+            # not restore the plan.
+            Billing::PendingFederatedSubscription.record_applied_event(subscription_id, nil, ended: true)
           end
           "#{run ? 'Reconciled' : 'Would reconcile'} #{orgs.size} federated workspaces#{' and one pending record' if pending} for #{subscription_id}"
         end

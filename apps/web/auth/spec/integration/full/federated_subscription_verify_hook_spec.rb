@@ -22,6 +22,8 @@ RSpec.describe 'Federated subscription claim through the real signup/verify hook
     require 'billing/models/pending_federated_subscription'
   end
 
+  include_context 'region has plans', 'pro_monthly'
+
   before do
     unless defined?(Auth::Database) && Auth::Database.connection
       skip 'Auth database not configured (run with AUTH_DATABASE_URL set)'

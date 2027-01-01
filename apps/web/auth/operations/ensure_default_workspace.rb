@@ -116,8 +116,8 @@ module Auth
       #   after_verify_account. This flag declines it outright, because a
       #   checkout completion has no later re-claim to defer to. The pending
       #   record survives for the surface that can resolve it properly: the
-      #   next federated subscription webhook, which reads the plan from
-      #   subscription metadata.
+      #   next federated subscription webhook, which resolves the plan from
+      #   the subscription.
       # @param own_address_only [Boolean] When true, claim a pending federated
       #   subscription only when the verified owner identity and effective
       #   workspace billing address both match the confirmed mailbox.
@@ -663,7 +663,7 @@ module Auth
         # nothing) and destroy the only copy of the pending state. Leave the
         # record intact: now that the org exists with an email_hash, the next
         # subscription webhook re-syncs it directly through the federated
-        # path, which resolves the plan from subscription metadata.
+        # path, which resolves the plan from the subscription.
         if pending.planid.to_s.strip.empty?
           auth_logger.error '[create-default-workspace] Pending federated subscription has no planid; leaving unclaimed',
             {
@@ -672,6 +672,25 @@ module Auth
               status: pending.subscription_status,
               region: pending.region,
             }
+          return false
+        end
+
+        # Nor can one whose plan this region does not have, in the catalog or
+        # in the config. Checked before the plan is set on the workspace, so
+        # that a later save of it cannot store the plan without its
+        # entitlements. The record stays for a later claim. The save stores the
+        # email_hash, by which the next subscription webhook finds this
+        # workspace.
+        require_relative '../../billing/operations/apply_subscription_to_org'
+        unless Billing::Operations::ApplySubscriptionToOrg.plan_available?(pending.planid)
+          auth_logger.error '[create-default-workspace] Plan of the pending federated subscription not found; leaving unclaimed',
+            {
+              org: org.extid,
+              hash_prefix: email_hash[0..7],
+              plan: pending.planid,
+              region: pending.region,
+            }
+          org.save
           return false
         end
 
@@ -703,12 +722,7 @@ module Auth
         # sync marker that superseded_by? reads is set only once this
         # returns: the retry then re-applies the record instead of discarding
         # it as delivered (#4735 review, F9).
-        begin
-          require_relative '../../billing/operations/apply_subscription_to_org'
-          Billing::Operations::ApplySubscriptionToOrg.materialize_entitlements_for_org(org)
-        rescue LoadError
-          auth_logger.debug '[create-default-workspace] Billing operations not available for materialization'
-        end
+        Billing::Operations::ApplySubscriptionToOrg.materialize_entitlements_for_org(org, raise_on_miss: true)
 
         # Record which snapshot is now applied. A record written before
         # versions existed takes a fresh version, which still orders it
