@@ -508,6 +508,10 @@
     "text": "Your plan will change immediately.",
     "content_hash": "889d13be"
   },
+  "web.billing.plans.resume_renewal": {
+    "text": "Changing plans turns automatic renewal back on immediately. Your subscription will no longer end on {date}.",
+    "content_hash": "2652599a"
+  },
   "web.billing.plans.current_plan_label": {
     "text": "Current plan:",
     "content_hash": "648a0ab2"

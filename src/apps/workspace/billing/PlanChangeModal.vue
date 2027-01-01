@@ -18,6 +18,7 @@ const props = defineProps<{
   orgExtId: string;
   currentPlan: BillingPlan | null;
   currentPlanName?: string;
+  scheduledCancelAt?: number;
   targetPlan: BillingPlan | null;
 }>();
 
@@ -78,6 +79,10 @@ const confirmButtonLabel = computed(() => {
   if (direction.value === 'downgrade') return t('web.billing.plans.confirm_downgrade');
   return t('web.COMMON.word_confirm');
 });
+
+const scheduledEnd = computed(() =>
+  props.scheduledCancelAt ? formatDisplayDate(new Date(props.scheduledCancelAt * 1000)) : null
+);
 
 const formattedNextBillingDate = computed(() => {
   if (!preview.value?.next_billing_date) return null;
@@ -167,7 +172,9 @@ async function handleConfirm() {
   error.value = '';
 
   try {
-    const result = await BillingService.changePlan(props.orgExtId, priceId);
+    const result = props.scheduledCancelAt
+      ? await BillingService.changePlan(props.orgExtId, priceId, props.scheduledCancelAt)
+      : await BillingService.changePlan(props.orgExtId, priceId);
 
     if (result.success) {
       // Emit the display name from props, not the API's plan ID
@@ -252,6 +259,11 @@ aria-describedby="plan-change-description"
                   <div class="mt-2">
                     <p id="plan-change-description" class="text-sm text-gray-500 dark:text-gray-400">
                       {{ t('web.billing.plans.change_immediate') }}
+                      <strong
+                        v-if="scheduledEnd"
+                        class="mt-2 block text-amber-800 dark:text-amber-200">
+                        {{ t('web.billing.plans.resume_renewal', { date: scheduledEnd }) }}
+                      </strong>
                     </p>
                   </div>
                 </div>

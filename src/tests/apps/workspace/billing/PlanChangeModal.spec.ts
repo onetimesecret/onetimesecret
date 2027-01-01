@@ -136,6 +136,7 @@ describe('PlanChangeModal', () => {
     orgExtId?: string;
     currentPlan?: typeof mockCurrentPlan | null;
     currentPlanName?: string;
+    scheduledCancelAt?: number;
     targetPlan?: typeof mockTargetPlan | null;
   } = {}) => {
     const component = mount(PlanChangeModal, {
@@ -170,10 +171,29 @@ describe('PlanChangeModal', () => {
       expect(wrapper.find('.dialog-panel').exists()).toBe(false);
     });
 
+    it('warns about resuming renewal and submits the scheduled end shown to the subscriber', async () => {
+      const scheduledCancelAt = 1802692800;
+      mockPreviewPlanChange.mockResolvedValueOnce(mockPreviewResponse);
+      mockChangePlan.mockResolvedValueOnce({ success: true });
+      const translate = vi.spyOn(i18n.global, 't');
+      try {
+        wrapper = await mountComponent({ scheduledCancelAt });
+        expect(wrapper.get('#plan-change-description').text()).toContain('web.billing.plans.resume_renewal');
+        expect(translate).toHaveBeenCalledWith('web.billing.plans.resume_renewal', {
+          date: formatDisplayDate(new Date(scheduledCancelAt * 1000)),
+        });
+        await wrapper.get('button').trigger('click');
+        expect(mockChangePlan).toHaveBeenCalledExactlyOnceWith('org_123', mockTargetPlan.stripe_price_id, scheduledCancelAt);
+      } finally {
+        translate.mockRestore();
+      }
+    });
+
     it('shows upgrade label when upgrading', async () => {
       mockPreviewPlanChange.mockResolvedValueOnce(mockPreviewResponse);
       wrapper = await mountComponent();
       expect(wrapper.text()).toContain('web.billing.plans.upgrade_to');
+      expect(wrapper.text()).not.toContain('web.billing.plans.resume_renewal');
     });
 
     it('shows downgrade label when downgrading', async () => {

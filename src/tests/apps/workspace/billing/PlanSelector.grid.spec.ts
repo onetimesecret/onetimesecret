@@ -68,7 +68,7 @@ vi.mock('@/apps/workspace/billing/PlanChangeModal.vue', () => ({
   default: {
     name: 'PlanChangeModal',
     template: '<div class="plan-change-modal" />',
-    props: ['open', 'orgExtId', 'currentPlan', 'currentPlanName', 'targetPlan'],
+    props: ['open', 'orgExtId', 'currentPlan', 'currentPlanName', 'targetPlan', 'scheduledCancelAt'],
   },
 }));
 vi.mock('@/apps/workspace/billing/CancelSubscriptionModal.vue', () => ({
@@ -750,6 +750,19 @@ describe('PlanSelector — authenticated grid', () => {
       expect(wrapper.get(PAID_CARD).text()).toContain('CAD 29.00');
       expect(wrapper.get(PAID_CARD).text()).toContain('CAD 290.00web.billing.plans.per_year');
       expect(wrapper.find(PAID_BUTTON).exists()).toBe(false);
+    });
+
+    it.each([
+      [true, 1802692800, 1802692800],
+      [true, null, 1802779200],
+      [false, null, undefined],
+    ] as const)('passes the scheduled end to the switch dialog (scheduled %s, date %s)', async (scheduled, date, expected) => {
+      await mountComponent({
+        subscription: makeSubscription({ cancel_at_period_end: scheduled, cancel_at: date, current_period_end: 1802779200 }),
+      });
+      await wrapper.get(UPGRADE).trigger('click');
+
+      expect(wrapper.getComponent({ name: 'PlanChangeModal' }).props('scheduledCancelAt')).toBe(expected);
     });
 
     it('still previews a different paid plan at the chosen interval', async () => {
