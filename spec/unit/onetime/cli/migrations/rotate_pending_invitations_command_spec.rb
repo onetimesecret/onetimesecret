@@ -24,6 +24,7 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
     allow(Onetime::OrganizationMembership).to receive(:load).with('inv-123').and_return(invitation)
     allow(invitation).to receive_messages(rotate_token!: true, token: 'new-token')
     allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_return(true)
+    allow(Onetime::EmailSuppression).to receive(:suppressed?).and_return(false)
   end
 
   it 'previews without changing a token or mailing a new link' do
@@ -63,6 +64,63 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
     expect(subject).to have_received(:puts).with('Rotated and queued/delivered: 0. Failed: 1.')
     expect(subject).to have_received(:warn).with(/Invitation inv-123.*SMTP unreachable/)
     expect(subject).to have_received(:warn).with(/old links may already be invalid/)
+  end
+
+  context 'with demo mail restricted to one domain' do
+    subject(:command) { described_class.new }
+
+    before do
+      require 'onetime/mail'
+      allow(Onetime::Mail::Mailer).to receive(:backend_provider).and_return('smtp')
+      allow(Onetime).to receive(:demo_mode).and_return(Onetime::DemoMode.new(true, 1200, ['allowed.example']))
+    end
+
+    it 'keeps the old link when the demo policy would refuse delivery', :aggregate_failures do
+      expect { command.call(run: true) }
+        .to raise_error(Onetime::Problem, 'Invitation rotation incomplete')
+        .and output(/Invitation inv-123.*demo mail policy/).to_stderr
+        .and output(/Failed: 1/).to_stdout
+      expect(invitation).not_to have_received(:rotate_token!)
+      expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+    end
+
+    it 'rotates an invitation to an allowed domain', :aggregate_failures do
+      allow(invitation).to receive(:invited_email).and_return('recipient@allowed.example')
+      expect { command.call(run: true) }.to output(%r{Rotated and queued/delivered: 1}).to_stdout
+      expect(invitation).to have_received(:rotate_token!).once
+    end
+
+    it 'still rotates for local logging without external mail', :aggregate_failures do
+      allow(Onetime::Mail::Mailer).to receive(:backend_provider).and_return('logger')
+      expect { command.call(run: true) }.to output(%r{Rotated and queued/delivered: 1}).to_stdout
+      expect(invitation).to have_received(:rotate_token!).once
+    end
+  end
+
+  # With delivery off, each link was replaced, nothing was mailed and the run
+  # reported success (MR5188-R3).
+  %w[disabled none].each do |transport|
+    it "changes nothing when the mail transport is #{transport}", :aggregate_failures do
+      require 'onetime/mail'
+      allow(Onetime::Mail::Mailer).to receive(:backend_provider).and_return(transport)
+      allow(subject).to receive(:puts)
+
+      expect { subject.call(run: true) }
+        .to raise_error(Onetime::Problem, /Email delivery is turned off.*Nothing was changed/)
+      expect(invitation).not_to have_received(:rotate_token!)
+      expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+    end
+  end
+
+  it 'keeps the link of a suppressed address and reports it as failed', :aggregate_failures do
+    allow(Onetime::EmailSuppression).to receive(:suppressed?).with('recipient@example.com').and_return(true)
+    allow(subject).to receive(:puts)
+    allow(subject).to receive(:warn)
+
+    expect { subject.call(run: true) }.to raise_error(Onetime::Problem, 'Invitation rotation incomplete')
+    expect(invitation).not_to have_received(:rotate_token!)
+    expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+    expect(subject).to have_received(:warn).with(/Invitation inv-123.*suppression list.*not replaced/)
   end
 
   # A rerun of everything would replace the links that were just delivered

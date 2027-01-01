@@ -15,6 +15,10 @@ module Onetime
       EMPTY_SELECTION = '--only was given without an invitation id. Nothing was changed. ' \
                         'Pass --only ID[,ID], or leave it out to select every pending invitation.'
 
+      # Mailer transports that send nothing (EMAILER_MODE, or demo mode
+      # without a mail allow list).
+      MAIL_OFF_TRANSPORTS = %w[disabled none].freeze
+
       option :run,
         type: :boolean,
         default: false,
@@ -51,6 +55,8 @@ module Onetime
           return
         end
 
+        transport = mail_transport!
+
         rotated = 0
         skipped = 0
         failed  = []
@@ -68,6 +74,16 @@ module Onetime
           inviter       = invitation.inviter
           inviter_email = inviter&.email || org.contact_email
           raise Onetime::Problem, 'No invitation sender address' if inviter_email.to_s.empty?
+
+          # Before the rotation: the invitee would lose a working link and
+          # get no replacement for it.
+          if transport != 'logger' && !Onetime.demo_mode.permits_mail_to?(invitation.invited_email)
+            raise Onetime::Problem, 'The demo mail policy blocks this address. Its link was not replaced'
+          end
+
+          if Onetime::EmailSuppression.suppressed?(invitation.invited_email)
+            raise Onetime::Problem, 'The address is on the suppression list. Its link was not replaced'
+          end
 
           unless invitation.rotate_token!
             skipped += 1
@@ -119,6 +135,19 @@ module Onetime
         raise Onetime::Problem,
           "Unexpected argument#{'s' if unexpected.size > 1}: #{unexpected.join(' ')}. Nothing was changed. " \
           'Invitation ids go after --only, separated by commas with no spaces: --only ID[,ID].'
+      end
+
+      # With delivery turned off the mailer skips each message without an
+      # error, and so does the worker behind the queue. Every link would be
+      # replaced and none mailed, so nothing is rotated.
+      def mail_transport!
+        # Not at the top of the file: the billing templates are defined only
+        # when the mailer loads after the configuration.
+        require 'onetime/mail'
+        transport = Onetime::Mail::Mailer.backend_provider
+        return transport unless MAIL_OFF_TRANSPORTS.include?(transport)
+
+        raise Onetime::Problem, 'Email delivery is turned off on this installation. Nothing was changed.'
       end
 
       # The ids given with --only, or nil when the option was left out, which

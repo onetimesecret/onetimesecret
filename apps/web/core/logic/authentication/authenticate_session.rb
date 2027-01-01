@@ -213,6 +213,29 @@ module Core::Logic
         # run for an address nobody has proven.
         refuse_non_member_on_custom_domain! unless cust.pending?
 
+        # Under autoverify a sign-up is verified at once and no verification
+        # email is ever sent (see CreateAccount). A pending account there was
+        # un-verified by an operator, or signed up before the setting was
+        # turned on. "Check your email" would name an email that never comes,
+        # and a resend is a no-op (ResendVerifyAccount#resendable?), so the
+        # sign-in is refused with its own message. As with suspension, only the
+        # holder of the password sees it.
+        if cust.pending? && autoverify?
+          auth_logger.warn 'Login rejected: account unverified and autoverify sends no email',
+            {
+              user_id: cust.objid,
+              email: cust.obscure_email,
+              session_handle: session_log_handle,
+              ip: @strategy_result.metadata[:ip],
+              reason: :unverified,
+              hint: 'bin/ots customers verify EMAIL',
+            }
+
+          raise_form_error 'This account is not verified. Contact support for assistance.',
+            field: 'email',
+            error_type: 'unverified'
+        end
+
         # A pending login gets a fresh anonymous session for the verification
         # notice. Only a greenlit login writes identity into that session.
         start_new_session!
@@ -227,25 +250,16 @@ module Core::Logic
               status: :pending,
             }
 
-          # Resend the verification email only when autoverify is disabled.
-          # With autoverify enabled, registration sets verified=true and skips
-          # email verification entirely (see CreateAccount), so a pending
-          # account under autoverify can only mean the site admin manually set
-          # verified=false (e.g. for moderation) or autoverify was enabled
-          # after this account signed up — in both cases resending a
-          # verification email on every login would be spam.
-          autoverify = OT.conf.get('site.authentication.autoverify')
-          unless autoverify.to_s == 'true'
-            # Help pending accounts finish the normal verification flow by
-            # resending the email (link valid for 24h).
-            auth_logger.info 'Resending verification email (autoverify disabled)',
-              {
-                customer_id: cust.objid,
-                email: cust.obscure_email,
-              }
+          # Help pending accounts finish the normal verification flow by
+          # resending the email (link valid for 24h). Autoverify is off here:
+          # the refusal above answers a pending account when it is on.
+          auth_logger.info 'Resending verification email (autoverify disabled)',
+            {
+              customer_id: cust.objid,
+              email: cust.obscure_email,
+            }
 
-            send_verification_email nil
-          end
+          send_verification_email nil
 
           return success_data
         end
@@ -346,6 +360,10 @@ module Core::Logic
       end
 
       private
+
+      def autoverify?
+        OT.conf.get('site.authentication.autoverify').to_s == 'true'
+      end
 
       # Start the session this login establishes under a new id (#4466).
       #

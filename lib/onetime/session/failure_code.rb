@@ -106,8 +106,10 @@ module Onetime
     #                          message on the same login path, so the code
     #                          discloses nothing the message did not.
     #   account_unverified     A login to an account that has not completed
-    #                          verification. Answered with 403 and its own
-    #                          (deliberately generic) message.
+    #                          verification. Rodauth answers it with 403 and
+    #                          its own (deliberately generic) message. The
+    #                          simple-mode sign-in answers it with 401, past a
+    #                          verified password, and only under autoverify.
     CREDENTIAL_REASON_SCOPES = {
       invalid_credentials: SCOPE_CREDENTIAL,
       api_key_invalid: SCOPE_CREDENTIAL,

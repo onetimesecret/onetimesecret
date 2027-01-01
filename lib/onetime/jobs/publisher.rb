@@ -58,7 +58,7 @@ module Onetime
       # deliver, for a template whose recipient is stuck without it.
       DELIVERY_FAILURE_HINTS = {
         welcome: 'The account is unverified and cannot sign in. Fix emailer config (EMAILER_MODE/SMTP_HOST), ' \
-                 'set AUTH_AUTOVERIFY=true, or run: bin/ots customers verify EMAIL',
+                 'or run: bin/ots customers verify EMAIL. AUTH_AUTOVERIFY=true applies to later sign-ups only',
       }.freeze
 
       class << self
@@ -68,8 +68,10 @@ module Onetime
         # @param fallback [Symbol] Fallback strategy if RabbitMQ unavailable
         # @param domain_id [String, nil] Domain identifier for per-domain sender config
         # @return [Boolean] true if queued or delivered via :sync_raise,
-        #   false if another fallback was used, or if the address already got
-        #   its share of this notice (Onetime::Security::NoticeEmailLimit)
+        #   false if another fallback was used, if the mailer skipped the
+        #   message (suppressed recipient, delivery turned off), or if the
+        #   address already got its share of this notice
+        #   (Onetime::Security::NoticeEmailLimit)
         def enqueue_email(template, data, fallback: DEFAULT_FALLBACK, domain_id: nil)
           new.enqueue_email(template, data, fallback: fallback, domain_id: domain_id)
         end
@@ -685,7 +687,8 @@ module Onetime
       # Execute the configured fallback strategy
       # @param fallback [Symbol] Fallback strategy
       # @param email_type [Symbol] :templated or :raw
-      # @return [Boolean] true when :sync_raise delivered, false for other fallbacks
+      # @return [Boolean] true when :sync_raise delivered, false when its message
+      #   was skipped and for other fallbacks
       def execute_fallback(fallback, email_type)
         case fallback
         when :async_thread
@@ -752,7 +755,8 @@ module Onetime
       # of silently "succeeding".
       #
       # @param email_type [Symbol] :templated or :raw
-      # @return [Boolean] true if delivered, false if delivery failed
+      # @return [Boolean] true if delivered, false if delivery failed or the
+      #   mailer sent nothing
       def send_synchronously(email_type)
         send_synchronously!(email_type)
       rescue Onetime::Mail::DeliveryError => ex
@@ -760,6 +764,13 @@ module Onetime
         false
       end
 
+      # A skipped message is not an error: the mailer reports it as nil
+      # (Mail::Delivery::Base#deliver), and it is false here, so that a caller
+      # that acts on the answer does not read it as sent.
+      #
+      # @param email_type [Symbol] :templated or :raw
+      # @return [Boolean] true if delivered, false if the mailer skipped the message
+      # @raise [Onetime::Mail::DeliveryError] when the send fails
       def send_synchronously!(email_type)
         template  = @pending_template
         data      = @pending_data
@@ -768,7 +779,12 @@ module Onetime
 
         clear_pending_state
 
-        deliver_email(email_type, template: template, data: data, raw_email: raw_email, domain_id: domain_id)
+        result = deliver_email(email_type, template: template, data: data, raw_email: raw_email, domain_id: domain_id)
+        if result.nil?
+          logger.info 'Email not dispatched: suppressed recipient or delivery turned off', email_type: email_type
+          return false
+        end
+
         logger.info 'Sent email synchronously', email_type: email_type
         true
       end

@@ -119,8 +119,10 @@ module Core
         # The stable `code` on the JSON 401 (#4469), by the error_type
         # AuthenticateSession raises with. `invalid` is the single
         # non-enumerating rejection (unknown email and wrong password alike);
-        # `suspended` is only ever raised past a verified password. A pending
-        # account is not refused: the logic answers it with success data.
+        # `suspended` and `unverified` are only ever raised past a verified
+        # password. A pending account is refused as `unverified` only under
+        # autoverify, where no verification email is sent; otherwise the logic
+        # answers it with success data.
         #
         # On both of its completion paths the logic has already emptied the
         # session and moved it to a new id (#4466,
@@ -133,7 +135,11 @@ module Core
           success_redirect: -> { logic.greenlighted ? '/' : '/check-email' },
           error_redirect: '/signin',
           error_status: 401,
-          failure_codes: { 'invalid' => :invalid_credentials, 'suspended' => :suspended_credentials },
+          failure_codes: {
+            'invalid' => :invalid_credentials,
+            'suspended' => :suspended_credentials,
+            'unverified' => :account_unverified,
+          },
         ) do
           cust_after = logic.cust
 
