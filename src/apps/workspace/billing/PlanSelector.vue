@@ -104,9 +104,13 @@ const subscriptionStatus = ref<SubscriptionStatusResponse | null>(null);
 const hasActiveSubscription = computed(() => subscriptionStatus.value?.has_active_subscription ?? false);
 const isCancelScheduled = computed(() => subscriptionStatus.value?.cancel_at_period_end ?? false);
 
-// Format the cancellation date for display
+const scheduledCancelAt = computed(() => {
+  const status = subscriptionStatus.value;
+  return status?.cancel_at_period_end ? status.cancel_at ?? status.current_period_end : undefined;
+});
+
 const cancelAtFormatted = computed(() => {
-  const cancelAt = subscriptionStatus.value?.cancel_at;
+  const cancelAt = scheduledCancelAt.value;
   if (!cancelAt) return null;
   return formatDisplayDate(new Date(cancelAt * 1000));
 });
@@ -869,6 +873,7 @@ aria-live="polite">
       :org-ext-id="selectedOrg?.extid ?? ''"
       :current-plan="subscribedPlan"
       :current-plan-name="currentPlan?.name"
+      :scheduled-cancel-at="scheduledCancelAt"
       :target-plan="targetPlan"
       @close="handlePlanChangeClose"
       @success="handlePlanChangeSuccess"

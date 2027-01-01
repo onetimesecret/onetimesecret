@@ -1035,6 +1035,9 @@ RSpec.describe 'Plan Switching Workflow', :integration do
         allow(Stripe::Subscription).to receive(:retrieve)
           .with('sub_cancel_scheduled')
           .and_return(cancel_at_period_end_subscription)
+        allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
+          .with(new_price_id)
+          .and_return(plan_double('single_team_v1'))
       end
 
       it 'still returns has_active_subscription: true' do
@@ -1043,6 +1046,36 @@ RSpec.describe 'Plan Switching Workflow', :integration do
         expect(last_response.status).to eq(200)
         data = JSON.parse(last_response.body)
         expect(data['has_active_subscription']).to eq(true)
+      end
+
+      it 'refuses to resume renewal without confirmation of the scheduled end' do
+        expect(Stripe::Subscription).not_to receive(:update)
+
+        post "/billing/api/org/#{organization.extid}/change-plan",
+             { new_price_id: new_price_id }
+
+        expect(last_response.status).to eq(409)
+      end
+
+      it 'refuses a cancellation date that changed after the confirmation opened' do
+        allow(cancel_at_period_end_subscription).to receive(:cancel_at)
+          .and_return(subscription_item.current_period_end + 86_400)
+        expect(Stripe::Subscription).not_to receive(:update)
+
+        post "/billing/api/org/#{organization.extid}/change-plan",
+             { new_price_id: new_price_id, confirmed_cancel_at: subscription_item.current_period_end }
+
+        expect(last_response.status).to eq(409)
+      end
+
+      it 'refuses a stale confirmation after cancellation was removed' do
+        allow(cancel_at_period_end_subscription).to receive(:cancel_at_period_end).and_return(false)
+        expect(Stripe::Subscription).not_to receive(:update)
+
+        post "/billing/api/org/#{organization.extid}/change-plan",
+             { new_price_id: new_price_id, confirmed_cancel_at: subscription_item.current_period_end }
+
+        expect(last_response.status).to eq(409)
       end
 
       it 'allows plan change (reactivates subscription)' do
@@ -1054,16 +1087,16 @@ RSpec.describe 'Plan Switching Workflow', :integration do
         )
 
         allow(Stripe::Subscription).to receive(:update).and_return(updated_subscription)
-        allow(::Billing::Plan).to receive(:find_by_stripe_price_id)
-          .with(new_price_id)
-          .and_return(plan_double('single_team_v1'))
         allow_any_instance_of(Onetime::Organization).to receive(:update_from_stripe_subscription)
           .and_return(true)
 
         post "/billing/api/org/#{organization.extid}/change-plan",
-             { new_price_id: new_price_id }
+             { new_price_id: new_price_id, confirmed_cancel_at: subscription_item.current_period_end }.to_json,
+             { 'CONTENT_TYPE' => 'application/json' }
 
         expect(last_response.status).to eq(200)
+        expect(Stripe::Subscription).to have_received(:update)
+          .with('sub_cancel_scheduled', hash_including(cancel_at_period_end: false), anything).once
       end
     end
   end

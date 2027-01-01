@@ -635,6 +635,7 @@ module Billing
       #
       # @param [String] new_price_id Stripe price ID to switch to
       #
+      # @param [Integer] confirmed_cancel_at Scheduled end shown when confirming renewal
       # @return [Hash] Result of plan change with new plan details
       def change_plan
         org          = load_organization(req.params['extid'], require_owner: true)
@@ -664,6 +665,14 @@ module Billing
         # Validate target plan is in catalog and not legacy
         valid, error_response = validate_target_plan(new_price_id)
         return error_response unless valid
+
+        # The cancellation may have changed since the subscriber opened Plans.
+        # Never clear a cancellation on an ordinary price switch.
+        confirmed_end = req.params['confirmed_cancel_at']
+        scheduled_end = subscription.cancel_at || current_item.current_period_end if subscription.cancel_at_period_end
+        if (subscription.cancel_at_period_end && !scheduled_end) || confirmed_end&.to_s != scheduled_end&.to_s
+          return json_error('Subscription details changed. Reload Plans and review the change again.', status: 409)
+        end
 
         # A fresh key per attempt. If the stripe gem retries this one call, it
         # sends the same key again, so the change is applied once. The key must
@@ -711,8 +720,7 @@ module Billing
         new_plan = ::Billing::Plan.find_by_stripe_price_id(new_price_id)
 
         # Execute the plan change with synchronized metadata
-        # If subscription was scheduled for cancellation, reactivate it by clearing
-        # cancel_at_period_end. A plan change implies the user wants to continue.
+        renewal              = scheduled_end ? { cancel_at_period_end: false } : {}
         updated_subscription = Stripe::Subscription.update(
           org.stripe_subscription_id,
           {
@@ -721,9 +729,7 @@ module Billing
               price: new_price_id,
             }],
             proration_behavior: 'create_prorations',
-            # Clear cancellation flag if subscription was scheduled for cancellation.
-            # Changing plans indicates intent to continue - reactivate the subscription.
-            cancel_at_period_end: false,
+            **renewal,
             # Metadata stored for debugging/drift detection (catalog is authoritative)
             metadata: {
               plan_id: new_plan&.plan_id,

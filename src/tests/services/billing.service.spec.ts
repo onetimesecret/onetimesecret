@@ -226,6 +226,17 @@ describe('BillingService', () => {
   });
 
   describe('changePlan', () => {
+    it('sends the cancellation date confirmed in the plan change dialog', async () => {
+      mockPost.mockResolvedValueOnce({ data: { success: true } });
+
+      await BillingService.changePlan('org_abc', 'price_xyz', 1802692800);
+
+      expect(mockPost).toHaveBeenCalledWith('/billing/api/org/org_abc/change-plan', {
+        new_price_id: 'price_xyz',
+        confirmed_cancel_at: 1802692800,
+      });
+    });
+
     it('calls correct endpoint with price id', async () => {
       const mockResponse = {
         data: {

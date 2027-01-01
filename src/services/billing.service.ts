@@ -263,6 +263,13 @@ export interface ReactivateSubscriptionResponse {
   status: string;
 }
 
+function planChangeParams(newPriceId: string, confirmedCancelAt?: number) {
+  return {
+    new_price_id: newPriceId,
+    ...(confirmedCancelAt !== undefined && { confirmed_cancel_at: confirmedCancelAt }),
+  };
+}
+
 /**
  * Create a BillingService bound to a specific Axios instance.
  * Use this in Vue components/composables to share the injected API instance.
@@ -285,7 +292,8 @@ export function createBillingService(api: AxiosInstance): typeof BillingService 
     listPlans: () => api.get('/billing/api/plans').then(r => r.data),
     getSubscriptionStatus: (orgExtId) => api.get(`/billing/api/org/${orgExtId}/subscription`).then(r => r.data),
     previewPlanChange: (orgExtId, newPriceId) => api.post(`/billing/api/org/${orgExtId}/preview-plan-change`, { new_price_id: newPriceId }).then(r => r.data),
-    changePlan: (orgExtId, newPriceId) => api.post(`/billing/api/org/${orgExtId}/change-plan`, { new_price_id: newPriceId }).then(r => r.data),
+    changePlan: (orgExtId, newPriceId, confirmedCancelAt) =>
+      api.post(`/billing/api/org/${orgExtId}/change-plan`, planChangeParams(newPriceId, confirmedCancelAt)).then(r => r.data),
     cancelSubscription: (orgExtId) => api.post(`/billing/api/org/${orgExtId}/cancel-subscription`).then(r => r.data),
     reactivateSubscription: (orgExtId) => api.post(`/billing/api/org/${orgExtId}/reactivate-subscription`).then(r => r.data),
     migrateCurrency: (orgExtId, request) => api.post(`/billing/api/org/${orgExtId}/migrate-currency`, request).then(r => r.data),
@@ -403,12 +411,18 @@ export const BillingService = {
    *
    * @param orgExtId - Organization external ID
    * @param newPriceId - Stripe price ID to switch to
+   * @param confirmedCancelAt Scheduled end shown when confirming automatic renewal
    * @returns Result of plan change with new plan details
    */
-  async changePlan(orgExtId: string, newPriceId: string): Promise<PlanChangeResponse> {
-    const response = await getDefaultApi().post(`/billing/api/org/${orgExtId}/change-plan`, {
-      new_price_id: newPriceId,
-    });
+  async changePlan(
+    orgExtId: string,
+    newPriceId: string,
+    confirmedCancelAt?: number
+  ): Promise<PlanChangeResponse> {
+    const response = await getDefaultApi().post(
+      `/billing/api/org/${orgExtId}/change-plan`,
+      planChangeParams(newPriceId, confirmedCancelAt)
+    );
     return response.data;
   },
 
