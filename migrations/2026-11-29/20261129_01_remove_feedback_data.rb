@@ -24,6 +24,18 @@
 # Use only the configured Familia database. Other logical databases on
 # the same server may belong to different applications or installations.
 #
+# The v0.27.0 version of this migration also reported on DB 11, where
+# releases up to v0.23 kept the messages unless REDIS_DBS_FEEDBACK named a
+# different number. That report was not a real check: it read the default
+# database twice, so "(db 11): absent" was printed even when messages were
+# there. If this installation ran v0.23 or earlier, look for them yourself.
+# Set OLD_DB to 11, or to the number that REDIS_DBS_FEEDBACK had:
+#
+#   valkey-cli -n "${OLD_DB:?}" EXISTS feedback:instances onetime:feedback
+#
+# Before you delete a key there, make sure that no other application or
+# installation uses that database.
+#
 # Deletion is irreversible. To keep the messages, export both sorted sets
 # first. Connect valkey-cli to the same server as the application and set
 # APP_DB to its configured database number before running these commands.
