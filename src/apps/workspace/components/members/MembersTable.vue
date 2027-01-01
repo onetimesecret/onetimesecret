@@ -201,7 +201,7 @@ const getRoleBadgeClasses = (role: OrganizationRole): string => {
               role="row"
               class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-4 transition-colors duration-150 hover:bg-gray-50 lg:table-row dark:hover:bg-gray-800">
               <!-- Member Info -->
-              <td role="cell" class="col-span-2 min-w-0 lg:w-full lg:px-4 lg:py-4">
+              <td role="cell" class="col-span-2 min-w-0 lg:w-full lg:p-4">
                 <div class="flex items-center gap-3">
                   <div
                     class="flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-200 dark:bg-gray-700">
@@ -225,7 +225,7 @@ const getRoleBadgeClasses = (role: OrganizationRole): string => {
               </td>
 
               <!-- Role -->
-              <td role="cell" class="min-w-0 lg:px-4 lg:py-4 lg:whitespace-nowrap">
+              <td role="cell" class="min-w-0 lg:p-4 lg:whitespace-nowrap">
                 <MemberRoleSelector
                   v-if="canChangeRole(member)"
                   :model-value="member.role"
@@ -240,13 +240,13 @@ const getRoleBadgeClasses = (role: OrganizationRole): string => {
               </td>
 
               <!-- Joined Date -->
-              <td role="cell" class="col-span-2 text-sm text-gray-500 lg:px-4 lg:py-4 lg:whitespace-nowrap dark:text-gray-400">
+              <td role="cell" class="col-span-2 text-sm text-gray-500 lg:p-4 lg:whitespace-nowrap dark:text-gray-400">
                 <span aria-hidden="true" class="lg:hidden">{{ t('web.organizations.members.joined') }} </span>
                 {{ formatDate(member.joined_at) }}
               </td>
 
               <!-- Actions -->
-              <td role="cell" class="col-start-2 row-start-2 text-right text-sm font-medium lg:px-4 lg:py-4 lg:whitespace-nowrap">
+              <td role="cell" class="col-start-2 row-start-2 text-right text-sm font-medium lg:p-4 lg:whitespace-nowrap">
                 <button
                   v-if="canModifyMember(member) && !member.is_current_user"
                   type="button"

@@ -122,7 +122,7 @@ const getRoleBadgeClasses = (role: OrganizationRole): string => {
             ref="menuRef"
             :data-placement="placement"
             :class="placement === 'above' ? 'bottom-full mb-1' : 'top-full mt-1'"
-            class="absolute z-10 max-h-60 w-full overflow-auto rounded-md bg-white py-1 text-sm shadow-lg ring-1 ring-black/5 focus:outline-none lg:w-max lg:max-w-64 dark:bg-gray-800 dark:ring-gray-700">
+            class="absolute z-10 max-h-60 w-full overflow-auto rounded-md bg-white py-1 text-sm whitespace-normal shadow-lg ring-1 ring-black/5 focus:outline-none lg:w-max lg:max-w-64 dark:bg-gray-800 dark:ring-gray-700">
             <ListboxOption
               v-for="role in roles"
               :key="role.value"
