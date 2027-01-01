@@ -6,10 +6,9 @@ Creates the release page of a v* tag on GitLab, from three parts of the tag:
   - The security summary in the message of the annotated tag, three lines
     above the Deployment Notes: `Security:`, `Affects:` and `Upgrade:`. It
     opens the page, so a self-hoster sees first how urgent the release is.
-  - The Deployment Notes in the message of the annotated tag: Markdown, from
-    the line `## Deployment Notes` to the end. Copied as they are, below the
-    security summary. Of the text above that line, only the security summary
-    is used.
+  - The annotated tag's Markdown from `### Upgrading a self-hosted instance`
+    to the end, copied verbatim. The legacy heading `## Deployment Notes`
+    is also accepted.
   - The section of the tag's version in CHANGELOG.rst at the tag, converted
     from reStructuredText to Markdown. A release candidate (v1.2.3-rc0) reads
     the section of the version it leads to (1.2.3).
@@ -95,7 +94,8 @@ INLINE_RE = re.compile(
 )
 CONTRIBUTION_RE = re.compile(r"^`Contribution records <[^>]+>`__\.?$")
 
-NOTES_RE = re.compile(r"^## Deployment Notes[ \t]*\n", re.MULTILINE)
+NOTES_HEADING = "### Upgrading a self-hosted instance"
+NOTES_RE = re.compile(rf"^(?:{re.escape(NOTES_HEADING)}|## Deployment Notes)[ \t]*\n", re.MULTILINE)
 HEADING_RE = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
 SECURITY_SUMMARY_RE = re.compile(r"^[ \t]*\**(Security|Affects|Upgrade)\**:\**(.*)$", re.IGNORECASE)
 
@@ -104,7 +104,7 @@ SECURITY_SUMMARY_RE = re.compile(r"^[ \t]*\**(Security|Affects|Upgrade)\**:\**(.
 SEVERITIES = ("none", "low", "moderate", "high", "critical")
 UPGRADES = {
     "no steps": "Change the version. There are no other steps.",
-    "steps": "Read the Deployment Notes before you change the version.",
+    "steps": "Read the upgrade notes before you change the version.",
 }
 
 CHANGELOG = "CHANGELOG.rst"
@@ -365,16 +365,17 @@ def tag_message(tag: str) -> str:
 
 
 def deployment_notes(message: str) -> str | None:
-    """The Deployment Notes in a tag's message, or None when it has none."""
+    """Return the upgrade notes when their opening section has content."""
     match = NOTES_RE.search(message)
     if not match:
         return None
 
     # Require text in this section, but copy the rest of the message intact.
+    level = len(match.group().split()[0])
     for line in message[match.end():].splitlines():
         heading = HEADING_RE.match(line)
         if heading:
-            if len(heading.group(1)) <= 2:
+            if len(heading.group(1)) <= level:
                 return None
             continue
         if line.strip():
@@ -486,7 +487,7 @@ def describe(tag: str, project_url: str, message: str | None = None) -> str:
             )
         if notes is None:
             problems.append(
-                f"{source} has no '## Deployment Notes' line with text below it. "
+                f"{source} has no '{NOTES_HEADING}' line with text below it. "
                 "Make the tag with `git tag -a --cleanup=whitespace -F <file>`, or see "
                 '"When the release job fails" in tools/ci/README.md for a tag that is pushed.'
             )
