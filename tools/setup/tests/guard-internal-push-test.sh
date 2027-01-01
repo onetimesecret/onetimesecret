@@ -127,6 +127,50 @@ printf 'before\nchange\n' >apps/server.rb
 git commit -qam undo
 push_check "a reverted edit after catch-up" block records HEAD:refs/heads/audit
 
+protects "a rebased audit branch is compared as a new one and still publishes no application changes"
+git switch -qc topic "$audit"
+echo topic >docs/security/topic.md
+git add .
+git commit -qm topic
+old_topic=$(git rev-parse HEAD)
+push_check "audit topic before the rebase" allow records HEAD:refs/heads/topic
+git rebase -q --onto records/main "$audit"
+push_check "a topic rebased on a synced main needs a force" allow records +HEAD:refs/heads/topic
+git commit -q --amend -m reworded
+push_check "an amended topic" allow records +HEAD:refs/heads/topic
+echo hidden >>apps/server.rb
+git commit -qam hidden
+git commit -q --amend -m rewritten
+push_check "an application edit in a rewritten topic" block records +HEAD:refs/heads/topic
+printf 'before\nchange\n' >apps/server.rb
+git commit -qam undo
+push_check "a reverted edit in a rewritten topic" block records +HEAD:refs/heads/topic
+push_check "a rewind to an older audit commit" allow records "+$old_topic:refs/heads/topic"
+
+protects "the message for a missing base names a fetch that works in a single-branch clone"
+git clone -q --single-branch --branch audit "file://$internal" "$work/single" 2>/dev/null
+(
+  cd "$work/single"
+  git config user.email guard@example.org
+  git config user.name Guard
+  "$guard" --install >/dev/null
+)
+single() { git -C "$work/single" "$@"; }
+single commit -q --allow-empty -m note
+rc=0
+out=$(single push -q origin HEAD:refs/heads/single 2>&1) || rc=$?
+fetch='git fetch origin main:refs/remotes/origin/main'
+assert_eq "blocked without the tracking ref" 1 "$rc"
+assert_contains "names the full command" "$fetch" "$out"
+single fetch -q origin main
+rc=0
+single push -q origin HEAD:refs/heads/single 2>/dev/null || rc=$?
+assert_eq "the short fetch does not help" 1 "$rc"
+single fetch -q origin main:refs/remotes/origin/main
+rc=0
+out=$(single push -q origin HEAD:refs/heads/single 2>&1) || rc=$?
+assert_eq "the named fetch does ($out)" 0 "$rc"
+
 protects "missing internal history and unknown hooks are never silently accepted or replaced"
 git remote remove records
 push_check "new ref without a known internal base" block "$internal" "$audit:refs/heads/new"
